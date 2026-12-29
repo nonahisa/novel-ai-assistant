@@ -450,6 +450,30 @@ describe.each(PLACE_SHAPES)("残す文を選ぶ画面（%s・本物の git）", 
       );
       expect(screen.text()).toContain("いまの原稿のまま確定");
     });
+
+    test("作品の設定を訊いている途中で落ちたあとは、「2台の文が両方入った」と言わず、このパソコンの内容だけだと言う", async () => {
+      const mine = config("手元");
+      mergeByHand({ [CONFIG]: config("もう1台") }, () => two.here.write(CONFIG, mine));
+      // 訊く前に、このパソコンの中身を置いてある（`keepWorkConfigReadable`）。そこで落ちた形
+      two.here.git("checkout", "--ours", "--", two.inRepo(CONFIG));
+      screen.picks.push("config.json", "自分で直す");
+      await choose();
+      expect(two.here.read(CONFIG)).toBe(mine);
+      const said = JSON.stringify([screen.shown, screen.quickPicks]);
+      expect(said).not.toContain("両方入った");
+      expect(said).not.toContain("<<<<<<<");
+      expect(screen.text()).toContain("config.json に入っているのは、このパソコンの内容だけです。残したい形に直して保存してください。");
+      expect(screen.text()).toContain("「残す文を選ぶ」で「いまの中身のまま確定」を選びます。");
+
+      // 自分で直したあとは、もうこのパソコンの内容だけではない
+      two.here.write(CONFIG, config("手で合わせた"));
+      screen.reset();
+      screen.picks.push("config.json", "いまの中身のまま確定");
+      await choose();
+      expect(JSON.stringify(screen.quickPicks)).not.toContain("このパソコンの内容だけ");
+      expect(two.here.read(CONFIG)).toBe(config("手で合わせた"));
+      expect(two.here.git("ls-files", "-u").trim()).toBe("");
+    });
   });
 
   describe("競合の印ごと記録・送信されてしまった話", () => {

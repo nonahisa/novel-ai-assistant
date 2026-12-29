@@ -497,8 +497,8 @@ async function measureTarget(work: WorkEntry, file: string | undefined): Promise
     // **競合マーカーのあるファイルはAIに掛けない**（規則1）
     return {
       ok: false,
-      reason: `${episode.fileName} には未解決の競合があります。`,
-      nextAction: "競合を解決してから頼んでください",
+      reason: `${episode.fileName} は、どちらの文を残すか決まっていません。`,
+      nextAction: "残す文を選んでから頼んでください",
     };
   }
   return {

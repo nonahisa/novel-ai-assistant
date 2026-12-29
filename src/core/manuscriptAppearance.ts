@@ -27,6 +27,8 @@ export interface SavedAppearance {
   vertical?: boolean;
   size?: number;
   compose?: boolean;
+  /** 左右に並べた同じ話の、面ごとの向きだったか（`DirectionFace`） */
+  ownDirection?: boolean;
 }
 
 /** 文字の大きさの既定（画面の初期値と揃える） */
@@ -65,6 +67,8 @@ export const MANUSCRIPT_SIZE_MAX = 40;
  * どちらの道も `pendingAppearance` には触れない。だから「引き継ぎがあるなら、
  * それが作者のいま見ている向きだ」と読んでよい。
  *
+ * @param facesOpen 同じ話を開いているタブの数（まだつながっていないタブも数える）。2つ以上あり、控えに
+ *   面ごとの印があるときだけ、控えの向きが種類の覚えより強い（`restoresOwnDirection`）
  * @param chosenVertical 作者が「縦書きで開く」を選んで開いた（この1回だけ）
  * @param kind この作品の種類が覚えている見た目。まだ変えたことの無い欄は無い
  * @param carry 前の話から持って来た見た目（設計書6.25.5）。
@@ -79,13 +83,15 @@ export function resolveInitialAppearance(input: {
   forceVertical?: boolean;
   verticalDefault: boolean;
   sizeDefault?: number;
+  facesOpen?: number;
 }): ManuscriptAppearance {
   const { saved, carry, kind, chosenVertical, forceVertical, verticalDefault } = input;
   const sizeDefault = clampSize(input.sizeDefault, MANUSCRIPT_SIZE_DEFAULT);
+  const own = restoresOwnDirection(saved, input.facesOpen) ? saved?.vertical : undefined;
   return {
     vertical: chosenVertical
       ? true
-      : (carry?.vertical ?? kind?.vertical ?? forceVertical ?? saved?.vertical ?? verticalDefault),
+      : (carry?.vertical ?? own ?? kind?.vertical ?? forceVertical ?? saved?.vertical ?? verticalDefault),
     size: clampSize(carry?.size ?? kind?.size ?? saved?.size, sizeDefault),
     /*
       **組んで書くが標準**（作者の指定、2026-08-29）。覚えていないなら
@@ -95,6 +101,83 @@ export function resolveInitialAppearance(input: {
     */
     compose: carry ? carry.compose : saved?.compose !== false,
   };
+}
+
+/**
+ * 開き直した面を、控えにある面ごとの向きへ戻すか（ウィンドウの再読み込み・再起動。設計書6.25.5）。
+ *
+ * **面の数は、つながった面でなくタブで数えて渡す。** 面は1つずつ戻って来るので、1面目の時点で
+ * つながった面を数えると、いつも1つになる。1面だけに減っていれば、種類の覚えに従う
+ */
+export function restoresOwnDirection(saved: SavedAppearance | undefined, facesOpen: number | undefined): boolean {
+  return saved?.ownDirection === true && typeof saved.vertical === "boolean" && (facesOpen ?? 1) > 1;
+}
+
+/** 同じ話を開いている面の1つ（左右に並べた同じ話の向き。設計書6.25.5） */
+export interface DirectionFace {
+  /** いま見えているか（裏のタブは「並べている」に数えない） */
+  isShown(): boolean;
+  /** 種類の向きに従わず、この面の向きのままでいるか */
+  ownDirection: boolean;
+}
+
+/**
+ * 作者が面の向きを替えた。`"face"`＝この面だけ／`"kind"`＝作品の種類の覚えにする。
+ *
+ * **同じ話を2枚並べて見ている間だけ、押した面だけを替える**（作者の決定 2026-12-26、台帳 D0075。
+ * D0028「同じ種類の開いている原稿もそろえる」の例外）。並べた面は、押していないほうも種類の向きに
+ * 従わなくする——従わせると、別の話で向きを替えたときに、縦と横に並べた形が崩れる
+ *
+ * @param faces 同じ話の面の全部（押した面を含む）
+ */
+export function pickFaceDirection(faces: readonly DirectionFace[], pressed: DirectionFace): "face" | "kind" {
+  const shown = faces.filter((face) => face === pressed || face.isShown());
+  if (shown.length > 1) {
+    for (const face of shown) face.ownDirection = true;
+    return "face";
+  }
+  pressed.ownDirection = false;
+  return "kind";
+}
+
+/**
+ * 種類の向きに従わせずにおく面か（ほかの話で向きが替わったとき・「縦書き表示」で向きを当てるとき）。
+ *
+ * **印だけでなく、いま並んで見えているかも見る。** 画面のボタンのほかの道（「縦書き表示」、右の面が裏に
+ * ある間に左を替えた）で縦と横に並んだ形には、印が付いていない。並んでいれば、ここで印を付ける
+ *
+ * @param faces 同じ話の面の全部
+ */
+export function holdFaceDirection(faces: readonly DirectionFace[], face: DirectionFace): boolean {
+  if (face.ownDirection) return true;
+  const shown = faces.filter((one) => one.isShown());
+  if (shown.length < 2 || !shown.includes(face)) return false;
+  for (const one of shown) one.ownDirection = true;
+  return true;
+}
+
+/** 面が閉じた。1つだけになったら、また種類の向きに従う（いま見えている向きは、その場では動かさない） */
+export function settleFaceDirections(left: readonly DirectionFace[]): void {
+  if (left.length === 1) left[0].ownDirection = false;
+}
+
+/**
+ * 種類の覚えが変わったときに、開いている面へ当てる見た目。変わらなければ undefined。
+ *
+ * **変わった欄だけに従う。** 覚えの全部を当て直すと、別の面で字を大きくしただけで、この面の向きが
+ * 種類の向きへ戻る（並べた面・「縦書きで開く」で開いた面）
+ */
+export function followKindAppearance(
+  now: ManuscriptAppearance,
+  change: { vertical?: boolean; size?: number; fontFamily?: string },
+  ownDirection: boolean
+): ManuscriptAppearance | undefined {
+  const next = {
+    ...now,
+    vertical: ownDirection ? now.vertical : (change.vertical ?? now.vertical),
+    size: change.size ?? now.size,
+  };
+  return next.vertical === now.vertical && next.size === now.size ? undefined : next;
 }
 
 /**

@@ -15,6 +15,7 @@ import { runCommand } from "../support/quickInput";
 import { SIDEBAR_LAUNCH } from "../support/sidebar";
 import { withVsCode } from "../support/vscodeApp";
 import { sendChatQuestion } from "../support/chatInput";
+import { foldMenu } from "../support/menuRows";
 import { waitUntil } from "../support/wait";
 import { clearNotifications, dialogText, pickQuickPickRow, pressDialogButton, quickPickRows, quickPickTitle } from "../support/workbenchDom";
 import { lookEnabled, lookNote, setPane, shootPage } from "./lookSupport";
@@ -73,7 +74,8 @@ describe.skipIf(!lookEnabled)("見た目の写真：対話式プロット作成�
         if (!chat) throw new Error("相談パネルが見つかりません");
         const frame = chat;
         // 相談の欄に場所を空ける（ほかの部を畳む）
-        for (const title of ["作品一覧", "簡単ステップメニュー", "詳細メニュー"]) await setPane(page, title, false);
+        await setPane(page, "作品一覧", false);
+        await foldMenu(page, { ifShown: true, settleMs: 400 });
         const logText = () => frame.evaluate(() => document.getElementById("log")?.innerText ?? "");
         const option = (text: string) => frame.locator("button.option", { hasText: text }).last();
 

@@ -27,6 +27,7 @@ import {
 import { buildSynopsisListMarkdown } from "../../../src/core/synopsisMarkdown";
 import { buildEmotionCurveMarkdown } from "../../../src/core/emotionCurve";
 import { fileHashes } from "../support/folderFingerprint";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 外部AIの各話あらすじ・作品紹介文を、資料へ保存する道（`novel.synopsis.commit`。
@@ -130,7 +131,7 @@ function productHashOf(text: string): string {
 
 afterEach(() => {
   for (const folder of temporary.splice(0)) {
-    fs.rmSync(folder, { recursive: true, force: true });
+    removeTempFolder(folder);
   }
 });
 

@@ -6,6 +6,7 @@ import { chatPrompt } from "../../../src/mcp/tools/chat";
 import { HELP_FAQ_HEADING, selectHelpMaterials } from "../../../src/core/helpMaterials";
 import { HELP_FAQ } from "../../../src/core/data/helpFaq";
 import { CHANGELOG_FEATURES } from "../../../src/core/data/changelogFeatures";
+import { removeTempFolder } from "../support/tempFolder";
 
 /** 問いに当たるよくある質問の文を、chatPrompt を通さずに組む（作者の作品・手元の VS Code の扱い） */
 function helpTextOf(question: string): string {
@@ -44,7 +45,7 @@ const temporary: string[] = [];
 
 afterEach(() => {
   for (const folder of temporary.splice(0)) {
-    fs.rmSync(folder, { recursive: true, force: true });
+    removeTempFolder(folder);
   }
 });
 
@@ -256,13 +257,13 @@ describe("材料はその作品のモードに合わせる（作者の裁定 202
 
     const result = chatPrompt({ folder, question });
     expect(result.featureGuide?.procedure).toBe(buildFeatureGuideForQuestion({ question, mode: "editor" }).procedure);
-    expect(result.userPrompt).toContain("【編集者メニュー");
+    expect(result.userPrompt).toContain("【編集者の手順】");
   });
 
   test("作者の作品で撃つと、作者向けの目次（編集者メニューは載らない）", () => {
     const folder = workWithoutReader();
     const result = chatPrompt({ folder, question: "誤字脱字検知はどこから使えますか" });
-    expect(result.userPrompt).not.toContain("【編集者メニュー");
+    expect(result.userPrompt).not.toContain("【編集者の手順】");
   });
 });
 

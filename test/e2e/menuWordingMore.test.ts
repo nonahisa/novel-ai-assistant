@@ -9,16 +9,15 @@
  *    項目が何にも覆われず指を載せられること
  * 2. 左の列のメニューに「校正・メモパネル」の名前で出る（235 行。パレット・キーの画面・パネルの
  *    タブ・右クリックは `commandNames.test.ts` と校正・メモパネルの各件で確かめ済み。残っていたのは
- *    サイドバーのメニュー）。**この操作は詳細メニューには出さない**（`actionTree.ts` の
- *    `hiddenFromActionList`。作者の裁定 2026-09-23 問5 A）ので、出る所は簡単ステップメニューの
- *    「3. 作品執筆 › 執筆の場」。あわせて、旧称「シーンメモ」の名前がどの行にも残っていないことを見る
+ *    サイドバーのメニュー）。出る所は「作品執筆 › 原稿整備」。あわせて、旧称「シーンメモ」の名前がどの行にも残っていないことを見る
  *
  * **AI は呼ばない。**
  */
 import { expect, test } from "vitest";
 import { findAction } from "../../src/core/actionTree";
 import { openEpisode, placeCaretAfter } from "./support/manuscriptFrame";
-import { scrollTreeUntilRow, showSidebar, SIDEBAR_LAUNCH, treeRow, treeRowLabels } from "./support/sidebar";
+import { allSidebarRowNames, menuRowName, openMenuGroup, revealMenuRow } from "./support/menuRows";
+import { showSidebar, SIDEBAR_LAUNCH } from "./support/sidebar";
 import { E2E_WORK_TITLE, withVsCode } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
 
@@ -51,7 +50,7 @@ test("原稿エディターの右クリックの「コピー（投稿サイト�
   });
 });
 
-test("左の列の簡単ステップメニュー「3. 作品執筆 › 執筆の場」に「校正・メモパネル」の名前で出て、旧称は残っていない", async () => {
+test("左の列のメニュー「作品執筆 › 原稿整備」に「校正・メモパネル」の名前で出て、旧称は残っていない", async () => {
   const expected = findAction("novelai.openSceneMemos")?.label;
   if (!expected) throw new Error("actionTree に novelai.openSceneMemos がありません");
   expect(expected.startsWith("校正・メモパネル"), `メニューの名前：${expected}`).toBe(true);
@@ -63,24 +62,14 @@ test("左の列の簡単ステップメニュー「3. 作品執筆 › 執筆の
       const { page } = session;
       await showSidebar(page, E2E_WORK_TITLE);
 
-      const step = treeRow(page, "3. 作品執筆");
-      await waitUntil(async () => (await step.count()) > 0, "簡単ステップメニューに「3. 作品執筆」が出る").catch(async (error: unknown) => {
-        throw new Error(`${String(error)}（いまの行：${(await treeRowLabels(page)).join(" / ")}）`);
-      });
-      await step.scrollIntoViewIfNeeded();
-      if ((await step.getAttribute("aria-expanded")) !== "true") await step.click();
-      await waitUntil(async () => (await step.getAttribute("aria-expanded")) === "true", "「3. 作品執筆」が開く");
-
-      // 狭い窓では開いた段の下のほうが描かれない（仮想化）ので、下へ送って出す
-      const section = await scrollTreeUntilRow(page, "3. 作品執筆", "執筆の場");
-      if ((await section.getAttribute("aria-expanded")) !== "true") await section.click();
-      await waitUntil(async () => (await section.getAttribute("aria-expanded")) === "true", "「執筆の場」が開く");
-      const row = await scrollTreeUntilRow(page, "3. 作品執筆", expected);
-      const label = (await row.getAttribute("aria-label")) ?? "";
+      await openMenuGroup(page, "detail", "作品執筆");
+      await openMenuGroup(page, "detail", "原稿整備");
+      await revealMenuRow(page, "detail", expected);
+      const label = await menuRowName(page, "detail", expected);
       expect(label.startsWith(expected), `行の名前：${label}`).toBe(true);
 
       // 旧称（シーンメモ一覧など）の名前の行が、見えている左の列のどこにも無い
-      const stale = (await treeRowLabels(page)).filter((name) => name.includes("シーンメモ"));
+      const stale = (await allSidebarRowNames(page)).filter((name) => name.includes("シーンメモ"));
       expect(stale, `旧称のままの行：${JSON.stringify(stale)}`).toEqual([]);
     },
     SIDEBAR_LAUNCH

@@ -28,6 +28,8 @@ import { resolveWorkKind, type WorkKindKey } from "./workKind";
  * 覚え直すので、ここで答えごと覚えると、形式を書き換えても古い種類が残る。
  */
 const configured = new Map<string, WorkKindKey | null>();
+/** 控えを捨てた回数。読んでいる途中で捨てられたかを、これで見る（`workFormatStore.ts` と同じ） */
+let generation = 0;
 
 /**
  * 作品の種類。**読めなければ小説**（これまでどおりの振る舞い）。
@@ -54,13 +56,14 @@ export async function readConfiguredWorkKind(
   work: WorkEntry
 ): Promise<WorkKindKey | undefined> {
   if (configured.has(work.id)) return configured.get(work.id) ?? undefined;
+  const started = generation;
   let kind: WorkKindKey | undefined;
   try {
     kind = (await readWorkConfig(work))?.kind;
   } catch {
     kind = undefined;
   }
-  configured.set(work.id, kind ?? null);
+  if (started === generation) configured.set(work.id, kind ?? null);
   return kind;
 }
 
@@ -96,8 +99,9 @@ export async function writeWorkKind(
   invalidateWorkKind(work.id);
 }
 
-/** 設定を書き換えたときに呼ぶ */
+/** 設定を書き換えたとき・ファイルの外で変わったときに呼ぶ */
 export function invalidateWorkKind(workId?: string): void {
+  generation += 1;
   if (workId) {
     configured.delete(workId);
   } else {

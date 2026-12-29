@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import nodePath from "node:path";
 import { STORY_FACT_EXTRACT_SYSTEM_PROMPT } from "../../../src/prompts/storyFactExtract";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 事実の照合の容認リスト（設計書6.88.8）を、MCP の口でも効かせる。
@@ -66,7 +67,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  fs.rmSync(folder, { recursive: true, force: true });
+  removeTempFolder(folder);
 });
 
 async function run() {
@@ -100,6 +101,20 @@ describe("容認リスト（MCP の口）", () => {
     expect(second.stages.allowedSkipped).toBe(1);
     expect(second.note).toContain("作者が意図的と登録した候補 1件は出していません");
     expect(verifyCalls).toBe(0);
+  });
+
+  it("値の言い回しが変わって外れた登録があれば、似ていると添えて出す（製品と同じ）", async () => {
+    const [{ fact }] = (await run()).results.flatMap((result) => result.accepted);
+    fs.writeFileSync(
+      allowedPath(),
+      JSON.stringify({ schemaVersion: 1, entries: [{ ...fact, key: "前の値の鍵", after: "艶のある黒い髪", decidedAt: "" }] }),
+      "utf8"
+    );
+    const outcome = await run();
+    const [again] = outcome.results.flatMap((result) => result.accepted);
+    expect(again.note).toContain("前に意図的とした物に似ています");
+    expect(again.note).toContain("第1話：銀髪 ／ 第2話：艶のある黒い髪");
+    expect(outcome.stages.allowedSkipped).toBe(0);
   });
 
   it("先頭に BOM が付いていても読める（メモ帳などで手で直すと付く）", async () => {

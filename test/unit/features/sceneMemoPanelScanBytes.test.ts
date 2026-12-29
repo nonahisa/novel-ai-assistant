@@ -206,7 +206,7 @@ describe("走査が読んだバイトから付箋を作っても、パネルの�
   test("競合の残る話・読めない話の知らせは、前と同じ文で出る", async () => {
     try {
       const data = await openPanel();
-      expect(String(data.notice)).toContain("004.txt は未解決の競合を含むため読みません。");
+      expect(String(data.notice)).toContain("004.txt は、どちらの文を残すか決まっていないため読みません。");
       expect(String(data.notice)).toContain("005.txt を読めませんでした。");
     } finally {
       setFileReaderForTests(vscodeFileReaderForTests());

@@ -294,6 +294,19 @@ describe("開いている原稿", () => {
     expect(open.text).toBe(AFTER);
   });
 
+  test("書けていれば、保存の間に打ち足した字があっても、保存できなかったことにしない", async () => {
+    disk.write(FILE, BEFORE);
+    const open = openFakeDocument(disk, FILE, BEFORE);
+    open.save.mockImplementation(async () => {
+      disk.write(FILE, open.text);
+      open.text += "次の字";
+      open.dirty = true;
+      return false;
+    });
+    expect(await convert(await shownNow(), false)).toEqual({ ok: true, saved: true, via: "document" });
+    expect(disk.read(FILE)).toBe(AFTER);
+  });
+
   test("改行の混ざった原稿は、文書へ当てずにディスクへ書く（触っていない行の改行を変えない）", async () => {
     const mixed = "◯駅前\r\n太郎「やあ」\n";
     disk.write(FILE, mixed);

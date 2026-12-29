@@ -7,14 +7,14 @@ import { editorStepLabel } from "./stepDefs";
  * **「押さえる」と言わない。** 作者に通じなかったので「校閲中」で言う。
  * 見張りは `test/unit/cross/reviewLockWording.test.ts`。
  *
- * **作者へ届ける手順は、編集者メニューの名前で名指す。** 名前は定義
+ * **作者へ届ける手順は、メニューの編集者の手順の名前で名指す。** 名前は定義
  * （`EDITOR_STEP_DEFS`）と区画の名前（`MENU_SECTION_NAMES`）から組むので、
  * 手順の名前や番号を変えても文がついてくる。
  *
  * VS Code に依らない（単体テストで文をそのまま確かめる）。
  */
 
-/** 「編集者メニューの「6. 校閲終了・作者へ返却」」 */
+/** 「メニューの「6. 校閲終了・作者へ返却」」 */
 function returnStepPlace(): string {
   return `${MENU_SECTION_NAMES.editorMenu}の「${editorStepLabel("return")}」`;
 }

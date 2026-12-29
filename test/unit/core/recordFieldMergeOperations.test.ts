@@ -197,7 +197,7 @@ const operations: Operation[] = [
     name: "性格の面を過去の面にする",
     by: "作者",
     apply: (from) => markPersonalityChange(from, "港を怖がる", "森を怖がる")?.character ?? from,
-    kept: (one) => one.personalityFacets.some((facet) => facet.value === "港を怖がる" && facet.supersededBy === "森を怖がる"),
+    kept: (one) => one.personalityFacets.some((facet) => facet.value === "港を怖がる" && (facet.supersededBy ?? "").endsWith("森を怖がる")),
   },
   {
     name: "過去の面を戻す",
@@ -220,6 +220,15 @@ const operations: Operation[] = [
       return applyMappingToRecord(from, buildRenameMapping(from, newName), { newName, dropAliases: [from.name], applyCharacterLinks: true });
     },
     kept: (one, side) => one.name === (side === "こちら" ? "ソウタ" : "ハルト"),
+  },
+  // 変わった先の面が詳しくなる。過去の面の印は、新しい言い方を指すようになる
+  {
+    name: "性格の言い方が詳しくなる抽出",
+    by: "抽出",
+    apply: (from, side) =>
+      mergeExtractedCharacters([from], [{ data: { name: from.name, personality: "ひどく森を怖がる", evidence: "根拠" }, chapters: [side === "こちら" ? 7 : 8] }])
+        .characters[0],
+    kept: (one) => one.personalityFacets.some((facet) => facet.value === "ひどく森を怖がる"),
   },
   {
     name: "別の話の抽出",
@@ -458,6 +467,31 @@ describe("手直しの印の付かない操作と、もう片側の手直し", (
     const written = { field: "appearance", value: "白髪", chapters: [9], timepointId: null, note: null, evidence: null, source: "author" as const };
     const fixed = panel({ ...readBefore, changes: [...readBefore.changes.filter((one) => one.value !== "白髪"), written] }, { authorNotes: "メモ" }, "あちら");
     for (const result of both(dropConflictValue(readBefore, "appearance", "白髪", AT.こちら)!.character, fixed)) expect(result).toBeUndefined();
+  });
+
+  test("前のバージョンが、確定した変化と「誤り」を両方残して合わせた資料でも、別の値を誤りにしただけで、確定した変化は消えない", () => {
+    const confirmed = { field: "appearance", value: "白髪", chapters: [5], timepointId: null, note: null, evidence: null, source: "extracted" as const, confirmed: true };
+    const before: Character = {
+      ...readBefore,
+      changes: [...readBefore.changes, confirmed],
+      rejectedValues: [...(readBefore.rejectedValues ?? []), { field: "appearance", value: "白髪", chapters: [5], rejectedAt: FIRST }],
+    };
+    const dropped = dropConflictValue(before, "role", "番人", AT.こちら)!.character;
+    const kept = (one: Character | undefined): boolean => one?.changes.some((item) => item.value === "白髪" && item.confirmed === true) ?? true;
+    expect(kept(dropped)).toBe(true);
+    const others = [
+      extract(before, 8, "あちら"),
+      panel(before, { authorNotes: "メモ" }, "あちら"),
+      appendAiNote(before, { topic: "海", text: "掘り下げ", model: "m", source: "deep_dive" }, new Date(AT.あちら)),
+    ];
+    for (const other of others) {
+      for (const result of bothFrom(before, dropped, other)) {
+        // 訊かずに合わさり、どちらの直しも残る
+        expect(result).toBeDefined();
+        expect(kept(result)).toBe(true);
+        expect(has(result!.rejectedValues ?? [], "番人")).toBe(true);
+      }
+    }
   });
 
   test("手直しした側に抽出も入っていても、落とした値を訊かずに外す", () => {
@@ -744,6 +778,73 @@ describe("抽出が言い方を詳しくした項目（「黒髪」→「短く�
     const one = { ...first, appearance: "黒髪まじりの白髪", changes: [{ ...first.changes[0], value: "黒髪まじりの白髪" }] };
     const two = { ...first, changes: first.changes.map((item) => ({ ...item, confirmed: true })) };
     for (const result of decideBoth(one, two)) expect(result).toBeUndefined();
+  });
+
+  describe("話数の無い古い資料", () => {
+    const facet = (value: string) => ({ value, chapters: [] as number[], evidence: null });
+    const old: Character = { ...first, changes: [], personalityFacets: [facet("臆病"), facet("勇敢")], personality: "臆病／勇敢" };
+    const refined = read(old, 7, { personality: "臆病で人見知り" });
+    const past = (one: Character | undefined): string[] => (one?.personalityFacets ?? []).filter((item) => item.supersededBy !== undefined).map((item) => item.value);
+    const bothOf = (one: Character, two: Character): Array<Character | undefined> => [
+      decide(old, { ...one, updatedAt: AT.こちら }, { ...two, updatedAt: AT.あちら }),
+      decide(old, { ...two, updatedAt: AT.こちら }, { ...one, updatedAt: AT.あちら }),
+    ];
+
+    test("詳しくなった面を過去の面にしていれば、手直しした側へ知らせずに落とさない", () => {
+      const marked = markPersonalityChange(refined, "臆病で人見知り", "勇敢")!.character;
+      expect(past(marked)).toEqual(["臆病で人見知り"]);
+      for (const result of bothOf(marked, panel(old, { authorNotes: "メモ" }, "あちら"))) {
+        expect(result === undefined || past(result).length === 1).toBe(true);
+      }
+    });
+
+    test("片方で過去の面にし、もう片方で言い方が詳しくなったとき、今の面と過去の面に割れない", () => {
+      const marked = markPersonalityChange(old, "臆病", "勇敢")!.character;
+      for (const other of [refined, panel(refined, { authorNotes: "メモ" }, "あちら")]) {
+        for (const result of bothOf(marked, other)) {
+          const now = (result?.personalityFacets ?? []).filter((item) => item.supersededBy === undefined).map((item) => item.value);
+          expect(now.some((value) => value.startsWith("臆病"))).toBe(false);
+        }
+      }
+    });
+
+    test("変わった先の面が、どちらかの側で詳しくなっていたら、同じ性格を2つの面に割らずに訊く", () => {
+      const marked = markPersonalityChange(old, "臆病", "勇敢")!.character;
+      const brave = read(old, 7, { personality: "勇敢で無謀" });
+      expect(brave.personalityFacets.map((one) => one.value)).toEqual(["臆病", "勇敢で無謀"]);
+      const memo = (from: Character): Character => panel(from, { authorNotes: "メモ" }, "あちら");
+      for (const result of [...bothOf(marked, memo(brave)), ...bothOf(marked, brave)]) expect(result).toBeUndefined();
+      // 詳しくしたあとに印を付け、もう片側は手直しだけ
+      const later = markPersonalityChange(brave, "臆病", "勇敢で無謀")!.character;
+      for (const result of bothOf(later, memo(old))) expect(result).toBeUndefined();
+    });
+
+    test("変わった先が詳しくなっても、分かれる前からの印なら訊かない", () => {
+      const before = markPersonalityChange(old, "臆病", "勇敢")!.character;
+      const brave = read(before, 7, { personality: "勇敢で無謀" });
+      for (const other of [panel(before, { authorNotes: "メモ" }, "あちら"), read(before, 8, { personality: "寡黙" })]) {
+        for (const [one, two] of [[brave, other], [other, brave]] as const) {
+          expect(decide(before, { ...one, updatedAt: AT.こちら }, { ...two, updatedAt: AT.あちら })).toBeDefined();
+        }
+      }
+    });
+
+    test("過去の面の印が無いなら、詳しくなっただけでは訊かない", () => {
+      for (const result of bothOf(refined, panel(old, { authorNotes: "メモ" }, "あちら"))) expect(result?.authorNotes).toBe("メモ");
+      for (const result of bothOf(refined, read(old, 8, { personality: "寡黙" }))) expect(result).toBeDefined();
+    });
+  });
+
+  test("変わった先の面が詳しくなっていたら、過去の面の印も新しい言い方を指す", () => {
+    const facet = (value: string, chapter: number) => ({ value, chapters: [chapter], evidence: null });
+    const before: Character = { ...first, changes: [], personalityFacets: [facet("臆病", 1), facet("勇敢", 2)], personality: "臆病／勇敢" };
+    const marked = markPersonalityChange(before, "臆病", "勇敢")!.character;
+    const brave = read(before, 7, { personality: "勇敢で無謀" });
+    for (const [one, two] of [[marked, brave], [brave, marked]] as const) {
+      const result = decide(before, { ...one, updatedAt: AT.こちら }, { ...two, updatedAt: AT.あちら });
+      expect(result?.personalityFacets.map((item) => [item.value, item.supersededBy])).toEqual([["臆病", "勇敢で無謀"], ["勇敢で無謀", undefined]]);
+      expect(result?.personality).toBe("勇敢で無謀");
+    }
   });
 
   test("2台が別々に詳しくしたら、どちらの言い方も残る", () => {

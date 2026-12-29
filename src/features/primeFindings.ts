@@ -385,7 +385,7 @@ async function readTexts(
  */
 function toItem(
   finding: Finding &
-    Pick<FindingView, "carriedLine" | "overlapped"> & { line: number; located?: FindingLocationStatus },
+    Pick<FindingView, "carriedLine" | "overlapped" | "twinPlace"> & { line: number; located?: FindingLocationStatus },
   filePath: string,
   label: string
 ): ProposalViewItem {
@@ -404,6 +404,7 @@ function toItem(
     target: finding.target,
     targetOffset: finding.targetOffset,
     lineAtDetection: finding.lineAtDetection,
+    ...(finding.twinPlace ? {} : { beside: { before: finding.before, after: finding.after } }),
     ...(finding.carriedLine === undefined ? {} : { carriedLine: finding.carriedLine }),
     ...(finding.overlapped ? { originalBrokenByApply: true } : {}),
     ...(finding.located === "changed" ? { lineChanged: true } : {}),

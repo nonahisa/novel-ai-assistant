@@ -161,7 +161,14 @@ export async function setAsideReadingDictionary(
   work: WorkEntry,
   episodePath: string
 ): Promise<string> {
-  const from = readingDictionaryPath(work, episodePath);
+  return setAsideEpisodeRecord(
+    readingDictionaryPath(work, episodePath),
+    `消えた話「${path.basename(episodePath)}」の読みの辞書`
+  );
+}
+
+/** 話ごとの記録を、控えの名前へ退ける（読みの辞書と、台詞の話者と感情で同じ決まり） */
+export async function setAsideEpisodeRecord(from: string, what: string): Promise<string> {
   const base = from.replace(/\.json$/, "");
   for (let index = 1; index <= 100; index++) {
     const aside = `${base}.removed${index === 1 ? "" : `-${index}`}.json`;
@@ -169,7 +176,7 @@ export async function setAsideReadingDictionary(
     await vscode.workspace.fs.rename(path.toUri(from), path.toUri(aside), { overwrite: false });
     return path.basename(aside);
   }
-  throw new Error(`消えた話「${path.basename(episodePath)}」の読みの辞書の控えの名前が空いていません。`);
+  throw new Error(`${what}の控えの名前が空いていません。`);
 }
 
 /**

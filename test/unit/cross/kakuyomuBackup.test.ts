@@ -6,6 +6,7 @@ import { isWorkInfoFile } from "../../../src/core/workInfoFile";
 import { workScan } from "../../../src/mcp/tools/workScan";
 import { orderedEpisodeBodies } from "../../../src/mcp/tools/shared";
 import { emptyDeviceStats, recordMeasurement } from "../../../src/core/writingStats";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * カクヨムのバックアップを、そのまま作品フォルダーとして登録したとき
@@ -91,7 +92,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  fs.rmSync(work, { recursive: true, force: true });
+  removeTempFolder(work);
 });
 
 describe("作品情報のファイルを見分ける", () => {

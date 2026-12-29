@@ -19,6 +19,7 @@ import {
 } from "../support/vscodeStub";
 import { memoryFs } from "../support/memoryDisk";
 import { absPath, isWindowsHost } from "../support/osPath";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 const parseWorkConfig = (
   workRegistry as unknown as {
@@ -333,7 +334,7 @@ describe("作品設定", () => {
       const gitignore = new TextDecoder().decode(migrated);
       expect(gitignore.match(/^\.novelai-recovery\/$/gm)).toHaveLength(1);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTempFolderAsync(root);
     }
   });
 
@@ -405,7 +406,7 @@ describe("作品設定", () => {
       expect(first.works[0].title).toBe("登録済み作品");
       expect(first.slowestOrder).toBe(1);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTempFolderAsync(root);
     }
   });
 
@@ -584,7 +585,7 @@ describe("作品設定", () => {
       expect(warnings.join("\n")).toContain("消えた作品");
       expect(warnings.join("\n")).toContain("見つかりません");
     } finally {
-      await rm(parent, { recursive: true, force: true });
+      await removeTempFolderAsync(parent);
     }
   });
 });
@@ -650,7 +651,7 @@ describe("使った作品にだけ足す除外の行（作者の裁定、2026-10
       expect(text).not.toContain(RULE);
       expect(text).not.toContain(NAME_RULE);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTempFolderAsync(root);
     }
   });
 
@@ -680,7 +681,7 @@ describe("使った作品にだけ足す除外の行（作者の裁定、2026-10
       expect(text.startsWith(original)).toBe(true);
       expect(text).toContain(".novelai-recovery/");
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTempFolderAsync(root);
     }
   });
 
@@ -695,7 +696,7 @@ describe("使った作品にだけ足す除外の行（作者の裁定、2026-10
         `${NAME_RULE}\n`
       );
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTempFolderAsync(root);
     }
   });
 
@@ -717,7 +718,7 @@ describe("使った作品にだけ足す除外の行（作者の裁定、2026-10
         `# 作者の設定\r\nprivate-notes/\r\n${RULE}\r\n`
       );
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTempFolderAsync(root);
     }
   });
 
@@ -733,7 +734,7 @@ describe("使った作品にだけ足す除外の行（作者の裁定、2026-10
 
       expect(await readHostFile(gitignorePath, "utf8")).toBe(original);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTempFolderAsync(root);
     }
   });
 
@@ -748,7 +749,7 @@ describe("使った作品にだけ足す除外の行（作者の裁定、2026-10
         `${RULE}\n`
       );
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTempFolderAsync(root);
     }
   });
 
@@ -757,5 +758,15 @@ describe("使った作品にだけ足す除外の行（作者の裁定、2026-10
     await expect(
       workRegistry.ensureOnUseIgnoreRule("/nowhere", ".aiwriter/cache/")
     ).rejects.toThrow();
+  });
+});
+
+describe("note の記事の印（設計書6.69）", () => {
+  test("はい・いいえは残し、決めていない・形の違う値は欄ごと無かったことにする", () => {
+    expect(parseWorkConfig({ ...validConfig, noteArticles: true }).noteArticles).toBe(true);
+    expect(parseWorkConfig({ ...validConfig, noteArticles: false }).noteArticles).toBe(false);
+    for (const value of [undefined, "true", 1, null]) {
+      expect(parseWorkConfig({ ...validConfig, noteArticles: value })).not.toHaveProperty("noteArticles");
+    }
   });
 });

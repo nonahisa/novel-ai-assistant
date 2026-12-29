@@ -87,7 +87,7 @@ export async function askFindingAdvice(
   const resolved = request.registry?.resolve("chat");
   if (!resolved) {
     void vscode.window.showWarningMessage(
-      "AIが設定されていません。詳細メニューの「AIの設定」から設定してください。"
+      "AIが設定されていません。メニューの「環境設定 → AI → AI設定」から設定してください。"
     );
     return { kind: "cancelled" };
   }
@@ -134,7 +134,7 @@ export async function askFindingAdvice(
     model: resolved.model,
     calls: 1,
     // 前後の段落は本文なので「本文は送りません」とは言わない
-    sends: "指摘の一文と前後の段落、指摘の中身（本文全体は送りません）",
+    sends: "指摘の文（同じ語尾が続くときは、続いている文）と前後の段落、指摘の中身（本文全体は送りません）",
     more: ["返るのは短い助言だけで、本文は書き換わりません。"],
   });
   if (!ok) return { kind: "cancelled" };

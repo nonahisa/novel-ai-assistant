@@ -1,7 +1,8 @@
 /**
  * 原稿（note）の画像の行で打った字は、画像の上の行に入る（作者の実機 2026-12-26。設計書6.69「画像を入れる口」）。
  *
- * 画像の行は「空の行に見える帯」と絵でできていて、カーソルは絵の上の帯に見える（矢印・クリック・取り消しのあと）。
+ * 画像の行は、隠した記法と絵でできている。カーソルがそこへ来ると、いまは絵が選ばれた形になる
+ * （`noteImageRowPick.test.ts`）が、前は絵の上の「空の行に見える帯」に縦棒が出ていた。
  * そこで空白を打つと、画面には何も出ないまま原稿の画像の行の後ろに溜まり、字を打つと、絵が `![…](…)` の字に崩れ、
  * Enter は絵の下に入っていた（作者「画像の上の行だけ入力できないです」）。見えているとおり、絵の上に入れる。
  *
@@ -62,14 +63,14 @@ test("変換を使わない字・Enter・行ごと消す操作", async () => {
   expect(await typed.doc()).toBe(`${HEAD}ab\n${IMAGE}\n下の段落です。`);
   await typed.page.close();
 
-  // Enter も絵の上に入る。打ち消すと、絵でなく足した空行が消える
+  // Enter も絵の上に入り、足した行へ移る。打ち消すと、絵でなく足した空行が消える
   const above = await openAtImage("\n下の段落です。");
   await above.page.keyboard.press("Enter");
   await above.page.keyboard.press("Enter");
   expect(await above.doc()).toBe(`${HEAD}\n\n${IMAGE}\n下の段落です。`);
   await above.page.keyboard.press("Backspace");
   await above.ime("書いた");
-  expect(await above.doc()).toBe(`${HEAD}\n書いた\n${IMAGE}\n下の段落です。`);
+  expect(await above.doc()).toBe(`${HEAD}書いた\n${IMAGE}\n下の段落です。`);
   await above.page.close();
 
   // 絵が最後の行なら、下に行を作る（下で書き始められるように）

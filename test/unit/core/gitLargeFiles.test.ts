@@ -13,6 +13,7 @@ import {
 } from "../../../src/core/gitLargeFiles";
 import { isGitAvailable, runGit } from "../../../src/core/git";
 import { setFileReaderForTests, vscodeFileReaderForTests } from "../../../src/core/fileRead";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /**
  * GitHub に送れない大きさのファイルを、記録の前に見つける（設計書5.5.21）。
@@ -73,7 +74,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   setFileReaderForTests(vscodeFileReaderForTests());
-  await fs.rm(tempRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  await removeTempFolderAsync(tempRoot);
 });
 
 describe("本物の git での確認", () => {

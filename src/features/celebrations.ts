@@ -49,7 +49,7 @@ import type { RecordOutcome } from "./writingProgress";
  * | 執筆統計で見せたか | globalState（この端末） | 見たかどうかは画面の前の作者の話で、作品の事実ではない |
  * | 1日・1月の連続（最後に届いた日・いまの連続・最長） | globalState（この端末） | 1日・1月の達成と同じ置き場。保存のたびに記録を数え直さないため |
  *
- * **祝い方は2か所だけ。** 原稿エディターの下の欄に一言、執筆統計に風船と花火。
+ * **祝い方は2か所だけ。** 原稿エディターの字数の内訳に一言、執筆統計に風船と花火。
  * 書いている最中の画面には何も飛ばさない——手が止まるからである。
  */
 
@@ -335,7 +335,7 @@ export class CelebrationService {
     );
   }
 
-  /** 原稿エディターの下の欄に出す一言。今日の達成が無ければ undefined */
+  /** 原稿エディターの字数の内訳に出す一言。今日の達成が無ければ undefined */
   async cheerFor(work: WorkEntry): Promise<string | undefined> {
     if (!this.deps.settings().enabled) return undefined;
     return footCheer(await this.recordsFor(work), this.today(), work.id);

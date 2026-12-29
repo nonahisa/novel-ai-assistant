@@ -19,7 +19,7 @@ import {
 import type { DecisionMemory } from "./decisionMemory";
 
 /**
- * 編集者メニューの進み具合に使う事実を、既にある台帳から読み集める（設計書5.6.6）。
+ * メニューの編集者の手順に付ける、進み具合の印に使う事実を、既にある台帳から読み集める（設計書5.6.6）。
  *
  * **判定はしない**（`core/editorProgress.ts` の `judgeEditorProgress`）。ここは読むだけで、
  * 作品フォルダーにも保管にも何も書かない。
@@ -131,7 +131,7 @@ export async function editorCopyMarkOf(work: WorkEntry): Promise<EditorCopyMark>
   return (await state(EDITING_SITE_FILE)) === "present" ? "unknown" : "present";
 }
 
-/** 編集者メニューに出す作品（参加した作品だけ。自分の作品は出さない。設計書5.6.6） */
+/** 編集者モードのメニューに出す作品（参加した作品だけ。自分の作品は出さない。設計書5.6.6） */
 export async function joinedWorksOf(works: readonly WorkEntry[]): Promise<WorkEntry[]> {
   const marks = await Promise.all(
     works.map((work) =>

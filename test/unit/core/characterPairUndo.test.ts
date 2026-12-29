@@ -140,17 +140,51 @@ describe("まとめた手を戻す", () => {
     expect(outcome.kind === "blocked" && outcome.message).toContain("char_009.json");
   });
 
-  test("元のファイルを戻すところで止まったら、手で戻す先を3つとも出す", async () => {
-    const { store, pending, applied } = await unifiedPair();
-    store.failRestore(1);
+  test.each([
+    ["まとめて消えたほう", 1],
+    ["残したほう", 2],
+  ])("%sを戻す所で止まっても、人物は一覧から消えず、まとめたままになる。もう一度押せば戻る", async (_name, nth) => {
+    const { store, pending, applied, filesBefore } = await unifiedPair();
+    const unifiedBody = store.files.get("chars/char_001.json");
+    store.failRestore(nth);
 
     const outcome = await undoPairDecision(store, pending, applied.undo!);
 
+    expect(outcome.kind).toBe("blocked");
+    expect(store.files.get("chars/char_001.json")).toBe(unifiedBody);
+    expect(store.files.has("chars/char_002.json")).toBe(false);
+
+    expect((await undoPairDecision(store, pending, applied.undo!)).kind).toBe("done");
+    expect(store.files.get("chars/char_001.json")).toBe(filesBefore.get("chars/char_001.json"));
+    expect(store.files.get("chars/char_002.json")).toBe(filesBefore.get("chars/char_002.json"));
+  });
+
+  test("残すほうのファイルがその場所から無くなっていたら、「まとめたまま残っています」と言わず、控えの場所と次の一手を言う", async () => {
+    const { store, pending, applied } = await unifiedPair();
+    store.replaceWithRetired = async () => {
+      store.files.delete("chars/char_001.json");
+      throw Object.assign(new Error("置けませんでした。"), { persistenceState: "ambiguous" });
+    };
+    const outcome = await undoPairDecision(store, pending, applied.undo!);
     expect(outcome.kind).toBe("broken");
     const message = outcome.kind === "broken" ? outcome.message : "";
+    expect(message).not.toContain("まとめたまま残っています");
+    expect(message).toContain("いまの場所にありません");
     expect(message).toContain(applied.undo!.keep.recoveryPath);
-    expect(message).toContain(applied.undo!.absorb.recoveryPath);
-    expect(message).toContain("まとめた内容: chars/.novelai-recovery/");
+    expect(message).toContain("chars/char_001.json");
+  });
+
+  test("途中で止まり、作り直した記録も片づけられなければ、2つあることを言う", async () => {
+    const { store, pending, applied } = await unifiedPair();
+    store.failRestore(2);
+    store.retire = async () => {
+      throw new Error("動かせません");
+    };
+    const outcome = await undoPairDecision(store, pending, applied.undo!);
+    expect(outcome.kind).toBe("broken");
+    expect(outcome.kind === "broken" && outcome.message).toContain("まとめたまま残っています");
+    expect(store.read("char_001")).toBeDefined();
+    expect(store.read("char_002")).toBeDefined();
   });
 });
 

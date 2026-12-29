@@ -5,7 +5,8 @@ import { MANUSCRIPT_POSTING_ACTIONS, postingActionCommand } from "../../../src/c
 /**
  * 原稿エディターの上の列を多段にする（作者の決定 2026-11-08。設計書6.25）。
  *
- * 1段目は［入力］［出力］［補助］［表示］の4つだけ。押すと、読み上げの段と同じく
+ * 1段目の左は［入力］［出力］［補助］［表示］、右は話の移動・字数・保存（前の下の段から移した。
+ * 設計書6.124.4）。左を押すと、読み上げの段と同じく
  * 下に2段目が開く。開くのは1つずつで、同じ言葉を押し直すと閉じ、ほかの言葉を
  * 押すと切り替わる。**今ある機能は並べ替えるだけ**（ボタンの id も動きも変えない）。
  * テキストファイルと Word は 0.147.0 から、バックアップと PDF（この話）は 0.150.0 から動く
@@ -48,8 +49,26 @@ function functionSource(name: string, until: string): string {
 }
 
 describe("上の列（1段目）", () => {
-  it("［入力］［出力］［補助］［表示］の4つだけが並ぶ", () => {
-    expect(buttons(block("bar")).map(([, label]) => label)).toEqual(["入力", "出力", "補助", "表示"]);
+  it("左に［入力］［出力］［補助］［表示］の4つだけ、右に話の移動・字数・保存が並ぶ", () => {
+    const bar = block("bar");
+    const right = bar.indexOf('<div id="barRight">');
+    expect(right).toBeGreaterThan(0);
+    expect(buttons(bar.slice(0, right)).map(([, label]) => label)).toEqual(["入力", "出力", "補助", "表示"]);
+    const ids = [...bar.slice(right).matchAll(/<button id="([^"]+)"/g)].map((m) => m[1]);
+    // 保存はいちばん右。最新話は、話の一覧に入るまで前と次の話の間に置く
+    expect(ids).toEqual(["prev", "latest", "next", "countsButton", "saveCheck"]);
+  });
+
+  it("前の話・次の話は絵だけにし、名前を title と aria-label で持つ", () => {
+    for (const [id, sign, name] of [
+      ["prev", "‹", "前の話"],
+      ["next", "›", "次の話"],
+    ]) {
+      const tag = new RegExp(`<button id="${id}"[^>]*>[^<]*</button>`).exec(block("bar"))?.[0] ?? "";
+      expect(tag, id).toContain(`>${sign}<`);
+      expect(tag, id).toMatch(new RegExp(`title="${name}`));
+      expect(tag, id).toContain(`aria-label="${name}"`);
+    }
   });
 
   it("どの言葉も、開く段を名乗る（読み上げソフトにも開いているかが伝わる）", () => {
@@ -115,7 +134,10 @@ describe("2段目の中身", () => {
       "bigger",
       "noteStyle",
       "notePv",
+      "noteFace",
     ]);
+    // 書く画面の切り替えは、拡張機能が出すと決めるまで隠しておく（設計書6.69）
+    expect(block("rowView")).toContain('<button id="noteFace" hidden>note の画面で書く</button>');
     expect(block("rowView")).toMatch(/<button id="noteStyle" class="note-only"/);
     expect(block("rowView")).toMatch(/<button id="notePv" class="note-only"/);
   });
@@ -476,20 +498,134 @@ describe("［投稿］の品書き", () => {
   });
 });
 
-describe("下の欄", () => {
-  it("前の話・次の話・最新話・保存の順（最新話は今の口述の所、保存は右端）", () => {
-    expect(buttons(block("bottom"))).toEqual([
-      ["prev", "← 前の話"],
-      ["next", "次の話 →"],
-      ["latest", "最新話"],
-      ["saveCheck", "保存"],
-    ]);
-    expect(html).toContain("#saveCheck { margin-left: auto; }");
-    expect(html).not.toContain("#latest { margin-left: auto; }");
+describe("狭い列", () => {
+  it("右のまとまりが次の段へ落ち、まとまりより狭ければボタンの単位で折り返す（字の途中では折り返さない）", () => {
+    expect(html).toMatch(/#bar \{[^}]*flex-wrap: wrap;/);
+    expect(html).toMatch(/#barRight \{[^}]*flex-wrap: wrap;[^}]*margin-left: auto;/);
+    expect(html).toContain("#barRight button { white-space: nowrap; }");
   });
 
-  it("字数の欄（#foot）には［保存］を置かない", () => {
-    const foot = html.slice(html.indexOf('<div id="foot">'), html.indexOf('<div id="menu">'));
-    expect(foot).not.toContain('id="saveCheck"');
+  it("列の右端が窓の外へ出たときに見える幅へ詰める相手は、上の1行・内訳・本文の下の知らせ", () => {
+    expect(code).toContain('["bar", "overlayTop", "notices"].forEach');
+  });
+});
+
+/* ── 字数の内訳（設計書6.124.4） ── */
+
+interface CountsPanel {
+  press(target: string): boolean;
+  key(init?: Record<string, unknown>): { prevented: boolean };
+  open(): boolean;
+  expanded(): string;
+  setComposing(value: boolean): void;
+}
+
+function countsPanel(): CountsPanel {
+  const env = {
+    handlers: {} as Record<string, Array<(event: Record<string, unknown>) => void>>,
+    classes: new Set<string>(),
+    expanded: "false",
+  };
+  const api = new Function(
+    "env",
+    `
+    let composing = false;
+    const rlOn = false;
+    function element(id) {
+      return {
+        id,
+        contains: (target) => target === id,
+        setAttribute: (name, value) => { if (name === "aria-expanded") env.expanded = value; },
+        classList: {
+          add: (name) => env.classes.add(id + "." + name),
+          remove: (name) => env.classes.delete(id + "." + name),
+        },
+        addEventListener: (type, fn) => { (env.handlers[id + ":" + type] ??= []).push(fn); },
+      };
+    }
+    const document = {
+      getElementById: element,
+      addEventListener: (type, fn) => { (env.handlers["document:" + type] ??= []).push(fn); },
+    };
+    ${markedBlock("countsPanel")}
+    return { setComposing: (value) => { composing = value; } };
+    `
+  )(env) as { setComposing(value: boolean): void };
+  const fire = (key: string, event: Record<string, unknown>) => {
+    for (const fn of env.handlers[key] ?? []) fn(event);
+  };
+  return {
+    /** 本物と同じ順（pointerdown → mousedown → click）で押す。焦点を移す既定の動きを止めたかを返す */
+    press(target) {
+      let prevented = false;
+      const event = { target, preventDefault: () => { prevented = true; } };
+      fire("document:pointerdown", event);
+      fire(`${target}:mousedown`, event);
+      fire(`${target}:click`, event);
+      return prevented;
+    },
+    key(init = {}) {
+      const result = { prevented: false };
+      fire("document:keydown", {
+        key: "Escape",
+        isComposing: false,
+        keyCode: 27,
+        preventDefault: () => { result.prevented = true; },
+        ...init,
+      });
+      return result;
+    },
+    open: () => env.classes.has("countsPanel.open"),
+    expanded: () => env.expanded,
+    setComposing: (value) => api.setComposing(value),
+  };
+}
+
+describe("字数の内訳の開け閉め", () => {
+  it("押すと開き、もう一度押すと閉じ、また押すと開く。焦点は動かさない", () => {
+    const h = countsPanel();
+    expect(h.press("countsButton"), "焦点を移す既定の動きを止めていない").toBe(true);
+    expect(h.open()).toBe(true);
+    expect(h.expanded()).toBe("true");
+    h.press("countsButton");
+    expect(h.open()).toBe(false);
+    expect(h.expanded()).toBe("false");
+    h.press("countsButton");
+    expect(h.open()).toBe(true);
+  });
+
+  it("外を押すと閉じる。内訳の中を押しても閉じず、焦点も動かさない", () => {
+    const h = countsPanel();
+    h.press("countsButton");
+    expect(h.press("countsPanel")).toBe(true);
+    expect(h.open()).toBe(true);
+    // 本文を押したときは、カーソルを置く既定の動きを止めない
+    expect(h.press("compose")).toBe(false);
+    expect(h.open()).toBe(false);
+  });
+
+  it("Esc で閉じる。変換中の Esc は変換の取り消しに任せ、既定の動きも止めない", () => {
+    const h = countsPanel();
+    h.press("countsButton");
+    expect(h.key({ isComposing: true }).prevented).toBe(false);
+    h.key({ keyCode: 229 });
+    h.setComposing(true);
+    h.key();
+    expect(h.open(), "変換中の Esc で閉じてしまう").toBe(true);
+    h.setComposing(false);
+    expect(h.key().prevented).toBe(false);
+    expect(h.open()).toBe(false);
+  });
+
+  it("Esc の受け口は泡の段に張る（探す欄が自分で受けて止める Esc を横取りしない）", () => {
+    expect(markedBlock("countsPanel")).toMatch(/addEventListener\("keydown", function \(event\) \{[\s\S]*?\n {2}\}\);/);
+  });
+
+  it("本文の面の外に置き、場所を取らない（開け閉めで本文の面の大きさが変わらない）", () => {
+    const surface = block("surface");
+    expect(surface).not.toContain("countsPanel");
+    expect(surface).not.toContain('id="note"');
+    expect(html).toMatch(/#overlayTop \{[^}]*height: 0;/);
+    expect(html).toMatch(/#countsPanel \{[^}]*position: absolute;/);
   });
 });

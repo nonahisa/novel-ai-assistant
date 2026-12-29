@@ -9,6 +9,7 @@ import { RECOVERY_DIRECTORY_NAME } from "../../../src/core/atomicWrite";
 import { workPaths } from "../../../src/core/workRegistry";
 import { resolveManuscriptDir } from "../../../src/core/manuscriptFolder";
 import type { WorkConfig, WorkEntry } from "../../../src/models/types";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /**
  * 編集部へ渡す（設計書5.6.11）。
@@ -148,7 +149,7 @@ describe("copyForEditor", () => {
   afterEach(async () => {
     workspace.fs = {} as typeof workspace.fs;
     try {
-      await fsp.rm(nodePath.dirname(root), { recursive: true, force: true });
+      await removeTempFolderAsync(nodePath.dirname(root));
     } catch {
       // 消せなくてもテストの結果には関わらない（一時フォルダーである）
     }

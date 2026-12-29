@@ -1,9 +1,10 @@
-import { mkdtemp, readFile, readdir, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { atomicWriteFile, setOneStepReplaceForTests } from "../../../src/core/atomicWrite";
 import { FileSystemError, workspace } from "../support/vscodeStub";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /**
  * 置き換えの最中に、ほかの読み手がファイルを「無い」と見ないか（本物のディスク）。
@@ -98,7 +99,7 @@ describe("置き換えの最中の読み手（本物のディスク）", () => {
 
   afterEach(async () => {
     setOneStepReplaceForTests(false);
-    await rm(dir, { recursive: true, force: true });
+    await removeTempFolderAsync(dir);
   });
 
   test("本体の上書きの移動だけで置き換えると、2手の間は保存先が無い（直す前の形）", async () => {

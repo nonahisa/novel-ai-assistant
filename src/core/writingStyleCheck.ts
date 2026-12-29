@@ -186,6 +186,25 @@ function findClosingQuotePeriods(
   return findings;
 }
 
+/**
+ * 「！」「？」までを引用として受けて、同じ文が続く形（「できる？とは思う」「まさか！という顔」）。文の切れ目では
+ * ないので空けない。「とにかく」「なんてことだ」のように同じ字で始まる新しい文は、今までどおり空ける
+ */
+const CONTINUES_AFTER_MARK = new RegExp(
+  "^(?:" +
+    [
+      // 「と」のあとが漢字なら「と彼は言った」。仮名は、受ける言い方だと分かる物だけ
+      "と(?:\\p{Script=Han}|、|は(?!いえ|いうものの)|か(?!く)|の|い[いうえっわ]|おも|きか|さけ|つぶや|ばかり)",
+      "って",
+      "なんて(?:言|い[いうえっわ]|思|おも|聞|き[いか]|、)",
+      "など(?:と|の|、)",
+      "の\\p{Script=Han}",
+      "を",
+    ].join("|") +
+    ")",
+  "u"
+);
+
 /** 感嘆符・疑問符の直後にスペースが無い箇所を検出する */
 function findMissingSpaceAfterMark(
   line: string,
@@ -233,6 +252,7 @@ function findMissingSpaceAfterMark(
     const next = line[i + 1];
     if (next === undefined) continue; // 行末はそのままでよい
     if (noSpaceNeededAfter.has(next)) continue;
+    if (CONTINUES_AFTER_MARK.test(line.slice(i + 1))) continue;
     const target = mark + next;
     findings.push({
       line: lineNumber,

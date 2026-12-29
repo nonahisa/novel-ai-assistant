@@ -183,13 +183,13 @@ describe("編集者モードの「保存・同期」は受け取るだけ", () =
 });
 
 describe("相談の目次の入口は、モードで画面に出るかを見る（2026-11-01）", () => {
-  test("作者モードでは、編集者モードだけに出る「校閲終了・返却」を詳細メニューにあると言わない", async () => {
+  test("作者モードでは、編集者モードだけに出る「校閲終了・返却」をメニューにあると言わない", async () => {
     const { entranceOf } = await import("../../../src/core/actionEntrance");
     const action = findAction("novelai.finishReviewAndReturn");
     if (!action) throw new Error("「校閲終了・返却」が木に無い");
     expect(action.shownInModes).toEqual(["editor"]);
     const inAuthor = entranceOf(action, "author");
-    expect(inAuthor?.text).toContain("編集者モードの詳細メニュー");
+    expect(inAuthor?.text).toContain("編集者モードのメニュー");
     expect(entranceOf(action, "editor")).toBeUndefined();
   });
 

@@ -1,13 +1,16 @@
 import { keysForHost } from "../core/keyLabels";
 import * as vscode from "vscode";
 import { showQuickPickKeepingFocus } from "../views/pickerFocus";
+import { hasUnsavedEdits } from "../core/documentDirty";
+import { fileHolds, saveDocument } from "../core/documentSave";
+import { toLf } from "../core/eolSpace";
 import { fromUri } from "../core/paths";
 import { cachedMemoMarkersForPath, readMemoMarkers } from "../core/memoMarkerStore";
 import { DEFAULT_MEMO_MARKERS } from "../core/memoMarkers";
 import * as path from "../core/paths";
 import { isPlainTextManuscript } from "../core/markdownConversion";
 import { notationModeFor } from "../core/manuscriptRender";
-import { convertFolder, convertOne } from "./markdownConvert";
+import { alreadyMarkdown, convertFolder, convertOne } from "./markdownConvert";
 import {
   describeSiteNotation,
   findEmphasisSpans,
@@ -38,6 +41,7 @@ import { showPostingCopyNotice } from "./postingCopyNotice";
 import { askText, cancelItem, isCancelItem } from "../views/dialogs";
 // 「本文が見つからない」ときの文言は1か所に置く（`extension.ts` と共用）
 import { warnManuscriptNotOpen } from "./manuscriptTab";
+import { stopsOnOtherWork, type FrontManuscriptTarget } from "./frontManuscriptTarget";
 
 /**
  * ルビの操作（設計書6.12）。
@@ -151,19 +155,107 @@ async function requireMarkdown(): Promise<vscode.TextEditor | undefined> {
   );
   if (!answer) return undefined;
 
-  const converted =
-    answer === "このファイルを .md にする"
-      ? await convertOne(filePath)
-      : await convertFolder(filePath);
+  // 未保存のまま名前を替えると、打ちかけの字が、もう無い .txt のタブに取り残される
+  const whole = answer !== "このファイルを .md にする";
+  const unsaved = vscode.workspace.textDocuments.filter(
+    (document) =>
+      document !== editor.document &&
+      whole &&
+      isPlainTextManuscript(fromUri(document.uri)) &&
+      path.isSamePath(path.dirname(fromUri(document.uri)), path.dirname(filePath)) &&
+      hasUnsavedEdits(document)
+  );
+  if (hasUnsavedEdits(editor.document)) unsaved.unshift(editor.document);
+  for (const document of unsaved) {
+    const name = path.basename(fromUri(document.uri));
+    // もう .md に替わった話の .txt を保存すると、.txt が復活して同じ話が2つになる
+    const already = await alreadyMarkdown(fromUri(document.uri));
+    if (already !== undefined) {
+      void vscode.window.showWarningMessage(
+        `${name} は、もう ${path.basename(already)} に替わっています。${name} のタブに残っている、保存していない字を ${path.basename(already)} へ写してから、もう一度押してください。`
+      );
+      return undefined;
+    }
+    if ((await saveDocument(document)).pending) {
+      void vscode.window.showWarningMessage(
+        `${name} にまだ保存していない字があるため、.md にしていません。保存してから、もう一度押してください。`
+      );
+      return undefined;
+    }
+  }
+  const selection = editor.selection;
+  const before = editor.document.getText();
+
+  const converted = whole ? await convertFolder(filePath) : await convertOne(filePath);
   if (!converted) return undefined;
+  // まとめて替えたとき、この話だけ替えられずにほかの話が返ることがある（わけは知らせてある）。別の話へ付けない
+  const stem = (name: string): string => path.basename(name).slice(0, -path.extname(name).length).toLowerCase();
+  if (stem(converted) !== stem(filePath)) return undefined;
+  // 替えている間に打った字は .md へ入っていない
+  if (hasUnsavedEdits(editor.document) || editor.document.getText() !== before) {
+    void vscode.window.showWarningMessage(
+      `${path.basename(converted)} に替えている間に打った字が、元の .txt のタブに残っています。${path.basename(converted)} へ写してください。`
+    );
+    return undefined;
+  }
 
   // 変換した .md を開き直す。作者は続きを書こうとしている
   const document = await vscode.workspace.openTextDocument(
     path.toUri(converted)
   );
-  return vscode.window.showTextDocument(document, {
-    selection: editor.selection,
-  });
+  // 保存していない字があると、ファイルとはいつまでも同じにならない。待たずに、その話を見せる
+  if (hasUnsavedEdits(document)) {
+    await vscode.window.showTextDocument(document);
+    void vscode.window.showWarningMessage(
+      `${path.basename(converted)} に、まだ保存していない字があります。保存してから、選び直してもう一度押してください。`
+    );
+    return undefined;
+  }
+  if (!(await showsFile(document, converted))) {
+    void vscode.window.showWarningMessage(
+      `${path.basename(converted)} の読み直しが終わっていないため、続きをしていません。少し待ってから、選び直してもう一度押してください。`
+    );
+    return undefined;
+  }
+  // 選んでいなければ、選ばない形のまま開く（渡さないと、前に .md で選んでいた所が戻り、そこへ付く）
+  if (selection.isEmpty) return vscode.window.showTextDocument(document, { selection });
+  /*
+    **選んだ所までの字が前と同じときだけ、同じ場所を選び直す。** 替えるときに中のルビの
+    書き方を直すと字がずれ、もう .md になっていた話では中身そのものが違うことがある。
+    前の範囲のまま当てると、選んでいない字に傍点が付く（2026-12-27）
+  */
+  const samePlace = (opened: vscode.TextEditor): boolean =>
+    textUpTo(before, selection.end) === textUpTo(opened.document.getText(), selection.end);
+  const opened = await vscode.window.showTextDocument(document);
+  // 開いている間にも打てるので、選び直したあとにもう一度比べる
+  const selected = samePlace(opened) ? await vscode.window.showTextDocument(document, { selection }) : undefined;
+  if (selected === undefined || !samePlace(selected)) {
+    void vscode.window.showInformationMessage(
+      `${path.basename(converted)} を開きました。文字の位置が変わったので、もう一度選び直してから押してください。`
+    );
+    return undefined;
+  }
+  return selected;
+}
+
+/** 名前を替えた直後の画面は、中のルビを直す前の本文のことがある。ファイルに追いつくのを待つ長さ */
+const RELOAD_WAIT_MS = 5000;
+const RELOAD_STEP_MS = 50;
+
+/** 開いた文書が、ファイルの中身と同じになったか。古い本文へ当てると、画面とファイルが食い違う */
+async function showsFile(document: vscode.TextDocument, filePath: string): Promise<boolean> {
+  for (let waited = 0; ; waited += RELOAD_STEP_MS) {
+    if (await fileHolds(filePath, toLf(document.getText()))) return true;
+    if (waited >= RELOAD_WAIT_MS) return false;
+    await new Promise((resolve) => setTimeout(resolve, RELOAD_STEP_MS));
+  }
+}
+
+/** 先頭からその場所までの字（改行の種類の違いは見ない） */
+function textUpTo(text: string, end: vscode.Position): string {
+  const lines = text.split(/\r\n|\r|\n/u).slice(0, end.line + 1);
+  if (lines.length > end.line) lines[end.line] = lines[end.line].slice(0, end.character);
+  return lines.join("\n");
 }
 
 
@@ -423,7 +515,10 @@ export async function pickPostingTarget(
  * すでにサイトへ投稿した原稿を持ち込んだときに使う。
  * **本文を書き換えるので、何件変わるかを先に見せる。**
  */
-export async function importRuby(): Promise<void> {
+export async function importRuby(target: FrontManuscriptTarget): Promise<void> {
+  // `requireMarkdown` は .txt の名前を変えることがある。違う作品なら、その窓も出さない
+  const front = vscode.window.activeTextEditor;
+  if (front && stopsOnOtherWork(fromUri(front.document.uri), target)) return;
   const editor = await requireMarkdown();
   if (!editor) return;
 
@@ -447,9 +542,17 @@ export async function importRuby(): Promise<void> {
   }
 
   // 何件変わるかを数えて示す。黙って本文を書き換えない
+  const filePath = fromUri(editor.document.uri);
+  const work = target.workOf(filePath);
   const answer = await vscode.window.showWarningMessage(
     `${describeSiteNotation(source)}を、この拡張機能の書き方へ直します。よろしいですか。`,
-    { modal: true, detail: keysForHost("取り消し（Ctrl+Z）で元へ戻せます。") },
+    {
+      modal: true,
+      detail:
+        `作品：${work?.title ?? "登録していない原稿"}\n` +
+        `ファイル：${path.basename(filePath)}\n\n` +
+        keysForHost("取り消し（Ctrl+Z）で元へ戻せます。"),
+    },
     "直す"
   );
   if (answer !== "直す") return;

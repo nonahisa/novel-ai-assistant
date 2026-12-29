@@ -73,6 +73,16 @@ export function memoryCharacterStore(initial: Character[]) {
     async fileHash(filePath: string) {
       return files.get(filePath);
     },
+    async keepCopy(id: string): Promise<string> {
+      const snapshot = snapshots.get(id);
+      if (!snapshot || files.get(snapshot.filePath) !== snapshot.hash) {
+        throw new Error(`人物「${id}」は読み込み後に変更されています。`);
+      }
+      recoveries++;
+      const recoveryPath = `chars/.novelai-recovery/${id}-${recoveries}.bak`;
+      files.set(recoveryPath, snapshot.hash);
+      return recoveryPath;
+    },
     async retire(id: string): Promise<string> {
       const snapshot = snapshots.get(id);
       if (!snapshot || files.get(snapshot.filePath) !== snapshot.hash) {
@@ -96,6 +106,17 @@ export function memoryCharacterStore(initial: Character[]) {
     async saveOrUpdate(character: Character): Promise<void> {
       if (snapshots.has(character.id)) await store.retire(character.id);
       await store.save(character);
+    },
+    async replaceWithRetired(id: string, recoveryPath: string, destinationPath: string, expectedHash: string) {
+      restores++;
+      if (failRestoreAt > 0 && restores === failRestoreAt) throw new Error("書けません");
+      const body = files.get(recoveryPath);
+      if (body !== expectedHash) throw new Error("回復用の場所のファイルが変わっています");
+      await store.keepCopy(id);
+      files.delete(snapshots.get(id)!.filePath);
+      files.set(destinationPath, body);
+      snapshots.set(id, { filePath: destinationPath, hash: body });
+      calls.push(`replace:${id}`);
     },
     async restoreRetired(recoveryPath: string, destinationPath: string, expectedHash: string) {
       restores++;

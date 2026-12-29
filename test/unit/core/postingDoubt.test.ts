@@ -34,6 +34,15 @@ describe("話ごとのファイル", () => {
     expect(postingGaps(held, { episodePath: "本文/3中.txt" }, "kakuyomu", places)).toEqual([]);
   });
 
+  test("章ごとに第1話へ戻る作品では、一覧に無い記録を話数だけで「すぐ前」とみない", () => {
+    const places = [place("一章/第1話.txt", 1), place("二章/第1話.txt", 1), place("一章/第2話.txt", 2), place("二章/第2話.txt", 2), place("一章/第3話.txt", 3)];
+    // 名前を変える前の「第2話」が、どちらの章のものか分からない
+    expect(doubt(ledger("第2話_旧名.txt"), "一章/第3話.txt", places)).toBe("unsure");
+    expect(doubt(ledger("二章/第2話.txt"), "一章/第3話.txt", places)).toBe("none");
+    // 話数の重ならない作品では、今までどおり言える
+    expect(doubt(ledger("第2話_旧名.txt"), "第3話.txt")).toBe("none");
+  });
+
   test("合本と個別が混ざっていても、合本の最後の話を出していれば、次の個別の話は言える", () => {
     const places = [place("全話.txt", 3, true), place("第4話.txt", 4)];
     expect(doubt(ledger({ chapter: 1 }, { chapter: 2 }, { chapter: 3 }), "第4話.txt", places)).toBe("none");

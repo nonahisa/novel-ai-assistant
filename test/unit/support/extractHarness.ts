@@ -5,6 +5,7 @@ import { vi } from "vitest";
 import { FileSystemError, FileType, window, workspace } from "./vscodeStub";
 import type { AIRegistry } from "../../../src/ai/registry";
 import type { WorkEntry } from "../../../src/models/types";
+import { removeTempFolderAsync } from "./tempFolder";
 
 /**
  * 設定資料の抽出を、**本物の台帳・本物の塊の切り方・本物の一時フォルダー**で
@@ -221,7 +222,7 @@ export async function createExtractHarness(): Promise<ExtractHarness> {
     },
     async dispose() {
       // 遅い PC では、書き終わったばかりのファイルがまだ離れていないことがある
-      await fsp.rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+      await removeTempFolderAsync(base);
     },
   };
   return harness;

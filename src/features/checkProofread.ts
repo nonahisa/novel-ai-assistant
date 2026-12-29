@@ -149,6 +149,8 @@ export interface ProofreadRunResult {
    */
   monotonyMergedCount: number;
   failedChunks: number;
+  /** 落ちた回の失敗（終わりの知らせの、次の一手を選ぶ）。読み取れなかった答えは入らない */
+  aiFailures: AIError[];
   /** **本文そのものを読めなかった話の数**（見ていない。ログに詳細。`checkDeviations.ts` と同じ） */
   unreadableEpisodes: number;
   cancelled: boolean;
@@ -348,6 +350,7 @@ export async function checkProofread(
   let monotonyDroppedCount = 0;
   let monotonyMergedCount = 0;
   let failedChunks = 0;
+  const aiFailures: AIError[] = [];
   let cancelled = false;
   // 待っても直らない失敗を掴んだら、残りのチャンクは試さない
   let fatalFailure = "";
@@ -448,6 +451,7 @@ export async function checkProofread(
               }
               // **黙って飛ばさない。** 理由を残して次のチャンクへ進む
               failedChunks++;
+              aiFailures.push(asked.overflow);
               log.failure("推敲", { チャンク: chunk.hash, 理由: retry.note });
             } else if (asked.truncated) {
               const parts = splitMergedChunk(chunk);
@@ -599,6 +603,7 @@ export async function checkProofread(
             log.step(`残りのチャンクは試しません: ${fatalFailure}`);
           }
           failedChunks++;
+          if (error instanceof AIError) aiFailures.push(error);
           log.failure("推敲", {
             チャンク: chunk.hash,
             詳細:
@@ -692,6 +697,7 @@ export async function checkProofread(
     monotonyDroppedCount,
     monotonyMergedCount,
     failedChunks,
+    aiFailures,
     unreadableEpisodes,
     cancelled,
   };

@@ -1,5 +1,5 @@
 import { findingOriginalLine, type FindingReplacement } from "./findingApply";
-import { locateFinding, type FindingLocationStatus } from "./findingLocation";
+import { isElsewhere, locateFinding, type FindingLocationStatus } from "./findingLocation";
 import { normalizeForComparison } from "./groundedEvidence";
 import { hasConflictMarkers } from "./textDecode";
 
@@ -24,10 +24,25 @@ import { hasConflictMarkers } from "./textDecode";
  */
 export function isFixedInText(
   text: string,
-  row: FindingReplacement,
+  row: FindingReplacement & { beside?: RowNeighbors },
   lines: readonly string[] = text.split("\n")
 ): boolean {
   return rowStateInText(text, row, lines) === "lost";
+}
+
+/** 検知したときの前後の行。同じ文が2か所にあるとき、指した側が消えたのを見分ける */
+export interface RowNeighbors {
+  before: string;
+  after: string;
+}
+
+/** 行番号の所に同じ文が在っても、指した所の文ではないか（行がずれて、残した側が来た） */
+export function rowHoldsOtherPlace(
+  text: string,
+  row: { line: number; beside?: RowNeighbors },
+  lines: readonly string[] = text.split("\n")
+): boolean {
+  return row.beside !== undefined && isElsewhere(lines, row.line, { hintLine: row.line, ...row.beside });
 }
 
 /**
@@ -36,7 +51,7 @@ export function isFixedInText(
  */
 export function rowStateInText(
   text: string,
-  row: FindingReplacement,
+  row: FindingReplacement & { beside?: RowNeighbors },
   /**
    * `text.split("\n")` を済ませた行（動作の高速化、2026-11-27）。同じ本文で
    * 何件も照らす呼び手（提案パネル）が、ファイルごとに1回だけ区切って渡す。
@@ -48,7 +63,7 @@ export function rowStateInText(
   // 除いて比べるので、除いて空になる原文も同じ（探し直しが「無い」を返してしまう）
   if (normalizeForComparison(row.original) === "") return "found";
   // ［当てる］と同じ照らし（`applyFindingToText` が `originalMissing` を返すかと同じ判定）
-  if (findingOriginalLine(lines, row) !== undefined) return "found";
+  if (findingOriginalLine(lines, row) !== undefined && !rowHoldsOtherPlace(text, row, lines)) return "found";
   return locateFinding(
     {
       hintLine: row.line,
@@ -56,8 +71,8 @@ export function rowStateInText(
       target: row.target,
       targetOffset: row.targetOffset,
       lineAtDetection: row.lineAtDetection,
-      before: "",
-      after: "",
+      before: row.beside?.before ?? "",
+      after: row.beside?.after ?? "",
     },
     text
   ).status;

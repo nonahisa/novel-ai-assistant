@@ -3,6 +3,7 @@ import * as fs from "node:fs/promises";
 import { realpathSync } from "node:fs";
 import * as os from "node:os";
 import * as nodePath from "node:path";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 vi.mock("../../../src/core/logger", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/core/logger")>()),
@@ -115,7 +116,7 @@ afterEach(async () => {
   Object.assign(workspace, { fs: originalFs });
   (vscode.window as unknown as Record<string, unknown>).showWarningMessage = originalWarning;
   (vscode.window as unknown as Record<string, unknown>).showQuickPick = originalQuickPick;
-  await fs.rm(base, { recursive: true, force: true });
+  await removeTempFolderAsync(base);
 });
 
 describe.skipIf(!enabled)("本物の git：101MB のファイルがあると記録しない", () => {

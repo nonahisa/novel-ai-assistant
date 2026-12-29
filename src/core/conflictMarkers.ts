@@ -24,6 +24,23 @@ export function hasConflictMarkers(text: string): boolean {
   return ANY.test(text);
 }
 
+/**
+ * 印の素になる記号（<・=・>）の7つ並びが、中身のどこかにあるか。**無ければ印は無い**ので、字に直して調べなくてよい
+ * （大きい画像や本を字に直すと、100MB で4秒かかる）。在っても印とは限らない。
+ *
+ * この3つの記号は、UTF-8 でも Shift_JIS でも、ほかの字の一部には現れない
+ */
+export function mayHaveConflictMarkers(bytes: Uint8Array): boolean {
+  let run = 0;
+  for (let at = 0; at < bytes.length; at++) {
+    const byte = bytes[at];
+    // 上の式（`ANY`）は記号の混ざった並びも印と読むので、同じ字が続くかは見ない
+    run = byte >= 0x3c && byte <= 0x3e ? run + 1 : 0;
+    if (run === 7) return true;
+  }
+  return false;
+}
+
 /** 始まりか終わりの印の行があるか（「=======」は作者の飾りのことがあるので見ない） */
 export function hasMarkerLines(text: string): boolean {
   return ENDS.test(text);

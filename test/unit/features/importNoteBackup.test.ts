@@ -963,6 +963,50 @@ describe("封筒でないもの・壊れた封筒", () => {
   });
 });
 
+describe("無くなった記事と同じ名前のファイルができるとき", () => {
+  const put = (more: Record<string, unknown>): void => {
+    const ledger = json<{ posts: Array<Record<string, unknown>> }>(LEDGER);
+    Object.assign(ledger.posts[0], more);
+    disk.set(LEDGER, enc(JSON.stringify(ledger)));
+    disk.delete(ARTICLE);
+  };
+
+  test("別の記事の記録なら、このバージョンが知らない欄も引き継がない", async () => {
+    await withArticle();
+    put({ siteEpisodeId: "n0f0f0f0f0f0f", siteEpisodeIdChecked: "n0f0f0f0f0f0f", visibility: "限定" });
+    await receive(noteBackupSample("article"));
+    expect(manuscripts()).toEqual([ARTICLE]);
+    const posts = json<{ posts: Array<Record<string, unknown>> }>(LEDGER).posts;
+    expect(posts).toMatchObject([{ siteEpisodeId: ID }]);
+    expect(Object.keys(posts[0]).sort()).toEqual(["episodePath", "postedAt", "site", "siteEpisodeId"]);
+  });
+
+  test("同じ記事を入れ直したのなら、知らない欄は残る", async () => {
+    await withArticle();
+    put({ visibility: "限定" });
+    answers = ["新しいファイル"];
+    await receive(noteBackupSample("article"));
+    expect(manuscripts()).toEqual([ARTICLE]);
+    expect(json<{ posts: unknown[] }>(LEDGER).posts).toMatchObject([{ siteEpisodeId: ID, visibility: "限定" }]);
+  });
+});
+
+test.each([
+  ["先の記録のファイルが無い", ["書いていない記事/無い.md", undefined]],
+  ["あとの記録のファイルが無い", [undefined, "書いていない記事/無い.md"]],
+])("同じ番号の記録が2件あれば、ファイルの在るほうと照らす（%s）", async (_name, paths) => {
+  await withArticle();
+  const ledger = json<{ posts: Array<Record<string, unknown>> }>(LEDGER);
+  const [post] = ledger.posts;
+  ledger.posts = paths.map((episodePath) => ({ ...post, ...(episodePath ? { episodePath } : {}) }));
+  disk.set(LEDGER, enc(JSON.stringify(ledger)));
+  picks.length = 0;
+  await receive(noteBackupSample("article"));
+  expect(picks).toHaveLength(0);
+  expect(manuscripts()).toEqual([ARTICLE]);
+  expect(informed.at(-1)).toContain("取り込み済み");
+});
+
 describe("途中で書けない・読めない", () => {
   test("番号を記録できなくても、もう一度受ければ、2つ目を作らずに番号だけが入る", async () => {
     refuseWrites = (fsPath) => fsPath.includes("投稿状態.json");

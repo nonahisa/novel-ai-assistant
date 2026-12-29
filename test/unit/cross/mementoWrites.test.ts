@@ -168,10 +168,7 @@ const KEYS: KeyRow[] = [
   // 声づくりの速さの要約（エンジンごとの比・文の数・日時。2026-11-14。書き出しの見込み時間用）
   { key: "novelai.voicePace.secondsPerChar", literalIn: "core/voicePace.ts", writtenIn: "features/voiceReading.ts", write: /\.update\(\s*VOICE_PACE_STORED_KEY\b/g, guarded: true },
   { key: "novelai.manuscript.markdownDeclined", literalIn: "extension.ts", writtenIn: "extension.ts", write: /\.patch<string\[\]>\(\s*MARKDOWN_DECLINED_KEY\b/g, guarded: true },
-  { key: "novelai.actions.expandedGroups", literalIn: "extension.ts", writtenIn: "extension.ts", write: /rememberInBackground\(ACTION_GROUPS_KEY\b/g, guarded: true },
-  { key: "novelai.steps.expandedGroups", literalIn: "extension.ts", writtenIn: "extension.ts", write: /rememberInBackground\(STEP_GROUPS_KEY\b/g, guarded: true },
-  { key: "novelai.stepMenu.selectedWorkId", literalIn: "extension.ts", writtenIn: "extension.ts", write: /rememberInBackground\(STEP_WORK_KEY\b/g, guarded: true },
-  { key: "novelai.workChat.selectedWorkId", literalIn: "extension.ts", writtenIn: "extension.ts", write: /rememberInBackground\(CHAT_WORK_KEY\b/g, guarded: true },
+  { key: "novelai.stepMenu.selectedWorkId", literalIn: "extension.ts", writtenIn: "extension.ts", write: /rememberInBackground\(SELECTED_WORK_KEY\b/g, guarded: true },
   { key: "novelai.celebrations.global", literalIn: "features/celebrations.ts", writtenIn: "features/celebrations.ts", write: /\.update\(\s*GLOBAL_KEY\b/g, guarded: true },
   { key: "novelai.celebrations.shown", literalIn: "features/celebrations.ts", writtenIn: "features/celebrations.ts", write: /\.update\(\s*SHOWN_KEY\b/g, guarded: true },
   { key: "novelai.celebrations.streaks", literalIn: "features/celebrations.ts", writtenIn: "features/celebrations.ts", write: /\.update\(STREAK_KEY\b/g, guarded: true },
@@ -239,6 +236,14 @@ describe("鍵ごとに書く口は1か所", () => {
     // 助言方針は、既定と作品ごとの2つの鍵が同じ1つの口を通る
     expect([...code.matchAll(row.write)]).toHaveLength(1);
     if (!row.guarded) expect(row.reason).toBeTruthy();
+  });
+
+  test("相談が別に持っていた作品の鍵には、もう書かない（読むだけ。設計書6.124.5）", () => {
+    // 書くと、選んだ作品とは別の覚えがまた生まれる
+    const code = byRel.get("extension.ts") ?? "";
+    expect(code).toContain('"novelai.workChat.selectedWorkId"');
+    expect(code).not.toMatch(/rememberInBackground\(OLD_CHAT_WORK_KEY\b/);
+    expect(code).not.toMatch(/\.update\(\s*OLD_CHAT_WORK_KEY\b/);
   });
 
   test("鍵を組む関数（作品ID・モデル名を後ろに足すもの）で書く所も、書く口の1か所だけ", () => {

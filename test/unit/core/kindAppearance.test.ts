@@ -41,6 +41,14 @@ describe("種類ごとの覚え", () => {
     expect(heard).toEqual([["novel", true]]);
   });
 
+  test("何が変わったかも知らせる（大きさを変えただけで、ほかの面の向きまで当て直さないため）", async () => {
+    const store = new KindAppearanceStore(memory({ novel: { vertical: false } }));
+    const heard: unknown[] = [];
+    store.onDidChange((_kind, _source, change) => heard.push(change));
+    await store.save("novel", { size: 20 });
+    expect(heard).toEqual([{ size: 20 }]);
+  });
+
   test("PC ごとの覚えなので、同期の対象に入れない", () => {
     expect(GLOBAL_STATE_SYNC_KEYS).not.toContain(KIND_APPEARANCE_KEY);
   });

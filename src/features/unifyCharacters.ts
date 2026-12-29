@@ -124,7 +124,7 @@ export async function unifyCharacterRecords(work: WorkEntry): Promise<void> {
   );
   if (!confirmed) return;
 
-  // 書く順番（残す側を退避 → 作る → 取り下げ側を退避）と失敗の文は core の1か所
+  // 書く順番（残す側の控え → 書き換え → 取り下げ側を退避）と失敗の文は core の1か所
   // （`applyCharacterUnify`）。設定資料パネルの候補の欄も同じものを通る
   let absorbRecoveryPath: string;
   let pendingNote: string;
@@ -147,7 +147,7 @@ export async function unifyCharacterRecords(work: WorkEntry): Promise<void> {
     await reportUnifyFailure(error, keepPick.keep.name, keepPick.absorb.name);
     return;
   }
-  if (pendingNote) logLine(`人物のまとめ（詳細メニュー）: ${pendingNote}`);
+  if (pendingNote) logLine(`人物のまとめ（メニュー）: ${pendingNote}`);
 
   // **「退避先を開く」が押されるのを待たない**（ノートPCの実機、
   // 2026-09-23。抽出の完了の知らせと同じ直し）。待つと、知らせを閉じる

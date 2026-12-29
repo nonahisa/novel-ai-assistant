@@ -39,7 +39,7 @@ import { READER_SITE_TABS_HINT } from "./readerSiteTabNames";
  * 1つの分類に10項目以上が並んでしまう。作者が「何をしたいか」から辿れるよう、
  * 機能の実装単位ではなく**作業の目的**で分ける（設計書6.17）。
  *
- * **木と判断はここ（core）、画面は `views/actionList.ts`**（2026-10-01。残課題 R6）。
+ * **木と判断はここ（core）、並びは `mainMenuModel.ts`、画面は `views/mainMenuHtml.ts`**（2026-10-01。残課題 R6）。
  * 相談へ渡す使い方の束（`core/featureGuide.ts`）がこの木から作られるので、
  * 外から呼ぶ相談（MCP）も製品と同じ束を組めるよう、`vscode` の要らない
  * 部分だけを切り出した（設計書6.87.3）。画面側は `views/actionList.ts` から
@@ -102,16 +102,16 @@ export interface ActionItem {
    */
   browserOnly?: boolean;
   /**
-   * 詳細メニューには並べないが、**実体はここに置いたままにする**操作か
+   * メニューの分類には並べないが、**実体はここに置いたままにする**操作か
    * （設計書6.56.3）。
    *
-   * 作者の指示で詳細メニューから外した操作のうち、**簡単ステップメニューは
-   * 使い続けるもの**がここに当たる（AI相談・伏線手動追加・コピー（投稿サイト用）など）。
+   * ただし、`mainMenuModel.ts` の `SHOWN_THOUGH_HIDDEN` に挙げた5つ（校正・メモパネル・
+   * AIに相談（大きく開く）・伏線手動追加・伏線状態変更・コピー（投稿サイト用））は、この印が
+   * あっても分類に並ぶ（設計書6.124.5）。印は、相談やマニュアルで入口を添える目印として残る。
    *
-   * **消してしまうと、写しが生まれる。** 簡単ステップメニューはコマンドIDで
-   * 参照して、見出しと説明をこの木から引く仕組みである（`stepMenu.ts`）。
-   * ここから消すと、あちらが自前の見出しを持つことになり、
-   * **2か所を直さないと食い違う**状態へ戻ってしまう。
+   * **消してしまうと、写しが生まれる。** 探す欄・マニュアル（`stepMenu.ts`）・相談は、
+   * コマンドIDで見出しと説明をこの木から引く。ここから消すと、あちらが自前の見出しを
+   * 持つことになり、**2か所を直さないと食い違う**状態へ戻ってしまう。
    *
    * 「消さずに出さない」は、この作品で繰り返し採っている形である
    * （`processAvailability.ts` の「押せなくして理由を出す」、
@@ -119,7 +119,7 @@ export interface ActionItem {
    */
   hiddenFromActionList?: boolean;
   /**
-   * 詳細メニューの画面に並べるモード（無ければ両方）。
+   * メニューに並べるモード（無ければ両方）。
    *
    * **作者と編集者で、同じ用事の入口が違う**ときに使う（作者の判断 2026-11-01）。
    * 作者は「編集部の提案を見る」（受け取って並べる）、編集者は「編集部提案確認」
@@ -846,6 +846,20 @@ export const ACTION_TREE: readonly ActionGroup[] = [
           },
           {
             kind: "action",
+            command: "novelai.setNoteWork",
+            label: "note の記事",
+            note: "はい・いいえ",
+            icon: "browser",
+            requiresWork: true,
+            detail:
+              "note の記事を書く作品かどうかの選択\n\n" +
+              "・「はい」にすると、新しい投稿を note の画面で書ける\n\n" +
+              "・この作品の記事は、いつも note の画面で開く\n\n" +
+              "・いまある話は、原稿エディターの［表示］の［note の画面で書く］で替える\n\n" +
+              "いまある話の名前と本文は変えない。",
+          },
+          {
+            kind: "action",
             command: "novelai.manageCustomFields",
             // **名前は「設定資料」、中身はいまは人物だけ**（作者の裁定、
             // 2026-09-23 問11 B）。場所・組織などへ広げるのは別の作業
@@ -1143,17 +1157,6 @@ export const ACTION_TREE: readonly ActionGroup[] = [
         label: "相談・助言",
         icon: "comment-discussion",
         items: [
-          {
-            kind: "action",
-            command: "novelai.chooseChatWork",
-            label: "相談作品選択",
-            icon: "book",
-            requiresWork: true,
-            detail:
-              "相談の相手にする作品の指定\n\n" +
-              "・作品のファイルを開いていないときに使う\n\n" +
-              "・ファイルを開いていれば、そちらが優先",
-          },
           /*
             **診断の入口はここ1つ**（作者の裁定、2026-09-23）。押すと
             「書き方（5問）／助言の受け方（9問）／読者としての好み（9問）／
@@ -1179,7 +1182,7 @@ export const ACTION_TREE: readonly ActionGroup[] = [
           // 「横のパネルへ移動」の項目はここにも「…」メニューにも**置かない**
           // （作者の指定、2026-09-03「使い道がありません」。0.29.8で足したものの
           // 取り消し）。横の細いパネル（novelai.openChat）は、本文の右クリックと、
-          // 詳細メニューのいちばん下の「相談パネルを開く」から開く（2026-09-23）
+          // メニューの「AIに相談」から開く
           //
           // 相談の助言方針（設計書6.86）。**画面からは外した**（作者の裁定、
           // 2026-09-23）——作家タイプ診断の「助言の受け方（9問）」が同じ9問を
@@ -1263,9 +1266,8 @@ export const ACTION_TREE: readonly ActionGroup[] = [
             // `package.json` の title「AIに相談（大きく開く）」と同じ
             label: "AIに相談（大きく開く）",
             icon: "comment-discussion",
-            // **詳細メニューには出さない**（作者の指定、2026-09-03。
-            // 横のパネルの「メインに表示」ボタンが入口。簡単ステップメニューには残る）。
-            // **消さずに隠す**——`stepMenu.ts` がこの項目をコマンドIDで引いている
+            // 近い入口は横のパネルの「メインに表示」ボタン（作者の指定、2026-09-03）。
+            // メニューの分類にも並ぶ（`SHOWN_THOUGH_HIDDEN`。設計書6.124.5）
             hiddenFromActionList: true,
             // 作品のファイルを開いていないと材料が無く、
             // 「作品のファイルを開いてください」としか答えられない
@@ -1381,9 +1383,8 @@ export const ACTION_TREE: readonly ActionGroup[] = [
             // 指摘（6.96）も位置順に並べる画面になったので、中身に名前を合わせた
             label: "校正・メモパネルを開く",
             icon: "note",
-            // **詳細メニューには出さない**（作者の裁定、2026-09-23 問5 A）。
-            // 原稿エディターの右クリックと、簡単ステップメニューの
-            // 「3. 作品執筆」、コマンドパレットから開く
+            // 原稿エディターの右クリックと、メニューの上の「校正・メモ」、
+            // コマンドパレットから開く。分類にも並ぶ（`SHOWN_THOUGH_HIDDEN`。設計書6.124.5）
             hiddenFromActionList: true,
             requiresWork: true,
             detail:
@@ -1813,9 +1814,8 @@ export const ACTION_TREE: readonly ActionGroup[] = [
             command: "novelai.addForeshadow",
             label: "伏線手動追加",
             icon: "add",
-            // **詳細メニューには出さない**（作者の裁定、2026-09-24 B10①）。伏線を
-            // 眺めてから足す・決め直す操作で、毎日の検知の列に並べるものではない。
-            // 簡単ステップメニューの「4. 自己校正」とコマンドパレットから呼べる
+            // 2026-09-24 に当時の一覧から外したが（B10①）、段のメニューを無くしたときに
+            // 入口が消えるので、分類に並べている（`SHOWN_THOUGH_HIDDEN`。設計書6.124.5）
             hiddenFromActionList: true,
             requiresWork: true,
             detail:
@@ -1828,7 +1828,7 @@ export const ACTION_TREE: readonly ActionGroup[] = [
             command: "novelai.setForeshadowStatus",
             label: "伏線状態変更",
             icon: "checklist",
-            // **詳細メニューには出さない**（手動追加と同じ理由。2026-09-24 B10①）
+            // 分類に並べている（手動追加と同じ。`SHOWN_THOUGH_HIDDEN`）
             hiddenFromActionList: true,
             requiresWork: true,
             detail:
@@ -2114,10 +2114,9 @@ export const ACTION_TREE: readonly ActionGroup[] = [
             command: "novelai.copyForPosting",
             // 開いているファイルに対して働くので、作品の登録は要らない
             requiresWork: false,
-            // **詳細メニューには出さない**（作者の裁定、2026-09-23 問5 A）。
             // 原稿エディターの上の列の［出力］→［投稿］の「コピー（投稿サイト用）」と右クリック、作品一覧の
-            // 話の右クリック、簡単ステップメニューの「5. 投稿脱稿」、
-            // コマンドパレットから使う。新話投稿の案内の中でも変換してコピーする
+            // 話の右クリック、コマンドパレットから使う。メニューの分類にも並ぶ
+            // （`SHOWN_THOUGH_HIDDEN`。設計書6.124.5）。新話投稿の案内の中でも変換してコピーする
             hiddenFromActionList: true,
             // **名前は3つの入口で揃える**（作者の裁定、2026-10-03）——作品一覧の
             // 話の右クリック（`copyBodyForPosting`）と原稿エディターの右クリックも
@@ -3120,27 +3119,8 @@ export function isItemVisibleInRuntime(
 }
 
 /**
- * 詳細メニューの**画面に**並べる項目か（設計書6.56.3）。
+ * そのモードでメニューの画面に並べない操作（`shownInModes`）。
  *
- * **`isItemVisibleInRuntime` と分けてある。** あちらは「この環境で
- * 動くか」で、AIへ渡す機能の一覧（`featureGuide`）や実機確認リストの
- * 突き合わせも通る。`hiddenFromActionList` は**画面に出すかどうかだけ**の
- * 話なので、そちらまで巻き込むと「メニューに無い操作」として
- * 案内からも確認リストからも消え、**存在ごと見えなくなる**
- * （実際、まとめて消したときに4つの検査が落ちた）。
- */
-export function isItemShownInActionList(
-  item: ActionItem,
-  runtimeAllowsProcesses: boolean
-): boolean {
-  if (item.hiddenFromActionList) return false;
-  return isItemVisibleInRuntime(item, runtimeAllowsProcesses);
-}
-
-/**
- * そのモードで詳細メニューの画面に並べない操作（`shownInModes`）。
- *
- * `shownEntries` の「隠す操作」の組へ足して使う（作品の種類で隠すものと同じ口）。
  * **画面に出すかどうかだけ**の話なので、`isItemVisibleInRuntime` には混ぜない。
  */
 export function commandsHiddenForMode(mode: WorkMode): Set<string> {
@@ -3169,41 +3149,6 @@ export function visibleEntries<T extends ActionItem | ActionSection>(
       entry.kind !== "action" ||
       isItemVisibleInRuntime(entry, runtimeAllowsProcesses)
   );
-}
-
-/**
- * 分類・小分類の中身から、**詳細メニューの画面に並べるもの**だけを取る。
- *
- * `visibleEntries` との違いは `hiddenFromActionList` を見るかどうかだけで、
- * 使い分けは `isItemShownInActionList` の説明にある。
- */
-export function shownEntries<T extends ActionItem | ActionSection>(
-  entries: readonly T[],
-  runtimeAllowsProcesses: boolean,
-  /**
-   * 作品の種類で隠す操作（設計書6.109.7）。**登録した作品が全部物語で
-   * ないとき**だけ中身が入る（`commandsHiddenForWorks`）
-   */
-  hiddenByKind?: ReadonlySet<string>
-): T[] {
-  const shown = (item: ActionItem): boolean =>
-    isItemShownInActionList(item, runtimeAllowsProcesses) &&
-    !hiddenByKind?.has(item.command);
-  return entries.filter((entry) => {
-    if (entry.kind === "action") return shown(entry);
-    // **中身が全部隠れた小分類は、見出しごと畳む。** 開いても何も無い行を
-    // 残すと、片づけたはずのメニューがかえって分かりにくくなる
-    return entry.items.some(shown);
-  });
-}
-
-/**
- * いま出す分類。**作品の有無で中身は変わらない。**
- *
- * 押せるかどうかは `isActionEnabled` で決める。
- */
-export function visibleGroups(_hasWork: boolean = true): readonly ActionGroup[] {
-  return ACTION_TREE;
 }
 
 /**
@@ -3303,9 +3248,8 @@ export function findAction(command: string): ActionItem | undefined {
  * ラベルとコマンドIDだけの一覧（設計書6.104。0.75.6）。
  *
  * AI の答えの中で名指しされた項目を拾う（`core/menuMentions.ts`）ときの
- * 照合先である。**この木だけで足りる**——簡単ステップメニューは操作の実体を
- * 持たず、コマンドIDでここを参照している（`stepMenu.ts` の `actionIndex`）ので、
- * **どちらのメニューに出る項目も、すべてここに居る。**
+ * 照合先である。**作者モードはこの木だけで足りる**——メニューの分類も探す欄も、
+ * この木から作る。編集者の手順にしか無い項目は `menuPath.ts` の `guideMenuEntries` が足す。
  */
 export function menuEntries(): { label: string; command: string }[] {
   return allActions().map((item) => ({

@@ -4,6 +4,7 @@ import * as os from "node:os";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { FileType, window, workspace } from "../support/vscodeStub";
 import type { WorkEntry } from "../../../src/models/types";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /**
  * 編集部の提案を取り込む（設計書5.6.11）。
@@ -118,7 +119,7 @@ describe("編集部の提案を取り込む", () => {
   afterEach(async () => {
     workspace.fs = {} as typeof workspace.fs;
     try {
-      await fsp.rm(base, { recursive: true, force: true });
+      await removeTempFolderAsync(base);
     } catch {
       // 一時フォルダーなので、消せなくても結果に関わらない
     }

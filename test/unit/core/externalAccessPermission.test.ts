@@ -21,6 +21,7 @@ import {
 } from "../../../src/mcp/tools/permission";
 import { setExternalClientName } from "../../../src/mcp/tools/accessLog";
 import { IGNORED_PATHS } from "../../../src/core/workRegistry";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 外部AIの利用は**既定で拒否**（設計書6.87.10・6.87.14。
@@ -40,7 +41,7 @@ const temporary: string[] = [];
 afterEach(() => {
   setExternalClientName("");
   for (const folder of temporary.splice(0)) {
-    fs.rmSync(folder, { recursive: true, force: true });
+    removeTempFolder(folder);
   }
 });
 

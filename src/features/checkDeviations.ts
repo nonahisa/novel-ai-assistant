@@ -102,6 +102,8 @@ export interface DeviationRunResult {
   /** 照らした先がプロットに無かった件数（作者へ伝える価値がある） */
   ungroundedCount: number;
   failedChunks: number;
+  /** 落ちた回の失敗（終わりの知らせの、次の一手を選ぶ）。読み取れなかった答えは入らない */
+  aiFailures: AIError[];
   /**
    * **本文そのものを読めなかった話の数**（AIへ渡せていない。ログに詳細）。
    *
@@ -343,6 +345,7 @@ export async function checkDeviations(
   let rejectedCount = 0;
   let ungroundedCount = 0;
   let failedChunks = 0;
+  const aiFailures: AIError[] = [];
   let cancelled = false;
   /**
    * 何話をAIへ送ったか。**最後に「プロット逸脱検知を終了」の1行を残すのに
@@ -515,6 +518,7 @@ export async function checkDeviations(
           */
           reportStepStopped("deviation", error, provider.displayName);
           failedChunks++;
+          if (error instanceof AIError) aiFailures.push(error);
           log.failure("プロット逸脱検知", {
             話: episode.label,
             詳細:
@@ -561,6 +565,7 @@ export async function checkDeviations(
     rejectedCount,
     ungroundedCount,
     failedChunks,
+    aiFailures,
     unreadableEpisodes,
     plotTrimmedNote,
     cancelled,

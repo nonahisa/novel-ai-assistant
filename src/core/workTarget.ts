@@ -1,23 +1,22 @@
 /**
- * 「どの作品について」を、訊く前に当てる（設計書6.68.2／6.104）。
+ * 「どの作品について」を決める（設計書6.124.5。前の形は6.68.2／6.104）。
  *
- * ## なぜ要るか
+ * ## 決め方
  *
- * 作品を引数に取るコマンドは、引数が無ければ作品を選ばせる。だが
- * **画面には既に「この作品」と出ていることがある**——相談パネルが
- * 作品を名指しで表示しているとき、そこから案内（6.104）の札で
- * ターゲット読者診断へ入ると、**いま相談している作品をもう一度選ばされる**
- * （作者の指摘）。作品一覧で作品を選んでいるときも同じである。
+ * いまの作品は「選んだ作品」（`core/selectedWork.ts`）1つだけなので、作品を渡されずに
+ * 動いた操作は、それで動く。順は次のとおり。
  *
- * **選び直させないのは、手間だからではない。** 別の作品を選んでしまえば、
- * 画面に出ている作品とは違う作品の資料が書き換わる。
+ * - **メニューから押した**：1作品だけ → 選んだ作品 → 訊く。押す所のすぐ上に作品名が
+ *   出ているので、名指しと同じに扱う（推し量った印は付けない）
+ * - **メニューの外（コマンドパレット・キー）から**：1作品だけ → 選んだ作品（推し量った印つき）→ 訊く。押した場所に作品名が出ていないため、長い処理は
+ *   「以降は訊かない」を選んであっても確かめの窓が出る
+ * - **原稿に手を加える操作（`preferLast: false`）をメニューの外から**：1作品だけ → 訊く
  *
  * ## なぜ純粋な関数にするか
  *
- * 当てどころの順（引数 → ツリーの選択 → 相談の対象 → 訊く。相談から光らせた
- * 詳細メニューの項目を押した1回だけは、ツリーの選択より相談の作品が先）は、
- * 画面を開かないと確かめられない場所（`extension.ts` の `resolveWork`）に
- * 埋まっていた。順番だけをここへ出しておけば、画面なしで確かめられる。
+ * 作品を決める場面は3つある（コマンドの入口・種類の関門・`resolveWork`）。それぞれが
+ * 順番を持つと、関門が見た作品と実際に動く作品が食い違う。順番だけをここへ置き、
+ * 画面なしで確かめられるようにする。
  *
  * VS Code API に依存しない。
  */
@@ -26,117 +25,74 @@
 export type WorkTargetSource =
   /** 登録が1作品しかない。選ばせる意味がない */
   | "single"
-  /** 作品一覧（ツリー）で選ばれている */
-  | "tree"
-  /** 相談パネルがいま対象にしている */
-  | "chat";
+  /** 選んだ作品 */
+  | "selected";
 
-export interface WorkTargetHints {
-  /** 登録簿にある作品のID。ここに無いものは当てどころにしない */
+export interface WorkTargetQuery {
+  /** 登録簿にある作品のID。ここに無いものは使わない */
   registeredIds: readonly string[];
-  /** 作品一覧で選ばれている作品のID（一覧が見えていないときは渡さない） */
-  treeSelectedId?: string;
-  /** 相談パネルがいま対象にしている作品のID（開いていないときは渡さない） */
-  chatTargetId?: string;
+  /** 選んだ作品のID。選んでいなければ渡さない */
+  selectedWorkId?: string;
+  /** 作品名の見えているメニューから押したか */
+  fromMenu?: boolean;
   /**
-   * 相談から光らせた詳細メニューの項目を押したときの、相談の作品のID
-   * （作者の判断 2026-11-01。`SpotlightWorkBinding`）。
-   *
-   * **作品一覧の選択より先に見る。** 作者は相談で「この作品の、この項目」と
-   * 示されて押しているので、作品一覧に残っている別の選択で走らせない。
-   * 光らせた項目を押した1回だけ渡す（ふだんの順は変えない）。
+   * 訊かずに選んだ作品を使ってよいか。省けば true。
+   * 原稿に手を加える操作だけ false にする（メニューから押したときは見ない）
    */
-  spotlightWorkId?: string;
+  preferLast?: boolean;
 }
 
+export type WorkTargetDecision =
+  | {
+      kind: "use";
+      workId: string;
+      source: WorkTargetSource;
+      /** 推し量って決めたときの決め方。名指しと同じに扱うなら undefined */
+      inferred?: InferredWorkSource;
+    }
+  | { kind: "ask" };
+
 /**
- * 名指し（コマンドの引数）が無いときに、画面で指している作品を当てる。
+ * 作品を渡されずに動いた操作の、対象の作品を決める。
  *
- * **返せないときは undefined**（呼び出し側が作者に訊く）。当てずっぽうに
- * 「たぶんこれだろう」とは決めない——外したときに、別の作品の資料が
- * 書き換わるためである。
- *
- * 当てどころは**登録簿に在ることを確かめてから**返す。ツリーの選択も
- * 相談の対象も、作品が登録から外れたあとしばらく残ることがある。
+ * 決められないときは `ask`（呼び出し側が作者に訊く）。登録から外れた ID は使わない。
  */
-export function pickHintedWork(
-  hints: WorkTargetHints
-): { workId: string; source: WorkTargetSource } | undefined {
-  const registered = new Set(hints.registeredIds);
-  if (registered.size === 0) return undefined;
-
-  // **1作品しか無いなら、そこしかない。** 画面で何を指していても同じ
-  if (hints.registeredIds.length === 1) {
-    return { workId: hints.registeredIds[0], source: "single" };
+export function decideWorkTarget(query: WorkTargetQuery): WorkTargetDecision {
+  const registered = new Set(query.registeredIds);
+  // 1作品しか無いなら、画面で何を指していてもそこしかない
+  if (query.registeredIds.length === 1) {
+    return { kind: "use", workId: query.registeredIds[0], source: "single" };
   }
 
-  // 相談から光らせた項目を押した1回は、相談の作品が先（推し量った印は「chat」。
-  // 確認の窓には作品名が出る）
-  if (hints.spotlightWorkId && registered.has(hints.spotlightWorkId)) {
-    return { workId: hints.spotlightWorkId, source: "chat" };
+  const selected =
+    query.selectedWorkId !== undefined && registered.has(query.selectedWorkId)
+      ? query.selectedWorkId
+      : undefined;
+  if (query.fromMenu) {
+    return selected === undefined
+      ? { kind: "ask" }
+      : { kind: "use", workId: selected, source: "selected" };
   }
 
-  // **ツリーの選択が先。** 作品一覧は「いまどの作品を見ているか」を
-  // いちばん直接に表している（相談は前の作品のまま残ることがある）
-  if (hints.treeSelectedId && registered.has(hints.treeSelectedId)) {
-    return { workId: hints.treeSelectedId, source: "tree" };
-  }
+  // 原稿に手を加える操作は、押した場所に作品名が出ていなければ必ず訊く。
+  // 別の作品の原稿を書き換えると、作者が気づくのは後になる
+  if (query.preferLast === false) return { kind: "ask" };
 
-  if (hints.chatTargetId && registered.has(hints.chatTargetId)) {
-    return { workId: hints.chatTargetId, source: "chat" };
-  }
-
-  return undefined;
+  return selected === undefined
+    ? { kind: "ask" }
+    : { kind: "use", workId: selected, source: "selected", inferred: "selected" };
 }
 
 /**
- * 作品を選ぶ一覧で、**直前に使った作品を一番上へ出す**（作者の裁定 J13、
- * 2026-09-26）。
+ * メニューから押したときにコマンドへ渡る印（作者の判断 2026-11-02）。
  *
- * ## なぜ一覧を出したまま先頭へ置くのか
- *
- * 作者の希望は「直前の作品を既定にして、変えたいときだけ選び直す」。
- * 一覧を出さずに直前の作品で走らせると、作品を替えたつもりで替え忘れたとき
- * 別の作品で検知が走る。**一覧は出し、先頭に置く**——VS Code の一覧は
- * 先頭が選ばれた状態で開くので、Enter だけで進める。
- *
- * ## なぜ残りの順を変えないのか
- *
- * 作品の並び（登録順や「溜まっている作品を上」）は、それぞれの呼び出し側が
- * 理由を持って決めている。ここで動かすのは直前の1件だけにする。
- *
- * 登録から外れたIDは当てにしない（`pickHintedWork` と同じ理由）。
- */
-export function orderByLastWork<T extends { id: string }>(
-  works: readonly T[],
-  lastWorkId: string | undefined
-): { ordered: T[]; lastFirst: boolean } {
-  const index =
-    lastWorkId === undefined
-      ? -1
-      : works.findIndex((work) => work.id === lastWorkId);
-  if (index < 0) return { ordered: [...works], lastFirst: false };
-  return {
-    ordered: [works[index], ...works.filter((_, i) => i !== index)],
-    lastFirst: true,
-  };
-}
-
-/**
- * 詳細メニューから押したときにコマンドへ渡る印（作者の判断 2026-11-02）。
- *
- * ## なぜ印が要るか
- *
- * 作者の判断は「**詳細メニューから押した、作品が要る命令は、毎回作品を選ばせる**」。
- * 詳細メニューの項目は作品を持たないので、印が無ければコマンドの側は
- * コマンドパレットや知らせのボタン（引数なしで呼ぶ所がある）と見分けられない。
- * 引数なしの呼び出しを一律に「訊く」へ変えると、知らせのボタンのように
- * 作品が画面で決まっている所まで訊き直すことになる（作者が「今までどおり
- * 訊かない」とした所）。**呼ばれ方そのものに印を付ける**——原稿エディターの
+ * コマンドの側だけでは、メニューから押されたのか、コマンドパレットから引数なしで
+ * 呼ばれたのかを見分けられない。**呼ばれ方そのものに印を付ける**——原稿エディターの
  * キーの印（`manuscriptKeys.ts`）と同じ形である。
  *
- * 印はコマンド登録の包み（`extension.ts` の `registerCommand`）が外し、
- * コマンドの本体には「引数なし」として届く。
+ * 印はコマンド登録の包み（`extension.ts` の `registerCommand`）が、**押した時点の
+ * 選んだ作品**に替える。行を描いた時点の作品を引数に持たせると、見出しの作品名が
+ * 替わってから行が描き直されるまでの間に押したとき、前の作品で動いてしまう。
  */
 export const DETAIL_MENU_SOURCE = "detailMenu";
 
@@ -146,7 +102,7 @@ export interface DetailMenuArgs {
 
 export const DETAIL_MENU_ARGS: DetailMenuArgs = { source: DETAIL_MENU_SOURCE };
 
-/** コマンドの第1引数が、詳細メニューから押した印か */
+/** コマンドの第1引数が、メニューから押した印か */
 export function isDetailMenuArgs(value: unknown): value is DetailMenuArgs {
   return (
     typeof value === "object" &&
@@ -155,39 +111,56 @@ export function isDetailMenuArgs(value: unknown): value is DetailMenuArgs {
   );
 }
 
+/**
+ * メニューから押しても、選んだ作品を渡さない操作。
+ *
+ * 「期限切れ指摘消去」は「すべての作品」も選べる自前の窓を持つ（作者の依頼、
+ * 2026-09-23「全作品を選択できるようにしてください」）。作品を渡すとその1作品に
+ * 決まり、全作品を選ぶ機会が無くなる。
+ */
+const COMMANDS_WITH_OWN_WORK_PICKER: ReadonlySet<string> = new Set([
+  "novelai.pruneFindings",
+]);
+
+/**
+ * 前に出ている原稿を書き換える操作。
+ *
+ * 作品の登録が無くても使えるので `requiresWork` ではないが、メニューから押したときは
+ * 選んだ作品も渡す。前に出ている原稿が別の作品の物なら、書き換えずに止めるため
+ * （`features/frontManuscriptTarget.ts`）。
+ */
+export const FRONT_MANUSCRIPT_COMMANDS: ReadonlySet<string> = new Set([
+  "novelai.importRuby",
+  "novelai.addRuby",
+  "novelai.addEmphasis",
+  "novelai.dictationClean",
+]);
+
+/** メニューから押したとき、選んだ作品を引数で渡してよい操作か */
+export function detailMenuPassesWork(command: string): boolean {
+  return !COMMANDS_WITH_OWN_WORK_PICKER.has(command);
+}
+
 /** 選ぶ画面で上に置いた理由（作者の判断 2026-11-02） */
-export type LikelyWorkReason = "manuscript" | "tree" | "step" | "chat";
+export type LikelyWorkReason = "manuscript" | "tree";
 
 export interface LikelyWorkHints {
   /** いま書いている原稿（前面の原稿エディター・素のエディター）の作品 */
   manuscriptWorkId?: string;
-  /** 作品一覧で選んでいる作品 */
+  /** 作品一覧で行が選ばれている作品 */
   treeSelectedId?: string;
-  /** 簡単ステップメニューの最上段で選んでいる作品 */
-  stepSelectedId?: string;
-  /** 相談パネルがいま対象にしている作品 */
-  chatTargetId?: string;
 }
 
 /**
  * 作品を選ぶ画面で、**いまいちばんありそうな作品を上へ**置く
  * （作者の判断 2026-11-02）。
  *
- * ## なぜ選ばせたうえで並べるのか
- *
- * 推し量って黙って走らせると、外したときに別の作品の資料が書き換わる
- * （2026-09-23 の実機で、作品一覧の誤った選択から約1時間30分の抽出が走りかけた）。
- * 選ぶ画面を出せば外れは作者が見て直せる。いちばん上は選ばれた状態で開くので、
+ * この画面が出るのは、作品を選んでいないとき。手がかりは、前に出ている原稿と
+ * 作品一覧で光っている行の2つだけになる。いちばん上は選ばれた状態で開くので、
  * 当たっていれば Enter だけで進める。
  *
- * ## 順
- *
- * 書いている原稿 → 作品一覧の選択 → 簡単ステップメニューの選択 → 相談の作品
- * （作者の指定）。原稿がいちばん「いまの作品」に近く、相談は前の作品のまま
- * 残りやすい。**重なった作品は上の理由で1度だけ**出す。残りの並びは変えない
- * （登録順は作者が見慣れた並びである）。
- *
- * 登録から外れた手がかりは当てにしない（`pickHintedWork` と同じ理由）。
+ * **重なった作品は上の理由で1度だけ**出す。残りの並びは変えない（登録順は作者が
+ * 見慣れた並びである）。登録から外れた手がかりは使わない。
  */
 export function orderByLikelyWork<T extends { id: string }>(
   works: readonly T[],
@@ -196,8 +169,6 @@ export function orderByLikelyWork<T extends { id: string }>(
   const candidates: [string | undefined, LikelyWorkReason][] = [
     [hints.manuscriptWorkId, "manuscript"],
     [hints.treeSelectedId, "tree"],
-    [hints.stepSelectedId, "step"],
-    [hints.chatTargetId, "chat"],
   ];
   const top: { work: T; reason?: LikelyWorkReason }[] = [];
   const used = new Set<string>();
@@ -221,24 +192,20 @@ export function describeLikelyWorkReason(reason: LikelyWorkReason): string {
       return "いま書いている原稿";
     case "tree":
       return "作品一覧で選んでいる作品";
-    case "step":
-      return "簡単ステップメニューで選んでいる作品";
-    case "chat":
-      return "相談している作品";
   }
 }
 
 /**
  * 作品を**推し量って**決めたときの、決め方（作者の裁定、2026-09-23）。
  *
- * - `"tree"`：作品一覧（ツリー）で選ばれていた
- * - `"chat"`：相談パネルがいま対象にしていた（相談からの実行を含む）
+ * - `"selected"`：選んだ作品で動いた（メニューの外から、作品を渡さずに動かしたとき）
+ * - `"chat"`：相談の作品で動いた（相談からの実行）
  * - `"file"`：開いているファイルがその作品の中にあった
  *
  * **1作品しか登録が無いとき（`"single"`）は含めない。** 取り違える相手が
  * いないので、推し量ったことにしなくてよい。
  */
-export type InferredWorkSource = "tree" | "chat" | "file";
+export type InferredWorkSource = "selected" | "chat" | "file";
 
 /**
  * 推し量って決めた作品の印。
@@ -300,8 +267,8 @@ export function inferredWorkSource(
  */
 export function describeInferredWorkSource(source: InferredWorkSource): string {
   switch (source) {
-    case "tree":
-      return "作品一覧で選ばれている作品";
+    case "selected":
+      return "いま選んでいる作品";
     case "chat":
       return "相談パネルの作品";
     case "file":

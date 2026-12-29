@@ -25,6 +25,7 @@ import {
   FEATURE_NAMES,
 } from "../../../src/core/mcpFeatures";
 import { permissionKeyOf } from "../../../src/core/externalAccessPermission";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 単話プロットと本文の照合（P-28）を外から呼ぶ（2026-10-10）。
@@ -69,7 +70,7 @@ const made: string[] = [];
 
 afterEach(() => {
   for (const dir of made.splice(0)) {
-    fs.rmSync(dir, { recursive: true, force: true });
+    removeTempFolder(dir);
   }
 });
 

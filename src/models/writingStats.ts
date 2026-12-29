@@ -71,6 +71,8 @@ export interface WritingBaseline {
    * 前の版が書いた記録には無いので、省略を想定して読む。
    */
   files?: FileCountMap;
+  /** 数え方の番号（`WritingMeasurement.countRule`）。前の版が置いた起点には無い */
+  countRule?: number;
 }
 
 /** 端末1台ぶんの記録。作品フォルダーの .aiwriter/stats/<端末ID>.json */
@@ -94,4 +96,9 @@ export interface WritingMeasurement {
    * 積まないだけで、合計はこれまでどおり数える。
    */
   files?: FileCountMap;
+  /**
+   * 字数の数え方の番号（`core/writingStats.ts` の `COUNT_RULE`）。起点の番号と違えば、差は書いた量ではない。
+   * 渡さなければ見比べない
+   */
+  countRule?: number;
 }

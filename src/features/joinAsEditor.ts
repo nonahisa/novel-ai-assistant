@@ -67,7 +67,7 @@ async function findJoinedWork(
 }
 
 /**
- * 参加が済んだときの結果。**参加した作品を返す**（編集者メニューがその作品を選ぶ）。
+ * 参加が済んだときの結果。**参加した作品を返す**（メニューがその作品を選ぶ）。
  * もう参加していた作品のリンクなら、その作品を `already` で返す
  */
 export type JoinAsEditorResult =
@@ -75,7 +75,7 @@ export type JoinAsEditorResult =
   | { kind: "already"; work: WorkEntry }
   | undefined;
 
-/** 編集者メニューの受け取りの手順の名前（案内の文で指す） */
+/** 編集者の手順のうち、受け取りの行の名前（案内の文で指す） */
 export const RECEIVE_STEP_LABEL = "1. 最新原稿の受け取り";
 
 export interface JoinAsEditorDeps {
@@ -93,7 +93,7 @@ export async function joinAsEditor(
   /*
     **編集者は複数の作品に参加できる**（作者の指示 2026-11-05 夜。以前は「作品は1つまで」で、
     2作品目のリンクを貼ると「登録を外して」と出た）。参加のリンクを貼ると作品が増え、
-    編集者メニューの一番上で切り替える。
+    メニューの一番上で切り替える。
 
     **作者モードの環境に作品があれば止める**（作者の答え 2026-11-05 夜「作品があれば止める」）。
     参加すると環境ごと編集者モードになり、作者自身の作品まで編集者モードで開くことになる。
@@ -143,7 +143,7 @@ export async function joinAsEditor(
     if (already) {
       void vscode.window.showInformationMessage(
         `「${already.title}」には、もう編集者として参加しています。` +
-          `作者の最新の原稿を受け取るには、編集者メニューの「${RECEIVE_STEP_LABEL}」を押してください。`
+          `作者の最新の原稿を受け取るには、メニューの「${RECEIVE_STEP_LABEL}」を押してください。`
       );
       return { kind: "already", work: already };
     }

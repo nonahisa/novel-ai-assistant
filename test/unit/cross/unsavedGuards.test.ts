@@ -29,6 +29,7 @@ import * as vscode from "vscode";
 import { CharacterStore } from "../../../src/core/characterStore";
 import { createAbilityStore } from "../../../src/core/abilityStore";
 import type { WorkEntry } from "../../../src/models/types";
+import { absPath } from "../support/osPath";
 
 /** 印を直に読んでよい所と、その数・理由 */
 const ALLOWED: Record<string, number> = {
@@ -37,11 +38,8 @@ const ALLOWED: Record<string, number> = {
   // 文書を知らない部品。呼ぶ側が決めた値を受け取る
   "core/manuscriptSave.ts": 4,
   "core/syncPresave.ts": 1,
-  // 保存を頼んで通ったあとの確かめ（PDF）。このあとは読んで刷るだけで、本文へは書かない
-  "extension.ts": 1,
-  // 保存を頼んで通ったあとの確かめ（取り込み）。このあとの書き込みは `hasUnsavedEdits` をもう一度通る
-  "features/manuscriptImport.ts": 1,
-  "features/manuscriptBackupImport.ts": 1,
+  // 保存が通ったあと、タブの印だけが遅れて下りるのを待つか決める所。残りの字の有無は `hasUnsavedEdits` で返す
+  "core/documentSave.ts": 1,
   // 原稿エディターが自分の書き込みを追う所（印の上がり下がりそのものを見る）
   "features/manuscriptEditor.ts": 4,
 };
@@ -58,12 +56,12 @@ test("`isDirty` を直に読む所は、決めた所だけ", () => {
 });
 
 describe("台帳の保存の見張り", () => {
-  const work: WorkEntry = { id: "w", title: "作品", folderPath: "C:/作品", registeredAt: "" };
+  const work: WorkEntry = { id: "w", title: "作品", folderPath: absPath("作品"), registeredAt: "" };
   test.each([
     ["人物", "characters", () => new CharacterStore(work)],
     ["能力", "abilities", () => createAbilityStore(work)],
   ] as const)("%s：印だけが下りた文書も、未保存に数える", async (_name, folder, make) => {
-    const uri = vscode.Uri.file(`C:/作品/設定/${folder}/a.json`);
+    const uri = vscode.Uri.file(absPath("作品", "設定", folder, "a.json"));
     hoisted.documents.splice(0, 9, { uri, isDirty: false });
     hoisted.tabs.splice(0, 9, { isDirty: true, input: { uri } });
     expect(await make().dirtyDocumentPaths()).toHaveLength(1);

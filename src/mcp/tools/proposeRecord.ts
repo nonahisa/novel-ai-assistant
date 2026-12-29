@@ -287,7 +287,7 @@ export function recordPropose(input: RecordProposeInput): RecordProposeResult {
     changedFields,
     skipped,
     nextStep:
-      "VS Code の詳細メニュー「設定資料更新分反映」で採否を決めます。作者が採るまで反映されません。",
+      "VS Code のメニューの「資料管理 → 資料抽出 → 設定資料更新分反映」で採否を決めます。作者が採るまで反映されません。",
     note:
       `台帳（設定/${SUBDIRS[kind]}）は書き換えていません。` +
       (skipped.length > 0

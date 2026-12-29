@@ -1,4 +1,5 @@
 import type { CharCounts } from "../models/types";
+import { blankImageLines } from "./imageLine";
 import { stripMemoLines, type MemoMarkers } from "./sceneMemo";
 // **記法の定義は `core/ruby.ts` の1つだけにする**（設計書6.2）。
 // ここに同じ名前の写しがあり、そちらは傍点 `{{強調}}` を知らなかったため、
@@ -29,8 +30,13 @@ export function countChars(rawText: string, excludeRuby = true, markers?: MemoMa
 
   const lines = normalized.split("\n");
 
-  // 総文字数: 改行を除いた全文字（空白は含む）
-  const withoutNewline = normalized.replace(/\n/g, "");
+  /*
+    総文字数: 改行を除いた全文字（空白は含む）。**画像だけの行は字に数えない**（2026-12-26）——
+    作者が書いた文章ではない。ルビを外す前に見分ける（画像の説明の中の記法で、行の形が崩れないように）。
+    行数・段落・原稿用紙の行は場所の数なので、これまでどおり画像の行も入れる
+  */
+  const letters = blankImageLines(withoutMemo);
+  const withoutNewline = (excludeRuby ? stripRuby(letters) : letters).replace(/[\r\n]/g, "");
   const gross = countCodePoints(withoutNewline);
 
   // 純文字数: 空白類（半角・全角スペース、タブ）もすべて除く

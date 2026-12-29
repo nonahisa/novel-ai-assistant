@@ -6,7 +6,7 @@
  * 1. コマンドパレット（Ctrl+Shift+P）と右クリックの品書きが、約2秒で勝手に消える。
  *    校正・メモパネルと提案パネルのタブを閉じると消えなくなった
  * 2. 校正・メモパネルで行を押すと、一覧が冒頭へ飛ぶ（何を選んだか分からなくなる）
- * 3. 左の「簡単ステップメニュー」の段を開いても、中身の行が1つも出ない
+ * 3. 左のメニューの分類を開いても、中身の行が1つも出ない
  *    （見出しの矢印は開いた形。パネルを閉じても直らない）
  *
  * ここではそれぞれを「起きないこと」として見張る（`holdsFor` で数秒見続ける）。
@@ -22,7 +22,8 @@ import {
   writeSampleFinding,
   type SampleFinding,
 } from "./support/sampleFinding";
-import { SIDEBAR_LAUNCH, showSidebar, treeRow } from "./support/sidebar";
+import { drawnMenuGroupItems, openMenuGroup } from "./support/menuRows";
+import { SIDEBAR_LAUNCH, showSidebar } from "./support/sidebar";
 import { E2E_WORK_TITLE, withVsCode } from "./support/vscodeApp";
 import { holdsFor, waitUntil } from "./support/wait";
 import { clearNotifications, pressWorkbenchKey } from "./support/workbenchDom";
@@ -164,40 +165,23 @@ test("校正・メモパネルの一覧を転がして行を押しても、転�
   );
 });
 
-test("簡単ステップメニューの段を開くと、中身の行が並ぶ", async () => {
+test("メニューの分類を開くと、中身の行が並ぶ", async () => {
   await withVsCode(
-    "簡単ステップメニューの展開",
+    "メニューの分類の展開",
     [{ name: EPISODE, text: TEXT }],
     async (session) => {
       const { page } = session;
       /*
         **先に原稿エディターで話を開く。** 作者の作品の写しでは、話を開いたあとにだけ
-        段の中身が出なかった（開かなければ出た。2026-10-04。ただしその走りは別の作業場の
+        中身が出なかった（開かなければ出た。2026-10-04。ただしその走りは別の作業場の
         E2E と重なっていて、焦点を外から奪われていた疑いがある）
       */
       await openEpisode(page, EPISODE, "零時を指していた");
       await showSidebar(page, E2E_WORK_TITLE);
-      const heading = treeRow(page, "1. 作品登録");
-      await waitUntil(async () => (await heading.count()) > 0, "簡単ステップメニューに「1. 作品登録」が出る");
-      if ((await heading.getAttribute("aria-expanded")) !== "true") await heading.click();
-      await waitUntil(async () => (await heading.getAttribute("aria-expanded")) === "true", "「1. 作品登録」が開く");
+      await openMenuGroup(page, "detail", "作品管理");
 
-      // 開いた段のすぐ下に、1段深い行（中身）が出る
-      const childCount = () =>
-        page.evaluate(() => {
-          const rows = Array.from(document.querySelectorAll(".monaco-list-row"));
-          const at = rows.findIndex((row) => (row.getAttribute("aria-label") ?? "").startsWith("1. 作品登録"));
-          if (at < 0) return 0;
-          const level = Number(rows[at].getAttribute("aria-level") ?? "0");
-          let count = 0;
-          for (const row of rows.slice(at + 1)) {
-            if (Number(row.getAttribute("aria-level") ?? "0") <= level) break;
-            count++;
-          }
-          return count;
-        });
       // 遅いだけ（拡張機能ホストが忙しい）と、出ない、を分けるために長めに待つ
-      await waitUntil(async () => (await childCount()) > 0, "「1. 作品登録」の中身の行が並ぶ", 30_000);
+      await waitUntil(async () => (await drawnMenuGroupItems(page, "detail", "作品管理")).length > 0, "「作品管理」の中身の行が並ぶ", 30_000);
     },
     LAUNCH
   );

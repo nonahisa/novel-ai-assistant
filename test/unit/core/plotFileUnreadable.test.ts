@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
@@ -7,6 +7,7 @@ import { heldByOtherApp, realDiskFs, type RealDiskHooks } from "../support/realD
 import type { WorkEntry } from "../../../src/models/types";
 import { rewriteMarkdownFile, writePlotSections } from "../../../src/core/plotFile";
 import { applyChatEdit, readChatEditTarget } from "../../../src/features/applyChatEdit";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /**
  * plot.md・synopsis.md は作者の文書。**在るかどうかの確かめが1回失敗しただけで、
@@ -38,7 +39,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   workspace.fs = originalFs;
-  await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  await removeTempFolderAsync(folder);
 });
 
 /** その名前のファイルを触る口を、指定の回数だけ断らせる */

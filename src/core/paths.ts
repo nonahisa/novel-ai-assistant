@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { isUriString } from "./pathText";
+import { escapeNamePercents, isUriString } from "./pathText";
 import { canRunProcesses } from "./runtime";
 
 /**
@@ -39,7 +39,7 @@ export * from "./pathText";
  */
 export function toUri(location: string): vscode.Uri {
   return isUriString(location)
-    ? vscode.Uri.parse(location, true)
+    ? vscode.Uri.parse(escapeNamePercents(location), true)
     : vscode.Uri.file(location);
 }
 

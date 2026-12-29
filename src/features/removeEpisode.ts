@@ -62,7 +62,7 @@ export async function removeEpisodeAndRenumber(
       `競合マーカーの残る話（${conflicted
         .map((e) => e.fileName)
         .join("、")}）が付け替えの範囲に含まれるため、削除を取りやめました。` +
-        "先に競合を解決してください。"
+        "先に、どちらの文を残すか選んで直してください。"
     );
     return { changed: false };
   }

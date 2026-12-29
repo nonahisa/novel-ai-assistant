@@ -87,8 +87,8 @@ export async function resolveEpisodeTarget(
     // 競合を直してまだ保存していないなら、［実行］の保存で直る。打った字のほうを見る
     if (typed === undefined ? file.hasConflictMarkers : hasConflictMarkers(typed)) {
       void vscode.window.showWarningMessage(
-        `「${episode.fileName}」に未解決の競合があるため、${EPISODE_EXTRACT_LABEL}を止めました。` +
-          "競合を解決してから、もう一度実行してください。"
+        `「${episode.fileName}」は、どちらの文を残すか決まっていないため、${EPISODE_EXTRACT_LABEL}を止めました。` +
+          "残す文を選んでから、もう一度実行してください。"
       );
       return undefined;
     }

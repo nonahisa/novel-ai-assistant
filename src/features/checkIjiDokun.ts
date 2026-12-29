@@ -90,6 +90,8 @@ export interface IjiDokunRunResult {
   rejectedCount: number;
   /** 読み取れなかった・失敗した問い合わせの回数 */
   failedBatches: number;
+  /** 落ちた回の失敗（終わりの知らせの、次の一手を選ぶ）。読み取れなかった答えは入らない */
+  aiFailures: AIError[];
   /** **本文そのものを読めなかった話の数**（見ていない。ログに詳細） */
   unreadableEpisodes: number;
   cancelled: boolean;
@@ -257,6 +259,7 @@ export async function checkIjiDokun(
       candidateCount: 0,
       rejectedCount: 0,
       failedBatches: 0,
+      aiFailures: [],
       unreadableEpisodes: collected.unreadableEpisodes,
       cancelled: false,
     };
@@ -330,6 +333,7 @@ export async function checkIjiDokun(
   const sendOutputTokens = resolveOutputTokensForSend(provider.id, model, IJI_DOKUN_FEATURE);
 
   let failedBatches = 0;
+  const aiFailures: AIError[] = [];
   let cancelled = false;
   const rejectedReasons: string[] = [];
 
@@ -410,8 +414,11 @@ export async function checkIjiDokun(
             void vscode.window.showErrorMessage(
               `異字同訓の確認を止めました。${rateLimitGiveUpNote(rateLimit)}${recoveryForAIError(error)}`
             );
+            // 次の一手はもう言ったので、終わりの知らせでは重ねない
+            aiFailures.length = 0;
             break;
           }
+          if (error instanceof AIError) aiFailures.push(error);
           continue;
         }
 
@@ -469,6 +476,7 @@ export async function checkIjiDokun(
     candidateCount: located.length,
     rejectedCount: rejectedReasons.length,
     failedBatches,
+    aiFailures,
     unreadableEpisodes: collected.unreadableEpisodes,
     cancelled,
   };

@@ -78,7 +78,7 @@ describe("見張りの張り方", () => {
     // 共有の1つを渡す。ほかの指定（Google ドライブの作品の止め。設計書5.10.9）は並んでよい
     expect(extension).toMatch(/GitSyncMonitor\(registry, \{\s*folderWatchHub,[^}]*\}\)/);
     // 本文
-    expect(extension).toMatch(/new WorkFolderWatchers\([\s\S]{0,200}?\}, folderWatchHub\)/);
+    expect(extension).toMatch(/new WorkFolderWatchers\([\s\S]{0,600}?\},\s*folderWatchHub,/);
     // 設定資料（`new SettingsWatcher(` の呼び出しの中で渡している）
     const at = extension.indexOf("new SettingsWatcher(");
     const close = extension.indexOf("context.subscriptions.push(settingsWatcher)", at);

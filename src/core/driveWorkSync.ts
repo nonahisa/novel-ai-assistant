@@ -1,10 +1,11 @@
 import { mentionsAutoWrittenPath } from "./autoWrittenPaths";
-import { DRIVE_SIMPLE_UPLOAD_LIMIT, driveNextAction, type DriveApiError, type DriveClient } from "./driveApi";
+import { DRIVE_UPLOAD_LIMIT, describeDriveUploadLimit, driveNextAction, type DriveApiError, type DriveClient } from "./driveApi";
 import { findTooLargeForDrive } from "./driveDestination";
 import { isSendableSyncPath } from "./driveSyncPlan";
 import {
   receiveFromDrive,
   sendToDrive,
+  type DriveNotSent,
   type DriveReceiveResult,
   type DriveSyncLayout,
   type LocalWorkFiles,
@@ -16,15 +17,13 @@ import type { DriveSyncRecord } from "./driveSyncRecord";
  * 送り先が Google ドライブの作品の［保存・同期］1回（設計書5.10.5・5.10.9。段階3）。
  * 中身は「送る → 受け取る」。`vscode`・`node:` を読まない（`driveWorkSync.test.ts`）。
  *
- * - 送る前に、一度に送れない大きさのファイルを探し、あればファイル名つきで止める
- *   （送りが毎回同じ所で止まり、目録まで届かないため。黙って外さない）
+ * - 送れる大きさを超えるファイルは、それだけを外して送り、名前を知らせる（`sendToDrive`。黙って外さない）
  * - 送りが止まったら受け取らない（ネットが切れた・鍵が切れた等は受け取りでも同じ）
  * - 控え（`record`）は送れたら送りの控え、受け取ったら受け取りの控え。**呼び手が保存する**
  *   （受け取りが途中で止まっても、そこまでの控えを保存する）
  * - 自動の受け取り（VS Code を開いたとき）は `receiveOnly`
  */
 export type DriveWorkSyncResult =
-  | { kind: "too_large"; paths: string[] }
   | { kind: "send_failed"; error: DriveApiError }
   | { kind: "own_manifest_unreadable"; reason: string }
   /** 競合マーカーの入ったファイルがある。何も送っていない（受け取りもしていない） */
@@ -33,6 +32,10 @@ export type DriveWorkSyncResult =
       kind: "done";
       /** 送った道（送らなかったときは空） */
       uploaded: string[];
+      /** 大きすぎて外した道（送っていない） */
+      tooLarge: string[];
+      /** 送ろうとして送れなかった大きいファイル */
+      notSent: DriveNotSent[];
       receive: DriveReceiveResult;
       /** いちばん新しい控え（保存する） */
       record: DriveSyncRecord;
@@ -56,11 +59,10 @@ export async function runDriveWorkSync(input: {
   let record = input.record;
   let recordChanged = false;
   let uploaded: string[] = [];
+  let tooLarge: string[] = [];
+  let notSent: DriveNotSent[] = [];
   if (!input.receiveOnly) {
-    const tooLarge = findTooLargeForDrive(input.sizes, input.sizeLimit ?? DRIVE_SIMPLE_UPLOAD_LIMIT, (entry) =>
-      isSendableSyncPath(entry, { ownDeviceId: input.layout.deviceId, ignoredPaths: input.ignoredPaths })
-    );
-    if (tooLarge.length > 0) return { kind: "too_large", paths: tooLarge };
+    const sizeLimit = input.sizeLimit ?? DRIVE_UPLOAD_LIMIT;
     const sent = await sendToDrive({
       client: input.client,
       layout: input.layout,
@@ -69,6 +71,10 @@ export async function runDriveWorkSync(input: {
       record,
       ignoredPaths: input.ignoredPaths,
       now: input.now,
+      sizeLimit,
+      tooLarge: findTooLargeForDrive(input.sizes, sizeLimit, (entry) =>
+        isSendableSyncPath(entry, { ownDeviceId: input.layout.deviceId, ignoredPaths: input.ignoredPaths })
+      ),
     });
     if (sent.kind === "failed") return { kind: "send_failed", error: sent.error };
     if (sent.kind === "own_manifest_unreadable") return { kind: "own_manifest_unreadable", reason: sent.reason };
@@ -76,6 +82,8 @@ export async function runDriveWorkSync(input: {
     record = sent.record;
     recordChanged = true;
     uploaded = sent.uploaded;
+    tooLarge = sent.tooLarge;
+    notSent = sent.notSent;
   }
   const receive = await receiveFromDrive({
     client: input.client,
@@ -84,12 +92,14 @@ export async function runDriveWorkSync(input: {
     writer: input.writer,
     record,
     ignoredPaths: input.ignoredPaths,
+    sizeLimit: input.sizeLimit,
+    notSent: notSent.map((one) => one.path),
   });
   if (receive.kind === "received") {
     record = receive.record;
     recordChanged = true;
   }
-  return { kind: "done", uploaded, receive, record, recordChanged };
+  return { kind: "done", uploaded, tooLarge, notSent, receive, record, recordChanged };
 }
 
 /** 知らせの1件（作品1つ分）。`problem` が先に並ぶ（届いていないことを先に書く。2026-11-03） */
@@ -109,14 +119,20 @@ export interface DriveSyncNotice {
  * 英語の生の文（API の本文）は出さない（ログへ）。
  */
 export function describeDriveWorkSync(title: string, result: DriveWorkSyncResult): DriveSyncNotice {
+  const notice = describeSyncOutcome(title, result);
+  if (result.kind !== "done" || (result.tooLarge.length === 0 && result.notSent.length === 0)) return notice;
+  // 送っていないファイルを先に書く（届いていないことが先。2026-11-03）
+  const failed =
+    result.notSent.length === 0
+      ? ""
+      : `Google ドライブへ送れなかったファイルがあります（${result.notSent.length}件）：${result.notSent.map((one) => one.path).join("、")}。${driveNextAction(result.notSent[0].kind)}`;
+  const held = result.tooLarge.length === 0 ? "" : `${describeDriveUploadLimit()} を超えるので、Google ドライブへ送っていないファイルがあります（${result.tooLarge.length}件）：${result.tooLarge.join("、")}。${describeDriveUploadLimit()} までに小さくすると、次の［保存・同期］で送ります。`;
+  const rest = notice.text.startsWith(`「${title}」：`) ? notice.text.slice(title.length + 3) : notice.text;
+  return { ...notice, problem: true, text: `「${title}」：${failed}${held}${rest}` };
+}
+
+function describeSyncOutcome(title: string, result: DriveWorkSyncResult): DriveSyncNotice {
   const quiet = { conflicts: 0, wrote: false };
-  if (result.kind === "too_large") {
-    return {
-      ...quiet,
-      problem: true,
-      text: `「${title}」は Google ドライブへ送っていません。5MB を超えるファイルがあります：${result.paths.join("、")}。${driveNextAction("too_large")}`,
-    };
-  }
   if (result.kind === "send_failed") {
     return {
       ...quiet,

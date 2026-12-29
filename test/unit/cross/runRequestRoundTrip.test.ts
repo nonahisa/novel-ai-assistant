@@ -19,6 +19,7 @@ import {
   type RunStateRecord,
 } from "../../../src/core/runRequest";
 import { sha256Text } from "../../../src/core/hash";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * MCP（`run.request`・`run.result`）と拡張機能の受け口を、**同じ保管庫の上で**
@@ -130,7 +131,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  fs.rmSync(temp, { recursive: true, force: true });
+  removeTempFolder(temp);
 });
 
 describe("頼む → 作者が確かめる → 走る → 読む", () => {

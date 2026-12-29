@@ -6,6 +6,7 @@ import { guideSpotlight } from "../../../src/mcp/tools/spotlight";
 import { chatValidate } from "../../../src/mcp/tools/chat";
 import { EDITOR_SHARE_MANIFEST_FILE } from "../../../src/core/editingRepo";
 import { MENU_PATH_START, renderMenuPathText } from "../../../src/core/menuPath";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 外部AI（MCP）の返事にも、相談パネルと同じ「メニューの場所の図」を添える（設計書6.118）。
@@ -21,7 +22,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  fs.rmSync(folder, { recursive: true, force: true });
+  removeTempFolder(folder);
 });
 
 /** 編集者へ渡した写しの印を置く（`editorGuard.ts` がこれで編集者モードと読む） */
@@ -47,7 +48,7 @@ describe("guide.spotlight の返事", () => {
     markAsEditorCopy();
     const result = guideSpotlight({ folder, label: "置いた提案の一覧" });
     // 図は木だけ（作者の裁定 2026-11-07）。編集者メニューの5の中に印が付く
-    expect(result.menuPath).toContain("└ 編集者メニュー\n　└ 5. 置いた提案の見直し\n");
+    expect(result.menuPath).toContain("└ メニュー\n　└ 5. 置いた提案の見直し\n");
     expect(result.menuPath).toContain("置いた提案の一覧（ここ）");
   });
 

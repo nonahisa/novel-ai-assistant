@@ -13,6 +13,7 @@ import {
   placeOpenBaseline,
   recordMeasurement,
   rebaseline,
+  renameStatsFiles,
   sameBaseline,
   shouldPersist,
   type RecordResult,
@@ -164,6 +165,13 @@ export class WritingStatsStore {
     const next = placeOpenBaseline(current, measurement, fileKey, at);
     if (sameBaseline(current.baseline, next.baseline)) return;
     await this.save(next);
+  }
+
+  /** 話の名前の変更に、内訳の鍵を合わせる（`renameStatsFiles`）。変わる所が無ければ書かない */
+  async renameFiles(moves: ReadonlyMap<string, string>, today: string, removedKey?: string): Promise<void> {
+    const current = await this.loadOwn();
+    const next = renameStatsFiles(current, moves, today, removedKey);
+    if (next !== current) await this.save(next);
   }
 
   private async save(stats: DeviceWritingStats): Promise<void> {

@@ -51,6 +51,7 @@ import { logFailure, useLogFile } from "../core/logger";
 import { episodeUnit } from "../core/episodeLabel";
 import { readWorkFormat } from "../core/workFormatStore";
 import { manuscriptViewTypeFor } from "../core/manuscriptViewTypes";
+import { isNoteArticleFile } from "../core/noteWorkStore";
 import { openManuscriptFile } from "./manuscriptTab";
 import { readWorkKind } from "../core/workKindStore";
 import type { WorkKindKey } from "../core/workKind";
@@ -395,7 +396,7 @@ export async function openWritingStatsPanel(
       await openManuscriptFile(
         parsed.filePath,
         // 向きは種類で決まる（設計書6.109。台本だけ縦書き）
-        manuscriptViewTypeFor(await readWorkKind(work)),
+        manuscriptViewTypeFor(await readWorkKind(work), await isNoteArticleFile(work, parsed.filePath)),
         // 統計を見ながら本文を開くので、パネルの隣に出す（従来どおり）
         { viewColumn: vscode.ViewColumn.Beside }
       );

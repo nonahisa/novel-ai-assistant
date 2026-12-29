@@ -287,6 +287,7 @@ textarea { resize: vertical; min-height: 32px; }
   color: var(--vscode-list-activeSelectionForeground);
   border-left-color: var(--vscode-focusBorder);
 }
+#list .item .kept { opacity: 1; color: var(--vscode-editorWarning-foreground); }
 #list .item .sub {
   font-size: 11px;
   opacity: 0.7;
@@ -602,6 +603,38 @@ button.danger:hover {
   let detail = null;
   /** 開いている1件へ、後から届いた欄を足す口（renderDetail が作る。無ければ null） */
   let addLateFields = null;
+  /**
+   * いま描いてある1件。描き直しても、同じ1件なら打ちかけの字をここから引き継ぐ（carryTyped）。
+   * detail：描いた物そのもの／inputs：欄／sent：［保存］で送った欄／settled：書けた［保存］で送った字
+   * （保存で形が整う欄は、書けた値と違う。打ちかけに数えない）
+   */
+  let shown = null;
+  /**
+   * 欄の「見ていた値」の番号（field.seen）。欄に出す値が、この画面の［保存］によらずに替わるたびに変わる。
+   * ［保存］に添え、拡張側は「前の［保存］で書いた字を知ったうえで打った」と言えるかを、この番号で見分ける。
+   * 画面が作り直されても重ならないよう時刻から始める
+   */
+  let seenCount = Date.now();
+  /** 同じ1件を、いまの内容で開き直す（打ちかけが無いか、作者が［書きかけを捨てる］を押した） */
+  let reopening = false;
+  /**
+   * 開いていない資料の書きかけ。別の資料へ移っても消さず、戻ったら続きから書けるようにする（shelve・unshelve）。
+   * kind・id・name：どの資料か／drawing：描いてあった1件（shown の形。打ちかけが無ければ null）／question・notes・
+   * draft・proposal・chatLog：その資料の相談の欄／answered：移ったあとにAIの答えが届いた／
+   * stray：どの資料の物か、もう言えない（欄へは戻せない）。このとき id は必ず空（setAdrift）——番号を残すと、
+   * いまの持ち主への操作（追記・取り下げ・まとめ）が、番号の一致でこちらにも効く
+   */
+  let kept = [];
+  /** ［書きかけを捨てる］を押した資料。いまの内容が届いたら開き直す */
+  let dropping = null;
+  /** 捨てた書きかけ（shown の形）。押し間違えたとき、同じ資料を開いているあいだは戻せる */
+  let discarded = null;
+  /** 変換の途中に描き直すと、欄が作り替わって変換が切れる。終わるまで待たせる */
+  let composing = false;
+  /** 詳細の中を押している（離すまでの番号。0 なら押していない）。ボタンを作り替えると、離しても効かない */
+  let pressing = 0;
+  let pressCount = 0;
+  let redrawWaiting = false;
   let draft = null;
   let proposal = null;
   let chatLog = [];
@@ -760,9 +793,12 @@ button.danger:hover {
    */
   function post(type, payload) {
     const message = Object.assign({ type: type }, payload || {});
-    if (type !== "select" && message.openedName === undefined &&
-        detail && message.kind === detail.kind && message.id === detail.id) {
-      message.openedName = detail.name;
+    if (type !== "select" && message.openedName === undefined) {
+      // 描き直しを待つあいだに押されたら、detail はもう次に描く物になっている。押した1件（shown）を先に見る
+      const open = [shown && shown.detail, detail].find(function (one) {
+        return one && message.kind === one.kind && message.id === one.id;
+      });
+      if (open) message.openedName = open.name;
     }
     vscode.postMessage(message);
   }
@@ -861,6 +897,7 @@ button.danger:hover {
     const mobs = items.filter(function (item) { return item.isMob; });
 
     el.list.replaceChildren();
+    for (const one of strayOnes()) el.list.appendChild(strayBlock(one));
     // 重複の候補は登場人物の一覧の上（設計書6.5.4）。帯は候補が0組になっても残す
     // ——最後の1組を片づけた直後に、何をしたかと戻す道が消えると読めない
     if (activeKind === "character") {
@@ -999,6 +1036,17 @@ button.danger:hover {
         "」にまとめます（「" + candidate.names[1 - i] + "」は別名になります）";
       unify.disabled = pending;
       unify.addEventListener("click", function () {
+        // まとめると無くなる側の字は、残す側の欄へは移せない（別の人物の欄になる）
+        const typedOpen = shown && shown.detail.kind === "character" && shown.detail.id === absorbId && hasTyped(shown);
+        const typedAway = kept.some(function (one) {
+          return one.kind === "character" && one.id === absorbId && one.drawing && hasTyped(one.drawing);
+        });
+        if (typedOpen || typedAway) {
+          setStatus("「" + candidate.names[1 - i] + "」に、保存していない字があります。まとめると行き先が無くなるので、" +
+            "まとめていません。「" + candidate.names[1 - i] + "」を開いて［保存］か［書きかけを捨てる］を押してから、" +
+            "もう一度押してください。", true);
+          return;
+        }
         mergePending.add(key);
         renderList();
         post("unifyPair", { keepId: keepId, absorbId: absorbId, selectedId: selectedCharacterId() });
@@ -1036,11 +1084,6 @@ button.danger:hover {
   /** 人物を1人選んで右に開く（一覧の行を押したときと同じ） */
   function selectCharacter(id) {
     selected = { kind: "character", id: id };
-    draft = null;
-    proposal = null;
-    chatLog = [];
-    questionText = "";
-    notesText = "";
     renderList();
     post("select", { kind: "character", id: id });
   }
@@ -1077,16 +1120,16 @@ button.danger:hover {
       sub.textContent = item.sub;
       row.appendChild(sub);
     }
+    const waiting = keptMark(item.id);
+    if (waiting) {
+      const mark = document.createElement("div");
+      mark.className = "sub kept";
+      mark.textContent = waiting;
+      row.appendChild(mark);
+    }
     row.addEventListener("click", function () {
+      // 書きかけは、届いた詳細を描くとき（renderDetail）に資料ごとにしまう
       selected = { kind: activeKind, id: item.id };
-      draft = null;
-      proposal = null;
-      chatLog = [];
-      // 別の記録へ移ったら書きかけは持ち越さない。
-      // 前の相手への質問が残っていると、誰に聞いているのか分からなくなる。
-      // 留意点も同じ（「〇〇の情報が混入」は、その記録に対する指摘である）
-      questionText = "";
-      notesText = "";
       renderList();
       post("select", { kind: activeKind, id: item.id });
     });
@@ -1243,7 +1286,6 @@ button.danger:hover {
 
       row.addEventListener("click", function () {
         workSelected = item.id;
-        detail = null;
         renderWorkList();
         renderDetail();
       });
@@ -1487,16 +1529,388 @@ button.danger:hover {
     const note = document.createElement("div");
     note.className = "empty";
     note.textContent =
-      "まだありません。詳細メニューの「" + action + "」で作れます。";
+      "まだありません。メニューの「" + action + "」で作れます。";
     return note;
   }
 
+  el.detail.addEventListener("compositionstart", function () { composing = true; });
+  el.detail.addEventListener("compositionend", function () {
+    composing = false;
+    // 終わりの知らせの中で欄を外さない（ブラウザがまだこの欄を見ている）
+    setTimeout(drawWaiting, 0);
+  });
+  function drawWaiting() {
+    if (redrawWaiting) renderDetail();
+  }
+
+  /*
+    ボタンを押すと、変換は離す前に終わる。そこで描き直すとボタンが作り替わり、1回目が効かない。
+    離したあと、click が済んでから描き直す
+  */
+  el.detail.addEventListener("pointerdown", function () { pressing = ++pressCount; });
+  function release() {
+    const mine = pressing;
+    if (!mine) return;
+    setTimeout(function () {
+      // 待つあいだに、もう一度押されている
+      if (pressing !== mine) return;
+      pressing = 0;
+      drawWaiting();
+    }, 0);
+  }
+  // 窓の外や、選ぶ欄の一覧の上で離すと、離した知らせ（pointerup）が来ないことがある。待ったままにしないよう、
+  // 次に動いたとき・打ったとき・窓が前でなくなったときにも離したとみなす
+  for (const type of ["pointerup", "pointercancel", "keydown"]) window.addEventListener(type, release, true);
+  // こちらは捕まえる側で聞かない（欄から焦点が外れた知らせまで届き、ボタンを押した途端に離したことになる）
+  window.addEventListener("blur", release);
+  window.addEventListener("pointermove", function (event) { if (!event.buttons) release(); }, true);
+
+  /** 画面を通ると改行が LF にそろう。欄の字と比べるときに使う */
+  function plainLines(text) {
+    return text.replace(/\\r\\n?/g, "\\n");
+  }
+
+  /** 欄にいま入っている字。チェックは value ではなく入・切の状態 */
+  function textNow(control) {
+    return control.type === "checkbox" ? (control.checked ? "1" : "") : control.value;
+  }
+
+  /** 欄の字。書けた［保存］で送ったままなら、書けた値（initial）とみなす。drawing は描いた1件（shown の形） */
+  function textOf(drawing, key) {
+    const control = drawing.inputs[key];
+    const now = textNow(control);
+    return now === drawing.settled[key] ? control.dataset.initial : now;
+  }
+
+  /** 打ちかけか（見ていた値から変えてあるか） */
+  function isTyped(drawing, key) {
+    return textOf(drawing, key) !== drawing.inputs[key].dataset.initial;
+  }
+
+  function hasTyped(drawing) {
+    return Object.keys(drawing.inputs).some(function (key) { return isTyped(drawing, key); });
+  }
+
+  /** 開いている1件に、まだどこにも残っていない字があるか。相談と留意点の欄も、別の資料へは持って行けない */
+  function hasUnsaved() {
+    return Boolean((shown && hasTyped(shown)) || questionText.trim() || notesText.trim());
+  }
+
+  /** 詳細を閉じる（drawRecord の中の detail は、描いた1件の物） */
+  function closeRecord() {
+    detail = null;
+    selected = null;
+    renderList();
+    renderDetail();
+  }
+
+  /** 開いている1件の行き先が無くなった。書いた字は残し、番号だけを外して［保存］の行き先を無くす */
+  function keepWithoutId(reason) {
+    const text = reason + "ここからは保存できません。書きかけは消していません。書いた字を写してから、一覧で選び直してください。";
+    for (const one of new Set(sameAsShown() ? [shown.detail, detail] : [detail])) {
+      one.id = "";
+      one.orphan = text;
+    }
+    selected = null;
+    setStatus(text, true);
+  }
+
+  function sameRecord(one, other) {
+    return one.kind === other.kind && one.id === other.id && one.name === other.name;
+  }
+
+  /** 次に描く1件が、いま描いてあるものと同じか。番号の持ち主が替わっていれば名前が違う */
+  function sameAsShown() {
+    return Boolean(shown && detail && sameRecord(shown.detail, detail));
+  }
+
+  /**
+   * 同じ1件を描き直す前に、打ちかけの字を取り出す。
+   *
+   * **字は、打ったときに見ていた値（field.value）と組で運ぶ。** 新しい値と組にすると、外で変わっていても
+   * ［保存］の前に訊けず、黙って上書きする。新しい値は latest に置き、欄が打ちかけでなくなったときに出す
+   */
+  function carryTyped() {
+    const before = {};
+    for (const field of shown.detail.fields) before[field.key] = field;
+    const texts = {};
+    for (const field of detail.fields) {
+      const old = before[field.key];
+      if (!old || !shown.inputs[field.key]) {
+        field.seen = ++seenCount;
+        continue;
+      }
+      const latest = field === old && old.latest !== undefined ? old.latest : field.value;
+      const text = isTyped(shown, field.key) ? textOf(shown, field.key) : undefined;
+      if (text !== undefined && text !== plainLines(latest)) {
+        texts[field.key] = text;
+        field.value = old.value;
+        field.seen = old.seen;
+        field.latest = latest;
+        continue;
+      }
+      // これから欄に出すのは書けた値。送った字の控えを残すと、このあと消した字まで「見ずに打った」と読む
+      delete shown.settled[field.key];
+      field.seen = latest === old.value ? old.seen : ++seenCount;
+      field.value = latest;
+      delete field.latest;
+    }
+    return texts;
+  }
+
+  /** しまってある1件から番号を外す。番号の持ち主が替わったか、どちらの資料か決められない */
+  function setAdrift(one) {
+    one.stray = true;
+    one.id = "";
+    if (one.drawing) one.drawing.detail.id = "";
+    if (one.draft) one.draft.target.id = "";
+    if (one.proposal) one.proposal.id = "";
+  }
+
+  /** その資料の、まだどこにも保存していない字（見出しと中身の組） */
+  function unsavedTexts(one) {
+    const texts = [];
+    if (one.drawing) {
+      for (const field of one.drawing.detail.fields) {
+        const control = one.drawing.inputs[field.key];
+        if (!control || !isTyped(one.drawing, field.key)) continue;
+        const text = textOf(one.drawing, field.key);
+        texts.push({
+          label: field.label,
+          text: control.type === "checkbox" ? (text === "1" ? "印を付けた" : "印を外した") : text,
+        });
+      }
+    }
+    if (one.question.trim()) texts.push({ label: "聞きたいこと", text: one.question });
+    if (one.notes.trim()) texts.push({ label: "留意点", text: one.notes });
+    if (one.draft) texts.push({ label: "追記の下書き", text: one.draft.text });
+    return texts;
+  }
+
+  /** 一覧の行に添える印。開いていない資料に、続きがあるとき */
+  function keptMark(id) {
+    for (const one of kept) {
+      if (one.stray || one.kind !== activeKind || one.id !== id) continue;
+      if (unsavedTexts(one).length > 0) return "書きかけ（保存していません）";
+      if (one.answered) return "AIの答えあり";
+    }
+    return "";
+  }
+
+  function hasKeptMark() {
+    return kept.some(function (one) { return one.answered || strayTexts(one).length > 0; });
+  }
+
+  /** 戻す先の無い書きかけ（資料が無くなった・番号の持ち主が別の資料に替わった） */
+  function strayOnes() {
+    return kept.filter(function (one) {
+      const listed = (groups[one.kind] || []).some(function (item) { return item.id === one.id; });
+      if (!one.stray && listed) return false;
+      // 移ったあとに届いた答えは、作者がまだ読んでいない。答えだけでも出す
+      return strayTexts(one).length > 0 || (one.answered && one.chatLog.length > 0);
+    });
+  }
+
+  /** 写せる形で出す字。開き直して見ることができないので、反映していない提案も並べる */
+  function strayTexts(one) {
+    const texts = unsavedTexts(one);
+    if (!one.proposal) return texts;
+    for (const item of one.proposal.proposals) texts.push({ label: "提案：" + item.label, text: item.after });
+    for (const item of one.proposal.misattributed || []) {
+      if (!item.placed || !item.placed.ok) texts.push({ label: "提案からはじいた記述", text: item.value });
+    }
+    return texts;
+  }
+
+  /** 戻す先の無い書きかけを、写せる形で出す。別の資料の欄へは入れない */
+  function strayBlock(one) {
+    const block = document.createElement("div");
+    block.className = "note";
+    const head = document.createElement("div");
+    head.textContent = "「" + one.name + "」の、まだ保存していない字があります。資料が無くなったか、" +
+      "番号が別の資料の物になったので、欄には戻せません。要る字は、写してから片づけてください。";
+    block.appendChild(head);
+    const answers = one.chatLog.filter(function (turn) { return turn.role === "assistant"; });
+    for (const entry of strayTexts(one).concat(answers.map(function (turn) { return { label: "AIの答え", text: turn.text }; }))) {
+      const area = document.createElement("textarea");
+      area.readOnly = true;
+      area.rows = 3;
+      area.value = entry.text;
+      block.appendChild(labelled(entry.label, area));
+    }
+    const done = document.createElement("button");
+    done.type = "button";
+    done.textContent = "片づける";
+    done.addEventListener("click", function () {
+      kept = kept.filter(function (other) { return other !== one; });
+      renderList();
+    });
+    block.appendChild(done);
+    return block;
+  }
+
+  /**
+   * 開いていた資料の書きかけをしまい、次に開く資料の書きかけを出す。出した字は、このあと carryTyped が、
+   * 打ったときに見ていた値と組で欄へ戻す（留守のあいだに外で変わっていれば、［保存］の前に訊く）。
+   * 戻す字があれば true
+   */
+  function changeRecord() {
+    if (shown && !shown.gone) {
+      kept.push({
+        kind: shown.detail.kind, id: shown.detail.id, name: shown.detail.name,
+        drawing: hasTyped(shown) ? shown : null,
+        question: questionText, notes: notesText, draft: draft, proposal: proposal, chatLog: chatLog,
+      });
+      if (!shown.detail.id) setAdrift(kept[kept.length - 1]);
+    }
+    const back = kept.find(function (one) { return detail && !one.stray && sameRecord(one, detail); });
+    kept = kept.filter(function (one) { return one !== back; });
+    // 番号が同じで名前が違う。外の改名なら、拡張側が先に知らせて名前を合わせてある（written の was）
+    for (const one of kept) if (detail && detail.id && one.kind === detail.kind && one.id === detail.id) setAdrift(one);
+    shown = back ? back.drawing : null;
+    questionText = back ? back.question : "";
+    notesText = back ? back.notes : "";
+    draft = back ? back.draft : null;
+    proposal = back ? back.proposal : null;
+    chatLog = back ? back.chatLog : [];
+    discarded = null;
+    return Boolean(shown);
+  }
+
+  /**
+   * 開いていない資料へ届いた物の置き場。開いている資料の物なら null。
+   * 番号が空の物は、どの資料の物か拡張側にも決められない（待つ間に番号の持ち主が替わったなど）。頼んだ資料を
+   * 開いたままでなければ、いまの欄に混ぜず、写せる形で出す
+   */
+  function keptFor(message) {
+    if (!shown) return null;
+    const mine = message.id ? shown.detail.id === message.id : shown.detail.name === message.name;
+    if (shown.detail.kind === message.kind && mine) return null;
+    let one = kept.find(function (item) {
+      if (item.kind !== message.kind) return false;
+      return message.id ? !item.stray && item.id === message.id : item.name === message.name;
+    });
+    if (!one) {
+      one = { kind: message.kind, id: message.id, name: message.name, drawing: null,
+        question: "", notes: "", draft: null, proposal: null, chatLog: [] };
+      kept.push(one);
+    }
+    one.answered = true;
+    if (!message.id) setAdrift(one);
+    return one;
+  }
+
+  /** この操作で使い終わった下書き・提案を片づける。ほかの資料の物は残す */
+  function closeUsed(about, closes) {
+    // 開いている1件は、操作の途中で番号が外れていることがある。そのときは名前で見る
+    function used(target) {
+      return target && target.kind === about.kind && (target.id ? target.id === about.id : target.name === about.name);
+    }
+    /* しまってある物は、番号の合う物だけ。外れた物は写してもらうために残してある */
+    function usedAway(target) { return target && target.id && used(target); }
+    if (closes === "draft") {
+      if (draft && used(draft.target)) draft = null;
+      for (const one of kept) if (one.draft && usedAway(one.draft.target)) one.draft = null;
+    }
+    if (closes === "proposal") {
+      if (used(proposal)) proposal = closedProposal(proposal);
+      for (const one of kept) if (usedAway(one.proposal)) one.proposal = closedProposal(one.proposal);
+    }
+  }
+
+  /** 取り下げた資料の書きかけは残さない（取り下げる前に、残らないことを確かめてある） */
+  function forget(about) {
+    kept = kept.filter(function (one) { return one.kind !== about.kind || one.id !== about.id; });
+    if (shown && shown.detail.kind === about.kind && shown.detail.id === about.id) shown.gone = true;
+  }
+
+  /**
+   * 前の提案から、拡張側の控えが要る物（はじいた記述の行き先・移す案）を外す。拡張側が覚えているのは
+   * いちばん新しい提案の分だけで、前の提案から押すと、番号の合う別の記述が入る
+   */
+  function withoutPlaces(old) {
+    if (!old) return null;
+    const proposals = old.proposals.filter(function (item) { return !item.destinations; });
+    return proposals.length > 0 ? Object.assign({}, old, { proposals: proposals, misattributed: [] }) : null;
+  }
+
+  /** 打っている場所。画面に焦点が無いときに欄へ焦点を当てると、作者の打っている所から奪う */
+  function typingPlace() {
+    const place = { top: el.detail.scrollTop, slot: "" };
+    const active = document.activeElement;
+    if (!active || !active.dataset || !active.dataset.slot || !document.hasFocus() || !el.detail.contains(active)) {
+      return place;
+    }
+    place.slot = active.dataset.slot;
+    place.start = active.selectionStart;
+    place.end = active.selectionEnd;
+    place.direction = active.selectionDirection;
+    place.inner = active.scrollTop;
+    return place;
+  }
+
+  function returnToPlace(place) {
+    if (place.slot) {
+      for (const control of el.detail.querySelectorAll("[data-slot]")) {
+        if (control.dataset.slot !== place.slot) continue;
+        control.focus({ preventScroll: true });
+        // 選ぶ欄とチェックには、選んだ範囲が無い
+        if (typeof place.start === "number") control.setSelectionRange(place.start, place.end, place.direction);
+        control.scrollTop = place.inner;
+        break;
+      }
+    }
+    el.detail.scrollTop = place.top;
+  }
+
+  /**
+   * 詳細を描き直す。**打ちかけの字は残る**（同じ1件なら焦点と位置も。別の1件へ移るなら、前の1件の分を
+   * しまう）ので、知らせを受けた側は字のことを考えずに呼んでよい。いまの内容で開き直すときは、先に
+   * reopening を立てる
+   */
   function renderDetail() {
+    // 待っているあいだに別の1件へ替わっていたら、開き直しではない（前の1件の物は、いつもどおりしまう）
+    const again = reopening && sameAsShown();
+    let same = !again && sameAsShown();
+    if (pressing || (same && composing)) {
+      redrawWaiting = true;
+      return;
+    }
+    composing = false;
+    redrawWaiting = false;
     addLateFields = null;
     if (activeKind === "work") {
+      // 描いてあった1件は捨てない（タブを戻したときに、打ちかけの字を引き継ぐ）
       renderWorkDetail();
       return;
     }
+    // 作品情報を見ているあいだは、ここへ来ない。戻ったときに開き直す
+    if (again) shown = null;
+    reopening = false;
+    const place = same ? typingPlace() : null;
+    let returned = false;
+    if (!same && !again) {
+      const before = hasKeptMark();
+      same = returned = changeRecord();
+      if (before || hasKeptMark()) renderList();
+    }
+    if (detail && detail.addNotes) {
+      if (!notesText.includes(detail.addNotes)) {
+        notesText = detail.addNotes + (notesText.trim() ? "\\n" + notesText : "");
+      }
+      delete detail.addNotes;
+    }
+    const carried = same ? carryTyped() : {};
+    if (!same && detail) for (const field of detail.fields) field.seen = ++seenCount;
+    shown = detail && {
+      detail: detail,
+      inputs: {},
+      // 欄を引き継いでも、前に送った［保存］はまだ着いていないかもしれない
+      sent: same ? shown.sent : new Set(),
+      settled: same ? shown.settled : {},
+      // 取り下げた資料。移った先が届くまで描き直しても、書きかけはしまわない
+      gone: same && shown.gone,
+    };
     // 戻すボタンは作り直さない。中身だけ入れ替える
     el.detail.replaceChildren(el.reopen);
     if (!detail) {
@@ -1506,7 +1920,27 @@ button.danger:hover {
       el.detail.appendChild(empty);
       return;
     }
+    drawRecord(shown, carried);
+    // 高さは画面に載せてからでないと測れない
+    applyPendingGrow();
+    if (place) returnToPlace(place);
+    if (returned && hasTyped(shown)) {
+      setStatus("「" + detail.name + "」に書いて、保存していない字を戻しました。［保存］を押すまで反映されません。");
+    }
+  }
 
+  /**
+   * 1件を描く。**ボタンの中では、描いた1件（ここの detail）を使う**——描き直しを待つあいだに押されると、
+   * 外側の detail は次に描く物になっていて、見えていない資料へ効いてしまう
+   */
+  function drawRecord(drawing, carried) {
+    const detail = drawing.detail;
+    if (detail.orphan) {
+      const note = document.createElement("div");
+      note.className = "note";
+      note.textContent = detail.orphan;
+      el.detail.appendChild(note);
+    }
     const title = document.createElement("h2");
     title.textContent = detail.name;
     if (!detail.autoGenerated) {
@@ -1629,7 +2063,7 @@ button.danger:hover {
 
     // ── 作者による書き換え
     el.detail.appendChild(heading("設定を書き換える"));
-    const inputs = {};
+    const inputs = drawing.inputs;
     /*
       **書き換えたことを、その場で見えるようにする**（設計書6.5.7）。
 
@@ -1639,21 +2073,19 @@ button.danger:hover {
     */
     let saveRow = null;
     let saveHint = null;
+    let dropButton = null;
+    let undropButton = null;
     function markChanged() {
       for (const key of Object.keys(inputs)) {
         const control = inputs[key];
-        const now =
-          control.type === "checkbox" ? (control.checked ? "1" : "") : control.value;
         const wrap = control.closest ? control.closest(".field") : null;
-        if (wrap) wrap.classList.toggle("changed", now !== control.dataset.initial);
+        if (wrap) wrap.classList.toggle("changed", isTyped(drawing, key));
       }
-      const dirty = Object.keys(inputs).some(function (key) {
-        const control = inputs[key];
-        const now =
-          control.type === "checkbox" ? (control.checked ? "1" : "") : control.value;
-        return now !== control.dataset.initial;
-      });
+      const dirty = hasTyped(drawing);
       if (saveRow) saveRow.classList.toggle("dirty", dirty);
+      if (dropButton) dropButton.hidden = !dirty;
+      // 打ち始めたあとに戻すと、いま打った字が消える
+      if (undropButton) undropButton.hidden = dirty || !discarded || !sameRecord(discarded.detail, detail);
       // 退けた記録から外すと詳細を読み直すので、保存前の書き換えが消える。
       // 書き換えのあるあいだは押させない
       const forgets = el.detail.querySelectorAll("button.forget-rejected");
@@ -1837,6 +2269,7 @@ button.danger:hover {
       fieldParent(field).appendChild(wrap);
     }
 
+    drawing.mark = markChanged;
     saveRow = document.createElement("div");
     saveRow.className = "row saverow";
     const saveButton = document.createElement("button");
@@ -1850,25 +2283,62 @@ button.danger:hover {
       */
       const edits = {};
       const bases = {};
-      for (const field of detail.fields) {
-        const control = inputs[field.key];
-        if (!control) continue;
-        // チェックは value ではなく入・切の状態を送る
-        const now =
-          control.type === "checkbox" ? (control.checked ? "1" : "") : control.value;
-        if (now === control.dataset.initial) continue;
-        edits[field.key] = now;
+      const seen = {};
+      // 書けた字の続きを打った欄の、前に送った字。書けた値（bases）は、まだ画面に出していない
+      const sentBefore = {};
+      const fields = detail.fields;
+      function send(field, text) {
+        edits[field.key] = text;
         bases[field.key] = field.value;
       }
-      // 語り手の範囲は、印が付いていて初めて効く。印が外で外れていたら訊けるように、一緒に送る
-      const narrates = detail.fields.find(function (field) { return field.key === "narrates"; });
-      if (narrates && inputs.narrates && "narratesChapters" in edits && !("narrates" in edits)) {
-        edits.narrates = inputs.narrates.checked ? "1" : "";
-        bases.narrates = narrates.value;
+      // 番号は全部の欄の分を送る（名前の保存が別名を動かすように、送らない欄が変わることもある）
+      for (const field of fields) seen[field.key] = field.seen;
+      // 前の［保存］で送った欄は、開き直すまで毎回送る。元の字へ戻してもう一度押したときに
+      // 「変えていない」と見て送らないと、前の［保存］の字がファイルに残る
+      for (const field of fields) {
+        if (!inputs[field.key] || (!isTyped(drawing, field.key) && !drawing.sent.has(field.key))) continue;
+        drawing.sent.add(field.key);
+        send(field, textOf(drawing, field.key));
+        if (field.key in drawing.settled && isTyped(drawing, field.key)) {
+          sentBefore[field.key] = drawing.settled[field.key];
+        }
       }
-      post("save", { kind: detail.kind, id: detail.id, edits: edits, bases: bases });
+      // 語り手の範囲は、印が付いていて初めて効く。印が外で外れていたら訊けるように、一緒に送る
+      const narrates = fields.find(function (field) { return field.key === "narrates"; });
+      if (narrates && inputs.narrates && "narratesChapters" in edits && !("narrates" in edits)) {
+        send(narrates, inputs.narrates.checked ? "1" : "");
+      }
+      post("save", {
+        kind: detail.kind, id: detail.id, openedName: detail.name,
+        edits: edits, bases: bases, seen: seen, sentBefore: sentBefore,
+      });
     });
     saveRow.appendChild(saveButton);
+    dropButton = document.createElement("button");
+    dropButton.className = "action secondary";
+    dropButton.textContent = "書きかけを捨てる";
+    dropButton.title = "上の欄を、いまの設定資料の内容に戻します";
+    dropButton.addEventListener("click", function () {
+      if (!detail.id) {
+        // 行き先の無くなった1件。開き直す資料が無いので閉じる。捨てるのは欄の字だけで、相談の物は一覧の上に出す
+        for (const key of Object.keys(drawing.inputs)) drawing.settled[key] = textNow(drawing.inputs[key]);
+        closeRecord();
+        return;
+      }
+      dropping = { kind: detail.kind, id: detail.id, name: detail.name };
+      post("select", { kind: detail.kind, id: detail.id });
+    });
+    saveRow.appendChild(dropButton);
+    undropButton = document.createElement("button");
+    undropButton.className = "action secondary";
+    undropButton.textContent = "捨てた書きかけを戻す";
+    undropButton.addEventListener("click", function () {
+      if (!discarded) return;
+      shown = discarded;
+      discarded = null;
+      renderDetail();
+    });
+    saveRow.appendChild(undropButton);
     saveHint = document.createElement("span");
     saveHint.className = "sub";
     saveHint.style.fontSize = "11px";
@@ -1877,11 +2347,16 @@ button.danger:hover {
     saveRow.appendChild(saveHint);
     el.detail.appendChild(saveRow);
 
-    // 初めの値を控えておく。**「変えた」かどうかは、これと比べて決める**
+    // 初めの値を控えておく。**「変えた」かどうかは、これと比べて決める**。引き継いだ字は、そのあとで入れる
     for (const key of Object.keys(inputs)) {
       const control = inputs[key];
-      control.dataset.initial =
-        control.type === "checkbox" ? (control.checked ? "1" : "") : control.value;
+      const check = control.type === "checkbox";
+      control.dataset.initial = check ? (control.checked ? "1" : "") : control.value;
+      control.dataset.slot = "field:" + key;
+      if (key in carried) {
+        if (check) control.checked = carried[key] === "1";
+        else control.value = carried[key];
+      }
       control.addEventListener("input", markChanged);
       control.addEventListener("change", markChanged);
     }
@@ -1906,9 +2381,11 @@ button.danger:hover {
         }
         inputs[field.key] = control;
         control.dataset.initial = field.check ? (control.checked ? "1" : "") : control.value;
+        control.dataset.slot = "field:" + field.key;
         control.addEventListener("input", markChanged);
         control.addEventListener("change", markChanged);
-        detail.fields.push(field);
+        field.seen = ++seenCount;
+        drawing.detail.fields.push(field);
       }
       markChanged();
     };
@@ -1934,6 +2411,7 @@ button.danger:hover {
     // 中身の量に合わせて高さを変える。何行書いたか見えないと直せない
     growWithContent(notes);
     // 書きかけを復元する。再描画で消えると入力できないのと同じ
+    notes.dataset.slot = "notes";
     notes.value = notesText;
     notes.addEventListener("input", function () {
       notesText = notes.value;
@@ -1976,6 +2454,7 @@ button.danger:hover {
     question.placeholder = CHAT_EXAMPLES[detail.kind] || CHAT_EXAMPLES.character;
     question.rows = 2;
     // 書きかけを復元する。再描画で消えると入力できないのと同じ
+    question.dataset.slot = "question";
     question.value = questionText;
     question.addEventListener("input", function () {
       questionText = question.value;
@@ -2123,13 +2602,10 @@ button.danger:hover {
     retireButton.disabled = busy;
     retireButton.addEventListener("click", function () {
       // 確認は拡張機能側で出す。WebViewのconfirmは使えない
-      post("retire", { kind: detail.kind, id: detail.id });
+      post("retire", { kind: detail.kind, id: detail.id, unsaved: hasUnsaved() });
     });
     retireRow.appendChild(retireButton);
     el.detail.appendChild(retireRow);
-
-    // 高さは画面に載せてからでないと測れない
-    applyPendingGrow();
   }
 
   function renderProposal() {
@@ -2236,6 +2712,7 @@ button.danger:hover {
           item.after = editor.value;
         });
       }
+      editor.dataset.slot = "proposal:" + item.key;
       check.addEventListener("change", function () {
         item.selected = check.checked;
       });
@@ -2357,6 +2834,8 @@ button.danger:hover {
    * 押された時点の中身を見る。上の行を先に作れるのはそのため。
    */
   function bulkRow(controls) {
+    // 描き直しを待つあいだに押されても、見えていた提案へ効かせる
+    const held = proposal;
     const row = document.createElement("div");
     row.className = "bulk";
 
@@ -2366,7 +2845,7 @@ button.danger:hover {
     selectAll.addEventListener("click", function () {
       // 現在の内容を置き換える提案も含めて選ぶ。
       // 押した本人の意思なので、ここで勝手に除かない
-      for (const item of proposal.proposals) item.selected = true;
+      for (const item of held.proposals) item.selected = true;
       renderDetail();
     });
     row.appendChild(selectAll);
@@ -2375,7 +2854,7 @@ button.danger:hover {
     clearAll.className = "action secondary";
     clearAll.textContent = "選択を解除";
     clearAll.addEventListener("click", function () {
-      for (const item of proposal.proposals) item.selected = false;
+      for (const item of held.proposals) item.selected = false;
       renderDetail();
     });
     row.appendChild(clearAll);
@@ -2392,7 +2871,7 @@ button.danger:hover {
       for (const control of controls) {
         if (!control.check.checked) continue;
         values[control.key] = control.editor.value;
-        const made = proposal.proposals.find(function (item) { return item.key === control.key; });
+        const made = held.proposals.find(function (item) { return item.key === control.key; });
         if (made) bases[control.key] = made.before;
         count++;
       }
@@ -2400,15 +2879,15 @@ button.danger:hover {
         setStatus("反映する項目が選ばれていません。", true);
         return;
       }
-      if (!proposal.id) {
-        setStatus("同じ名前が2件あり、どちらの提案か分からないので、反映していません。" +
+      if (!held.id) {
+        setStatus("同じ名前の資料が2件あるか、番号が別の資料の物になったので、反映していません。" +
           "一覧で選び直してから、もう一度［AIで再読込］を押してください。", true);
         return;
       }
       post("applyProposal", {
-        kind: proposal.kind,
-        id: proposal.id,
-        openedName: proposal.name,
+        kind: held.kind,
+        id: held.id,
+        openedName: held.name,
         values: values,
         bases: bases,
       });
@@ -2419,7 +2898,7 @@ button.danger:hover {
     discard.className = "action secondary";
     discard.textContent = "破棄";
     discard.addEventListener("click", function () {
-      proposal = null;
+      if (proposal === held) proposal = null;
       setStatus("提案を破棄しました。保存はしていません。");
       renderDetail();
     });
@@ -2428,6 +2907,8 @@ button.danger:hover {
   }
 
   function renderDraft() {
+    // 描き直しを待つあいだに押されても、見えていた下書きへ効かせる
+    const held = draft;
     const box = document.createElement("div");
     box.className = "note draft";
 
@@ -2442,12 +2923,13 @@ button.danger:hover {
     box.appendChild(meta);
 
     const body = document.createElement("textarea");
+    body.dataset.slot = "draft";
     body.value = draft.text;
     body.rows = 8;
     // 手直しした内容を draft 側へ書き戻す。
     // 再描画で作者の直しが元へ戻るのは、AIの文章より惜しい
     body.addEventListener("input", function () {
-      draft.text = body.value;
+      held.text = body.value;
     });
     box.appendChild(body);
 
@@ -2458,18 +2940,18 @@ button.danger:hover {
     approve.textContent = "追記する";
     approve.disabled = busy;
     approve.addEventListener("click", function () {
-      if (!draft.target.id) {
-        setStatus("同じ名前が2件あり、どちらに聞いた答えか分からないので、追記していません。" +
+      if (!held.target.id) {
+        setStatus("同じ名前の資料が2件あるか、番号が別の資料の物になったので、追記していません。" +
           "書いた字を写してから、一覧で選び直してください。", true);
         return;
       }
       post("approveNote", {
-        kind: draft.target.kind,
-        id: draft.target.id,
-        openedName: draft.target.name,
-        topic: draft.topic,
+        kind: held.target.kind,
+        id: held.target.id,
+        openedName: held.target.name,
+        topic: held.topic,
         text: body.value,
-        source: draft.source,
+        source: held.source,
       });
     });
     row.appendChild(approve);
@@ -2478,7 +2960,7 @@ button.danger:hover {
     discard.className = "action secondary";
     discard.textContent = "破棄";
     discard.addEventListener("click", function () {
-      draft = null;
+      if (draft === held) draft = null;
       setStatus("下書きを破棄しました。保存はしていません。");
       renderDetail();
     });
@@ -2488,6 +2970,7 @@ button.danger:hover {
   }
 
   function renderNote(note) {
+    const open = detail;
     const box = document.createElement("div");
     box.className = "note";
     const meta = document.createElement("div");
@@ -2512,7 +2995,7 @@ button.danger:hover {
     remove.textContent = "削除";
     remove.disabled = busy;
     remove.addEventListener("click", function () {
-      post("deleteNote", { kind: detail.kind, id: detail.id, noteId: note.id });
+      post("deleteNote", { kind: open.kind, id: open.id, noteId: note.id });
     });
     row.appendChild(remove);
     box.appendChild(row);
@@ -2570,6 +3053,83 @@ button.danger:hover {
   }
 
   /**
+   * 反映した提案を片づける。**はじいた記述の行き先は残す**——丸ごと消すと、項目を反映した拍子に行き先の
+   * 一覧が消え、もう一度AIを呼ばないと選べなくなる（設計書6.31.2）
+   */
+  function closedProposal(used) {
+    return (used.misattributed || []).length > 0 ? Object.assign({}, used, { proposals: [] }) : null;
+  }
+
+  /**
+   * 操作のあとに別の資料へ移っていたら、開いている資料はそのままにして、一覧だけを新しくする。
+   * 元の資料へ引き戻すと、移った先で打ち始めた字が消える
+   */
+  function savedElsewhere(message) {
+    // 取り下げの答えには詳細が無い。取り下げた1件が添えてある
+    const about = message.detail || message.retired;
+    if (!about) return false;
+    // 行き先が無くなって番号を外した1件（orphan）は、一覧で何も選ばれていない。写してもらう字があるうちは残す
+    const stranded = !selected && detail && detail.orphan && (hasUnsaved() || draft || proposal);
+    if (!selected && !stranded) return false;
+    if (selected && selected.id === about.id && selected.kind === about.kind) return false;
+    if (!stranded && !message.bySaveButton && !message.retired) {
+      // 別の資料への追記・反映なら、その資料を見せる。作者が自分で移ったか、書きかけの字があれば動かさない
+      const arriving = !detail || detail.id !== selected.id || detail.kind !== selected.kind;
+      if (!arriving && !hasUnsaved()) return false;
+    }
+    groups = message.groups;
+    receiveMergeCandidates(message);
+    if (message.workInfo) workInfo = message.workInfo;
+    if (message.retired) forget(message.retired);
+    closeUsed(about, message.closes);
+    renderTabs();
+    renderList();
+    renderPendingUpdates(message.pendingUpdates);
+    renderDuplicateIds(message.duplicateIds, message.repairStopped);
+    renderDetail();
+    setStatus(message.bySaveButton ? "「" + message.detail.name + "」を保存しました。" : message.notice);
+    return true;
+  }
+
+  /** 開いている1件の欄。描いてある物と次に描く物が別なら、両方（変換の終わりを待っているあいだ） */
+  function openFields(key) {
+    const details = shown && shown.detail !== detail ? [detail, shown.detail] : [detail];
+    return details.flatMap(function (one) {
+      return one.fields.filter(function (field) { return field.key === key; });
+    });
+  }
+
+  /**
+   * 1件の名前が、この画面の保存で変わった。持ち越す提案と相談の答えも新しい名前で覚え直す。
+   * **保存の前に開いていた名前と同じものだけ**——番号だけで合わせると、番号の持ち主が替わったあとの保存で、
+   * 別の資料への答えにいまの名前が付き、行き先の確かめを通ってしまう
+   */
+  function followName(record, name, proposal, chatLog) {
+    for (const held of [proposal].concat(chatLog.map(function (turn) { return turn.target; }))) {
+      if (held && held.kind === record.kind && held.id === record.id && held.name === record.name) {
+        held.name = name;
+      }
+    }
+  }
+
+  /** 書けた［保存］の値を、描いてある1件の「見ていた値」にする。1つでも当てはまれば true */
+  function takeWritten(drawing, message) {
+    let matched = false;
+    for (const field of drawing.detail.fields) {
+      const entry = message.values[field.key];
+      const control = drawing.inputs[field.key];
+      // 番号が違えば、送ったあとに別の値を見せている。そこから打った字は、拡張側に訊かせる
+      if (!entry || !control || entry.seen !== field.seen) continue;
+      matched = true;
+      field.value = entry.now;
+      delete field.latest;
+      control.dataset.initial = plainLines(entry.now);
+      drawing.settled[field.key] = entry.sent;
+    }
+    return matched;
+  }
+
+  /**
    * 一覧の知らせに添えて届く重複の候補を受け取る。**知らせに無ければ触らない**（古い形）。
    * 届いたら、押して待っていたボタンを戻す（届いた一覧が正しい残りである）
    */
@@ -2596,7 +3156,14 @@ button.danger:hover {
         setStatus(message.notice || "");
         break;
       case "detail":
+        // 作者が一覧で選んだ。書きかけがあれば残し、無ければいまの内容で開き直す
         detail = message.detail;
+        if (sameAsShown()) {
+          const drop = Boolean(dropping && sameRecord(dropping, detail));
+          reopening = drop || !hasTyped(shown);
+          discarded = drop && hasTyped(shown) ? shown : null;
+        }
+        dropping = null;
         renderDetail();
         break;
       /*
@@ -2607,6 +3174,22 @@ button.danger:hover {
         直す前に保存してもらうことはできない（重なっている間は保存も断られる）
       */
       case "renumbered": {
+        for (const one of kept) {
+          const nextId = one.id && renumberedId(message.records, one);
+          if (one.proposal) one.proposal.id = renumberedId(message.records, one.proposal);
+          // 相談の答えから作った下書きは、行き先を答えと分け合っている。2度は替えない
+          for (const target of new Set([one.draft].concat(one.chatLog).map(function (held) { return held && held.target; }))) {
+            if (target) target.id = renumberedId(message.records, target);
+          }
+          one.id = nextId;
+          if (one.drawing) one.drawing.detail.id = nextId;
+          // どちらの資料か決められない。欄へは戻さない
+          if (!nextId) setAdrift(one);
+        }
+        // 捨てた書きかけと、答えを待っている［書きかけを捨てる］も、同じ資料を指し続ける
+        if (discarded) discarded.detail.id = renumberedId(message.records, discarded.detail);
+        if (dropping) dropping.id = renumberedId(message.records, dropping);
+        if (kept.length > 0) renderList();
         // 提案と相談の答えは、別の資料を開いていても番号を合わせる
         if (proposal) proposal.id = renumberedId(message.records, proposal);
         const targets = new Set(chatLog.map(function (turn) { return turn.target; }));
@@ -2614,6 +3197,9 @@ button.danger:hover {
         for (const target of targets) {
           if (target) target.id = renumberedId(message.records, target);
         }
+        // 描いてある1件と、次に描く1件が別の物のことがある（ボタンや変換が終わるのを待っているあいだ）
+        const drawnSame = sameAsShown();
+        if (shown && !drawnSame) shown.detail.id = renumberedId(message.records, shown.detail);
         if (!detail) break;
         const same = message.records.some(function (record) {
           return record.kind === detail.kind && record.oldId === detail.id;
@@ -2622,17 +3208,15 @@ button.danger:hover {
         const nextId = renumberedId(message.records, detail);
         if (nextId) {
           detail.id = nextId;
+          if (drawnSame) shown.detail.id = nextId;
           selected = { kind: detail.kind, id: detail.id };
-        } else if (draft || proposal || el.detail.querySelector(".row.saverow.dirty")) {
-          detail.id = "";
-          selected = null;
-          const note = document.createElement("div");
-          note.className = "note";
-          note.textContent = "同じ名前が2件あり、どちらを開いていたか分からないので、ここからは保存できません。" +
-            "書きかけは消していません。書いた字を写してから、一覧で選び直してください。";
-          el.reopen.after(note);
+        } else if (draft || proposal || (drawnSame && hasTyped(shown))) {
+          keepWithoutId("同じ名前が2件あり、どちらを開いていたか分からないので、");
           renderList();
+          renderDetail();
         } else {
+          // 問いや留意点だけがあれば、番号を外してしまう（古い番号のままだと、いまの持ち主を開いたときに入る）
+          if (drawnSame) shown.detail.id = "";
           detail = null;
           selected = null;
           renderDetail();
@@ -2647,6 +3231,8 @@ button.danger:hover {
       */
       case "readingFilled": {
         if (!detail || detail.kind !== message.kind || detail.id !== message.id) break;
+        // 別の1件を描くのを待っている。画面の欄は、まだ前の1件の物
+        if (activeKind !== "work" && !sameAsShown()) break;
         /*
           別名の読みを裏で埋めたとき（設計書6.42.2）。名前の読みと同じ理由で、
           別名の読みの欄が書きかけでなければ、その別名の行だけを書き換える。
@@ -2659,14 +3245,14 @@ button.danger:hover {
           const next = withAliasReadingLine(aliasControl.value, message.alias, message.reading);
           aliasControl.value = next;
           aliasControl.dataset.initial = next;
-          for (const field of detail.fields) {
-            if (field.key === "aliasReadings") {
-              field.value = next;
-              if (field.imeAliasReadings) {
-                field.imeAliasReadings = field.imeAliasReadings.filter(function (entry) {
-                  return entry.alias !== message.alias;
-                });
-              }
+          const seen = ++seenCount;
+          for (const field of openFields("aliasReadings")) {
+            field.value = next;
+            field.seen = seen;
+            if (field.imeAliasReadings) {
+              field.imeAliasReadings = field.imeAliasReadings.filter(function (entry) {
+                return entry.alias !== message.alias;
+              });
             }
           }
           break;
@@ -2676,11 +3262,11 @@ button.danger:hover {
         if (control.value.trim() !== "") break;
         control.value = message.reading;
         control.dataset.initial = message.reading;
-        for (const field of detail.fields) {
-          if (field.key === "reading") {
-            field.value = message.reading;
-            delete field.imeReading;
-          }
+        const seen = ++seenCount;
+        for (const field of openFields("reading")) {
+          field.value = message.reading;
+          field.seen = seen;
+          delete field.imeReading;
         }
         break;
       }
@@ -2692,7 +3278,10 @@ button.danger:hover {
       */
       case "addresses":
         if (message.workInfo) workInfo = message.workInfo;
-        if (message.detail) detail = message.detail;
+        // 押してから届くまでに別の資料へ移っていたら、開いている資料はそのままにする
+        if (message.detail && detail && detail.kind === message.detail.kind && detail.id === message.detail.id) {
+          detail = message.detail;
+        }
         renderTabs();
         renderList();
         renderDetail();
@@ -2704,21 +3293,21 @@ button.danger:hover {
         const has = detail.fields.some(function (field) {
           return field.key === "narrates";
         });
-        if (late && !has) addLateFields(late);
+        if (!late || has) break;
+        // 描き直しを待っているなら、次に描く物にも足す（足さないと、付けた印が欄ごと消える）
+        if (shown.detail !== detail) {
+          detail.fields = detail.fields.concat(late.map(function (field) { return Object.assign({}, field); }));
+        }
+        if (sameAsShown()) addLateFields(late);
         break;
       }
       case "focus":
         // 本文で用語をクリックしたとき。種別タブと一覧の選択も合わせる
         activeKind = message.kind;
         selected = { kind: message.kind, id: message.id };
-        detail = message.detail;
-        draft = null;
-        proposal = null;
-        chatLog = [];
-        questionText = "";
         // 相談から開いたときは、向こうで書いた留意点をそのまま映す
         // （何を添えて読み直したのかが見えないと、提案の理由が分からない）
-        notesText = message.notes || "";
+        detail = Object.assign({}, message.detail, { addNotes: message.notes || "" });
         /*
           **本文の用語から来たときは、一覧を畳んで出す**（作者の依頼、
           2026-08-28）。本文の隣に並ぶ狭い幅を一覧に取られると、
@@ -2745,21 +3334,28 @@ button.danger:hover {
         setStatus("下書きができました。まだ保存していません。");
         renderDetail();
         break;
-      case "proposal":
-        proposal = message;
+      case "proposal": {
+        const away = keptFor(message);
+        proposal = withoutPlaces(proposal);
+        for (const one of kept) one.proposal = withoutPlaces(one.proposal);
+        if (away) away.proposal = message;
+        else proposal = message;
         setStatus(
-          message.proposals.length + " 項目の提案ができました。まだ保存していません。" +
+          (away ? "「" + message.name + "」に、" : "") +
+            message.proposals.length + " 項目の提案ができました。まだ保存していません。" +
             ((message.misattributed || []).length > 0
               ? " はじいた情報が " + message.misattributed.length + " 件あります。"
               : "")
         );
+        renderList();
         renderDetail();
         break;
+      }
       case "misattributedPlaced":
         // 提案そのものは閉じない。はじいた記述は何件も並ぶので、
-        // 1件入れるたびに一覧が消えると残りを入れられなくなる
-        if (proposal && proposal.misattributed) {
-          for (const item of proposal.misattributed) {
+        // 1件入れるたびに一覧が消えると残りを入れられなくなる。押したあとに別の資料へ移っていることもある
+        for (const made of [proposal].concat(kept.map(function (one) { return one.proposal; }))) {
+          for (const item of (made && made.misattributed) || []) {
             if (item.index === message.index) {
               item.placed = { ok: message.ok, message: message.message };
             }
@@ -2776,8 +3372,9 @@ button.danger:hover {
         renderList();
         renderDetail();
         break;
-      case "chatAnswer":
-        chatLog.push({
+      case "chatAnswer": {
+        const away = keptFor(message);
+        (away ? away.chatLog : chatLog).push({
           role: "assistant",
           text: message.text,
           html: message.html,
@@ -2785,33 +3382,60 @@ button.danger:hover {
           model: message.model,
           target: { kind: message.kind, id: message.id, name: message.name },
         });
+        renderList();
         renderDetail();
         break;
-      case "saved":
-        draft = null;
-        /*
-          反映した提案は片づけるが、**はじいた記述の行き先は残す**。
-
-          ここで丸ごと消すと、項目を反映した拍子に行き先の一覧が消え、
-          もう一度AIを呼ばないと選べなくなる（はじいた情報を捨てないための
-          区画なのに、捨てることになる。設計書6.31.2）。
-        */
-        proposal =
-          proposal && (proposal.misattributed || []).length > 0
-            ? Object.assign({}, proposal, { proposals: [] })
-            : null;
-        /*
-          画面で名前を変えたら、持ち越す提案と相談の答えも新しい名前で覚え直す。**保存の前に開いていた
-          名前と同じものだけ**——番号だけで合わせると、番号の持ち主が替わったあとの保存で、別の資料への
-          答えにいまの名前が付き、行き先の確かめを通ってしまう
-        */
-        if (message.detail && detail && detail.kind === message.detail.kind && detail.id === message.detail.id) {
-          for (const held of [proposal].concat(chatLog.map(function (turn) { return turn.target; }))) {
-            if (held && held.kind === detail.kind && held.id === detail.id && held.name === detail.name) {
-              held.name = message.detail.name;
-            }
+      }
+      /*
+        この画面の操作で書けた。欄の字には触らず、「見ていた値」だけを書けた値にする（打ち足した字を次に
+        保存しても、自分の前の字のことでは訊かれない）。送った欄の印（sent）は残す——このあとの［保存］が
+        届く途中かもしれず、いまの値へ戻して押したときに送らないと、途中の字がファイルに残る
+      */
+      case "written":
+        for (const one of kept) {
+          if (one.stray || one.kind !== message.kind || one.id !== message.id) continue;
+          // 名前だけの知らせは、その名前でしまった物にだけ効く。［保存］の答えは、送った欄の番号で見分ける
+          const known = message.was !== undefined ? message.was === one.name : message.name === one.name;
+          const mine = Boolean(one.drawing && takeWritten(one.drawing, message));
+          if (!known && !mine) continue;
+          followName(one, message.name, one.proposal, one.chatLog);
+          if (one.draft && one.draft.target.name === one.name) one.draft.target.name = message.name;
+          if (one.drawing) one.drawing.detail.name = message.name;
+          one.name = message.name;
+        }
+        // 答えを待っている［書きかけを捨てる］と、捨てた書きかけも、同じ資料を指し続ける
+        for (const held of [dropping, discarded && discarded.detail]) {
+          if (!held || held.kind !== message.kind || held.id !== message.id) continue;
+          if (message.was === undefined ? sameAsShown() && held.name === detail.name : held.name === message.was) {
+            held.name = message.name;
           }
         }
+        // 次の1件を描くのを待っているあいだは、描いてある物が detail と違う。相談の物もそちらの物
+        if (shown && !sameAsShown() && shown.detail.kind === message.kind && shown.detail.id === message.id &&
+          (message.was === undefined || message.was === shown.detail.name)) {
+          followName(shown.detail, message.name, proposal, chatLog);
+          if (draft && draft.target.name === shown.detail.name) draft.target.name = message.name;
+          takeWritten(shown, message);
+          shown.detail.name = message.name;
+          shown.mark();
+        }
+        if (!detail || detail.kind !== message.kind || detail.id !== message.id) break;
+        // 外で名前が変わった知らせ。画面が前の名前で開いているときだけ、同じ資料の続きと見る
+        if (message.was !== undefined && message.was !== detail.name) break;
+        followName(detail, message.name, proposal, chatLog);
+        if (sameAsShown()) {
+          takeWritten(shown, message);
+          shown.detail.name = message.name;
+          shown.mark();
+        }
+        detail.name = message.name;
+        break;
+      case "saved": {
+        if (savedElsewhere(message)) break;
+        // 片づけるのは、この操作が使った下書き・提案だけ。ほかの操作の答えで片づけると、まだ追記・反映して
+        // いない物が消える。別の1件へ替わるときは、前の1件の物はしまう（renderDetail）
+        if (message.retired) forget(message.retired);
+        if (message.detail) closeUsed(message.detail, message.closes);
         // 別の資料へ追記・反映すると、画面はその資料に替わる。一覧の選択も合わせる（元の資料のつもりで
         // 打たせない）
         if (message.detail && (!selected || selected.id !== message.detail.id || selected.kind !== message.detail.kind)) {
@@ -2829,11 +3453,13 @@ button.danger:hover {
         renderDuplicateIds(message.duplicateIds, message.repairStopped);
         setStatus(message.notice || "保存しました。");
         break;
+      }
       /*
         重複の候補の1組を片づけた（設計書6.5.4）。**詳細は、触った人物を開いていたときだけ
-        入れ替える**（"detail" が付いて来る）。関係の無い人物の欄の書きかけは消さない
+        入れ替える**（"detail" が付いて来る）。関係の無い人物の欄の書きかけは消さない。
+        答えの前に別の1件へ移っていたら（selectedId と違う）、その1件のままにする
       */
-      case "mergeResolved":
+      case "mergeResolved": {
         groups = message.groups;
         receiveMergeCandidates(message);
         if (message.workInfo) workInfo = message.workInfo;
@@ -2843,20 +3469,27 @@ button.danger:hover {
           mergeUndoable = !!message.undoable;
         }
         mergeUndoPending = false;
-        if ("detail" in message) {
-          detail = message.detail || null;
-          if (!detail) selected = null;
-          else selected = { kind: "character", id: detail.id };
-          draft = null;
-          proposal = null;
+        let notice = message.notice || "";
+        if ("detail" in message && selected && selected.kind === "character" && selected.id === message.selectedId) {
+          const next = message.detail || null;
+          if ((!next || next.id !== message.selectedId) && sameAsShown() && hasTyped(shown)) {
+            // 押してから届くまでに、無くなる側へ打った字。残す側の欄へは移せない
+            keepWithoutId("「" + detail.name + "」はまとめて無くなったので、");
+            notice = detail.orphan;
+          } else {
+            detail = next;
+            if (!detail) selected = null;
+            else selected = { kind: "character", id: detail.id };
+          }
           renderDetail();
         }
         renderTabs();
         renderList();
         renderPendingUpdates(message.pendingUpdates);
         renderDuplicateIds(message.duplicateIds, message.repairStopped);
-        setStatus(message.notice || "");
+        setStatus(notice);
         break;
+      }
       // 校正・メモパネルの［設定資料パネルで見る］から来た。登場人物タブの候補の欄を見せる
       case "showMergeCandidates":
         activeKind = "character";
@@ -2874,16 +3507,19 @@ button.danger:hover {
         setStatus(message.label || "");
         renderDetail();
         break;
-      // 断られた。詳細を描き直さない（書きかけを消さないため）
+      // 断られた。何も変わっていないので、知らせだけを出す
       case "refused":
         setStatus(message.message, true);
         break;
       case "error":
+        // 開き直せなかった。残しておくと、あとで同じ資料を開いただけで字を捨てる
+        dropping = null;
         setStatus(message.message, true);
         busy = false;
-        // 押して待っていた候補のボタンを戻す（断られたら、もう一度押せるように）
-        if (mergePending.size > 0) {
+        // 押して待っていた候補のボタンと帯の［戻す］を戻す（断られたら、もう一度押せるように）
+        if (mergePending.size > 0 || mergeUndoPending) {
           mergePending.clear();
+          mergeUndoPending = false;
           renderList();
         }
         renderDetail();

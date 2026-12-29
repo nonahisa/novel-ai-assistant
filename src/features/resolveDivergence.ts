@@ -6,6 +6,8 @@ import {
   fetchRemote,
   isAutoWrittenLine,
   keepSideOfConflict,
+  LEDGER_MAX_OUTPUT,
+  parseStatusPorcelainPaths,
   readSyncStatus,
   readUnmergedStages,
   runGit,
@@ -17,6 +19,7 @@ import {
   type GitCommandRunner,
 } from "../core/git";
 import { IGNORED_CHECK_FAILED, readIgnoredCollisions } from "../core/ignoredCollisions";
+import { atomicWriteFile } from "../core/atomicWrite";
 import { mergeProposalJsonl } from "../core/editingRepo";
 import { countTrackableFiles, hasCommitIdentity } from "../core/gitSetup";
 import { commitAllAsking } from "./massDeletionAsk";
@@ -29,6 +32,7 @@ import {
 } from "../core/gitLargeFiles";
 import { IGNORE_LARGE_FILES_LABEL, ignoreLargeFiles } from "./largeFilesIgnore";
 import { buildSyncTarget, worksInside } from "../core/syncTarget";
+import { describeSavedWhileChoosing } from "../core/syncAllPlan";
 import {
   describeMergePreview,
   isAppendOnlyPath,
@@ -71,6 +75,7 @@ import { findMissingWorks } from "../core/workFolderPresence";
 import { readAutoResendSettings } from "./autoResend";
 import { isEditorMode } from "../core/actorContext";
 import {
+  conflictFixHint,
   describeIgnoredCollision,
   finishReviewLabel,
   IDENTITY_MISSING_HINT,
@@ -199,13 +204,15 @@ export type FoldOutcome =
        * 「衝突はありませんでした」と言い切らないための数
        */
       machineRecords?: number;
-      /** 作者が1件ずつ選んだファイル */
+      /** 作者が1件ずつ選んだファイル。**訊いた回数と同じ数**（別々の名前に変えた1組は、片方の名前だけを入れる） */
       manuscriptConflicts: string[];
       /**
        * 「両方とも残す」で作った別ファイル（置き場からの道）。
        * 選ぶ一覧には名前を出さないので、済んだあとの知らせで名前を出す
        */
       sideFiles?: string[];
+      /** 残す文を選んでいる間に保存されて、まだ記録していないファイル（置き場の根からの道） */
+      unrecorded?: string[];
     }
   | {
       ok: false;
@@ -313,7 +320,7 @@ export async function resolveDivergence(
       const status = await readSyncStatus(root, run);
       if (status.kind !== "tracked") return { kind: "not_tracked" as const };
       if (status.ahead === 0 || status.behind === 0) {
-        return { kind: "not_diverged" as const };
+        return { kind: "not_diverged" as const, ahead: status.ahead, behind: status.behind };
       }
 
       progress.report({ message: "そろえられるかを調べています…" });
@@ -343,13 +350,7 @@ export async function resolveDivergence(
     return;
   }
   if (outcome.kind === "not_diverged") {
-    void vscode.window.showInformationMessage(
-      `「${label}」は、2台の原稿がそろっています（作業は要りません）。` +
-        // 編集者モードの「保存・同期」は受け取るだけ（作者の判断 2026-11-01）
-        (isEditorMode()
-          ? `受け取るのは「${saveAndSyncLabel()}」、作者へ届けるのは「${finishReviewLabel()}」でできます。`
-          : `送るのと取り込むのは「${saveAndSyncLabel()}」でできます。`)
-    );
+    void vscode.window.showInformationMessage(describeNotDiverged({ label, ...outcome, editor: isEditorMode() }));
     return;
   }
 
@@ -389,6 +390,29 @@ export async function resolveDivergence(
   if (!result) return;
 
   await reportFold(deps, label, result, { sending: false, autoResend, editor: isEditorMode() });
+}
+
+/**
+ * 分かれていない（進みか遅れのどちらかが0）ときの知らせ。**片方だけ進んでいるのは「そろっている」ではない**
+ * ——受け取っていない・送っていない原稿があるのに「作業は要りません」と言っていた
+ */
+export function describeNotDiverged(input: { label: string; ahead: number; behind: number; editor: boolean }): string {
+  if (input.behind > 0) {
+    return (
+      `「${input.label}」には、もう1台で書いて、まだこのパソコンに入れていない分があります。` +
+      `「${saveAndSyncLabel()}」を押すと入ります。`
+    );
+  }
+  if (input.ahead > 0) {
+    return `「${input.label}」には、まだ GitHub へ送っていない分があります。${describeHowToSend(input.editor)}`;
+  }
+  return (
+    `「${input.label}」は、2台の原稿がそろっています（作業は要りません）。` +
+    // 編集者モードの「保存・同期」は受け取るだけ（作者の判断 2026-11-01）
+    (input.editor
+      ? `受け取るのは「${saveAndSyncLabel()}」、作者へ届けるのは「${finishReviewLabel()}」でできます。`
+      : `送るのと取り込むのは「${saveAndSyncLabel()}」でできます。`)
+  );
 }
 
 /** どの置き場を畳むか。作品が指定されなければ、登録の先頭から根をたどる */
@@ -468,7 +492,8 @@ export function describeDivergenceConfirm(input: {
     // ボタンが3つに増える理由が分かるように、これだけは窓に残す
     lines.push(
       `作者が書いたところが両方で違う設定資料が ${toChoose}件あります。` +
-        "下のボタンで決め方を選んでください。"
+        "下のボタンで決め方を選んでください。" +
+        "「新しいほうへ」は資料を丸ごと新しいほうにするので、古い側のメモも消えます。"
     );
   }
   lines.push(
@@ -668,13 +693,9 @@ async function foldChecked(
       "record"
     );
     if (!committed.ok) {
-      return {
-        ok: false,
-        reason:
-          committed.stopped && committed.detail
-            ? committed.detail
-            : `記録できませんでした: ${indexLockedText(committed.detail) ?? committed.detail ?? ""}`,
-      };
+      if (committed.stopped && committed.detail) return { ok: false, reason: committed.detail };
+      logFailure("合わせる前の自動保存ができなかった", { 置き場: label, 詳細: committed.detail ?? "" });
+      return { ok: false, reason: indexLockedText(committed.detail) ?? describeNotStarted("このパソコンで直した分を記録できなかった") };
     }
   }
 
@@ -682,9 +703,10 @@ async function foldChecked(
   const backup = backupBranchName();
   const branched = await run(["branch", backup], root, 15_000);
   if (branched.code !== 0) {
+    logFailure("そろえる前の控えのブランチを作れなかった", { 置き場: label, 詳細: (branched.stderr || branched.stdout).trim() });
     return {
       ok: false,
-      reason: `そろえる前の控えを作れませんでした: ${branched.stderr.trim()}`,
+      reason: indexLockedText(branched.stderr) ?? describeNotStarted("そろえる前の控えを作れなかった"),
     };
   }
 
@@ -715,6 +737,9 @@ async function foldChecked(
       : undefined;
   if (ignored === undefined || ignored.stop.length > 0) {
     await dropUnusedBackup(root, backup, run);
+    if (ignored === undefined && resolvedTarget.code === 0 && (await hasNoCommonStart(root, incomingCommit, run))) {
+      return { ok: false, reason: NO_COMMON_START };
+    }
     return ignored === undefined
       ? { ok: false, reason: `${IGNORED_CHECK_FAILED}。もう一度お試しください。` }
       : { ok: false, reason: describeIgnoredCollision(ignored.stop), ignoredFiles: ignored.stop };
@@ -780,6 +805,8 @@ async function foldChecked(
   let sideFiles: string[] = [];
   /** 選ぶ窓の間に作者が手を入れ、控えへ写したファイル。このあと戻したときに、控えの場所を言う */
   let kept: string[] = [];
+  /** 選ぶ窓を出す直前と、閉じた直後の指紋。窓を出さなければ無い */
+  let choosing: { opened: Map<string, string>; closed: Map<string, string> } | undefined;
 
   // 話数で呼ぶ作品の投稿の記録は、残す文が全部決まってから合わせる（印がどの話の物かは、話の並びで決まる）
   const postings = await planPostings(root, incomingCommit, run);
@@ -790,10 +817,12 @@ async function foldChecked(
   if (unresolved.length === 0 && merged.code !== 0) {
     // git の英語の文は画面に出さず、ログへ（実装ルール5）。原因は当てず、次にできることを1つ言う
     logFailure("合わせられなかった", { 置き場: label, 詳細: (merged.stderr || merged.stdout).trim() });
+    const twins = await findNamesOnOneFile(root, incomingCommit, run);
     return await abort(
       root,
       run,
       indexLockedText(merged.stderr) ??
+        (twins && describeNamesOnOneFile(twins)) ??
         "もう1台の直しを取り込めませんでした（詳しくはログにあります）。" +
           "ほかのアプリで原稿を開いていれば閉じてから、もう一度お試しください"
     );
@@ -820,17 +849,21 @@ async function foldChecked(
     if (forAuthor.length > 0 && options.authorChoice === "stop") {
       // **選ぶ画面は、作者が押したときだけ開く。** ここでは合わせるのを
       // やめて戻し、何が残ったかだけを返す（知らせと口は呼び出し側が出す）
-      if (!(await undoMerge(root, run))) return notRestored(forAuthor);
+      const undone = await undoMerge(root, run);
+      if (!undone.restored) return describeNotUndone(undone, forAuthor);
       await dropUnusedBackup(root, backup, run);
       return {
         ok: false,
-        reason: describeAuthoredStop(forAuthor),
+        reason: describeAuthoredStop(forAuthor) + describeEditedWhileChoosing(undone.kept),
         authored: forAuthor,
       };
     }
     if (forAuthor.length > 0) {
       const walk = options.walk ?? defaultWalk;
-      const shown = await hashesOf(root, forAuthor);
+      // 後回しの投稿の記録も、まだ決まっていない（やめると合わせる前へ戻る）ので一緒に見る
+      const watched = [...forAuthor, ...later];
+      const shown = await hashesOf(root, watched);
+      const opened = await fingerprints(root, run);
       let walked: WalkConflictsResult;
       try {
         walked = await walk({
@@ -841,33 +874,40 @@ async function foldChecked(
           start: options.start,
         });
       } catch (error) {
-        const edited = await keepEditedWhileChoosing(root, forAuthor, shown, []);
-        if (edited.failed.length > 0) return notRestoredToKeep(edited.failed, forAuthor);
+        const keepEdited = () => keepEditedWhileChoosing(root, watched, shown, []);
+        const edited = await keepEdited();
+        if (edited.failed.length > 0) return notRestoredToKeep(edited.failed, forAuthor, edited.kept);
         return await abort(
           root,
           run,
           `見比べの途中で問題が起きました: ${
             error instanceof Error ? error.message : String(error)
           }`,
-          edited.kept
+          edited.kept,
+          keepEdited
         );
       }
       if (walked.aborted) {
         // **途中でやめたら全部戻す作りは変えない**（原稿が半分だけ入れ替わった
         // 状態を作らない）。作者がやめたときは、続け方を知らせで示す
-        const edited = await keepEditedWhileChoosing(root, forAuthor, shown, [...walked.resolved, ...walked.bulkResolved]);
-        if (edited.failed.length > 0) return notRestoredToKeep(edited.failed, forAuthor);
-        if (!(await undoMerge(root, run))) return notRestored(forAuthor);
+        const decided = [...walked.resolved, ...walked.bulkResolved];
+        const keepEdited = () => keepEditedWhileChoosing(root, watched, shown, decided);
+        const edited = await keepEdited();
+        const copied = [...(walked.kept ?? []), ...edited.kept];
+        if (edited.failed.length > 0) return notRestoredToKeep(edited.failed, forAuthor, copied);
+        const undone = await undoMerge(root, run, keepEdited);
+        if (!undone.restored) return describeNotUndone(undone, forAuthor, copied);
+        copied.push(...undone.kept);
         if (walked.unavailable) {
           return {
             ok: false,
-            reason: describeAuthoredStop(forAuthor),
+            reason: describeAuthoredStop(forAuthor) + describeEditedWhileChoosing(copied),
             authored: forAuthor,
           };
         }
         return {
           ok: false,
-          reason: describeFoldStopped(forAuthor) + describeEditedWhileChoosing([...(walked.kept ?? []), ...edited.kept]),
+          reason: describeFoldStopped(forAuthor) + describeEditedWhileChoosing(copied),
           authored: forAuthor,
           stoppedByAuthor: true,
         };
@@ -875,20 +915,27 @@ async function foldChecked(
       // 検査の白紙は「触ってよい側」なので、**一括で寄せた分もここへ足す**。
       // 落とすと、gitが書き戻したときの改行の違いだけで検査が落ちる
       resolved.push(...walked.resolved, ...walked.bulkResolved);
-      manuscriptConflicts = [...walked.resolved];
+      // 2台で別々の名前に変えた話は、2つの名前を1回で訊く。知らせの件数も1件にする
+      const secondNames = new Set(walked.secondNames ?? []);
+      manuscriptConflicts = walked.resolved.filter((file) => !secondNames.has(file));
       settingsBulkResolved = walked.bulkResolved.length;
       sideFiles = [...(walked.sideFiles ?? [])];
       kept = [...(walked.kept ?? [])];
+      choosing = { opened, closed: await fingerprints(root, run) };
     }
 
     // 選び終わっても未解決が残っているなら、こちらの読み違いである。
     // **中途半端に確定した状態で記録しない**
     const left = (await unmergedFiles(root, run)).filter((file) => !later.has(file));
     if (left.length > 0) {
+      logFailure("合わせたあとも、決まっていないファイルが残った", { 置き場: label, ファイル: left.join("、") });
+      const twins = await findCaseTwins(root, left, incomingCommit, run);
       return await abort(
         root,
         run,
-        `まだ解決できていないファイルが残っています：${left.slice(0, 3).join("、")}`,
+        twins
+          ? describeNamesOnOneFile(twins)
+          : `まだ解決できていないファイルが残っています：${left.slice(0, 3).join("、")}。もう一度お試しください`,
         kept
       );
     }
@@ -922,19 +969,26 @@ async function foldChecked(
   const marked = await filesWithMarkers(root, incoming);
   const markers = options.automatic ? marked : await markersFromThisMerge(root, incomingCommit, marked, run);
   const after = await fingerprints(root, run);
+  // **選ぶ窓が出ている間の変化は見ない。** その間に git が触るのは、作者に訊いたファイルだけ（`resolved` に入る）で、
+  // ほかの変化は作者がほかの話を保存したもの。混ぜて見ると、関係ない話を1つ保存しただけで選んだ分が全部戻る。
+  // git が書き換えうる窓の前と後は、今までどおり見る
+  const expected = [...incoming, ...resolved];
   const guard = guardResult(
     markers,
-    unexpectedChanges(before, after, [...incoming, ...resolved])
+    choosing
+      ? [...new Set([...unexpectedChanges(before, choosing.opened, expected), ...unexpectedChanges(choosing.closed, after, expected)])]
+      : unexpectedChanges(before, after, expected)
   );
 
   if (!guard.ok) {
-    if (!(await undoMerge(root, run))) return notRestored();
+    const undone = await undoMerge(root, run);
+    if (!undone.restored) return describeNotUndone(undone, undefined, kept);
     return {
       ok: false,
       reason:
         "合わせた中身が検査に通らなかったため、元に戻しました。\n" +
         describeGuardFailure(guard) +
-        describeEditedWhileChoosing(kept),
+        describeEditedWhileChoosing([...kept, ...undone.kept]),
     };
   }
 
@@ -947,12 +1001,12 @@ async function foldChecked(
   if (sideFiles.length > 0) {
     const added = await run(["add", "--", ...sideFiles], root, 15_000);
     if (added.code !== 0) {
+      logFailure("両方とも残した別ファイルを記録に足せなかった", { 置き場: label, 詳細: (added.stderr || added.stdout).trim() });
       return await abort(
         root,
         run,
-        `両方とも残した別ファイルを記録に入れられませんでした: ${(
-          added.stderr || added.stdout
-        ).trim()}`,
+        "まだ GitHub へは送っていません。両方とも残した別ファイルを記録に入れられませんでした（詳しくはログにあります）。" +
+          `少し待ってから、もう一度「${saveAndSyncLabel()}」を押してください`,
         kept
       );
     }
@@ -962,11 +1016,14 @@ async function foldChecked(
   report("記録しています…");
   const committed = await run(["commit", "--no-edit"], root, 60_000);
   if (committed.code !== 0) return notRecorded(label, committed);
+  // 選ぶ窓が出ている間に保存した話は、この記録に入っていない。「済ませました」だけだと、送れたと読まれる
+  const unrecorded = choosing ? await readUnrecorded(root, run) : [];
 
   await deps.monitor?.refreshAll({ fetch: false });
   return {
     ok: true,
     backup,
+    ...(unrecorded.length > 0 ? { unrecorded } : {}),
     incoming: incoming.length,
     settingsAutoResolved,
     settingsBulkResolved,
@@ -974,6 +1031,66 @@ async function foldChecked(
     manuscriptConflicts,
     sideFiles,
   };
+}
+
+/** 合わせるのを始めずに止めたときの文。**届いていないことを先に**、次にすることを1つ */
+function describeNotStarted(why: string): string {
+  return (
+    `まだ GitHub へは送っていません。${why}ので、合わせるのを始めずに止めました（詳しくはログにあります）。` +
+    `少し待ってから、もう一度「${saveAndSyncLabel()}」を押してください。`
+  );
+}
+
+/**
+ * このパソコンの記録と GitHub の記録が、はじめから別に作られているか（分かれ目が無い）。調べられなければ false。
+ * git は合わせるのを断るので、何度押しても進まない
+ */
+async function hasNoCommonStart(root: string, incomingCommit: string, run: GitCommandRunner): Promise<boolean> {
+  // 1は「分かれ目が無い」。ほかの失敗とは別の番号で返る
+  return (await run(["merge-base", "HEAD", incomingCommit], root, 15_000)).code === 1;
+}
+
+const NO_COMMON_START =
+  "まだ GitHub へは送っていません。このパソコンの記録と GitHub の記録は、はじめから別に作られたもので、" +
+  "押し直しても合わせられません。" +
+  "GitHub の分は、「GitHubから追加」で別のフォルダーへ取り寄せて、このパソコンの原稿と見比べてください。";
+
+/**
+ * 決まらずに残ったファイルのうち、2台の記録で大文字と小文字だけが違う名前になっているもの。片方の名前だけが残ることも
+ * あるので、残ったファイルどうしでなく、2つの記録の名前を見る。無ければ undefined（ふつうの知らせになるだけ）
+ */
+async function findCaseTwins(
+  root: string,
+  files: readonly string[],
+  incomingCommit: string,
+  run: GitCommandRunner
+): Promise<{ here: string; there: string } | undefined> {
+  const wanted = new Set(files.map((file) => file.toLowerCase()));
+  const namesIn = async (commit: string): Promise<Map<string, string>> =>
+    new Map(
+      [...(await readNames(root, commit, run))]
+        .filter((name) => wanted.has(name.toLowerCase()))
+        .map((name) => [name.toLowerCase(), name])
+    );
+  const [mine, theirs] = [await namesIn("HEAD"), await namesIn(incomingCommit)];
+  for (const [key, here] of mine) {
+    const there = theirs.get(key);
+    if (there !== undefined && there !== here) return { here, there };
+  }
+  return undefined;
+}
+
+/** その記録に在るファイルの名前。調べられなければ空 */
+async function readNames(root: string, commit: string, run: GitCommandRunner): Promise<Set<string>> {
+  const listed = await run(["ls-tree", "-r", "-z", "--name-only", "--full-tree", commit], root, 30_000);
+  return new Set(listed.code === 0 ? listed.stdout.split("\u0000").filter((name) => name !== "") : []);
+}
+
+/** 合わせた記録のあとに残っている、作者の書いたもの（置き場の根からの道）。調べられなければ空 */
+async function readUnrecorded(root: string, run: GitCommandRunner): Promise<string[]> {
+  const status = await run(["status", "--porcelain", "-z", "--untracked-files=all"], root, 15_000);
+  if (status.code !== 0) return [];
+  return parseStatusPorcelainPaths(status.stdout).filter((file) => !isMachineRecord(file));
 }
 
 /**
@@ -1026,7 +1143,13 @@ export async function settleRemovedByBoth(
   };
   const { findRenamedApart } = await import("./renamedApart.js");
   const pairs = await findRenamedApart(root, files.filter(isAdded), run);
-  const isPaired = (file: string): boolean => pairs.some((one) => one.here === file || one.there === file);
+  // どちらかが自動で書かれる名前（字数の記録など）なら、1組と扱わず、下で両方とも残す。組に残すと、git が2台の中身を
+  // 印つきで入れたまま片側として置かれ、検査で毎回止まる（フォルダーごと2台で別々の名前に変えた形。2026-12-26）。
+  // **片方の名前だけを組から外さない**——残った1件だけを訊くことになり、「この話は消えます」のほうの答えだけが通る
+  const isPaired = (file: string): boolean =>
+    pairs.some(
+      ({ here, there }) => (here === file || there === file) && !isAutoWrittenPath(here) && !isAutoWrittenPath(there)
+    );
   const incoming = await readIncomingRef(root, run);
   const left: string[] = [];
   for (const file of files) {
@@ -1101,9 +1224,11 @@ async function settleAdded(
 
   if (untouched && version && recorded !== undefined && recorded !== merged) {
     // 印が無く合わさった話は戻さない。2台の離れた直しが、ここにだけ両方入っていることがある。資料の JSON は、
-    // 別の人物の欄が混ざっていても印が付かないので、いつも戻す
-    if (file.toLowerCase().endsWith(".json") || (await isMarked())) {
-      const { restoreVersion } = await import("./renamedApart.js");
+    // 別の人物の欄が混ざっていても印が付かないので、**同じ資料どうしを合わせたと番号（id）で言えるときだけ**残す
+    const { isSameRecordMerged, restoreVersion } = await import("./renamedApart.js");
+    const isJson = file.toLowerCase().endsWith(".json");
+    const mixed = isJson && !(incoming === "MERGE_HEAD" && (await isSameRecordMerged(root, file, stage, run)));
+    if (mixed || (await isMarked())) {
       return (await restoreVersion(root, version, file, run)).ok;
     }
   }
@@ -1114,6 +1239,54 @@ async function settleAdded(
   return present
     ? (await settleAsIs(root, file, run)).ok
     : keepSideOfConflict(root, file, stage === 2 ? "ours" : "theirs", run);
+}
+
+/**
+ * 大文字と小文字だけが違い、ディスクの上では1つのファイルになる名前の組（このパソコンの記録・もう1台の記録）。
+ *
+ * git は、全角の英字の大小だけが違う2つの名前を別のファイルと見て、2つ目を置けずに合流ごとやめる。git の文からは
+ * わけを当てず、2つの記録の名前を比べて決める。調べられなければ undefined（ふつうの知らせになるだけ）。
+ * **半角の大小だけの違いは数えない**——git が同じファイルと見抜いて合わせるので、止まったわけは別にある
+ */
+async function findNamesOnOneFile(
+  root: string,
+  incomingCommit: string,
+  run: GitCommandRunner
+): Promise<{ here: string; there: string } | undefined> {
+  const { isSameFile } = await import("../core/ignoredCollisions.js");
+  const [mine, theirs] = [await readNames(root, "HEAD", run), await readNames(root, incomingCommit, run)];
+  const lowerAscii = (name: string): string => name.replace(/[A-Z]/g, (one) => one.toLowerCase());
+  const onlyHere = new Map([...mine].filter((one) => !theirs.has(one)).map((one) => [one.toLowerCase(), one]));
+  for (const there of theirs) {
+    const here = mine.has(there) ? undefined : onlyHere.get(there.toLowerCase());
+    if (here === undefined || lowerAscii(here) === lowerAscii(there)) continue;
+    if (await isSameFile(paths.join(root, here), paths.join(root, there))) return { here, there };
+  }
+  return undefined;
+}
+
+/**
+ * 取り込めなかったわけが、全角の英字の大小だけの改名なら、その文を返す。早送りの取り込みでも同じ形で git が断る
+ * （Windows・Mac では、届いた名前がもう在るように見える）
+ */
+export async function describeCaseClash(root: string, run: GitCommandRunner): Promise<string | undefined> {
+  const twins = await findNamesOnOneFile(root, "@{u}", run);
+  return twins && `まだ取り込んでいません。${describeNamesOnOneFile(twins)}。`;
+}
+
+function describeNamesOnOneFile({ here, there }: { here: string; there: string }): string {
+  // 違うのがフォルダーの名前だけなら、そのフォルダーまでの道で言う（変えるのは中の話ではない）
+  const [mineParts, theirParts] = [here.split("/"), there.split("/")];
+  const at = mineParts.findIndex((part, index) => part !== theirParts[index]);
+  const inFolder = at >= 0 && at < mineParts.length - 1;
+  const [mine, theirs] = inFolder
+    ? [mineParts.slice(0, at + 1).join("/"), theirParts.slice(0, at + 1).join("/")]
+    : [baseNameOf(here), baseNameOf(there)];
+  return (
+    `大文字と小文字だけが違う${inFolder ? "フォルダーの" : ""}名前（このパソコンは「${mine}」、もう1台は「${theirs}」）があり、両方は置けないので、もう1台の直しを取り込めませんでした。` +
+    // 「もう1台と同じ名前に」とは言わない。大小だけを変えても git は前の名前が残っていると見て、1度では進まない
+    "このパソコンのほうを、まったく別の名前（うしろに「手元」と付けるなど）に変えてから、もう一度お試しください"
+  );
 }
 
 /** 大文字と小文字だけ違う名前で、ディスクの上では1つのファイルを指しているもの。別々に決めると、片方の文が消える */
@@ -1311,8 +1484,13 @@ async function mergeAppendOnly(
   file: string,
   run: GitCommandRunner
 ): Promise<boolean> {
-  const ours = await showStage(root, file, 2, run);
-  const theirs = await showStage(root, file, 3, run);
+  const ours = await showStage(root, file, 2, run, LEDGER_MAX_OUTPUT);
+  const theirs = await showStage(root, file, 3, run, LEDGER_MAX_OUTPUT);
+  if (ours === undefined || theirs === undefined) {
+    // 版が在るのに読めなかったのを「片方にしか無い」と読むと、その側の行が落ちる
+    const known = (await readUnmergedStages(root, run))?.get(file);
+    if (!known || (ours === undefined && known.has(2)) || (theirs === undefined && known.has(3))) return false;
+  }
   // 片方にしか無い（追加と削除がぶつかった）。**消さずに、ある側を残す**
   const text =
     ours !== undefined && theirs !== undefined
@@ -1417,10 +1595,32 @@ async function abort(
   run: GitCommandRunner,
   reason: string,
   /** 作者が手を入れた文を控えへ写したファイル（`describeEditedWhileChoosing`） */
-  kept: readonly string[] = []
+  kept: readonly string[] = [],
+  keepEdited?: () => Promise<{ kept: string[]; failed: string[] }>
 ): Promise<Extract<FoldOutcome, { ok: false }>> {
-  if (!(await undoMerge(root, run))) return notRestored();
-  return { ok: false, reason: `${reason}。元に戻しました。${describeEditedWhileChoosing(kept)}` };
+  const undone = await undoMerge(root, run, keepEdited);
+  if (!undone.restored) return describeNotUndone(undone, undefined, kept);
+  return { ok: false, reason: `${reason}。元に戻しました。${describeEditedWhileChoosing([...kept, ...undone.kept])}` };
+}
+
+interface UndoneMerge {
+  restored: boolean;
+  /** 戻すと消えるので、控えへ写した話 */
+  kept: string[];
+  /** 控えを写せなかった話。あれば、戻さずに止めている */
+  failed: string[];
+}
+
+/** 戻さなかった・戻せなかったときの答え */
+function describeNotUndone(
+  undone: UndoneMerge,
+  authored?: string[],
+  kept: readonly string[] = []
+): Extract<FoldOutcome, { ok: false }> {
+  const copied = [...kept, ...undone.kept];
+  return undone.failed.length > 0
+    ? notRestoredToKeep(undone.failed, authored, copied)
+    : notRestored(authored, copied);
 }
 
 /**
@@ -1428,22 +1628,131 @@ async function abort(
  *
  * `merge --abort` は断られることがある（ほかのアプリがファイルを掴んでいるなど）。返り値を見ずに
  * 「元に戻しました」と言うと、途中まで入れ替わった原稿を、作者は元の原稿だと思って書き続ける。
+ *
+ * **もう1台の分が入ったファイルを、そのあとで書き換えていると、git は戻すのを断る。** 残す文を選んでいる間に
+ * 原稿を保存すれば、編集の記録が書き足されるだけでもそうなる。先に書き換えを控えてから戻す（2026-12-27）
  */
-async function undoMerge(root: string, run: GitCommandRunner): Promise<boolean> {
+async function undoMerge(
+  root: string,
+  run: GitCommandRunner,
+  /** まだ決まっていない話の書き換えを控える。git は、これらは断らずに戻すので、**戻す直前にもう一度見る** */
+  keepEdited?: () => Promise<{ kept: string[]; failed: string[] }>
+): Promise<UndoneMerge> {
   if (await isMerging(root, run)) {
+    const edited = await setAsideEdits(root, run);
+    if (edited.failed.length === 0 && keepEdited) {
+      const again = await keepEdited();
+      edited.kept.push(...again.kept);
+      edited.failed.push(...again.failed);
+    }
+    if (edited.failed.length > 0) return { restored: false, kept: edited.kept, failed: edited.failed };
     const aborted = await run(["merge", "--abort"], root, WORKTREE_WRITE_TIMEOUT_MS);
-    if (aborted.code === 0) return true;
-    logFailure("合わせる前の形へ戻せなかった", { 詳細: (aborted.stderr || aborted.stdout).trim() });
-    return false;
+    if (aborted.code !== 0) {
+      logFailure("合わせる前の形へ戻せなかった", { 詳細: (aborted.stderr || aborted.stdout).trim() });
+      return { restored: false, kept: edited.kept, failed: [] };
+    }
+    await putBackMachineRecords(root, edited.records);
+    return { restored: true, kept: edited.kept, failed: [] };
   }
   // 合流が始まる前に断られた。途中まで書き換わっていないかを見る（始める前は、記録していない変更は無い）
   const status = await run(["status", "--porcelain", "--untracked-files=no"], root, 15_000);
   const changed = status.stdout
     .split(/\r?\n/)
     .filter((line) => line.trim() !== "" && !isAutoWrittenLine(line));
-  if (status.code === 0 && changed.length === 0) return true;
+  if (status.code === 0 && changed.length === 0) return { restored: true, kept: [], failed: [] };
   logFailure("合わせる前の形に戻っていない", { 詳細: status.code === 0 ? changed.join(" / ") : status.stderr.trim() });
-  return false;
+  return { restored: false, kept: [], failed: [] };
+}
+
+/** 製品が書き足す記録の、戻す前の中身 */
+interface MachineRecordEdit {
+  file: string;
+  bytes: Uint8Array;
+  /** 書き足す前（合わせた直後）の中身 */
+  merged: string;
+}
+
+/**
+ * もう1台の分が入ったあとで書き換わったファイルを、戻しても失われない所へ移す。
+ *
+ * 作者の原稿・設定資料は控え（`.novelai-recovery`）へ写す。1件でも写せなければ戻さない。製品が書き足す記録は、
+ * 作者の文ではないので控えにも知らせにも出さず、戻したあとに書き足す。まだ決まっていない話は入れない
+ * （`keepEditedWhileChoosing` が見る）。もう1台の分が入っていないファイルは、git が書き換えごと残すので触らない
+ */
+async function setAsideEdits(
+  root: string,
+  run: GitCommandRunner
+): Promise<{ kept: string[]; failed: string[]; records: MachineRecordEdit[] }> {
+  const outcome: { kept: string[]; failed: string[]; records: MachineRecordEdit[] } = { kept: [], failed: [], records: [] };
+  const listed = await run(["diff", "--name-only", "--no-renames", "-z"], root, 30_000);
+  if (listed.code !== 0) return outcome;
+  const rewritten = new Set(listed.stdout.split("\u0000").filter((name) => name !== ""));
+  // もう1台が消した・名前を変えた話を、元の名前で保存し直した形。索引に無いので、上の一覧には出ない
+  const dropped = await run(["diff", "--cached", "--name-only", "--no-renames", "--diff-filter=D", "-z"], root, 30_000);
+  const gone = new Set(dropped.code === 0 ? dropped.stdout.split("\u0000").filter((name) => name !== "") : []);
+  if (rewritten.size === 0 && gone.size === 0) return outcome;
+  const unsettled = new Set(await unmergedFiles(root, run));
+  const files = (await stagedFiles(root, run)).filter(
+    (file) => (rewritten.has(file) || gone.has(file)) && !unsettled.has(file)
+  );
+  if (files.length === 0) return outcome;
+  const { keepRecoveryCopy } = await import("./resolveConflicts.js");
+  for (const file of files) {
+    const at = paths.join(root, file);
+    // 消した話には、控える文が無い（git は断らずに戻す）
+    if (!(await isPresent(at))) continue;
+    const machine = isMachineRecord(file);
+    const merged = !machine
+      ? undefined
+      : gone.has(file)
+        ? { code: 0, stdout: "" }
+        : await run(["show", `:${file}`], root, 15_000, { maxOutput: LEDGER_MAX_OUTPUT });
+    for (let tries = 0; ; tries++) {
+      const bytes = await readBytes(at);
+      const held = merged ? bytes !== undefined && merged.code === 0 : bytes !== undefined && (await keepRecoveryCopy(at));
+      // 「書き換えていない」形にすると、git は戻すのを断らない。**控えたあとの書き換えを巻き込まないよう**、
+      // 足したあとで控えた中身のままかを見る。このあとの書き換えは、git が見つけて戻すのを断る
+      // もう1台が同期から外した（.gitignore に足した）話でも足せるように、-f を付ける
+      const added = held ? await run(["add", "-f", "--", file], root, 15_000) : undefined;
+      if (!bytes || !held || added?.code !== 0 || tries >= 3) {
+        // 記録のほうは、作者の文を失う話ではない。書き換えたままにしておけば、git が戻すのを断って止まる
+        if (!machine) outcome.failed.push(file);
+        break;
+      }
+      const now = await readBytes(at);
+      if (!now || (await quickHash(now)) !== (await quickHash(bytes))) continue;
+      if (merged) outcome.records.push({ file, bytes, merged: merged.stdout });
+      else outcome.kept.push(file);
+      break;
+    }
+  }
+  return outcome;
+}
+
+/** 戻したあと、選んでいる間に製品が書き足した分を記録へ戻す。戻せなくても、原稿は元の形に戻っている */
+async function putBackMachineRecords(root: string, records: readonly MachineRecordEdit[]): Promise<void> {
+  for (const { file, bytes, merged } of records) {
+    const at = paths.join(root, file);
+    try {
+      let next = bytes;
+      if (isAppendOnlyPath(file)) {
+        // もう1台の行は入れない。次に合わせるときに、また入ってくる
+        const known = new Set(merged.split(/\r?\n/));
+        const written = new TextDecoder().decode(bytes).split(/\r?\n/).filter((line) => !known.has(line));
+        const now = (await isPresent(at)) ? new TextDecoder().decode(await vscode.workspace.fs.readFile(paths.toUri(at))) : "";
+        const joined = mergeProposalJsonl(now, written.join("\n"));
+        if (joined.added === 0) continue;
+        next = new TextEncoder().encode(joined.text);
+      }
+      await vscode.workspace.fs.createDirectory(paths.toUri(paths.dirname(at)));
+      await atomicWriteFile(at, next);
+    } catch (error) {
+      logFailure("合わせるのをやめたあと、書き足した記録を戻せなかった", {
+        ファイル: file,
+        詳細: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
 }
 
 /** 合流の途中か */
@@ -1473,27 +1782,39 @@ function notRecorded(
 }
 
 /** 手で入れた文の控えを写せなかったときの答え。**戻すとその文が消えるので、戻さずに止める** */
-function notRestoredToKeep(failed: readonly string[], authored: string[]): Extract<FoldOutcome, { ok: false }> {
+function notRestoredToKeep(
+  failed: readonly string[],
+  authored: string[] | undefined,
+  /** 控えを写せたほうのファイル */
+  kept: readonly string[]
+): Extract<FoldOutcome, { ok: false }> {
   return {
     ok: false,
     reason:
       `選んでいる間に手で入れた文（${failed.map(baseNameOf).join("、")}）の控えを写せなかったので、元の形へ戻さずに止めました。` +
       "その文は、いまの原稿に入ったままです。GitHub へは送っていません。\n" +
-      `ディスクの空きを確かめてから、もう一度「${saveAndSyncLabel()}」を押してください。`,
-    authored,
+      // 食い違ったまま止まっているので、押しても合わせる画面には進まない。選ぶ画面へ行く道を言う
+      `先にディスクの空きを確かめてください。${conflictFixHint(true)}` +
+      describeEditedWhileChoosing(kept),
+    ...(authored ? { authored } : {}),
     notRestored: true,
   };
 }
 
 /** 戻しきれなかったときの答え。**何が残っているかと、次に押す所を言う** */
-function notRestored(authored?: string[]): Extract<FoldOutcome, { ok: false }> {
+function notRestored(
+  authored?: string[],
+  /** 作者が手を入れた文を控えへ写したファイル（`describeEditedWhileChoosing`） */
+  kept: readonly string[] = []
+): Extract<FoldOutcome, { ok: false }> {
   return {
     ok: false,
     reason:
       "2台の直しを合わせるのを途中で止めましたが、元の形へ戻しきれませんでした。" +
       "もう1台の直しの一部が、このパソコンのファイルに入っていることがあります。" +
       "このパソコンの文は、合わせる前に記録してあるので失われていません。\n" +
-      `ほかのアプリで原稿を開いていれば閉じてから、もう一度「${saveAndSyncLabel()}」を押してください。`,
+      `ほかのアプリで原稿を開いていれば閉じてから、もう一度「${saveAndSyncLabel()}」を押してください。` +
+      describeEditedWhileChoosing(kept),
     ...(authored ? { authored } : {}),
     notRestored: true,
   };
@@ -1634,6 +1955,8 @@ export function describeFoldSuccess(
         ? `作者へは「${finishReviewLabel()}」で届けます${withSide}。`
         : `GitHubへは「${saveAndSyncLabel()}」で送ります${withSide}。`;
   return (
+    // 届いていないことを先に書く
+    describeSavedWhileChoosing(result.unrecorded ?? []) +
     `「${label}」の2台の原稿をそろえました（${parts.join("／")}）。` +
     sideNote +
     sendNote +
@@ -1777,6 +2100,9 @@ async function filesWithMarkers(
  * 2026-12-24 までの取り込みは、印の入った原稿を記録して送ることがあった。それが GitHub にあるだけで
  * 止めると、この PC の別の話の直しまで、いつまでも送れない。印の行がどれも合わせる前の版（この PC か
  * GitHub）にあれば、この合流が作った印ではないので通す。印の残った話は `leftMarkers.ts` が知らせる。
+ *
+ * 片方がフォルダーごと名前を変えていると、git は話を新しいフォルダーへ置き直すので、同じ道には版が無い。
+ * **中身が、どちらかの記録に在るファイルとそっくり同じなら**、この合流は何も書き足していないので通す
  */
 async function markersFromThisMerge(
   root: string,
@@ -1786,6 +2112,13 @@ async function markersFromThisMerge(
 ): Promise<string[]> {
   const markerLines = (text: string): string[] =>
     text.split("\n").filter((line) => hasMarkerLines(line)).map((line) => line.trimEnd());
+  let recorded: Promise<Set<string>> | undefined;
+  /** どちらかの記録に、そっくり同じ中身のファイルが在るか。調べられなければ「無い」（検査で止まる側） */
+  const isRecordedAsIs = async (file: string): Promise<boolean> => {
+    recorded ??= blobsIn(root, ["HEAD", upstream], run);
+    const hashed = await run(["hash-object", "--", file], root, 15_000);
+    return hashed.code === 0 && (await recorded).has(hashed.stdout.trim());
+  };
   const made: string[] = [];
   for (const file of files) {
     const known = new Set<string>();
@@ -1794,9 +2127,25 @@ async function markersFromThisMerge(
       if (found.code === 0) for (const line of markerLines(found.stdout)) known.add(line);
     }
     const bytes = await readBytes(paths.join(root, file));
-    if (!bytes || markerLines(new TextDecoder().decode(bytes)).some((line) => !known.has(line))) made.push(file);
+    const isKnown = bytes && markerLines(new TextDecoder().decode(bytes)).every((line) => known.has(line));
+    if (!isKnown && !(bytes && (await isRecordedAsIs(file)))) made.push(file);
   }
   return made;
+}
+
+/** 記録に在るファイルの中身の番号（git の blob） */
+async function blobsIn(root: string, commits: readonly string[], run: GitCommandRunner): Promise<Set<string>> {
+  const found = new Set<string>();
+  for (const commit of commits) {
+    const listed = await run(["ls-tree", "-r", "-z", commit], root, 30_000);
+    if (listed.code !== 0) continue;
+    // 「モード 種類 番号<タブ>道」
+    for (const line of listed.stdout.split("\u0000")) {
+      const id = line.split("\t")[0]?.split(" ")[2];
+      if (id) found.add(id);
+    }
+  }
+  return found;
 }
 
 /** 作者の原稿・設定資料ではなく、製品が自分で書き足す記録か */
@@ -1867,7 +2216,13 @@ async function keepEditedWhileChoosing(
 
 function describeEditedWhileChoosing(files: readonly string[]): string {
   if (files.length === 0) return "";
-  return `\n\n選んでいる間に直した文（${[...new Set(files.map(baseNameOf))].join("、")}）は、控え（同じフォルダーの .novelai-recovery）に残しました。`;
+  return `\n\n選んでいる間に直した文（${[...new Set(files.map(baseNameOf))].join("、")}）は、控え（${[...new Set(files.map(recoveryFolderOf))].join("、")}）に残しました。`;
+}
+
+/** 控えの場所（置き場からの道）。戻したあとは話が別のフォルダーに在ることがあるので、「同じフォルダー」と言わない */
+function recoveryFolderOf(file: string): string {
+  const folder = file.split("/").slice(0, -1).join("/");
+  return folder === "" ? ".novelai-recovery" : `${folder}/.novelai-recovery`;
 }
 
 async function readBytes(filePath: string): Promise<Uint8Array | undefined> {

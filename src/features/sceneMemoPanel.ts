@@ -837,7 +837,7 @@ async function collectMemos(
     absolutePaths.set(key, episode.filePath);
     if (episode.hasConflictMarkers) {
       // どちらが本文か決められないファイルは触らない（原稿を壊さない）
-      notices.push(`${episode.fileName} は未解決の競合を含むため読みません。`);
+      notices.push(`${episode.fileName} は、どちらの文を残すか決まっていないため読みません。`);
       continue;
     }
     try {
@@ -2525,7 +2525,7 @@ function describeWriteFailure(
   }
   if (reason === "conflict_markers") {
     return (
-      `本文に未解決の競合が含まれているため、メモを${didNot}。` +
+      `本文に、どちらの文を残すか決まっていない所があるため、メモを${didNot}。` +
       conflictFixHint(canRunProcesses())
     );
   }

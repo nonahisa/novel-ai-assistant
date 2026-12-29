@@ -223,6 +223,8 @@ export interface ContradictionRunResult {
   rejectedCount: number;
   /** 応答が読めなかったチャンク数 */
   failedChunks: number;
+  /** 落ちた回の失敗（終わりの知らせの、次の一手を選ぶ）。読み取れなかった答えは入らない */
+  aiFailures: AIError[];
   /**
    * **本文そのものを読めなかった話の数**（AIへ渡せていない。ログに詳細）。
    *
@@ -988,6 +990,7 @@ export async function checkContradictions(
   const verifyRejected: Array<{ reason?: VerifyRejectReason }> = [];
   let verifyUndecided = 0;
   let failedChunks = 0;
+  const aiFailures: AIError[] = [];
   let cancelled = false;
   // 待っても直らない失敗を掴んだら、残りのチャンクは試さない
   let fatalFailure = "";
@@ -1124,6 +1127,7 @@ export async function checkContradictions(
                 return retry.parts;
               }
               failedChunks++;
+              aiFailures.push(raw);
               log.failure("矛盾検知", { チャンク: chunk.hash, 理由: retry.note });
               return undefined;
             }
@@ -1294,6 +1298,7 @@ export async function checkContradictions(
               log.step(`残りのチャンクは試しません: ${fatalFailure}`);
             }
             failedChunks++;
+            if (error instanceof AIError) aiFailures.push(error);
             log.failure("矛盾検知", {
               チャンク: chunk.hash,
               詳細:
@@ -1463,6 +1468,7 @@ export async function checkContradictions(
     issues: accepted,
     rejectedCount,
     failedChunks,
+    aiFailures,
     unreadableEpisodes,
     cancelled,
     processedChunks,

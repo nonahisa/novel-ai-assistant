@@ -37,7 +37,7 @@ import { characterFileName, emptyCharacter } from "../models/character";
 import { createAbilityStore } from "../core/abilityStore";
 import { emptyAbility } from "../models/ability";
 import type { WorkEntry } from "../models/types";
-import { CHARACTER_EXTRACT_VERSION } from "../prompts/characterExtract";
+import { characterExtractVersionFor } from "../prompts/characterExtract";
 import { assertFetchPatch, describeFetchPatch, probeFetchPatch } from "./fetchPatch";
 import { assertRedirectManual, describeRedirectManual, probeRedirectManual } from "./redirectManual";
 import { runFieldListChecks } from "./fieldListChecks";
@@ -520,7 +520,7 @@ export async function run(): Promise<void> {
       const model = "fixture-model";
       const cacheKeyBase = {
         feature: "character_extract",
-        promptVersion: CHARACTER_EXTRACT_VERSION,
+        promptVersion: characterExtractVersionFor("ollama"),
         providerId: "ollama",
         model,
       };

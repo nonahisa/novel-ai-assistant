@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -10,6 +10,7 @@ import {
 } from "../../../src/mcp/tools/ijiDokun";
 import { filePathOfChunkId } from "../../../scripts/measureScoring.mjs";
 import { IJI_DOKUN_SOURCE_URL } from "../../../src/core/ijiDokunTable";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /**
  * 異字同訓の外からの口（設計書6.9.4、P-55）。測定の台本が製品と同じ道で回せることを
@@ -50,7 +51,7 @@ describe("［この字で通す］の控え（設定/iji_dokun_choices.json）�
       );
       expect(() => ijiDokunPrompt({ folder, filePath: FILE })).not.toThrow();
     } finally {
-      await rm(folder, { recursive: true, force: true });
+      await removeTempFolderAsync(folder);
     }
   });
 
@@ -62,7 +63,7 @@ describe("［この字で通す］の控え（設定/iji_dokun_choices.json）�
       await writeFile(path.join(folder, "設定", "iji_dokun_choices.json"), '{ "schemaVersion": 1, "choices": [', "utf8");
       expect(() => ijiDokunPrompt({ folder, filePath: FILE })).toThrow(/iji_dokun_choices\.json を読めませんでした/);
     } finally {
-      await rm(folder, { recursive: true, force: true });
+      await removeTempFolderAsync(folder);
     }
   });
 });

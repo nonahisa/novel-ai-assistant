@@ -5,6 +5,7 @@ import {
   FINDING_ADVICE_HINTS,
   FINDING_ADVICE_NO_NEED,
   FINDING_ADVICE_POINT_MAX_CHARS,
+  type MonotonyMaterial,
 } from "../prompts/findingAdvice";
 
 /**
@@ -20,6 +21,8 @@ import {
  *        **案の名前だけのもの**（「Aの方向」）、前後の段落の写しは捨てる
  *      - 上限を超えるものは**切らずに捨てる**——切った言い換えは文として壊れている
  *      - 3つ目以降は捨てる
+ *      - 語尾単調の指摘では、言い換えても**語尾が同じまま**のものは捨てる
+ *        （`from` は続いている文のどれか1つの中にあればよい）
  *   3. 「直す必要は薄い」と答えたら、言い換えは出さない（指示と食い違う組み合わせ）
  *
  * `point` も言い換えも残らなければ undefined（読めなかった扱い）。
@@ -51,6 +54,8 @@ export interface FindingAdviceMaterial {
   /** 前後の段落（答えに写されていないかを見る） */
   before?: string;
   after?: string;
+  /** 語尾単調のときだけ：続いている文（依頼文に並べたものと同じ） */
+  monotony?: MonotonyMaterial;
 }
 
 /**
@@ -90,7 +95,7 @@ export function parseFindingAdvice(
   const examples: FindingAdviceExample[] = [];
   let dropped = 0;
   for (const raw of rawExamples) {
-    const example = readExample(raw, material.quote, neighbors);
+    const example = readExample(raw, material, neighbors);
     if (
       !example ||
       noNeed ||
@@ -109,7 +114,7 @@ export function parseFindingAdvice(
 
 function readExample(
   raw: unknown,
-  quote: string,
+  material: FindingAdviceMaterial,
   neighbors: readonly string[]
 ): FindingAdviceExample | undefined {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
@@ -118,13 +123,35 @@ function readExample(
   const to = typeof record.to === "string" ? unquote(record.to) : "";
   if (!from || !to) return undefined;
   // **本文の一文に無い `from` は捨てる。** どこを言い換えたのか確かめられない
-  if (!quote.includes(from)) return undefined;
+  const { monotony } = material;
+  if (monotony) {
+    if (!monotony.sentences.some((sentence) => changesEnding(sentence, from, to, monotony.ending))) return undefined;
+  } else if (!material.quote.includes(from)) return undefined;
   if (from === to) return undefined;
   if ([...to].length > FINDING_ADVICE_EXAMPLE_MAX_CHARS) return undefined;
   if (isEmptyAnswer(to)) return undefined;
   if (ABSTRACT_OPTION_PATTERNS.some((pattern) => pattern.test(to))) return undefined;
   if (copiesNeighbor(to, neighbors)) return undefined;
   return { from, to };
+}
+
+/**
+ * 続いている文の1つを言い換えたとき、その文の語尾が変わるか。
+ *
+ * 文の途中だけの言い換えは、語尾がそのまま残るので「変わらない」。句点を写したか
+ * どうかは AI によって揺れるので、句点は外して最後の1文字で比べる
+ */
+function changesEnding(sentence: string, from: string, to: string, ending: string): boolean {
+  const body = withoutStop(sentence);
+  const target = withoutStop(from);
+  const replaced = withoutStop(to);
+  if (!target || !replaced || !body.endsWith(target)) return false;
+  return [...replaced].at(-1) !== [...withoutStop(ending)].at(-1);
+}
+
+/** 文の終わりの句点・感嘆符・疑問符と空白を外す */
+function withoutStop(text: string): string {
+  return text.replace(/[。！？\s]+$/u, "");
 }
 
 /**

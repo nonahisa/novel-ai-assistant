@@ -130,7 +130,7 @@ describe("目次を渡すかどうか", () => {
 
       expect(built.topic, question).toBe("craft");
       // 目次の中身（分類の見出し・操作の名前）が1つも入っていないこと
-      expect(built.text, question).not.toContain("詳細メニューの操作");
+      expect(built.text, question).not.toContain("【メニューの操作】");
       expect(built.text, question).not.toContain("誤字脱字検知");
       expect(built.text, question).toBe(NO_INDEX_NOTICE);
     }
@@ -141,7 +141,7 @@ describe("目次を渡すかどうか", () => {
       const built = buildFeatureGuideForQuestion({ question });
 
       expect(built.topic, question).toBe("howto");
-      expect(built.text, question).toContain("詳細メニューの操作");
+      expect(built.text, question).toContain("【メニューの操作】");
       expect(built.text, question).toContain("誤字脱字検知");
     }
   });
@@ -152,7 +152,7 @@ describe("目次を渡すかどうか", () => {
     });
 
     expect(built.topic).toBe("unknown");
-    expect(built.text).toContain("詳細メニューの操作");
+    expect(built.text).toContain("【メニューの操作】");
   });
 });
 
@@ -265,9 +265,11 @@ describe("使い方の節も、目次と一緒に外す", () => {
 
     **8,395字へ更新した（2026-12-24・v3.43）。** 起動できる機能の札に「この話の設定資料を
     まとめて抽出する」（設計書6.17.2）の1件を足したぶん（47字）。
+
+    **8,390字へ更新した（2026-12-28・v3.46）。** 画面の名前を「メニュー」に合わせたぶん（5字減。設計書6.124.5）。
   */
   test("目次を渡す回のシステム指示は、割る前と同じ長さ", () => {
-    expect(WORK_CHAT_SYSTEM_PROMPT.length).toBe(8395);
+    expect(WORK_CHAT_SYSTEM_PROMPT.length).toBe(8390);
   });
 
   test("外れるのは、使い方の節だけ", () => {

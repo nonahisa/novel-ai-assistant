@@ -67,12 +67,16 @@ export function reclaimPickerFocus(from: string): void {
  * 選ぶ窓にも広げた）。**呼び側は `vscode.window.showQuickPick(` をこれに書き換える
  * だけでよい**ように、型は本体のもの（重ね書きの形）をそのまま借りる。
  *
- * 効くのは外をクリックしても閉じない窓（`ignoreFocusOut: true`）だけ。そうでない窓は
- * 焦点を取られた時点で閉じるので、戻す先が無い（包んでも害は無い）。
+ * **指定が無ければ、焦点が移っても閉じない窓（`ignoreFocusOut: true`）にする**（2026-12-28）。
+ * 閉じる窓は、WebView が焦点を取った時点で消えて戻す先が無い。出たとたんに消えるので、作者には
+ * 「押しても何も起きない」に見えた（ノートPCの全件。前提の関所の窓）。閉じる窓にしたいときだけ
+ * `false` を渡す。
  */
-export const showQuickPickKeepingFocus: typeof vscode.window.showQuickPick = ((...args: unknown[]) =>
+export const showQuickPickKeepingFocus: typeof vscode.window.showQuickPick = ((items: unknown, options?: object, ...rest: unknown[]) =>
   // 本体の関数は呼ぶ時点で引く（試験の差し替えと、拡張機能の読み込み順に左右されないため）
-  whilePickerOpen(() => (vscode.window.showQuickPick as (...rest: unknown[]) => Thenable<unknown>)(...args))) as typeof vscode.window.showQuickPick;
+  whilePickerOpen(() =>
+    (vscode.window.showQuickPick as (...args: unknown[]) => Thenable<unknown>)(items, { ignoreFocusOut: true, ...options }, ...rest)
+  )) as typeof vscode.window.showQuickPick;
 
 /** パネル（WebView）の受け口の最小の形。試験で作り物を渡せるように、ここで使う所だけ */
 interface MessageSource {

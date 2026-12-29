@@ -20,6 +20,7 @@ import { buildChroniclePanelHtml } from "../../../src/views/chroniclePanelHtml";
 import { buildEditHistoryHtml } from "../../../src/views/editHistoryPanelHtml";
 import { buildEpubEditorPanelHtml } from "../../../src/views/epubEditorPanelHtml";
 import { buildLocationSketchPanelHtml } from "../../../src/views/locationSketchPanelHtml";
+import { buildMainMenuHtml } from "../../../src/views/mainMenuHtml";
 import { buildNameCheckPanelHtml } from "../../../src/views/nameCheckPanelHtml";
 import { buildPhotoTranscribeHtml } from "../../../src/views/photoTranscribePanelHtml";
 import { buildPlotModePanelHtml } from "../../../src/views/plotModePanelHtml";
@@ -89,6 +90,7 @@ describe("パネルの台本が構文として通る（部品を埋めたあと�
     ["書き換えの履歴", () => buildEditHistoryHtml(NONCE, "vscode-resource:")],
     ["EPUBの設計図", () => buildEpubEditorPanelHtml(NONCE, "vscode-resource:")],
     ["場所の見取り図", () => buildLocationSketchPanelHtml(NONCE, "vscode-resource:")],
+    ["メニュー", () => buildMainMenuHtml(NONCE, "vscode-resource:")],
     ["名前の点検", () => buildNameCheckPanelHtml(NONCE, "vscode-resource:")],
     ["写真の書き起こし", () => buildPhotoTranscribeHtml(NONCE, "vscode-resource:")],
     ["プロットモード", () => buildPlotModePanelHtml(NONCE, "vscode-resource:")],

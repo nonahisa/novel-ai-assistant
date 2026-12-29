@@ -1,4 +1,5 @@
 import { hasUnsavedEdits } from "../core/documentDirty";
+import { saveDocument } from "../core/documentSave";
 import * as vscode from "vscode";
 import * as path from "../core/paths";
 import { toLf } from "../core/eolSpace";
@@ -79,7 +80,7 @@ export async function readScriptManuscript(filePath: string): Promise<ReadScript
   if (content.hasConflictMarkers || hasConflictMarkers(text)) {
     return {
       ok: false,
-      message: `「${name}」に競合の印（<<<<<<<）が残っているため、変換しません。先に競合を解決してください。`,
+      message: `「${name}」に競合の印（<<<<<<<）が残っているため、変換しません。先に、どちらの文を残すか選んで直してください。`,
     };
   }
   if (!document) return { ok: true, manuscript: { filePath, text, content, bytes } };
@@ -237,7 +238,7 @@ async function applyToDocument(
     return { ok: false, message: `開いている「${name}」へ書けませんでした。原稿を開き直してから、もう一度押してください。` };
   }
   try {
-    return { ok: true, saved: await document.save(), via: "document" };
+    return { ok: true, saved: (await saveDocument(document)).written, via: "document" };
   } catch (error) {
     logFailure("台本の書式への変換の保存", { 話: name, 詳細: messageOf(error) });
     return { ok: true, saved: false, via: "document" };

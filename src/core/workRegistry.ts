@@ -610,7 +610,7 @@ export class WorkRegistry {
 
   /**
    * 「編集者として参加」で登録した印を付ける（設計書5.6.6）。編集者モードでは、この印のある作品だけを
-   * 編集者メニューに出す。登録簿の書き方の決まりどおり `mutate` を通す
+   * メニューに出す。登録簿の書き方の決まりどおり `mutate` を通す
    */
   async markJoinedAsEditor(id: string): Promise<void> {
     await this.mutate((current) =>
@@ -1277,6 +1277,8 @@ export function parseWorkConfig(raw: unknown): WorkConfig {
     無かったことにする（投げない。番号のせいで作品が開けなくなるほうが重い）
   */
   const workUid = isValidWorkUid(value.workUid) ? value.workUid : undefined;
+  // note の記事の作品か（設計書6.69）。「いいえ」も作者の答えなので、false のまま通す
+  const noteArticles = typeof value.noteArticles === "boolean" ? value.noteArticles : undefined;
 
   return {
     schemaVersion: (value.schemaVersion as string).trim(),
@@ -1293,6 +1295,7 @@ export function parseWorkConfig(raw: unknown): WorkConfig {
     ...(pdfExport ? { pdfExport } : {}),
     ...(memoMarkers ? { memoMarkers: [...memoMarkers] } : {}),
     ...(workUid ? { workUid } : {}),
+    ...(noteArticles !== undefined ? { noteArticles } : {}),
   };
 }
 

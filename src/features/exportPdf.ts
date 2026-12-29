@@ -150,7 +150,7 @@ export async function exportPdf(work: WorkEntry): Promise<void> {
   const droppedNote =
     gridNote +
     (conflicted.length > 0
-      ? `\n未解決の競合を含む${conflicted.length}件は外しました（${conflicted.join(
+      ? `\nどちらの文を残すか決まっていない${conflicted.length}件は外しました（${conflicted.join(
           "、"
         )}）。`
       : "") + emptyNote(empty);
@@ -389,7 +389,7 @@ async function composePdfExport(
       kind: "nothing",
       message:
         conflicted.length > 0
-          ? "選んだ本文はすべて未解決の競合を含んでいるため、書き出しませんでした。" +
+          ? "選んだ話はすべて、どちらの文を残すか決まっていないため、書き出しませんでした。" +
             conflictFixHint(canRunProcesses())
           : "紙に出せる本文がありませんでした。" + emptyNote(empty),
     };

@@ -12,8 +12,8 @@
  *    「人物一覧を生成」などは出ない。「設定資料集出力」を押すと「すべて／人物／場所／能力／組織／世界観／各話あらすじ」を
  *    選ぶ画面が出て、「組織」で organizations.md だけが書き出される（人物がいても characters.md は作らない）
  * 4. 372：素のエディターの本文の右クリックに「AIに相談」と「原稿エディターで開く」があり、「縦書き表示」は無い。
- *    詳細メニュー「資料抽出」に「能力抽出」があり「スキル抽出」は無い。簡単ステップメニューの「AIに相談」は
- *    名前が「AIに相談（大きく開く）」（詳細メニューの「AIに相談」〈横に開く〉は menuNoticeFollowUps が見ている）
+ *    メニュー「資料抽出」に「能力抽出」があり「スキル抽出」は無い。大きく開くほうの「AIに相談」は
+ *    名前が「AIに相談（大きく開く）」（「AIに相談」〈横に開く〉は menuNoticeFollowUps が見ている）
  *
  * **AI は呼ばない。** 設定画面（Ctrl+,）の見出し「統合小説執筆環境」は package.json の設定の題として
  * 単体テストの側で見ている（ここでは見ない）。
@@ -28,6 +28,7 @@ import { POSTING_MENU_ENTRIES } from "../../src/core/postingMenu";
 import { SETTINGS_DOC_CHOICES } from "../../src/core/settingsDocChoices";
 import { emptyCharacter } from "../../src/models/character";
 import { emptyOrganization, organizationFileName } from "../../src/models/organization";
+import { hasMenuRow, menuRowNames, openMenuGroup, revealMenuRowOpeningGroups } from "./support/menuRows";
 import { runCommand } from "./support/quickInput";
 import { defaultCharactersFolder, writeCharactersTo } from "./support/settingsFixture";
 import {
@@ -257,7 +258,7 @@ test("コマンドパレットの頭が「統合小説執筆環境:」で、種�
 
 /* ── 4. 372：相談の入口の名前・能力抽出・素のエディターの右クリック ── */
 
-test("素のエディターの本文の右クリックに「AIに相談」と「原稿エディターで開く」があり「縦書き表示」は無く、詳細メニュー「資料抽出」は「能力抽出」、簡単ステップメニューの「AIに相談」は「大きく開く」", async () => {
+test("素のエディターの本文の右クリックに「AIに相談」と「原稿エディターで開く」があり「縦書き表示」は無く、メニュー「資料抽出」は「能力抽出」、簡単ステップメニューの「AIに相談」は「大きく開く」", async () => {
   await withVsCode(
     "相談の入口の名前",
     [{ name: "001_港.txt", text: "　港の娘は朝早く起きた。\n" }],
@@ -286,54 +287,18 @@ test("素のエディターの本文の右クリックに「AIに相談」と「
       /* ── 左の列 ── */
       await showSidebar(page, E2E_WORK_TITLE);
       await collapseSidebarPane(page, "AIに相談");
-      // 簡単ステップメニューの「AIに相談（大きく開く）」は、どこかの段の中にある。段を開いて探す
-      const stepPane = page.locator(".pane", { has: page.locator(".pane-header", { hasText: "簡単ステップメニュー" }) }).first();
-      const stepChat = stepPane.locator('.monaco-list-row[aria-label^="AIに相談"]').first();
-      const stepGroups = stepPane.locator('.monaco-list-row[aria-expanded="false"]');
-      for (let attempt = 0; attempt < 30 && (await stepChat.count()) === 0; attempt++) {
-        if ((await stepGroups.count()) > 0) {
-          await stepGroups.first().click();
-          await page.waitForTimeout(300);
-          continue;
-        }
-        const box = await stepPane.locator(".pane-body").first().boundingBox();
-        if (box) {
-          await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.75);
-          await page.mouse.wheel(0, 120);
-        }
-        await page.waitForTimeout(150);
-      }
-      expect(await stepChat.count(), "簡単ステップメニューに「AIに相談」が見つかりません").toBe(1);
-      const stepChatLabel = (await stepChat.getAttribute("aria-label")) ?? "";
-      expect(stepChatLabel, `簡単ステップメニューの「AIに相談」の名前：${stepChatLabel}`).toContain("大きく開く");
-      await collapseSidebarPane(page, "簡単ステップメニュー");
+      // 横に開く相談と見分けられる名前で、どこかの分類の中にある
+      await revealMenuRowOpeningGroups(page, "AIに相談（大きく開く）");
 
-      // 詳細メニュー「資料管理」→「資料抽出」
-      const detailPane = page.locator(".pane", { has: page.locator(".pane-header", { hasText: "詳細メニュー" }) }).first();
-      const openDetailGroup = async (head: string): Promise<void> => {
-        const group = detailPane.locator(`.monaco-list-row[aria-label^="${head}"]`).first();
-        for (let attempt = 0; attempt < 30 && (await group.count()) === 0; attempt++) {
-          const box = await detailPane.locator(".pane-body").first().boundingBox();
-          if (box) {
-            await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.75);
-            await page.mouse.wheel(0, 120);
-          }
-          await page.waitForTimeout(150);
-        }
-        expect(await group.count(), `詳細メニューに「${head}」が見つかりません`).toBe(1);
-        await group.scrollIntoViewIfNeeded();
-        if ((await group.getAttribute("aria-expanded")) !== "true") await group.click();
-        await waitUntil(async () => (await group.getAttribute("aria-expanded")) === "true", `詳細メニューの「${head}」が開く`, 10_000);
-      };
-      await openDetailGroup("資料管理");
-      await openDetailGroup("資料抽出");
-      await waitUntil(async () => (await detailPane.locator('.monaco-list-row[aria-label^="能力抽出"]').count()) > 0, "「資料抽出」の中に「能力抽出」が出る", 10_000).catch(
+      // メニュー「資料管理」→「資料抽出」
+      await openMenuGroup(page, "detail", "資料管理");
+      await openMenuGroup(page, "detail", "資料抽出");
+      await waitUntil(() => hasMenuRow(page, "detail", "能力抽出"), "「資料抽出」の中に「能力抽出」が出る", 10_000).catch(
         async (error: unknown) => {
-          const labels = await detailPane.locator(".monaco-list-row").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label") ?? ""));
-          throw new Error(`${String(error)}（詳細メニューの行：${labels.join(" / ")}）`);
+          throw new Error(`${String(error)}（メニューの行：${(await menuRowNames(page, "detail")).join(" / ")}）`);
         }
       );
-      expect(await detailPane.locator('.monaco-list-row[aria-label^="スキル抽出"]').count(), "「スキル抽出」が残っています").toBe(0);
+      expect(await hasMenuRow(page, "detail", "スキル抽出"), "「スキル抽出」が残っています").toBe(false);
     },
     {
       ...SIDEBAR_LAUNCH,

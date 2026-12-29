@@ -138,9 +138,8 @@ export const CHECK_FEATURES: readonly ProofreadingCheck[] = [
   },
   {
     /*
-      異字同訓（設計書6.9.4）。推敲の隣に並べ、まとめ実行で選べる観点にする。
-      **はじめは選ばない**（`DEFAULT_PROOFREADING_CHECK_IDS` に入れない）——
-      実モデルでの見逃し・誤検出をまだ測っていない
+      異字同訓（設計書6.9.4）。推敲の隣に並べ、はじめから選んでおく（作者の決定
+      2026-12-26、台帳 D0079「最初から入れる」。見逃し・誤検出の測りを見たうえでの答え）
     */
     id: "ijiDokun",
     label: "異字同訓",
@@ -203,11 +202,15 @@ export const PROOFREADING_CHECKS: readonly ProofreadingCheck[] =
  * 逸脱を外してあるのは、**前提が要る**ためである（プロットが無いと、
  * 走らせても指摘が出ないか的外れになる）。冒頭診断と伏線の検知は、
  * そもそもまとめ実行に入らない（2026-11-08）。
+ *
+ * **ここを増やしても、前に選んだ組のある人の並びは替わらない。** 覚えているのは走らせた
+ * 組そのもので、覚えがあればそれを使う（`parseStoredSelection`）。
  */
 export const DEFAULT_PROOFREADING_CHECK_IDS: readonly ProofreadingCheckId[] = [
   "notation",
   "typos",
   "proofread",
+  "ijiDokun",
   "contradictions",
 ];
 

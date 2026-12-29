@@ -330,7 +330,7 @@ export async function handleRunRequest<W extends RunWork>(
   if (!(await deps.isAllowed(work, ticket.client))) {
     await refuse(
       "この作品では、外部AIからの実行の依頼（run.request）が許可されていません。",
-      "詳細メニューの「作品管理 → 作品別設定 → 外部AI許可／取消」で決めてください"
+      "メニューの「作品管理 → 作品別設定 → 外部AI許可／取消」で決めてください"
     );
     return;
   }
@@ -939,7 +939,7 @@ async function handleExportRequest<W extends RunWork>(
     failures: {
       count: made.row.conflicted.length,
       notes: made.row.conflicted.length
-        ? [`未解決の競合で外した話 ${made.row.conflicted.length}件`]
+        ? [`残す文が決まっていないため外した話 ${made.row.conflicted.length}件`]
         : [],
     },
     // 本文はどこへも送らない

@@ -7,6 +7,7 @@ import { registerAll } from "../../../src/features/addCollection";
 import { WorkRegistry, readWorkConfig } from "../../../src/core/workRegistry";
 import { readWorkKind, writeWorkKind } from "../../../src/core/workKindStore";
 import type { WorkEntry } from "../../../src/models/types";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /**
  * 書庫の道で登録した作品に、設定ファイル（`.aiwriter/config.json`）ができるか
@@ -129,7 +130,7 @@ beforeEach(async () => {
 afterEach(async () => {
   workspace.fs = {} as typeof workspace.fs;
   window.showInformationMessage = originalInfo;
-  await fsp.rm(base, { recursive: true, force: true }).catch(() => undefined);
+  await removeTempFolderAsync(base).catch(() => undefined);
 });
 
 async function registerFromCollection(): Promise<{

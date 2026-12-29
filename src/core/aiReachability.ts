@@ -15,7 +15,7 @@ import type { AssignableFeature } from "./featureAssignment";
 /** 灰色の理由。画面の短い言葉は `AI_GRAY_HINTS` */
 export type AiGrayReason = "unset" | "unreachable" | "keyRejected";
 
-/** 名前の右に出す短い理由（詳細メニュー・簡単ステップメニュー・原稿エディターで共用） */
+/** 名前の右に出す短い理由（メニュー・原稿エディターで共用） */
 export const AI_GRAY_HINTS: Readonly<Record<AiGrayReason, string>> = {
   unset: "AI未設定",
   unreachable: "AIに届かない",
@@ -188,7 +188,7 @@ export function aiGrayReasonForCommand(
 
 /*
   **画面が引く口**（`processCommandsUsableHere` と同じ、モジュールに1つの値）。
-  詳細メニュー・簡単ステップメニュー・原稿エディターの描画は同期で、AI の登録簿を
+  メニュー・原稿エディターの描画は同期で、AI の登録簿を
   持たない。起動時に見張り（`features/aiReachabilityWatch.ts`）が判定の関数を置く。
   **置かれる前（試験・起動直後）は何も灰色にしない。**
 */

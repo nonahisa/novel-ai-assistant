@@ -9,17 +9,15 @@ import { WORK_KINDS, workKindDef, type WorkKindKey } from "./workKind";
  *
  * ## 表は1か所しか持たない
  *
- * 簡単ステップメニュー（`views/stepMenu.ts`）と作品一覧の右クリック
+ * メニュー（`core/mainMenuModel.ts`）と作品一覧の右クリック
  * （`package.json` の `when` ＋ `views/workTree.ts` の `contextValue`）が、
  * どちらもここを読む。写しを作ると、片方だけ直したときに
- * 「ステップからは消えているのに右クリックには出る」が起き、
+ * 「メニューからは消えているのに右クリックには出る」が起き、
  * **画面を見比べるまで気づけない。**
  *
- * **詳細メニュー（`views/actionList.ts`）は形式では絞らない。** 「全部は
- * ここにある」という受け皿を1か所残す。隠れた機能を探せなくなる事故を防ぎ、
+ * **メニューの並びでは消さずに灰色にし、押すとわけと戻し方を出す**（作者の決定 2026-12-26、
+ * 台帳 D0084。`listedMenuItem`）。「操作を探す」では絞らず、見つけた所から動かせる（`searchMenu`）。隠れた機能を探せなくなる事故を防ぎ、
  * 「メモ集から物語が生まれた」ような越境の道も塞がないためである。
- * 種類の軸（下の後半、設計書6.109.7）だけは、**登録した作品が全部
- * 物語でないとき**に限って詳細メニューからも外す（`isCommandVisibleForSomeWork`）。
  *
  * ## 迷ったら出す
  *
@@ -294,6 +292,8 @@ export const COMMAND_FEATURES: Readonly<Record<string, WorkFeature>> = {
   // 種類（設計書6.109）も、消えると間違えた種類から戻れない。必ず全タイプ
   "novelai.setWorkKind": "allTypes",
   "novelai.setMemoMarkers": "allTypes",
+  // note の記事の印（設計書6.69）。間違えて付けた印を、どのタイプからでも外せるように
+  "novelai.setNoteWork": "allTypes",
   "novelai.setWorkGoals": "allTypes",
   // 応募先の提案（設計書6.3.6.5）。隠し機能でステップ・右クリックには出さないが、
   // 表の漏れを見張る試験のために載せる。応募先は作品目標設定と同じく全タイプ
@@ -317,7 +317,6 @@ export const COMMAND_FEATURES: Readonly<Record<string, WorkFeature>> = {
   "novelai.prevSceneMemo": "allTypes",
   "novelai.openChat": "allTypes",
   "novelai.openChatPanel": "allTypes",
-  "novelai.chooseChatWork": "allTypes",
   "novelai.setAdvicePolicy": "allTypes",
   // 作者自身の読者タイプ（設計書6.101）。**作者ごとの答え**なので、
   // 作品のタイプで出し分ける理由がない
@@ -510,9 +509,7 @@ export const COMMAND_FEATURES: Readonly<Record<string, WorkFeature>> = {
 
   // ── 画面の出し入れ・ヘルプ ──
   "novelai.soloWorks": "allTypes",
-  "novelai.soloSteps": "allTypes",
-  "novelai.soloEditorMenu": "allTypes",
-  "novelai.soloActions": "allTypes",
+  "novelai.soloMenu": "allTypes",
   "novelai.soloChat": "allTypes",
   "novelai.showAllViews": "allTypes",
   "novelai.exitChatFocus": "allTypes",
@@ -705,25 +702,6 @@ export const KIND_CONTEXT_SUFFIXES: readonly WorkKindKey[] = WORK_KINDS.map(
 ).filter((kind) => kindContextSuffix(kind) !== undefined);
 
 /**
- * 詳細メニュー（作品を選ばない画面）に出すか。
- *
- * **登録した作品のどれか1つでも使えるなら出す。** 詳細メニューは
- * 「全部はここにある」受け皿（6.70.1）なので、形式では絞らない。
- * 種類で隠すのは、**全部の作品が物語でないと分かっているときだけ**——
- * 歌詞だけを書いている作者に、伏線や人物の操作を並べ続けないため。
- *
- * @param kinds 登録した作品の種類。まだ分からない作品は undefined
- *   （走査が済んでいない）で、分からないものがあれば出す
- */
-export function isCommandVisibleForSomeWork(
-  command: string,
-  kinds: readonly (WorkKindKey | undefined)[]
-): boolean {
-  if (kinds.length === 0) return true;
-  return kinds.some((kind) => isCommandVisibleForKind(command, kind));
-}
-
-/**
  * 隠した操作をコマンドパレットから押されたときの断り。
  *
  * **理由と戻し方を1文で言う。** 「使えません」だけでは、壊れたのか
@@ -741,20 +719,5 @@ export function scriptOnlyMessage(label: string): string {
   return (
     `「${label}」は、種類が「${workKindDef("script").label}」の作品で使います。` +
     "種類は「作品の種類」で変えられます。"
-  );
-}
-
-/**
- * 登録した作品の種類から、詳細メニューで隠す操作を挙げる（設計書6.109.7）。
- *
- * 隠れうるのは種類の表に載った操作だけ（載っていなければ `anyKind`）。
- */
-export function commandsHiddenForWorks(
-  kinds: readonly (WorkKindKey | undefined)[]
-): ReadonlySet<string> {
-  return new Set(
-    Object.keys(COMMAND_KIND_FEATURES).filter(
-      (command) => !isCommandVisibleForSomeWork(command, kinds)
-    )
   );
 }

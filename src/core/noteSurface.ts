@@ -1,6 +1,8 @@
 // `./paths` ではなく `./pathText`（vscode を持ち込まない。noteMarkdown.ts と同じ理由）
 import * as path from "./pathText";
 import type { NoteCardInfo } from "./noteCardInfo";
+import { NOTE_LINE_PATTERNS } from "./noteLines";
+import { memoLineMask } from "./sceneMemo";
 
 /**
  * 入口「原稿（note）」（作者の決定 2026-12-06。設計書6.69）の決まりのうち、
@@ -276,9 +278,9 @@ export function applyNoteFormat(
     case "quote":
       return prefixLines(text, from, to, QUOTE_PREFIX, () => "> ");
     case "bullet":
-      return prefixLines(text, from, to, BULLET_PREFIX, () => "- ");
+      return listLines(text, from, to, BULLET_PREFIX, () => "- ");
     case "numbered":
-      return prefixLines(text, from, to, NUMBER_PREFIX, (index) => `${index + 1}. `);
+      return listLines(text, from, to, NUMBER_PREFIX, (index) => `${index + 1}. `);
     case "bold":
       return (from === to && toggleAtCaret(text, from, "nb", pairs)) || wrapSelection(text, from, to, "**");
     case "strike":
@@ -309,7 +311,8 @@ function clampIndex(value: number, text: string): number {
 
 /** 選んだ範囲にかかる行（頭の位置と終わりの位置） */
 function lineSpan(text: string, from: number, to: number): { head: number; tail: number } {
-  const head = text.lastIndexOf("\n", from - 1) + 1;
+  // 先頭（0）では探さない：負の位置で探すと、1行目が空行のとき位置0の改行に当たって2行目を指す
+  const head = from === 0 ? 0 : text.lastIndexOf("\n", from - 1) + 1;
   // 選択が次の行の頭で終わっているときは、その行を含めない（行を選んだときのふつうの形）
   const last = to > from && text[to - 1] === "\n" ? to - 1 : to;
   let tail = text.indexOf("\n", last);
@@ -348,9 +351,10 @@ function replaceLines(
   text: string,
   from: number,
   to: number,
-  transform: (lines: string[]) => string[]
+  transform: (lines: string[]) => string[],
+  span = lineSpan(text, from, to)
 ): NoteFormatResult {
-  const { head, tail } = lineSpan(text, from, to);
+  const { head, tail } = span;
   const oldLines = text.slice(head, tail).split("\n");
   const newLines = transform(oldLines);
   const next = text.slice(0, head) + newLines.join("\n") + text.slice(tail);
@@ -388,6 +392,86 @@ function prefixLines(
       return prefix(count++) + bare;
     });
   });
+}
+
+const LIST_ITEM = new RegExp(`${NOTE_LINE_PATTERNS.bullet}|${NOTE_LINE_PATTERNS.numbered}`);
+const FENCE = new RegExp(NOTE_LINE_PATTERNS.fence);
+const CONT_INDENT = /^ {2,}/;
+
+/**
+ * 項目の続きの行（箇条書き・番号つきの項目の中の改行）→ その項目の行。書く面の見分け
+ * （`noteLines.ts` の `noteLineInfos` の cont）と同じ：項目か続きのすぐ後ろの、半角の空白2つ以上で
+ * 始まる行。コードの囲みの中とメモの行は続きではない
+ */
+function itemContinuations(lines: readonly string[]): Map<number, number> {
+  const found = new Map<number, number>();
+  const memo = memoLineMask(lines);
+  let fence: string | undefined;
+  let item = -1;
+  lines.forEach((line, row) => {
+    const mark = FENCE.exec(line)?.[1];
+    if (fence !== undefined) {
+      if (mark !== undefined && mark[0] === fence[0] && mark.length >= fence.length) fence = undefined;
+      return;
+    }
+    if (mark !== undefined) fence = mark;
+    if (mark !== undefined || memo[row]) item = -1;
+    else if (LIST_ITEM.test(line)) item = row;
+    else if (item >= 0 && CONT_INDENT.test(line)) found.set(row, item);
+    else item = -1;
+  });
+  return found;
+}
+
+/**
+ * 箇条書き・番号つきの印を付ける・外す。**項目の続きの行は、項目と一緒に扱う**（2026-12-26）：
+ * 外すときは続きの行の空白も外し（残すと、隠れていた空白が字として見える）、付けるときは
+ * 続きの行に印を足さない。項目が選んだ範囲の外にある続きの行は、ふつうの行として扱う
+ */
+function listLines(
+  text: string,
+  from: number,
+  to: number,
+  pattern: RegExp,
+  prefix: (index: number) => string
+): NoteFormatResult {
+  const { head, tail } = lineSpan(text, from, to);
+  const all = text.split("\n");
+  const conts = itemContinuations(all);
+  const first = text.slice(0, head).split("\n").length - 1;
+  let last = first + text.slice(head, tail).split("\n").length - 1;
+  const isCont = (row: number): boolean => (conts.get(row) ?? -1) >= first;
+  const own = all.slice(first, last + 1).filter((_, k) => !isCont(first + k));
+  if (own.length === 0) return prefixLines(text, from, to, pattern, prefix);
+  const filled = own.filter((line) => line.trim() !== "");
+  const off = filled.length > 0 && filled.every((line) => pattern.test(line));
+  let end = tail;
+  // 最後の項目の続きは、選んだ範囲の下にあっても一緒に外す
+  while (off && isCont(last + 1)) {
+    last++;
+    end += 1 + all[last].length;
+  }
+  let count = 0;
+  return replaceLines(
+    text,
+    from,
+    to,
+    (lines) =>
+      lines.map((line, k) => {
+        if (isCont(first + k)) {
+          const bare = line.replace(CONT_INDENT, "");
+          // 空白を外すと見出しと読まれる行は、空白を残す（字が書式に化けない）
+          return off && !HEADING_PREFIX.test(bare) ? bare : line;
+        }
+        if (off) return line.replace(pattern, "");
+        // 空の行には付けない（引用や箇条書きの行が、空の行で切れるのは note と同じ）
+        if (line.trim() === "" && lines.length > 1) return line;
+        // もう一方の印が付いた項目は、印を付け替える（足すと「1. - 字」になる）
+        const other = pattern === BULLET_PREFIX ? NUMBER_PREFIX : BULLET_PREFIX;
+        return prefix(count++) + line.replace(pattern.test(line) ? pattern : other, "");
+      }),
+    { head, tail: end }
+  );
 }
 
 /**

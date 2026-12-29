@@ -59,7 +59,7 @@ async function memoFrame(page: Page): Promise<Frame> {
  * 続けて流した回に1度だけ「2話目が前なのに見出しが第1話のまま」で落ちた（2026-12-07）。
  * 外から刻んで読むだけでは「一瞬替わって戻った」か「一度も替わらなかった」かが分からない。
  * 書き換わるたびに呼ばれる見張り（MutationObserver）なら、一瞬の替わりも拾える
- * （`manuscriptSaveCutPasteKeys.test.ts` の下の欄と同じ形）。**タブを替える前に**仕込む
+ * （`manuscriptSaveCutPasteKeys.test.ts` の［保存］の字と同じ形）。**タブを替える前に**仕込む
  */
 async function recordShowing(memo: Frame): Promise<void> {
   await memo.evaluate(() => {

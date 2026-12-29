@@ -216,6 +216,22 @@ describe("当たりの無い問い・写しの無い回", () => {
     expect(data.features.length).toBe(CHANGELOG_FEATURES.length);
   });
 
+  test("前のメニューの名前は、いまの名前で渡す。1つにまとめたと書いた項だけは残す", () => {
+    const old = /詳細メニュー|簡単ステップメニュー|編集者メニュー/;
+    const textOf = (question: string) =>
+      selectHelpMaterials({ question, data: DATA, mode: "author", runtimeAllowsProcesses: true }).text;
+    const gray = textOf("メニューの項目が灰色になり、「AI未設定」「AIに届かない」「鍵が使えない」と出ます");
+    expect(gray).toContain("■ メニューの項目が灰色になり");
+    // まとめたと書いた項と、前の操作の行き先を書いた項だけは、前の名前のまま
+    const others = (text: string) => text.split("\n").filter((line) => !/1つの「メニュー」にまとめました|）前のメニューにあった操作/.test(line)).join("\n");
+    expect(others(gray)).not.toMatch(old);
+    const neo = textOf("この拡張機能で、作品の全話をネオページの一括インポートで読める txt に書き出せますか？");
+    expect(neo).toContain("メニューの「投稿脱稿」→「投稿・出力」→「ネオページ一括出力」");
+    expect(others(neo)).not.toMatch(old);
+    expect(gray).toMatch(/1つの「メニュー」にまとめました/);
+    expect(gray).toMatch(old);
+  });
+
   test("写しを読めなかった回（null）は、今までどおりの材料", () => {
     const question = TABLE.B[0].q;
     const guide = guideOf(question, null);

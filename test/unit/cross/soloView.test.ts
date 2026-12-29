@@ -4,8 +4,7 @@ import { readFileSync } from "node:fs";
 /**
  * 「他のメニュー非表示」（作者の依頼、2026-08-29）。
  *
- * 左側には4つのビューが縦に並ぶ（作品一覧・簡単ステップメニュー・
- * 詳細メニュー・AIに相談）。畳んでも見出しの行は残るので、1つを大きく
+ * 左側には3つのビューが縦に並ぶ（メニュー・作品一覧・AIに相談）。畳んでも見出しの行は残るので、1つを大きく
  * 使いたいときに邪魔になる。そこで**1つだけを残す**表示を用意した。
  *
  * ## ここで見張るもの
@@ -35,13 +34,10 @@ interface Manifest {
 
 const pkg = JSON.parse(readFileSync("package.json", "utf-8")) as Manifest;
 
-/** 左側に縦に並ぶ4つのビューと、`soloView` に入れる短い名前の対応 */
+/** 左側に縦に並ぶ3つのビューと、`soloView` に入れる短い名前の対応 */
 const SIDEBAR_VIEWS = [
-  // 編集者メニューは編集者モードでだけ出る（設計書5.6.6）。ほかのビューと同じく1つだけ残せる
-  { id: "novelai.editorMenu", solo: "editorMenu", command: "novelai.soloEditorMenu" },
+  { id: "novelai.menu", solo: "menu", command: "novelai.soloMenu" },
   { id: "novelai.works", solo: "works", command: "novelai.soloWorks" },
-  { id: "novelai.steps", solo: "steps", command: "novelai.soloSteps" },
-  { id: "novelai.actions", solo: "actions", command: "novelai.soloActions" },
   { id: "novelai.chatView", solo: "chat", command: "novelai.soloChat" },
 ] as const;
 
@@ -66,7 +62,7 @@ function titleMenu(command: string): Array<{ when: string; group?: string }> {
 }
 
 describe("ビューの出し入れ", () => {
-  test("印が立っていなければ、4つとも出る", () => {
+  test("印が立っていなければ、3つとも出る", () => {
     // 既定は今までどおり。**新しい表示を既定にしない**——
     // 印は再起動で消えるので、ここが崩れると全員が困る
     for (const view of SIDEBAR_VIEWS) {
@@ -83,7 +79,7 @@ describe("ビューの出し入れ", () => {
   });
 
   test("ほかのビューの名前は見ない", () => {
-    // 書き写しの間違い（steps の式に works と書く）は、実機で
+    // 書き写しの間違い（menu の式に works と書く）は、実機で
     // 「2つ残る」「1つも残らない」という形でしか出ない
     for (const view of SIDEBAR_VIEWS) {
       const others = SIDEBAR_VIEWS.filter((entry) => entry.solo !== view.solo);
@@ -154,7 +150,7 @@ describe("入口と戻り道", () => {
 
   test("戻り道はコマンドパレットからも呼べる", () => {
     // 見出しのボタンに気づけなかったときの最後の出口。
-    // **ここを塞がない**（入口の4つは名前が同じなので塞いである）
+    // **ここを塞がない**（入口の3つは名前が同じなので塞いである）
     const hidden = pkg.contributes.menus["commandPalette"]
       .filter((entry) => entry.when === "false")
       .map((entry) => entry.command);
@@ -210,8 +206,8 @@ describe("コマンドの登録", () => {
   /*
     **サイドバーの初回の高さ**（作者の裁定、2026-09-06）。
 
-    4つのビューが縦に並ぶので、いちばん下の「AIに相談」が開いたままだと
-    上の3つ——作品一覧・簡単ステップ・詳細メニュー——が押し縮められる。
+    ビューが縦に並ぶので、いちばん下の「AIに相談」が開いたままだと
+    上の作品一覧とメニューが押し縮められる。
     相談は**パネルとしても大きく開ける**ので、ここだけ畳んで始める。
 
     **覚えるのはVS Code側である。** 作者がいちど広げれば、以後はその
@@ -227,10 +223,10 @@ describe("コマンドの登録", () => {
     expect(view("novelai.chatView").visibility).toBeUndefined();
   });
 
-  test("上の3つも畳まない（既定のまま開く）", () => {
+  test("上の2つも畳まない（既定のまま開く）", () => {
     // ここへ `collapsed` を足すと、開き方の分からない作者には
     // 「メニューが消えた」ようにしか見えない
-    for (const id of ["novelai.works", "novelai.steps", "novelai.actions"]) {
+    for (const id of ["novelai.menu", "novelai.works"]) {
       expect(view(id).visibility, id).toBeUndefined();
     }
   });

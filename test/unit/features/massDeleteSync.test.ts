@@ -12,6 +12,7 @@ import { syncAllWorks } from "../../../src/features/syncAllWorks";
 import type { WorkEntry } from "../../../src/models/types";
 import { configureTestRepo, git } from "../support/gitTemplate";
 import { window } from "../support/vscodeStub";
+import { removeTempFolder } from "../support/tempFolder";
 
 vi.mock("../../../src/core/workFolderPresence", () => ({
   isWorkFolderPresent: async () => true,
@@ -60,7 +61,7 @@ beforeEach(() => {
     showErrorMessage: show,
   });
 });
-afterEach(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+afterEach(() => removeTempFolder(base));
 
 const episode = (number: number): string => nodePath.join(here, "本文", `第${number}話.txt`);
 const onGithub = (): number =>

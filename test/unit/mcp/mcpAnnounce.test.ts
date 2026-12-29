@@ -6,6 +6,7 @@ import { novelPrompt, novelRun, novelValidate } from "../../../src/mcp/tools/fea
 import { FEATURE_NAMES } from "../../../src/core/mcpFeatures";
 import { announcePromptVersion } from "../../../src/prompts/announce";
 import { folderSnapshot } from "../support/folderFingerprint";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 更新告知文を外から呼ぶ（`novel.run` の `feature: announce`。棚卸しの9件目、2026-10-16）。
@@ -51,7 +52,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  fs.rmSync(folder, { recursive: true, force: true });
+  removeTempFolder(folder);
 });
 
 const RESPONSE = JSON.stringify({

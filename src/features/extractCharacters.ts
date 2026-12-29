@@ -64,7 +64,7 @@ import {
 } from "../core/narratorNoticeStore";
 import {
   BASE_SYSTEM_PROMPT,
-  CHARACTER_EXTRACT_SCHEMA,
+  characterExtractSchemaFor,
   CHARACTER_EXTRACT_VERSION,
   CharacterExtractResult,
   buildCharacterExtractPrompt,
@@ -160,6 +160,8 @@ export {
  * 変えると、測っていない機械すべてに当てずっぽうの数字が出る。
  */
 const EXTRACT_FALLBACK_SECONDS_PER_CHUNK = 20;
+/** 1話ずつ送る回（「ていねいに」・この話だけ）の、書く量の実測の名前（`GenerateMeta.outputGroup`） */
+const EXTRACT_SINGLE_OUTPUT_GROUP = "single";
 
 interface ExtractionFailure {
   chunk: Chunk;
@@ -181,6 +183,8 @@ interface ValidationFixCounts {
   droppedSharedFamilyNameAliases: DroppedAliasRecord[];
   /** 自分の身内を指す別名（息子のレコードの「三門の母」）として落としたもの */
   droppedRelativeAliases: DroppedAliasRecord[];
+  /** 本文で何人もをまとめて呼んでいる語（「お子さま」）として落としたもの */
+  droppedPluralAliases: DroppedAliasRecord[];
   /** 推測・断りで、関係になっていなかった関係（「明記されていないが〜」） */
   droppedRelations: DroppedRelationRecord[];
   /** 向きが逆だった親族関係を直したもの */
@@ -205,6 +209,7 @@ function collectValidationFixes(
     ...validated.droppedSharedFamilyNameAliases
   );
   target.droppedRelativeAliases.push(...validated.droppedRelativeAliases);
+  target.droppedPluralAliases.push(...validated.droppedPluralAliases);
   target.droppedRelations.push(...validated.droppedRelations);
   target.correctedRelations.push(...validated.correctedRelations);
   target.movedAddressRelations.push(...validated.movedAddressRelations);
@@ -578,7 +583,7 @@ export async function extractCharacters(
   } else if (conflicted.length > 0) {
     const proceed = await suggestAction({
       message:
-        `未解決の競合が ${conflicted.length} 件あります（${conflicted
+        `どちらの文を残すか決まっていない話が ${conflicted.length} 件あります（${conflicted
           .slice(0, 3)
           .join(", ")}${conflicted.length > 3 ? " ほか" : ""}）。` +
         "これらのファイルは処理対象から除外されます。",
@@ -674,11 +679,12 @@ export async function extractCharacters(
     loaded.characters,
     []
   );
-  const estimateOf = (list: readonly Chunk[]): string | undefined => {
+  const estimateOf = (list: readonly Chunk[], single: boolean): string | undefined => {
     const estimate = estimateCallsTimeFor({
       providerId: resolved.provider.id,
       model: resolved.model,
       feature: "character_extract",
+      outputGroup: single ? EXTRACT_SINGLE_OUTPUT_GROUP : undefined,
       inputChars: list.map(
         (chunk) =>
           BASE_SYSTEM_PROMPT.length +
@@ -714,12 +720,12 @@ export async function extractCharacters(
         fast: {
           pending: pendingBy.fast.length,
           done: chunks.length - pendingBy.fast.length,
-          time: estimateOf(pendingBy.fast),
+          time: estimateOf(pendingBy.fast, false),
         },
         careful: {
           pending: pendingBy.careful.length,
           done: carefulChunks.length - pendingBy.careful.length,
-          time: estimateOf(pendingBy.careful),
+          time: estimateOf(pendingBy.careful, true),
         },
       },
       { showCalls: !isLocalProviderId(resolved.provider.id), unsaved: presaveCount > 0 }
@@ -727,6 +733,9 @@ export async function extractCharacters(
     if (!pace) return "cancelled";
     if (pace === "careful") chunks = carefulChunks;
   }
+  // 1話ずつ送る回は、1回に書く量が、まとめて送る回とまるで違う
+  const single = pace === "careful" || target !== undefined;
+  const outputGroup = single ? EXTRACT_SINGLE_OUTPUT_GROUP : undefined;
 
   // 未処理チャンクの件数を先に出して確認を取る
   const pending = pendingOf(chunks);
@@ -758,7 +767,7 @@ export async function extractCharacters(
       return "failed";
     }
 
-    const timeEstimate = estimateOf(pending);
+    const timeEstimate = estimateOf(pending, single);
     // 表示する上限と、実際に送る上限を同じ値にする。
     // 金額に関わる表示なので、送っていない上限を目安として出さない
     const configuredMaxOutputTokens = resolveMaxOutputTokens();
@@ -846,7 +855,7 @@ export async function extractCharacters(
     log.step(
       `${runName}：作品の語り手を決める本文から、ほかの話を外しました（` +
         [
-          conflicted.length > 0 ? `未解決の競合 ${conflicted.length}件：${conflicted.join("・")}` : "",
+          conflicted.length > 0 ? `残す文が決まっていない話 ${conflicted.length}件：${conflicted.join("・")}` : "",
           unreadable.length > 0 ? `読めない ${unreadable.length}件：${unreadable.join("・")}` : "",
         ]
           .filter(Boolean)
@@ -864,6 +873,7 @@ export async function extractCharacters(
     droppedTruncatedAliases: [],
     droppedSharedFamilyNameAliases: [],
     droppedRelativeAliases: [],
+    droppedPluralAliases: [],
     droppedRelations: [],
     correctedRelations: [],
     movedAddressRelations: [],
@@ -925,6 +935,8 @@ export async function extractCharacters(
     workNarrator
   );
   const extractedAll = replay.extracted;
+  /** 答えのある塊（控えから使った分と、この回に答えが返った分）。途中で止まったとき、次の回へ引き継ぐ */
+  const answered: Chunk[] = [];
   const rejectedCandidates = replay.rejected;
 
   // **ほかの一括処理と重ならないよう、実行の札を取る**（設計書6.76）。
@@ -961,6 +973,7 @@ export async function extractCharacters(
             chunk
           );
           collectValidationFixes(validationFixes, validated);
+          answered.push(chunk);
           done++;
           continue;
         }
@@ -1019,11 +1032,12 @@ export async function extractCharacters(
 
             maxOutputTokens: sendOutputTokens,
             plannedOutputTokens,
-            jsonSchema: CHARACTER_EXTRACT_SCHEMA as unknown as object,
+            jsonSchema: characterExtractSchemaFor(resolved.provider.id),
             disableThinking: true,
             signal: controller.signal,
             meta: {
               feature: "character_extract",
+              outputGroup,
               workFolder: work.folderPath,
               parts: measureParts(userPrompt, {
                 本文: chunk.text.length,
@@ -1157,6 +1171,7 @@ export async function extractCharacters(
             await cache.set(chunk.hash, cacheKeyBase, parsed, {
               stoppedEarly: res.stoppedEarly,
             });
+            answered.push(chunk);
           }
         } catch (e) {
           if (
@@ -1509,6 +1524,34 @@ export async function extractCharacters(
       logFailure("語り手の取り違えの知らせを組めなかった（抽出は続行）", {
         error: error instanceof Error ? error.message : String(error),
       });
+    }
+  }
+
+  /*
+    **途中で止まった回は、済んだ分の答えを次の回の鍵へ写す。** 鍵には知っている人物の顔ぶれが
+    入るので、この回で見つけた人物を保存しただけで鍵が変わり、次は1話目から送り直していた。
+    写すのは止まった回だけ——最後まで通った回のあとに人物が増えていれば、今までどおり読み直す
+  */
+  if (failures.length > 0 && answered.length > 0) {
+    try {
+      const nextKey = characterExtractCacheKey(
+        resolved.provider.id,
+        resolved.model,
+        (await store.loadAll()).characters
+      );
+      let copied = 0;
+      for (const chunk of answered) {
+        const answer = cache.get(chunk.hash, cacheKeyBase);
+        if (answer === undefined || cache.get(chunk.hash, nextKey) !== undefined) continue;
+        await cache.set(chunk.hash, nextKey, answer, {
+          stoppedEarly: cache.stoppedEarlyOf(chunk.hash, cacheKeyBase),
+        });
+        copied++;
+      }
+      if (copied > 0) await cache.save();
+    } catch (error) {
+      // 写せなくても、抽出の結果は保存済み（次の回が送り直しになるだけ）
+      log.step(`済んだ分の答えを次の回へ引き継げませんでした: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
@@ -2050,6 +2093,13 @@ function describeValidationFixes(fixes: ValidationFixCounts): string {
     lines.push(
       `自分の身内を指す別名を ${fixes.droppedRelativeAliases.length}件 外しました（${
         describeDroppedAliases(fixes.droppedRelativeAliases)
+      }）`
+    );
+  }
+  if (fixes.droppedPluralAliases.length > 0) {
+    lines.push(
+      `何人もをまとめて呼んでいる別名を ${fixes.droppedPluralAliases.length}件 外しました（${
+        describeDroppedAliases(fixes.droppedPluralAliases)
       }）`
     );
   }

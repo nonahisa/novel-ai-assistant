@@ -43,6 +43,7 @@ import { startFakeOllama } from "../support/fakeOllama";
  * `support/importFlow.ts` の `BACKUP_DIALOG_TITLE` は、登録済みの作品へ話を足すときの別の窓の題
  */
 const BACKUP_DIALOG_TITLE = "取り込むバックアップを選ぶ（ZIP／テキスト）";
+import { foldMenu } from "../support/menuRows";
 import { fillInput, waitForQuickInput } from "../support/quickInput";
 import { SIDEBAR_LAUNCH, collapseSidebarPane, expandTreeRow, showSidebar, treeRow, treeRowLabels } from "../support/sidebar";
 import { withVsCode, type FixtureEpisode } from "../support/vscodeApp";
@@ -254,7 +255,8 @@ test("はじめての設定の広報素材を撮る", async () => {
       （2026-11-14 の試し撮りで、カーソルの先が見出しに当たって落ちた）。下の区画を畳んで、
       作品一覧に高さを渡してから押す。畳むのは画面に写るが、カーソルは出さない
     */
-    for (const pane of ["AIに相談", "簡単ステップメニュー", "詳細メニュー"]) await collapseSidebarPane(page, pane).catch(() => undefined);
+    await collapseSidebarPane(page, "AIに相談").catch(() => undefined);
+    await foldMenu(page).catch(() => undefined);
     await importButton.scrollIntoViewIfNeeded();
     await page.waitForTimeout(2_000);
     await clickWithCursor(page, importButton, "作品一覧の［バックアップ取込］");

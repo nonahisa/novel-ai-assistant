@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import { localFetch } from "../ai/fetchTimeouts";
 import { endpointHostKey } from "../core/loopbackHost";
 import {
@@ -202,7 +203,7 @@ export function vscodeRemoteLocalAiDeps(): RemoteLocalAiDeps {
     // 手元の AI と同じ口（VS Code の差し替えた fetch を通さない。`fetchTimeouts.ts`）
     fetcher: localFetch,
     pickKind: async (kinds, title) => {
-      const picked = await vscode.window.showQuickPick(
+      const picked = await showQuickPickKeepingFocus(
         [
           ...kinds.map((aiKind) => ({ label: LOCAL_AI_KIND_LABELS[aiKind], aiKind })),
           cancelItem(),

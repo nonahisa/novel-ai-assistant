@@ -16,6 +16,7 @@ import {
   removeTreeSafely,
   summarize,
 } from "../../../scripts/cleanup.mjs";
+import { removeTempFolder } from "../support/tempFolder";
 
 /*
   起動時の自動片づけ（`scripts/cleanup.mjs`。作者の依頼、2026-09-25）。
@@ -179,7 +180,7 @@ describe("作業場の判定", () => {
 describe("消す部分——連結をたどらない", () => {
   const made: string[] = [];
   afterEach(() => {
-    for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+    for (const dir of made.splice(0)) removeTempFolder(dir);
   });
 
   /** 本体（node_modules/.bin に2件）と、それへの連結を持つ作業場を作る */

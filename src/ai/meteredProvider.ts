@@ -20,7 +20,7 @@ import {
   MINIMUM_OUTPUT_TOKENS,
   resolveOutputTokensForSend,
 } from "./outputLimit";
-import { recordFeatureOutputTokens } from "../core/featureOutputTokens";
+import { featureOutputGroupName, recordFeatureOutputTokens } from "../core/featureOutputTokens";
 import { TUNING_WORK_FEATURE } from "../core/tuningStages";
 import { endsInWhitespaceRunaway } from "../core/truncatedResponse";
 import { aiCallLog, logStep } from "../core/logger";
@@ -843,11 +843,13 @@ export class MeteredProvider implements AIProvider {
       return;
     }
 
+    const group = params.meta?.outputGroup;
     try {
       // **どのモデルで測ったかまで残す**（0.71.6）。速さ・字/トークンの
-      // 台帳と同じ鍵の立て方である（`this.inner.id` がプロバイダID）
+      // 台帳と同じ鍵の立て方である（`this.inner.id` がプロバイダID）。
+      // 上限を決めるのは機能の行なので、切れた印は送り方によらずそちらへ付ける
       await recordFeatureOutputTokens(
-        feature,
+        group !== undefined && result.truncated !== true ? featureOutputGroupName(feature, group) : feature,
         this.inner.id,
         params.model,
         tokens,

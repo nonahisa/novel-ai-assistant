@@ -1,10 +1,10 @@
 /**
- * 簡単ステップメニュー「4. 自己校正」の「伏線手動追加」を押すと、入力が始まる
+ * メニュー「自己校正」の「伏線手動追加」を押すと、入力が始まる
  * （画面の自動テスト、設計書6.35・6.29。実機確認リスト F-29「押すと詳細メニューと同じ入力が
  * 始まるか」を 2026-10-09 に移した）。
  *
  * 何を見張るか：
- * - 左の列の簡単ステップメニューで「4. 自己校正」を開き、「伏線手動追加」の行を押すと、
+ * - 左の列のメニューで「自己校正」を開き、「伏線手動追加」の行を押すと、
  *   上に「伏線を手で追加（1/3）」の入力欄が出る
  * - **コマンドパレットから同じコマンド（伏線手動追加）を走らせても、同じ題の入力が出る**
  *   （ステップメニューは操作の実体を持たず、コマンドを指すだけ。同じ入力が始まることを並べて見る）
@@ -16,8 +16,9 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test } from "vitest";
+import { openMenuGroup, pressMenuRow } from "./support/menuRows";
 import { answerInput, runCommand, waitForQuickInput, waitQuickInputClosed } from "./support/quickInput";
-import { SIDEBAR_LAUNCH, scrollTreeUntilRow, showSidebar, treeRow } from "./support/sidebar";
+import { SIDEBAR_LAUNCH, showSidebar } from "./support/sidebar";
 import { E2E_WORK_TITLE, withVsCode } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
 import { clearNotifications, pressWorkbenchKey } from "./support/workbenchDom";
@@ -31,7 +32,7 @@ async function foreshadowFiles(workFolder: string): Promise<string[]> {
   return names.filter((name) => name.endsWith(".json"));
 }
 
-test("ステップメニュー「4. 自己校正」の「伏線手動追加」で入力が始まり、コマンドパレットと同じ題で、答えると伏線が1件できる", async () => {
+test("メニュー「自己校正」の「伏線手動追加」で入力が始まり、コマンドパレットと同じ題で、答えると伏線が1件できる", async () => {
   await withVsCode(
     "伏線手動追加の入口",
     [{ name: EPISODE, text: "　銀の懐中時計が、机の上で止まっていた。\n" }],
@@ -39,18 +40,12 @@ test("ステップメニュー「4. 自己校正」の「伏線手動追加」�
       const { page, workFolder } = session;
       await showSidebar(page, E2E_WORK_TITLE);
 
-      /* ── ステップメニューの「4. 自己校正」を開き、「伏線手動追加」を押す ── */
-      const step = treeRow(page, "4. 自己校正");
-      await waitUntil(async () => (await step.count()) > 0, "簡単ステップメニューに「4. 自己校正」が出る");
-      await step.scrollIntoViewIfNeeded();
-      if ((await step.getAttribute("aria-expanded")) !== "true") await step.click();
-      await waitUntil(async () => (await step.getAttribute("aria-expanded")) === "true", "「4. 自己校正」が開く");
-      // 狭い窓では「4. 自己校正」の下のほうの行が描かれない（仮想化）ので、下へ送って出す
-      const row = await scrollTreeUntilRow(page, "4. 自己校正", ROW_NAME);
-      await row.click();
+      /* ── メニューの「自己校正」を開き、「伏線手動追加」を押す ── */
+      await openMenuGroup(page, "detail", "自己校正");
+      await pressMenuRow(page, "detail", { exact: ROW_NAME });
       await waitForQuickInput(page, "伏線を手で追加（1/3）", 20_000);
       await page.keyboard.press("Escape");
-      await waitQuickInputClosed(page, "ステップメニューから始めた入力を Esc で止める");
+      await waitQuickInputClosed(page, "メニューから始めた入力を Esc で止める");
       expect(await foreshadowFiles(workFolder), "Esc で止めたのに伏線ができました").toEqual([]);
 
       /* ── コマンドパレットから同じコマンドを走らせても、同じ題の入力が出る ── */

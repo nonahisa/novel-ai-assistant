@@ -1,12 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { docWindows, formatResult, listFiles } from "../../../scripts/devSearch/lib.mjs";
 import { queryGrams, rankByWords } from "../../../scripts/devSearch/words.mjs";
 import { OWN, PRODUCTS, parseArgs, selectRepos } from "../../../scripts/devSearch/repos.mjs";
+import { removeTempFolder } from "../support/tempFolder";
 
 describe("言葉の一致：問いの切り方", () => {
   it("漢字とカタカナは2〜3字の組、英数字は語のまま。句読点と字の種類の境はまたがない", () => {
@@ -86,7 +87,7 @@ describe("探す範囲の選び方", () => {
       "novel-post-helper/src/h.ts",
     ]) put(p);
   });
-  afterAll(() => rmSync(home, { recursive: true, force: true }));
+  afterAll(() => removeTempFolder(home));
 
   it("下書き・node_modules・ワークツリー・記録の目次を除き、ほかの製品ではコードを探さない", () => {
     expect(listFiles(join(home, OWN))).toEqual(["docs/a.md", "src/c.ts"]);

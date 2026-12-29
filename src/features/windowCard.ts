@@ -106,13 +106,13 @@ export interface WindowCardOptions {
   /** 登録簿が変わったとき。札の `works` が変わるので書き直す */
   onDidChangeWorks?: vscode.Event<void>;
   /**
-   * 相談パネルで選んでいる作品の id（札の `chatWork`。残課題 R7）。
+   * 相談の作品（選んだ作品）の id（札の `chatWork`。残課題 R7）。
    * 登録簿に無ければ札には載せない（`chatWorkOf`）。
    */
   chatWorkId?: () => string | undefined;
   /**
-   * 相談パネルで作品を選び直したとき。**このときだけ書き直す**——
-   * エディターの切り替えのたびには書かない（保管庫への書き込みを増やさない）
+   * 相談の作品が替わったとき。**このときだけ書き直す**——同じ作品の中で
+   * エディターを切り替えても書かない（保管庫への書き込みを増やさない）
    */
   onDidChangeChatWork?: vscode.Event<void>;
   /**

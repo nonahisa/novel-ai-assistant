@@ -24,7 +24,7 @@ function person(id: string, name: string, overrides: Partial<Character> = {}): C
 }
 
 /** 呼ばれた順を控える偽のストア */
-function recordingStore(failAt?: { op: "retire" | "save"; nth: number }) {
+function recordingStore(failAt?: { op: "retire" | "save"; nth: number; unclear?: boolean }) {
   const calls: string[] = [];
   const saved: Character[] = [];
   let retires = 0;
@@ -38,13 +38,15 @@ function recordingStore(failAt?: { op: "retire" | "save"; nth: number }) {
       calls.push(`retire:${id}`);
       return `回復/${id}.json`;
     },
-    async save(character: Character): Promise<void> {
-      saves++;
-      if (failAt?.op === "save" && failAt.nth === saves) throw new Error("書けません");
-      calls.push(`save:${character.id}`);
-      saved.push(character);
+    async keepCopy(id: string): Promise<string> {
+      calls.push(`keepCopy:${id}`);
+      return `回復/${id}.json`;
     },
     async saveOrUpdate(character: Character): Promise<void> {
+      saves++;
+      if (failAt?.op === "save" && failAt.nth === saves) {
+        throw Object.assign(new Error("書けません"), failAt.unclear ? { persistenceState: "ambiguous" } : {});
+      }
       calls.push(`saveOrUpdate:${character.id}`);
       saved.push(character);
     },
@@ -52,7 +54,7 @@ function recordingStore(failAt?: { op: "retire" | "save"; nth: number }) {
 }
 
 describe("まとめる", () => {
-  test("残す側を退避 → まとめた内容を作る → 取り下げ側を退避、の順で書く", async () => {
+  test("残す側の控え → まとめた内容へ書き換え → 取り下げ側を退避、の順で書く", async () => {
     const store = recordingStore();
     const keep = person("char_001", "三門太志");
     const absorb = person("char_002", "太志", { authorNotes: "作者のメモ" });
@@ -61,15 +63,29 @@ describe("まとめる", () => {
       pending: memoryPendingStore(),
     });
 
-    expect(store.calls).toEqual(["retire:char_001", "save:char_001", "retire:char_002"]);
+    expect(store.calls).toEqual(["keepCopy:char_001", "saveOrUpdate:char_001", "retire:char_002"]);
     expect(applied.unified.aliases).toContain("太志");
     // 作者が書いた文章は失わない（規則2。中身の決まりは characterUnify と同じ）
     expect(applied.unified.authorNotes).toContain("作者のメモ");
     expect(applied.absorbRecoveryPath).toBe("回復/char_002.json");
   });
 
-  test("作るところで失敗したら、取り下げ側には触らず、残す側の退避先を添えて投げる", async () => {
+  test("書き換えで失敗したら、取り下げ側には触らず、どちらもそのままだと言う", async () => {
     const store = recordingStore({ op: "save", nth: 1 });
+    const keep = person("char_001", "三門太志");
+    const absorb = person("char_002", "太志");
+    const error = (await applyCharacterUnify(store, keep, absorb, [keep, absorb], {
+      pending: memoryPendingStore(),
+    }).catch((caught: unknown) => caught)) as CharacterUnifyError;
+    expect(store.calls).toEqual(["keepCopy:char_001"]);
+    const text = describeUnifyFailure(error, "三門太志", "太志");
+    expect(text.modal).toBe(false);
+    expect(text.message).toContain("まとめる前のままです");
+    expect(text.message).not.toContain("手動で戻してください");
+  });
+
+  test("元のファイルが残っているか分からない失敗なら、残す側の控えの場所を添える", async () => {
+    const store = recordingStore({ op: "save", nth: 1, unclear: true });
     const keep = person("char_001", "三門太志");
     const absorb = person("char_002", "太志");
 
@@ -81,14 +97,14 @@ describe("まとめる", () => {
 
     expect(error).toBeInstanceOf(CharacterUnifyError);
     expect((error as CharacterUnifyError).stage).toBe("save_unified");
-    expect(store.calls).toEqual(["retire:char_001"]);
+    expect(store.calls).toEqual(["keepCopy:char_001"]);
     const text = describeUnifyFailure(error as CharacterUnifyError, "三門太志", "太志");
     expect(text.modal).toBe(true);
     expect(text.message).toContain("回復/char_001.json");
   });
 
   test("取り下げ側だけ退避できなければ、まとめた内容は残っていると伝える", async () => {
-    const store = recordingStore({ op: "retire", nth: 2 });
+    const store = recordingStore({ op: "retire", nth: 1 });
     const keep = person("char_001", "三門太志");
     const absorb = person("char_002", "太志");
 
@@ -258,7 +274,7 @@ describe("まとめたあとの反映待ち（作者の裁定 2026-10-22。巻�
 
     const applied = await applyCharacterUnify(store, keep, absorb, [keep, absorb], { pending });
 
-    expect(store.calls).toEqual(["retire:char_001", "save:char_001", "retire:char_002"]);
+    expect(store.calls).toEqual(["keepCopy:char_001", "saveOrUpdate:char_001", "retire:char_002"]);
     expect(applied.pending.unreadable).toEqual(["char_001.json"]);
   });
 });

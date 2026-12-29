@@ -39,7 +39,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import type { Frame, Page } from "playwright-core";
 import { expect, test } from "vitest";
-import { classOpen, composeText, footText, openEpisode, placeCaretAfter, rescueBarText } from "./support/manuscriptFrame";
+import { classOpen, composeText, footText, openEpisode, placeCaretAfter, rescueBarText, saveLabel } from "./support/manuscriptFrame";
 import { withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
 import { holdsFor, waitUntil } from "./support/wait";
 import {
@@ -135,8 +135,8 @@ interface ManuscriptRun {
   unsentTextAfterType: string;
   /** 開き直したときの控えの帯（#rescue）が開いていたか・その文 */
   rescueAfterReopen: { open: boolean; text: string };
-  /** Ctrl+S の後の下の欄の文 */
-  footAfterSave: string;
+  /** Ctrl+S の後の上の［保存］の字 */
+  labelAfterSave: string;
   /** Ctrl+S の後の操作ログ */
   logAfterSave: string;
 }
@@ -167,6 +167,7 @@ async function typeSaveCloseInManuscript(session: E2ESession, label: string): Pr
     ...(await snapshot(session)),
     compose: await composeText(frame),
     footNote: await footText(frame, "note").catch(() => "（読めない）"),
+    saveLabel: await saveLabel(frame).catch(() => "（読めない）"),
     saveFail: await classOpen(frame, "saveFail").catch(() => "（読めない）"),
     rescueBar: await rescueBarText(frame).catch(() => "（読めない）"),
     log: await actionsLog(session),
@@ -217,7 +218,7 @@ async function typeSaveCloseInManuscript(session: E2ESession, label: string): Pr
     unsentAfterType: afterType.unsent,
     unsentTextAfterType: afterType.unsentText,
     rescueAfterReopen,
-    footAfterSave: String(afterSave.footNote),
+    labelAfterSave: String(afterSave.saveLabel),
     logAfterSave: afterSave.log,
   };
 }
@@ -225,7 +226,7 @@ async function typeSaveCloseInManuscript(session: E2ESession, label: string): Pr
 /* ── A. files.readonlyInclude ＋ 原稿エディター ── */
 
 test(
-  "A：files.readonlyInclude の原稿を原稿エディターで打つと、読み取り専用の知らせと控えの赤字が出て、Ctrl+S でも「保存しました」と言わない",
+  "A：files.readonlyInclude の原稿を原稿エディターで打つと、読み取り専用の知らせと控えの赤字が出て、Ctrl+S でも「保存済み」と言わない",
   async () => {
     const options: LaunchOptions = {
       settings: { "files.readonlyInclude": { "**/本文/*.txt": true } },
@@ -252,8 +253,8 @@ test(
         expect(result.unsentTextAfterType).toContain("読み取り専用");
         expect(result.unsentTextAfterType).toContain("本文をコピー");
         expect(result.unsentTextAfterType).not.toMatch(/送り直しています|開き直す/);
-        // 保存したと偽らない（下の欄にも操作ログにも）
-        expect(result.footAfterSave).not.toMatch(/保存しました/);
+        // 保存したと偽らない（上の［保存］の字にも操作ログにも）
+        expect(result.labelAfterSave).not.toBe("保存済み");
         expect(result.logAfterSave).not.toMatch(/［保存］で保存しました/);
         /*
           タブを閉じても、拡張機能の側の控え（作業場の覚え）から、開き直したときに控えの帯で

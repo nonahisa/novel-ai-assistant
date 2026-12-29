@@ -84,7 +84,7 @@ export function decodeImportedText(bytes: Uint8Array): DecodedImport {
     return {
       ok: false,
       reason:
-        "取り込むファイルに、同期の競合の印（<<<<<<< など）が残っています。先に競合を解決してください。",
+        "取り込むファイルに、同期の競合の印（<<<<<<< など）が残っています。先に、残す文を選んで印の行を消してください。",
     };
   }
   return { ok: true, text, encodingLabel };
@@ -172,7 +172,7 @@ export function trimImported(importedLf: string): string {
 }
 
 /**
- * 上書きで消える字数。**原稿エディターの下の欄と同じ数え方**（空白と改行を除いた
+ * 上書きで消える字数。**原稿エディターの字数と同じ数え方**（空白と改行を除いた
  * 純文字数、`countEpisodeChars`）。別の数え方にすると、画面で見ている数と窓の数が合わない。
  */
 export function erasedCharCount(currentLf: string, ext: string): number {

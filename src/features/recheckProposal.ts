@@ -3,6 +3,7 @@ import {
   resolveOutputTokensForPlanning,
   resolveOutputTokensForSend,
 } from "../ai/outputLimit";
+import { isImageLine } from "../core/imageLine";
 import { isPlaceholderText } from "../core/placeholderText";
 import { findTextRange } from "../core/textLocate";
 import {
@@ -154,7 +155,8 @@ export function excerptForRecheck(
   return {
     text: lines
       .slice(from, to + 1)
-      .map((text, index) => `${from + index + 1}: ${text}`)
+      // 前後の画像だけの行は、行番号をずらさずに空にする。中心の行は、指摘された行なので残す
+      .map((text, index) => `${from + index + 1}: ${from + index !== center && isImageLine(text) ? "" : text}`)
       .join("\n"),
     line: center + 1,
     foundByQuote: found !== undefined,

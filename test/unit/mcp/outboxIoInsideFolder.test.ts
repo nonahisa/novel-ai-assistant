@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import nodePath from "node:path";
 import { nodeOutboxIo } from "../../../src/mcp/tools/outbox";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 出先の原稿箱の取り込みの口（`nodeOutboxIo`）が、作品フォルダーの外を読み書きしない
@@ -24,7 +25,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  fs.rmSync(base, { recursive: true, force: true });
+  removeTempFolder(base);
 });
 
 describe("原稿箱の取り込みの口は、作品フォルダーの外へ出ない", () => {

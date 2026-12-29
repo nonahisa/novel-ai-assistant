@@ -292,6 +292,22 @@ describe("本文の全体（kind: body）", () => {
     expect(read(io)).toBe(BODY);
   });
 
+  it("校閲中の話には、メモも入れない。校閲が終わっていれば入る", async () => {
+    const lock = (kind: string): string =>
+      JSON.stringify({ kind, file: FILE, holder: "編集部の田中", holderKind: "editor", time: NOW.toISOString(), note: "" }) + "\n";
+    const records = [memo({ baseBlobSha: gitBlobSha(enc(BODY)) })];
+    const io = work();
+    io.files.set(".aiwriter/locks/locks.jsonl", enc(lock("acquire")));
+    const result = await importOutboxRecords(io, { isOwner: () => true, records, now: NOW });
+    expect(result.results[0].status).toBe("refused");
+    expect(result.results[0].reason).toContain("校閲中です");
+    expect(read(io)).toBe(BODY);
+
+    const free = work();
+    free.files.set(".aiwriter/locks/locks.jsonl", enc(lock("acquire") + lock("release")));
+    expect((await importOutboxRecords(free, { isOwner: () => true, records, now: NOW })).results[0].status).toBe("imported");
+  });
+
   it("校閲中で断る理由に、鍵の holder（git の名前）を出さず、GitHub の名前を出す（2026-11-09）", async () => {
     const lockLine = enc(
       JSON.stringify({ kind: "acquire", file: FILE, holder: "編集部の田中", holderKind: "editor", time: NOW.toISOString(), note: "" }) + "\n"

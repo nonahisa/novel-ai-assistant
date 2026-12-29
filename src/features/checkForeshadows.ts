@@ -139,6 +139,8 @@ export interface ForeshadowDetectRunResult {
   duplicateCount: number;
   /** 応答が読めなかったチャンク数 */
   failedChunks: number;
+  /** 落ちた回の失敗（終わりの知らせの、次の一手を選ぶ）。読み取れなかった答えは入らない */
+  aiFailures: AIError[];
   /** **本文そのものを読めなかった話の数**（AIへ渡せていない。ログに詳細） */
   unreadableEpisodes: number;
   cancelled: boolean;
@@ -154,6 +156,8 @@ export interface ForeshadowResolveRunResult {
   proposals: ForeshadowResolutionProposal[];
   rejectedCount: number;
   failedChunks: number;
+  /** 落ちた回の失敗（終わりの知らせの、次の一手を選ぶ）。読み取れなかった答えは入らない */
+  aiFailures: AIError[];
   /** **本文そのものを読めなかった話の数**（AIへ渡せていない。ログに詳細） */
   unreadableEpisodes: number;
   cancelled: boolean;
@@ -344,6 +348,7 @@ export async function checkForeshadows(
   const rejectReasons: Array<{ reason: string }> = [];
   let duplicateCount = 0;
   let failedChunks = 0;
+  const aiFailures: AIError[] = [];
   let cancelled = false;
   // 待っても直らない失敗を掴んだら、残りのチャンクは試さない
   let fatalFailure = "";
@@ -425,6 +430,7 @@ export async function checkForeshadows(
           } else {
             // **黙って飛ばさない。** 理由を残して次のチャンクへ進む
             failedChunks++;
+            aiFailures.push(raw);
             log.failure("伏線の検知", {
               チャンク: chunk.hash,
               理由: retry.note,
@@ -532,6 +538,7 @@ export async function checkForeshadows(
             log.step(`残りのチャンクは試しません: ${fatalFailure}`);
           }
           failedChunks++;
+          if (error instanceof AIError) aiFailures.push(error);
           log.failure("伏線の検知", {
             チャンク: chunk.hash,
             詳細: describeError(error),
@@ -568,6 +575,7 @@ export async function checkForeshadows(
     rejectedCount,
     duplicateCount,
     failedChunks,
+    aiFailures,
     unreadableEpisodes,
     cancelled,
   };
@@ -878,6 +886,7 @@ export async function checkForeshadowResolution(
   let rejectedCount = 0;
   const rejectReasons: Array<{ reason: string }> = [];
   let failedChunks = 0;
+  const aiFailures: AIError[] = [];
   let cancelled = false;
   // 待っても直らない失敗を掴んだら、残りのチャンクは試さない
   let fatalFailure = "";
@@ -966,6 +975,7 @@ export async function checkForeshadowResolution(
             }
             // **黙って飛ばさない。** 理由を残して次のチャンクへ進む
             failedChunks++;
+            aiFailures.push(raw);
             log.failure("伏線の回収の確認", {
               チャンク: entry.chunk.hash,
               理由: retry.note,
@@ -1075,6 +1085,7 @@ export async function checkForeshadowResolution(
             log.step(`残りのチャンクは試しません: ${fatalFailure}`);
           }
           failedChunks++;
+          if (error instanceof AIError) aiFailures.push(error);
           log.failure("伏線の回収の確認", {
             チャンク: chunk.hash,
             詳細: describeError(error),
@@ -1108,6 +1119,7 @@ export async function checkForeshadowResolution(
     proposals,
     rejectedCount,
     failedChunks,
+    aiFailures,
     unreadableEpisodes,
     cancelled,
     openCount: open.length,

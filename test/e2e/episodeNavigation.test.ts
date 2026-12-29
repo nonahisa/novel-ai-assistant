@@ -5,10 +5,10 @@
  * **別の列で、別の向き（「縦書き表示」で縦書きの入口に替えたタブ）で開いているとき**に、
  * 次の3つの道から開いても、その列のタブが前に出るだけで2枚目ができないことを見る：
  *
- * - 原稿エディターの［次の話 →］
+ * - 原稿エディターの［›］次の話
  * - 原稿エディターの［最新話］（最新話が白紙なら、それを開く。作らない）
  * - 執筆統計の「話ごとの文字数」の行
- * - 最後に逆向き：右の縦書きの最新話の［← 前の話］で、左の列（前は執筆統計）の第1話が前に出る
+ * - 最後に逆向き：右の縦書きの最新話の［‹］前の話で、左の列（前は執筆統計）の第1話が前に出る
  */
 import { readdir } from "node:fs/promises";
 import type { Frame, Page } from "playwright-core";
@@ -127,13 +127,13 @@ test("移る先の話が別の列・別の向きで開いているとき、［�
       );
       await staysSingle(page, "縦書き表示のあとも最新話のタブが1枚");
 
-      // ── ［次の話 →］──
+      // ── ［›］次の話──
       first = await firstFrame(page);
       await placeCaretAfter(first, "二行");
       await waitUntil(async () => (await activeGroupIndex(page)) === 0, "左の列に焦点が戻る", 5_000);
       await first.locator("#next").click();
-      await waitUntil(async () => (await activeGroupIndex(page)) === 1, "［次の話 →］で右の列が前に出る", 10_000);
-      await staysSingle(page, "［次の話 →］のあとも最新話のタブが1枚");
+      await waitUntil(async () => (await activeGroupIndex(page)) === 1, "［›］次の話で右の列が前に出る", 10_000);
+      await staysSingle(page, "［›］次の話のあとも最新話のタブが1枚");
 
       // ── ［最新話］──
       first = await firstFrame(page);
@@ -174,7 +174,7 @@ test("移る先の話が別の列・別の向きで開いているとき、［�
       });
       await staysSingle(page, "執筆統計の行を押したあとも、どの話のタブも1枚");
 
-      // ── ［← 前の話］（右の縦書きの最新話から、左の列の第1話へ。左の列の前は執筆統計）──
+      // ── ［‹］前の話（右の縦書きの最新話から、左の列の第1話へ。左の列の前は執筆統計）──
       let latestFrame: Frame | undefined;
       for (const frame of await manuscriptFrames(page)) {
         if (!(await composeText(frame)).includes("第1話の本文")) latestFrame = frame;
@@ -183,12 +183,12 @@ test("移る先の話が別の列・別の向きで開いているとき、［�
       await latestFrame.locator("#prev").click();
       await waitUntil(
         async () => (await activeGroupIndex(page)) === 0 && tabNameMatches((await activeTabNames(page))[0] ?? "", FIRST),
-        "［← 前の話］で左の列の第1話が前に出る",
+        "［‹］前の話で左の列の第1話が前に出る",
         10_000
       ).catch(async (error: unknown) => {
         throw new Error(`${String(error)}（前のタブ：${JSON.stringify(await activeTabNames(page))}）`);
       });
-      await staysSingle(page, "［← 前の話］のあとも、どの話のタブも1枚");
+      await staysSingle(page, "［‹］前の話のあとも、どの話のタブも1枚");
     },
     {
       keybindings: [

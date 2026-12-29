@@ -1,4 +1,5 @@
 import { concatBytes } from "./concatBytes";
+import { hashBytes } from "./hash";
 
 /**
  * Google Drive API の小さな口（設計書5.10。段階2、0.132.0）。
@@ -26,6 +27,12 @@ import { concatBytes } from "./concatBytes";
  *   項目、2部目が中身。区切りの前に `--`、最後の区切りの後ろにも `--`。5MB以下
  * - 更新：`PATCH https://www.googleapis.com/upload/drive/v3/files/{ID}`、
  *   `uploadType=media` は中身だけ（項目なし）
+ * - 分けて送る（5MB を超えるもの。2026-12-27 に確認）：`uploadType=resumable` で始めると、
+ *   `Location` に続きの URL が返る（1週間で切れる）。そこへ PUT を `Content-Range: bytes 始-終/全体`
+ *   で重ねる。1回分は 256KB の倍数（最後だけ端数でよい）。途中は 308 で、`Range: bytes=0-N` が
+ *   届いた所まで（無ければ1バイトも届いていない）。**送った分が全部届いたとみなさない**。
+ *   切れたら空の PUT を `Content-Range: bytes *\/全体` で送って訊く。200・201 は済み、404 は初めから。
+ *   更新で始めても、続きは PUT
  * - 読む：`GET https://www.googleapis.com/drive/v3/files/{ID}?alt=media`
  * - エラーの本文は `{ error: { code, message, errors: [{ reason, … }] } }`。
  *   401 `authError` はトークンを更新、403 の `storageQuotaExceeded`・
@@ -41,7 +48,9 @@ import { concatBytes } from "./concatBytes";
  * - 親に `'root'`（マイドライブ）を使えること
  * - 名前に「/」を含めてよいこと（道をそのまま名前にしている。`driveSyncEngine.ts`）。
  *   File の頁も検索の頁も、名前に使える字を書いていない（2026-11-18 に読んだ。設計書5.10.9）
- * - 「5MB」が 5×1000×1000 か 5×1024×1024 か。小さいほうで止める
+ * - 「5MB」が 5×1000×1000 か 5×1024×1024 か。小さいほうを超えたら分けて送る
+ * - 続きの URL への要求にも Authorization を付けてよいこと、始めの要求の `fields` が最後の答えに
+ *   効くこと（頁に書いていない。効かなくても ID と名前は届く）
  *
  * ## 失敗の扱い（CLAUDE.md 規則5）
  *
@@ -60,8 +69,17 @@ export const DRIVE_FOLDER_MIME = "application/vnd.google-apps.folder";
 const API = "https://www.googleapis.com/drive/v3/files";
 const UPLOAD = "https://www.googleapis.com/upload/drive/v3/files";
 
-/** 一度に送れる大きさ（multipart・media の上限は 5MB。小さいほうの読みで止める） */
+/** 一度に送れる大きさ（multipart・media の上限は 5MB。小さいほうの読み）。超えるものは分けて送る */
 export const DRIVE_SIMPLE_UPLOAD_LIMIT = 5 * 1000 * 1000;
+
+/**
+ * 1つのファイルの上限。**GitHub へ送れる大きさと同じ**にして、送り先を替えても扱いが変わらない
+ * ようにする。同期は中身を丸ごと読んで照らすので、上限なしにはしない
+ */
+export const DRIVE_UPLOAD_LIMIT = 100 * 1024 * 1024;
+
+/** 分けて送る1回分（256KB の倍数） */
+export const DRIVE_UPLOAD_PART_BYTES = 8 * 1024 * 1024;
 
 /** 一覧で受け取る項目。ここに無い項目は使わない */
 const FILE_FIELDS = "id, name, mimeType, createdTime, sha256Checksum";
@@ -69,6 +87,8 @@ const FILE_FIELDS = "id, name, mimeType, createdTime, sha256Checksum";
 /** `fetch` の応答のうち、ここで使う所だけ */
 export interface DriveHttpResponse {
   status: number;
+  /** `Location`・`Range` を読む（分けて送るとき） */
+  headers: { get(name: string): string | null };
   text(): Promise<string>;
   arrayBuffer(): Promise<ArrayBuffer>;
 }
@@ -108,7 +128,7 @@ export type DriveErrorKind =
   | "not_found"
   /** 5xx。待っても通らなかった */
   | "server"
-  /** 送る前に止めた（5MB を超える） */
+  /** 送る前に止めた（`DRIVE_UPLOAD_LIMIT` を超える） */
   | "too_large"
   /** 2xx だが、応答が読めない（IDが無い等） */
   | "bad_response"
@@ -131,6 +151,11 @@ export class DriveApiError extends Error {
   }
 }
 
+/** 画面に出す上限（「100MB」） */
+export function describeDriveUploadLimit(): string {
+  return `${DRIVE_UPLOAD_LIMIT / 1024 / 1024}MB`;
+}
+
 /** 種別ごとの、作者が次にする操作（1つ） */
 export function driveNextAction(kind: DriveErrorKind): string {
   switch (kind) {
@@ -148,7 +173,7 @@ export function driveNextAction(kind: DriveErrorKind): string {
     case "not_found":
       return "Google ドライブの画面で「統合小説執筆環境」のフォルダーが消えたり動いたりしていないか確かめてください。";
     case "too_large":
-      return "5MB を超えるファイルはまだ送れません。送らないものへ入れるか、分けてください。";
+      return `${describeDriveUploadLimit()} を超えるファイルは送れません。送らないものへ入れるか、分けてください。`;
     case "bad_response":
     case "unknown":
       return "ログを開いて、記録された内容を確かめてください。";
@@ -234,13 +259,8 @@ export function createDriveClient(options: DriveClientOptions): DriveClient {
       }
       if (response.status >= 200 && response.status < 300) return response;
 
-      const bodyText = await safeText(response);
-      const reason = errorReason(bodyText);
-      const bodyExcerpt = redactTokens(bodyText).slice(0, 400);
-      log(
-        `[drive] ${operation}: HTTP ${response.status}${reason ? ` ${reason}` : ""} ${bodyExcerpt}`
-      );
-      const kind = classify(response.status, reason);
+      const failure = await failureFrom(operation, response);
+      const kind = failure.kind;
 
       if (kind === "auth_expired" && !refreshed) {
         refreshed = true;
@@ -251,7 +271,127 @@ export function createDriveClient(options: DriveClientOptions): DriveClient {
         attempt += 1;
         continue;
       }
-      throw new DriveApiError(kind, { status: response.status, reason, bodyExcerpt, operation });
+      throw failure;
+    }
+  }
+
+  /** 失敗の答えを読み、ログに残して、種別の付いた例外にする */
+  async function failureFrom(operation: string, response: DriveHttpResponse): Promise<DriveApiError> {
+    const bodyText = await safeText(response);
+    const reason = errorReason(bodyText);
+    const bodyExcerpt = redactTokens(bodyText).slice(0, 400);
+    log(`[drive] ${operation}: HTTP ${response.status}${reason ? ` ${reason}` : ""} ${bodyExcerpt}`);
+    return new DriveApiError(classify(response.status, reason), { status: response.status, reason, bodyExcerpt, operation });
+  }
+
+  /**
+   * 大きいファイルを分けて送る（書式はファイルの頭）。**終わるまで、ドライブの中身は前のまま**なので、
+   * 途中でやめてももう1台が半端な中身を受け取ることはない。
+   *
+   * ネットが切れた・混んでいるときは、待ってから届いた所を訊いて続きを送る。進めば数え直す。
+   * 続きの URL はログに出さない（それだけで送れてしまうため）
+   */
+  async function uploadInParts(
+    operation: string,
+    start: { method: string; url: string; metadata: string; mimeType: string },
+    bytes: Uint8Array,
+    /** 初めから送り直す前に、もう置けていないかを見る（新しく置くとき。同じ名前のファイルを2つ作らないため） */
+    findPlaced: () => Promise<DriveFileEntry | undefined> = async () => undefined
+  ): Promise<DriveFileEntry> {
+    const total = bytes.byteLength;
+    for (let expired = 0; ; expired++) {
+      const params = new URLSearchParams({ uploadType: "resumable", fields: FILE_FIELDS });
+      const started = await send(operation, start.method, `${start.url}?${params.toString()}`, {
+        headers: {
+          "Content-Type": "application/json; charset=UTF-8",
+          "X-Upload-Content-Type": start.mimeType,
+          "X-Upload-Content-Length": String(total),
+        },
+        body: start.metadata,
+      });
+      const session = started.headers.get("location");
+      if (!isGoogleUploadSession(session)) {
+        log(`[drive] ${operation}: 続きの送り先が読めません`);
+        throw new DriveApiError("bad_response", { status: started.status, operation });
+      }
+      const done = await sendParts(operation, session, bytes);
+      if (done !== "expired") return entryFrom(operation, done);
+      const placed = await findPlaced();
+      if (placed) return placed;
+      if (expired > 0) throw new DriveApiError("server", { operation });
+      log(`[drive] ${operation}: 続きの送り先が切れたので、初めから送り直します`);
+    }
+  }
+
+  /** 続きの URL へ中身を重ねる。返すのは終わりの答え。URL が切れていれば "expired" */
+  async function sendParts(operation: string, session: string, bytes: Uint8Array): Promise<unknown> {
+    const total = bytes.byteLength;
+    let offset = 0;
+    /** いちばん先まで届いた所。**ここを越えたときだけ「進んだ」と数える**（後ろへ戻って進み直すだけでは、いつまでも終わらない） */
+    let furthest = 0;
+    /** 届いた所が分からない（切れたあと）。次は中身を送らずに訊く */
+    let asking = false;
+    let stalled = 0;
+    let forceRefresh = false;
+    let refreshed = false;
+    const waitOrStop = async (error: DriveApiError) => {
+      if (stalled >= maxRetries) throw error;
+      await sleep(BACKOFF_BASE_MS * 2 ** stalled);
+      stalled += 1;
+    };
+    for (;;) {
+      const token = await options.accessToken({ forceRefresh });
+      forceRefresh = false;
+      const part = asking ? new Uint8Array(0) : bytes.subarray(offset, offset + DRIVE_UPLOAD_PART_BYTES);
+      const range = asking ? `bytes */${total}` : `bytes ${offset}-${offset + part.byteLength - 1}/${total}`;
+      let response: DriveHttpResponse;
+      try {
+        response = await options.fetch(session, {
+          method: "PUT",
+          headers: { Authorization: `Bearer ${token}`, "Content-Range": range },
+          body: part,
+        });
+      } catch (error) {
+        log(`[drive] ${operation}: ${offset}/${total} で切れました（${error instanceof Error ? error.name : typeof error}）`);
+        await waitOrStop(new DriveApiError("network", { operation }));
+        asking = true;
+        continue;
+      }
+      if (response.status === 200 || response.status === 201) {
+        try {
+          return await readJson(operation, response);
+        } catch (error) {
+          // 置けてはいるはず。答えだけを訊き直す
+          if (!(error instanceof DriveApiError)) throw error;
+          await waitOrStop(error);
+          asking = true;
+          continue;
+        }
+      }
+      if (response.status === 308) {
+        const arrived = arrivedBytes(response.headers.get("range"), total);
+        if (arrived === undefined) throw new DriveApiError("bad_response", { status: 308, operation });
+        if (arrived > furthest) {
+          furthest = arrived;
+          stalled = 0;
+          refreshed = false;
+        } else if (!asking) {
+          await waitOrStop(new DriveApiError("server", { status: 308, operation }));
+        }
+        offset = arrived;
+        // 全部届いたのに済みの答えが来ない。空の中身は送れないので、済んだかを訊く
+        asking = arrived === total;
+        if (asking) await waitOrStop(new DriveApiError("server", { status: 308, operation }));
+        continue;
+      }
+      if (response.status === 404 || response.status === 410) return "expired";
+      const failure = await failureFrom(operation, response);
+      if (failure.kind === "auth_expired" && !refreshed) {
+        refreshed = true;
+        forceRefresh = true;
+      } else if (failure.kind === "rate_limited" || failure.kind === "server") await waitOrStop(failure);
+      else throw failure;
+      asking = true;
     }
   }
 
@@ -261,7 +401,10 @@ export function createDriveClient(options: DriveClientOptions): DriveClient {
     url: string,
     extra: { headers?: Record<string, string>; body?: Uint8Array | string } = {}
   ): Promise<unknown> {
-    const response = await send(operation, method, url, extra);
+    return readJson(operation, await send(operation, method, url, extra));
+  }
+
+  async function readJson(operation: string, response: DriveHttpResponse): Promise<unknown> {
     const text = await safeText(response);
     try {
       return JSON.parse(text) as unknown;
@@ -337,11 +480,18 @@ export function createDriveClient(options: DriveClientOptions): DriveClient {
 
     async createFile(parentId, name, bytes, mimeType = "application/octet-stream") {
       const operation = "ファイルを置く";
+      if (bytes.byteLength > DRIVE_UPLOAD_LIMIT) throw new DriveApiError("too_large", { operation });
+      const metadata = JSON.stringify({ name, parents: [parentId] });
       if (bytes.byteLength > DRIVE_SIMPLE_UPLOAD_LIMIT) {
-        throw new DriveApiError("too_large", { operation });
+        const findPlaced = async () => {
+          const hash = hashBytes(bytes);
+          return (await client.listChildren(parentId)).find(
+            (entry) => entry.name === name && entry.sha256Checksum?.toLowerCase() === hash
+          );
+        };
+        return uploadInParts(operation, { method: "POST", url: UPLOAD, metadata, mimeType }, bytes, findPlaced);
       }
       const boundary = chooseBoundary(bytes);
-      const metadata = JSON.stringify({ name, parents: [parentId] });
       const body = concat([
         utf8(
           `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n` +
@@ -360,8 +510,10 @@ export function createDriveClient(options: DriveClientOptions): DriveClient {
 
     async updateFile(fileId, bytes) {
       const operation = "ファイルを書き換える";
+      if (bytes.byteLength > DRIVE_UPLOAD_LIMIT) throw new DriveApiError("too_large", { operation });
       if (bytes.byteLength > DRIVE_SIMPLE_UPLOAD_LIMIT) {
-        throw new DriveApiError("too_large", { operation });
+        const url = `${UPLOAD}/${encodeURIComponent(fileId)}`;
+        return uploadInParts(operation, { method: "PATCH", url, metadata: "{}", mimeType: "application/octet-stream" }, bytes);
       }
       const params = new URLSearchParams({ uploadType: "media", fields: FILE_FIELDS });
       const value = await sendJson(
@@ -393,6 +545,25 @@ function classify(status: number, reason: string | undefined): DriveErrorKind {
     }
   }
   return "unknown";
+}
+
+/** 続きの URL が Google の中か（鍵を付けて送るので、ほかへは送らない） */
+function isGoogleUploadSession(location: string | null): location is string {
+  if (location === null) return false;
+  try {
+    const url = new URL(location);
+    return url.protocol === "https:" && url.hostname.endsWith(".googleapis.com");
+  } catch {
+    return false;
+  }
+}
+
+/** `Range: bytes=0-N` から、届いたバイト数。無ければ0。読めなければ undefined */
+function arrivedBytes(range: string | null, total: number): number | undefined {
+  if (range === null) return 0;
+  const match = /^bytes=0-(\d+)$/.exec(range.trim());
+  const arrived = match ? Number(match[1]) + 1 : Number.NaN;
+  return arrived <= total ? arrived : undefined;
 }
 
 /** 本文の `error.errors[0].reason`。読めなければ undefined */

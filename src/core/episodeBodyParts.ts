@@ -1,7 +1,7 @@
 import { parseCollectedFile } from "./collectedFile";
 import { parseEpisodeMetadata } from "./metadataParser";
 import { hashText } from "./hash";
-import { blankMemoLines, type MemoMarkers } from "./sceneMemo";
+import { blankMemoLines, blankOnlyMemoLines, type MemoMarkers } from "./sceneMemo";
 
 /**
  * 1ファイルの本文を、各話あらすじ（P-07）が使う「話ごとの本文」へ分ける。
@@ -50,22 +50,24 @@ export function splitEpisodeBodyParts(
         title: inner.title,
         body,
         // **ハッシュもメモを抜いた本文から取る。** メモを直しただけで
-        // あらすじを作り直すと、AIを無駄に呼ぶことになる
-        hash: hashText(body),
+        // あらすじを作り直すと、AIを無駄に呼ぶことになる。
+        // 画像の行は残して取る（ほかの端末・古いバージョンと同じ値にする）
+        hash: hashText(blankOnlyMemoLines(inner.body, markers)),
         insideCollected: true,
       });
     }
     return parts;
   }
 
-  const body = blankMemoLines(parseEpisodeMetadata(text).body, markers);
+  const written = parseEpisodeMetadata(text).body;
+  const body = blankMemoLines(written, markers);
   if (!body.trim()) return [];
   return [
     {
       chapter: single.chapter,
       title: single.title,
       body,
-      hash: hashText(body),
+      hash: hashText(blankOnlyMemoLines(written, markers)),
       insideCollected: false,
     },
   ];

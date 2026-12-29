@@ -109,7 +109,7 @@ export class MemoMarkersConfigError extends Error {
   constructor(detail: string) {
     super(
       `作品の設定（.aiwriter/config.json）の memoMarkers が読めません：${detail}` +
-        "（直さずに止めました。詳細メニューの作品別設定の「メモの印」で選び直すか、手で直してください）"
+        "（直さずに止めました。メニューの「作品管理 → 作品別設定 → メモの印」で選び直すか、手で直してください）"
     );
     this.name = "MemoMarkersConfigError";
   }

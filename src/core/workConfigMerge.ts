@@ -51,6 +51,7 @@ const FIELD_LABELS: Readonly<Record<string, string>> = {
   nameOrigin: "名前の系統",
   pdfExport: "PDF出力の前回の設定",
   memoMarkers: "メモの印",
+  noteArticles: "note の記事",
 };
 
 /** 作品の設定か（git が返す道。区切りは `/` でも円記号でもよい） */
@@ -89,7 +90,12 @@ export function decideWorkConfig(input: {
   const merged = mergeConfigFields(base ?? {}, ours, theirs);
   if (merged.conflicts.length > 0) {
     const labels = merged.conflicts.map((key) => FIELD_LABELS[key] ?? key);
-    return { side: "conflict", reason: `作品の設定の${labels.join("・")}が両方で違います` };
+    return {
+      side: "conflict",
+      reason: `作品の設定の${labels.join("・")}が両方で違います`,
+      // 画面に出す呼び名。英字の欄の名前は出さない
+      fields: [...new Set(merged.conflicts.map((key) => FIELD_LABELS[key] ?? "そのほかの欄"))],
+    };
   }
   if (sameValue(merged.value, ours)) {
     return { side: "ours", reason: "作品の設定を欄ごとに合わせると、この端末の側と同じになります" };

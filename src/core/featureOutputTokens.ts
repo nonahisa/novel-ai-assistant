@@ -117,6 +117,11 @@ export function featureOutputKey(
   return `${FEATURE_OUTPUT_KEY_PREFIX}${providerId}/${model}/${feature}`;
 }
 
+/** 送り方で分けて覚えるときの、行の名前（`GenerateMeta.outputGroup`） */
+export function featureOutputGroupName(feature: string, group: string): string {
+  return `${feature}:${group}`;
+}
+
 /**
  * 実測に上乗せする余裕。
  *

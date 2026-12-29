@@ -123,12 +123,13 @@ describe("並べる校正", () => {
     ]);
   });
 
-  test("控えが無ければ、作品全体の既定から表記ゆれを抜いた3つが選ばれている", async () => {
+  test("控えが無ければ、作品全体の既定から表記ゆれを抜いた4つが選ばれている", async () => {
     selection = [];
     await runEpisode();
     expect(offered.filter((item) => item.picked).map((item) => item.id)).toEqual([
       "typos",
       "proofread",
+      "ijiDokun",
       "contradictions",
     ]);
   });

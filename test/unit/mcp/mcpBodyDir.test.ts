@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import { afterEach, describe, expect, test } from "vitest";
 import { bodyDirOf, listBodyFiles } from "../../../src/mcp/tools/shared";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * MCP の本文の置き場も、拡張機能と同じ決め方を通る（机のPCで第1話が
@@ -24,7 +25,7 @@ function makeWork(files: Record<string, string>, emptyDirs: string[] = []): stri
 }
 
 afterEach(() => {
-  for (const root of made.splice(0)) fs.rmSync(root, { recursive: true, force: true });
+  for (const root of made.splice(0)) removeTempFolder(root);
 });
 
 describe("MCP の本文の置き場", () => {

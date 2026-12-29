@@ -5,6 +5,7 @@ import nodePath from "node:path";
 import { chatPrompt, chatRun, episodeHintsOf } from "../../../src/mcp/tools/chat";
 import { clearSamplingHost, setSamplingHost } from "../../../src/mcp/tools/sampling";
 import { setExternalClientName } from "../../../src/mcp/tools/accessLog";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * MCP の相談を2往復にする（0.85.1、作者の承認 2026-09-24「4 を作る」）。
@@ -122,7 +123,7 @@ afterEach(() => {
   setExternalClientName("");
   clearSamplingHost();
   for (const folder of temporary.splice(0)) {
-    fs.rmSync(folder, { recursive: true, force: true });
+    removeTempFolder(folder);
   }
 });
 

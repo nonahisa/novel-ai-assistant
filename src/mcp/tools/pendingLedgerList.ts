@@ -228,12 +228,12 @@ export function fitPendingLedgerList<T>(
       notices: [
         ...(truncated
           ? [
-              `全${items.length}件の台帳の案のうち${offset + 1}〜${nextOffset}件目を返しました。` +
+              `全${items.length}件の章・伏線・予定の案のうち${offset + 1}〜${nextOffset}件目を返しました。` +
                 `続きは ledgerOffset: ${nextOffset} で読めます（ほかの引数は同じまま）。`,
             ]
           : []),
         ...(offset > 0 && offset >= items.length
-          ? [`ledgerOffset（${offset}）が台帳の案の件数（${items.length}）を超えています。`]
+          ? [`ledgerOffset（${offset}）が章・伏線・予定の案の件数（${items.length}）を超えています。`]
           : []),
       ],
     };
@@ -248,7 +248,7 @@ export function fitPendingLedgerList<T>(
   const ledger = section(count);
   if (count === 1 && estimateResultTokens(compose(ledger)) > READ_RESULT_TOKEN_BUDGET) {
     ledger.notices.push(
-      `${offset + 1}件目の台帳の案だけで返事の大きさの目安を超えています。呼び出し側で切られることがあります。`
+      `${offset + 1}件目の章・伏線・予定の案だけで返事の大きさの目安を超えています。呼び出し側で切られることがあります。`
     );
   }
   return compose(ledger);

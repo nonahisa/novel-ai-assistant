@@ -100,5 +100,8 @@ try {
   });
 } finally {
   restoreProtocolHandler(protocolSnapshot);
-  await rm(temporaryRoot, { recursive: true, force: true });
+  // 閉じた直後の VS Code が記録（.dmp など）をまだ持っていることがある。片づけだけの失敗では、検査を落とさない
+  await rm(temporaryRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }).catch((error) => {
+    console.warn(`一時フォルダーを片づけられませんでした（検査の結果には関わりません）：${temporaryRoot}\n${error}`);
+  });
 }

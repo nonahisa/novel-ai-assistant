@@ -25,6 +25,13 @@ import {
   optionalString,
   requireNonEmptyString,
 } from "./jsonValidation";
+import {
+  carriedUnknownFields,
+  fieldNames,
+  unknownFieldsOf,
+  withUnknownFieldsRestored,
+  type WithUnknownFields,
+} from "./unknownFields";
 
 /*
   この台帳は**サイトごとの作品情報とランキングも持つ**（設計書6.68.5）。
@@ -130,7 +137,7 @@ export const POSTING_SITES: readonly PostingSiteInfo[] = [
     id: "note",
     label: "note",
     domain: "note.com",
-    urlExample: "https://note.com/notes/new",
+    urlExample: "https://editor.note.com/new",
     // noteには「作品」の単位が無い（記事とマガジン）。空のままでよい
     workIdExample: "空のままで構いません（noteでは使いません）",
     // **noteにはルビの記法が無い**ので括弧書きへ落とす（6.68.3）
@@ -181,9 +188,9 @@ export interface PostingSiteProfile {
  * `sites` の置き換えに巻き込まれて**作者が書いたメモごと消えていた**。
  * 順位（`rankings`）と同じく、登録とは独立して残す。
  */
-export type PostingSiteProfileEntry = { site: PostingSiteId } & PostingSiteProfile;
+export type PostingSiteProfileEntry = { site: PostingSiteId } & PostingSiteProfile & WithUnknownFields;
 
-export interface PostingSiteEntry {
+export interface PostingSiteEntry extends WithUnknownFields {
   site: PostingSiteId;
   /** 作者が貼った新規エピソード投稿ページのURL（作品IDを含む） */
   newEpisodeUrl: string;
@@ -196,7 +203,7 @@ export interface PostingSiteEntry {
  * ここに入るのは、作者が見て打った値と、**作者が同意して押したときだけ**なろう殿堂入りAPI
  * から取った、その作品自身の順位（`source: "narou-api"`。作者の指示 2026-11-02）だけである。
  */
-export interface PostingRankingRecord {
+export interface PostingRankingRecord extends WithUnknownFields {
   site: PostingSiteId;
   /**
    * 記録した日時（ISO8601）。手入力は順位が出た日時ではなく、書き留めた日時。
@@ -570,7 +577,7 @@ export function readerStatsForAi<T extends { source?: string }>(
  * 作者が自分で開いた管理画面から貼り込み係が作った封筒、それと**作者が同意して押した
  * ときだけ**なろう小説APIから取ったその作品自身の数（`source: "narou-api"`。設計書6.79.7.4）だけである。
  */
-export interface ReaderStatsRecord {
+export interface ReaderStatsRecord extends WithUnknownFields {
   site: PostingSiteId;
   /** 読み取った日時（ISO8601）。サイトが集計した時刻ではない */
   readAt: string;
@@ -581,6 +588,11 @@ export interface ReaderStatsRecord {
   /** 期間の見出し（"2026-09-05"／"2026-09"／"2026"）。粒度と対で持つ */
   periodKey?: string;
   metrics: ReaderStatsMetrics;
+  /**
+   * `metrics` の中の、この版が知らない指標（読んだままの形）。書くときに `metrics` へ戻す。
+   * **`metrics` には混ぜない**——表・グラフ・「同じ数か」の見分けが、全部の欄をなめるため
+   */
+  unknownMetrics?: Record<string, unknown>;
   source: ReaderStatsSource;
   /** 作者のメモ（任意） */
   note?: string;
@@ -597,7 +609,7 @@ export interface ReaderStatsRecord {
   updatedAt?: string;
 }
 
-export interface PostingRecord {
+export interface PostingRecord extends WithUnknownFields {
   /** 作品フォルダからの相対パス（区切りは `/`） */
   episodePath: string;
   site: PostingSiteId;
@@ -671,6 +683,15 @@ export interface PostingRecord {
    */
   siteEpisodeId?: string;
   /**
+   * サイトの題と照らして、この話の物と確かめた番号（任意。設計書6.68.8）。**`siteEpisodeId` と同じ値の
+   * ときだけ**「確かめた」と読む。
+   *
+   * 古いヘルパー（1.3.1 まで）は、別の話の番号を送ってくることがあり、その番号で編集画面を直に開くと、
+   * 公開中の別の話を書き換えうる。印でなく番号そのものを持つのは、番号だけが後から替わったときに
+   * （前のバージョンの拡張機能・2台の合わせ）、確かめた印が別の番号へ移らないようにするため。
+   */
+  siteEpisodeIdChecked?: string;
+  /**
    * ヘルパーへ渡した貼り込みの札（任意。設計書6.68.8）。封筒（`novelai-post`）でコピーして
    * 投稿した話にだけ入る。ヘルパーが投稿のあとに送り返す封筒（`novelai-posted`）の札と照らして、
    * どの話の番号かを決める。
@@ -693,7 +714,7 @@ export interface PostingRecord {
  * そのまま読める。画面に出すのは最新の1件だけ（`revisionFor`）。
  * 話の指し方は `PostingRecord` と同じ（合本の1話は `chapter` か `order`）。
  */
-export interface PostingRevisionRecord {
+export interface PostingRevisionRecord extends WithUnknownFields {
   /** 作品フォルダからの相対パス（区切りは `/`） */
   episodePath: string;
   site: PostingSiteId;
@@ -728,7 +749,7 @@ export interface PostingEpisodeTarget {
 /** 文字列は「ファイルまるごと」を指す（合本でないファイルの呼び方） */
 export type PostingEpisodeTargetLike = string | PostingEpisodeTarget;
 
-export interface PostingLedger {
+export interface PostingLedger extends WithUnknownFields {
   schemaVersion: string;
   /** この作品を出すサイトと、その投稿ページ。空なら投稿キットは未設定 */
   sites: PostingSiteEntry[];
@@ -739,6 +760,13 @@ export interface PostingLedger {
    * この欄が無い台帳（旧形式）は、`sites[].profile` から持ち上げて読む。
    */
   siteProfiles: PostingSiteProfileEntry[];
+  /**
+   * 作品情報のうち、知っている欄が1つも無く、知らない欄だけが在る件。書き戻すためだけに持つ。
+   *
+   * `siteProfiles` に入れると、そのサイトに「作品情報を登録してある」ことになる
+   * （`isKnownPostingSite`）ので分ける
+   */
+  unreadSiteProfiles?: PostingSiteProfileEntry[];
   posts: PostingRecord[];
   /**
    * 「まだ1話も出していない」という作者の答え（1.34.1。設計書6.68.3 の7）。投稿の記録が1件でも
@@ -748,7 +776,7 @@ export interface PostingLedger {
    * 公開済みの作品のことがあるので、もう一度訊く。この欄を知らないバージョンが保存すると消えるが、
    * もう一度訊くだけで済む
    */
-  nothingPostedYet?: { answeredAt: string; sites: PostingSiteId[] };
+  nothingPostedYet?: { answeredAt: string; sites: PostingSiteId[] } & WithUnknownFields;
   /**
    * 修正版を出し直した記録（6.68.7）。**未投稿の数には効かない**（`posts` だけを見る）。
    *
@@ -843,7 +871,7 @@ export function isReaderStatsOwnedVia(value: unknown): value is ReaderStatsOwned
 }
 
 /** 作品の連載の状態（作者が決めた値と、決めた日時） */
-export interface PostingWorkCompletion {
+export interface PostingWorkCompletion extends WithUnknownFields {
   value: WorkCompletion;
   /** 作者が切り替えた日時（ISO8601） */
   setAt: string;
@@ -856,7 +884,7 @@ export interface PostingWorkCompletion {
  * 画面の封筒には入らない。欄ごとに「いつ読めた値か」を持たないと、タグの無い
  * 新しい封筒がタグの日時だけを進めてしまう。
  */
-export interface PostingSiteFacts {
+export interface PostingSiteFacts extends WithUnknownFields {
   site: PostingSiteId;
   /** 画面の並びのまま。`[]` は「タグが0個と分かった」 */
   tags?: string[];
@@ -921,7 +949,7 @@ export function withSiteWorkNumber(
 }
 
 /** タグの付け替え1回ぶん */
-export interface PostingTagChange {
+export interface PostingTagChange extends WithUnknownFields {
   site: PostingSiteId;
   /** 付け替えに気づいた封筒の `readAt`（サイトで付け替えた正確な時刻ではない） */
   changedAt: string;
@@ -1067,7 +1095,7 @@ export function withWorkCompletion(
     delete next.completion;
     return next;
   }
-  return { ...ledger, completion: { value, setAt } };
+  return { ...ledger, completion: { value, setAt, ...carriedUnknownFields(ledger.completion) } };
 }
 
 /** タグの並びが同じか（並びも含めて比べる。`withSiteFacts` の注記） */
@@ -1362,7 +1390,11 @@ export function readPostingLedger(raw: unknown): PostingLedgerReadResult {
       }
       const profile = parseSiteProfile(entry.profile, site, `${entryPath}.profile`);
       if (profile) legacyProfiles.push({ site, ...profile });
-      return { site, newEpisodeUrl: url };
+      return {
+        site,
+        newEpisodeUrl: url,
+        ...unknownFieldsOf(entry, [...SITE_FIELDS, "profile"]),
+      };
     }) ?? [];
 
   assertUniqueSites(sites);
@@ -1385,13 +1417,21 @@ export function readPostingLedger(raw: unknown): PostingLedgerReadResult {
     新形式で書いたあと古い版で開いた台帳などである。どちらか片方しか
     採れないので、新しいほうを採る。
   */
-  const siteProfiles = [
-    // 全欄が空のものは持ち歩かない（読んで書き戻すだけで中身が増えない）
-    ...explicitProfiles.filter((entry) => hasSiteProfile(entry)),
+  const profiles = [
+    // 新しいほうに知らない欄しか無ければ、旧いほうの中身と合わせる（作者のメモを落とさない）
+    ...explicitProfiles.map((entry): PostingSiteProfileEntry => {
+      const legacy = legacyProfiles.find((held) => held.site === entry.site);
+      if (hasSiteProfile(entry) || !legacy) return entry;
+      const unknownFields = { ...legacy.unknownFields, ...entry.unknownFields };
+      return { ...legacy, ...(Object.keys(unknownFields).length > 0 ? { unknownFields } : {}) };
+    }),
     ...legacyProfiles.filter(
       (entry) => !explicitProfiles.some((kept) => kept.site === entry.site)
     ),
   ];
+  // 全欄が空のものは持ち歩かない（読んで書き戻すだけで中身が増えない）
+  const siteProfiles = profiles.filter((entry) => hasSiteProfile(entry));
+  const unreadSiteProfiles = profiles.filter((entry) => !hasSiteProfile(entry) && entry.unknownFields);
 
   const posts =
     optionalObjectArray(value.posts, "posts", (entry, entryPath) => {
@@ -1415,6 +1455,10 @@ export function readPostingLedger(raw: unknown): PostingLedgerReadResult {
         entry.siteEpisodeId,
         `${entryPath}.siteEpisodeId`
       );
+      const siteEpisodeIdChecked = readSiteEpisodeId(
+        entry.siteEpisodeIdChecked,
+        `${entryPath}.siteEpisodeIdChecked`
+      );
       // 札は話の番号と同じ形の決まり（英数字と - _）。崩れていれば直さずに止める
       const postRef = readSiteEpisodeId(entry.postRef, `${entryPath}.postRef`);
       return {
@@ -1435,7 +1479,9 @@ export function readPostingLedger(raw: unknown): PostingLedgerReadResult {
         ...(bodyHash ? { bodyHash } : {}),
         ...(titleHash ? { titleHash } : {}),
         ...(siteEpisodeId ? { siteEpisodeId } : {}),
+        ...(siteEpisodeIdChecked ? { siteEpisodeIdChecked } : {}),
         ...(postRef ? { postRef } : {}),
+        ...unknownFieldsOf(entry, POST_FIELDS),
       };
     }) ?? [];
 
@@ -1461,6 +1507,7 @@ export function readPostingLedger(raw: unknown): PostingLedgerReadResult {
       ...(chapter !== null ? { chapter } : order !== null ? { order } : {}),
       ...(bodyHash ? { bodyHash } : {}),
       ...(titleHash ? { titleHash } : {}),
+      ...unknownFieldsOf(entry, REVISION_FIELDS),
     };
   });
 
@@ -1474,6 +1521,7 @@ export function readPostingLedger(raw: unknown): PostingLedgerReadResult {
       if (!isRank(entry.rank)) invalid(`${entryPath}.rank`);
       optionalString(entry.note, `${entryPath}.note`);
       const note = ((entry.note as string | undefined) ?? "").trim();
+      const extras = readRankingExtras(entry);
       return {
         site,
         recordedAt: (entry.recordedAt as string).trim(),
@@ -1483,16 +1531,17 @@ export function readPostingLedger(raw: unknown): PostingLedgerReadResult {
         /*
           **出どころの印を読み落とさない**（2026-11-02）。ここで落とすと、読んで書き戻す
           だけで API の順位が手入力の顔になり、AI へ渡さない約束の目印が消える。
-          知らない値は印ごと読まない（いまある値は1つだけ）
-        */
-        ...(entry.source === "narou-api" || entry.source === "helper"
-          ? { source: entry.source as PostingRankingSource }
-          : {}),
-        /*
+          知らない値は印ごと読まない（下で、読めなかった欄として持ち越す）
+
           ヘルパーの順位の添え物（2026-11-02）。**形が違えば欄ごと読まない**（台帳は止めない
           ——順位そのものは読めている。作者が手で直した台帳で、ここが崩れることはありうる）
         */
-        ...readRankingExtras(entry),
+        ...extras,
+        // 読めなかった添え物も、知らない欄と一緒に元のまま書き戻す（設計書5.5.18）
+        ...unknownFieldsOf(
+          entry,
+          RANKING_FIELDS.filter((name) => !RANKING_EXTRAS.includes(name) || name in extras)
+        ),
       };
     }) ?? [];
 
@@ -1575,15 +1624,15 @@ export function readPostingLedger(raw: unknown): PostingLedgerReadResult {
           ぜんぶが読めなくなり、投稿系の機能が丸ごと止まって、執筆量パネルの
           「サイトの記録」が無言で消える。読める行と台帳は読めるようにする。
 
-          **知っている欄が1つでもあれば、その行は残す**（知らない欄だけ捨てる
-          のは従来どおり）。欄がひとつも書かれていない行は、指標を手で消した
+          **知っている欄が1つでもあれば、その行は残す**（知らない欄は
+          `unknownMetrics` に分けて持ち、保存で戻す）。欄がひとつも書かれていない行は、指標を手で消した
           跡なので、これまでどおり直さずに止める。
 
           **飛ばした行は、読んだ形のまま控える。** 整えてから控えると、
           整えた形が「こちらが作った行」になる——読めなかったものは、
           読めなかったなりに、そのまま書き戻すのが唯一の安全な扱いである。
         */
-        if (!hasReaderStatsMetrics(read.metrics) && read.sawUnknown) {
+        if (!hasReaderStatsMetrics(read.metrics) && read.unknown) {
           skippedReaderStatsRows.push(entry);
           return null;
         }
@@ -1601,9 +1650,11 @@ export function readPostingLedger(raw: unknown): PostingLedgerReadResult {
             ? {}
             : { periodKey: (entry.periodKey as string).trim() }),
           metrics: read.metrics,
+          ...(read.unknown ? { unknownMetrics: read.unknown } : {}),
           source: entry.source as ReaderStatsSource,
           ...(note ? { note } : {}),
           ...(updatedAt ? { updatedAt } : {}),
+          ...unknownFieldsOf(entry, READER_STATS_FIELDS),
         };
         assertReaderStatsRecord(record, entryPath);
         return record;
@@ -1649,7 +1700,13 @@ export function readPostingLedger(raw: unknown): PostingLedgerReadResult {
     requireNonEmptyString(entry.changedAt, `${entryPath}.changedAt`);
     const before = readReaderStatsTags(entry.before) ?? invalid(`${entryPath}.before`);
     const after = readReaderStatsTags(entry.after) ?? invalid(`${entryPath}.after`);
-    return { site, changedAt: (entry.changedAt as string).trim(), before, after };
+    return {
+      site,
+      changedAt: (entry.changedAt as string).trim(),
+      before,
+      after,
+      ...unknownFieldsOf(entry, fieldNames<PostingTagChange>({ site: true, changedAt: true, before: true, after: true })),
+    };
   });
   let completion: PostingWorkCompletion | undefined;
   let skippedCompletion: Record<string, unknown> | undefined;
@@ -1658,7 +1715,11 @@ export function readPostingLedger(raw: unknown): PostingLedgerReadResult {
     requireNonEmptyString(raw.value, "completion.value");
     requireNonEmptyString(raw.setAt, "completion.setAt");
     if (isWorkCompletion(raw.value)) {
-      completion = { value: raw.value, setAt: (raw.setAt as string).trim() };
+      completion = {
+        value: raw.value,
+        setAt: (raw.setAt as string).trim(),
+        ...unknownFieldsOf(raw, fieldNames<PostingWorkCompletion>({ value: true, setAt: true })),
+      };
     } else {
       // 知らない状態。**写しを整えずにそのまま持つ**（整えると、整えた形がこちらの作り物になる）
       skippedCompletion = raw;
@@ -1672,6 +1733,7 @@ export function readPostingLedger(raw: unknown): PostingLedgerReadResult {
         (value.schemaVersion as string | undefined) ?? POSTING_SCHEMA_VERSION,
       sites,
       siteProfiles,
+      ...(unreadSiteProfiles.length ? { unreadSiteProfiles } : {}),
       posts,
       ...(nothingPostedYet ? { nothingPostedYet } : {}),
       // 空の入れ物は持ち歩かない（下の3つと同じ）
@@ -1682,6 +1744,7 @@ export function readPostingLedger(raw: unknown): PostingLedgerReadResult {
       ...(siteFacts?.length ? { siteFacts } : {}),
       ...(tagChanges?.length ? { tagChanges } : {}),
       ...(completion ? { completion } : {}),
+      ...unknownFieldsOf(value, LEDGER_FIELDS),
     },
     skippedReaderStats: skippedReaderStatsRows.length,
     skippedReaderStatsRows,
@@ -1691,13 +1754,123 @@ export function readPostingLedger(raw: unknown): PostingLedgerReadResult {
   };
 }
 
+const LEDGER_FIELDS = fieldNames<PostingLedger, "unreadSiteProfiles">({
+  schemaVersion: true,
+  sites: true,
+  siteProfiles: true,
+  posts: true,
+  nothingPostedYet: true,
+  revisions: true,
+  rankings: true,
+  readerStats: true,
+  siteFacts: true,
+  tagChanges: true,
+  completion: true,
+});
+
+const SITE_FIELDS = fieldNames<PostingSiteEntry>({ site: true, newEpisodeUrl: true });
+
+const POST_FIELDS = fieldNames<PostingRecord>({
+  episodePath: true,
+  site: true,
+  postedAt: true,
+  importedBaseline: true,
+  answeredAlone: true,
+  chapter: true,
+  order: true,
+  bodyHash: true,
+  titleHash: true,
+  siteEpisodeId: true,
+  siteEpisodeIdChecked: true,
+  postRef: true,
+});
+
+const REVISION_FIELDS = fieldNames<PostingRevisionRecord>({
+  episodePath: true,
+  site: true,
+  revisedAt: true,
+  chapter: true,
+  order: true,
+  bodyHash: true,
+  titleHash: true,
+});
+
+const RANKING_FIELDS = fieldNames<PostingRankingRecord>({
+  site: true,
+  recordedAt: true,
+  board: true,
+  rank: true,
+  note: true,
+  source: true,
+  boardLabel: true,
+  span: true,
+  genre: true,
+});
+
+/** 順位のうち、形が違えば読まない欄（`readRankingExtras`） */
+const RANKING_EXTRAS: readonly string[] = ["source", "boardLabel", "span", "genre"];
+
+const READER_STATS_FIELDS = fieldNames<ReaderStatsRecord, "unknownMetrics">({
+  site: true,
+  readAt: true,
+  scope: true,
+  episode: true,
+  period: true,
+  periodKey: true,
+  metrics: true,
+  source: true,
+  note: true,
+  updatedAt: true,
+});
+
+const SITE_FACTS_FIELDS = fieldNames<PostingSiteFacts>({
+  site: true,
+  tags: true,
+  tagsAt: true,
+  completion: true,
+  completionAt: true,
+  ownedVia: true,
+  ownedViaAt: true,
+  siteWorkNumber: true,
+  siteWorkNumberAt: true,
+});
+
 /**
- * 読者の反応の数値を読む。**知らない欄は持ち歩かない。**
+ * 台帳を、知らない欄を元の高さへ戻した形にする（設計書5.5.18）。**ファイルへ書く口は必ずここを通す**
+ * ——通さないと、作者のファイルに `unknownFields` という欄ができる。
  *
- * 手で書き足された欄をそのまま残すと、書き戻したときに「こちらが作った
- * 欄」に見える。読めるものだけを写す（数として読めない値はここで止める）。
+ * どの欄を書くか・空なら省くかは書く側（`core/postingStore.ts`）が決めるので、無い欄は無いまま返す。
+ * 一番上の知らない欄は `unknownFields` のまま返す（書く側が最後に広げる）
+ */
+export function postingRowsForFile(ledger: PostingLedger) {
+  const rows = (list: readonly WithUnknownFields[] | undefined): Record<string, unknown>[] =>
+    (list ?? []).map(withUnknownFieldsRestored);
+  const nothingPosted = nothingPostedToSave(ledger);
+  return {
+    sites: rows(ledger.sites),
+    siteProfiles: rows([...(ledger.siteProfiles ?? []), ...(ledger.unreadSiteProfiles ?? [])]),
+    posts: rows(ledger.posts),
+    nothingPostedYet: nothingPosted && withUnknownFieldsRestored(nothingPosted),
+    revisions: rows(ledger.revisions),
+    rankings: rows(ledger.rankings),
+    readerStats: (ledger.readerStats ?? []).map(({ unknownMetrics, ...row }) => ({
+      ...withUnknownFieldsRestored(row),
+      metrics: { ...row.metrics, ...unknownMetrics },
+    })),
+    siteFacts: rows(ledger.siteFacts),
+    tagChanges: rows(ledger.tagChanges),
+    completion: ledger.completion && withUnknownFieldsRestored(ledger.completion),
+  };
+}
+
+/**
+ * 読者の反応の数値を読む。**知らない欄は `metrics` に混ぜず、分けて返す。**
  *
- * **知らない欄を見たかどうかも返す**（0.33.9）。知らない欄しか無い行は、
+ * 混ぜると、知らない数が表やグラフに出る。捨てると、新しいバージョンが足した指標が、
+ * 古いほうで1件記録しただけで全部の行から消える（設計書5.5.18）。
+ * 知っている欄で、数として読めない値はここで止める。
+ *
+ * **知らない欄が在ったかも、これで分かる**（0.33.9）。知らない欄しか無い行は、
  * 呼ぶ側がその行だけを読み飛ばす——`{}` になったのが「未来の版の指標」
  * なのか「欄を消した跡」なのかは、ここでしか見分けられない。
  */
@@ -1705,7 +1878,7 @@ function parseReaderStatsMetrics(
   raw: unknown,
   path: string,
   period?: unknown
-): { metrics: ReaderStatsMetrics; sawUnknown: boolean } {
+): { metrics: ReaderStatsMetrics; unknown?: Record<string, unknown> } {
   const value = objectValue(raw, path);
   const metrics: ReaderStatsMetrics = {};
   // **サイトで絞らない**（`ALL_READER_STATS_METRICS` の理由そのまま）
@@ -1715,11 +1888,11 @@ function parseReaderStatsMetrics(
     if (!isReaderStatsValue(entry, info, period)) invalid(`${path}.${info.key}`);
     metrics[info.key] = entry;
   }
-  const known = new Set<string>(
+  const { unknownFields: unknown } = unknownFieldsOf(
+    value,
     ALL_READER_STATS_METRICS.map((info) => info.key)
   );
-  const sawUnknown = Object.keys(value).some((key) => !known.has(key));
-  return { metrics, sawUnknown };
+  return { metrics, ...(unknown ? { unknown } : {}) };
 }
 
 /**
@@ -1734,7 +1907,7 @@ function readSiteFactsRow(
   onUnknownCompletion: (skipped: SkippedSiteCompletion) => void
 ): PostingSiteFacts {
   const site = requireSiteId(entry.site, `${entryPath}.site`);
-  const facts: PostingSiteFacts = { site };
+  const facts: PostingSiteFacts = { site, ...unknownFieldsOf(entry, SITE_FACTS_FIELDS) };
   const pairs = [
     ["tags", "tagsAt"],
     ["completion", "completionAt"],
@@ -1792,7 +1965,7 @@ function parseSiteProfile(
   raw: unknown,
   site: PostingSiteId,
   path: string
-): PostingSiteProfile | undefined {
+): (PostingSiteProfile & WithUnknownFields) | undefined {
   if (raw === undefined) return undefined;
   const value = objectValue(raw, path);
   for (const key of ["workId", "workUrl", "genre", "note"] as const) {
@@ -1801,12 +1974,14 @@ function parseSiteProfile(
   const workUrl = ((value.workUrl as string | undefined) ?? "").trim();
   // **別のサイトのURLは直さずに止める**（投稿ページのURLと同じ扱い）
   if (workUrl && validateWorkPageUrl(site, workUrl)) invalid(`${path}.workUrl`);
-  return normalizeSiteProfile({
+  const profile = normalizeSiteProfile({
     workId: value.workId as string | undefined,
     workUrl,
     genre: value.genre as string | undefined,
     note: value.note as string | undefined,
   });
+  const unknown = unknownFieldsOf(value, fieldNames<PostingSiteProfileEntry>({ site: true, workId: true, workUrl: true, genre: true, note: true }));
+  return profile || unknown.unknownFields ? { ...profile, ...unknown } : undefined;
 }
 
 /**
@@ -1881,7 +2056,8 @@ export function siteProfile(
 ): PostingSiteProfile | undefined {
   const found = ledger.siteProfiles.find((entry) => entry.site === site);
   if (!found) return undefined;
-  const { site: _site, ...profile } = found;
+  // 知らない欄は渡さない（書き戻しは `withSiteProfile` が台帳の件から持ち越す）
+  const { site: _site, unknownFields: _unknown, ...profile } = found;
   return hasSiteProfile(profile) ? profile : undefined;
 }
 
@@ -1892,7 +2068,7 @@ export function siteProfile(
  * いないサイトの作品情報が、設定をやり直すたびに落ちる（`sites` を丸ごと
  * 置き換えて作品情報が消えていた不具合と同じ形になる）。
  *
- * 全欄が空になったら行ごと消す。並びは動かさない——書き換えのたびに末尾へ
+ * 全欄が空になったら行ごと消す（知らない欄が在れば、それだけは残す）。並びは動かさない——書き換えのたびに末尾へ
  * 移すと、1文字直しただけでGitの差分が2行になる。
  */
 export function withSiteProfile(
@@ -1901,32 +2077,39 @@ export function withSiteProfile(
   profile: PostingSiteProfile | undefined
 ): PostingLedger {
   const normalized = normalizeSiteProfile(profile);
+  const ofSite = (entry: PostingSiteProfileEntry): boolean => entry.site === site;
+  const unread = ledger.unreadSiteProfiles ?? [];
+  const carried = carriedUnknownFields(ledger.siteProfiles.find(ofSite) ?? unread.find(ofSite));
+  const unreadOthers = unread.filter((entry) => !ofSite(entry));
   if (!normalized) {
     return {
       ...ledger,
-      siteProfiles: ledger.siteProfiles.filter((entry) => entry.site !== site),
+      siteProfiles: ledger.siteProfiles.filter((entry) => !ofSite(entry)),
+      ...(carried.unknownFields ? { unreadSiteProfiles: [...unreadOthers, { site, ...carried }] } : {}),
     };
   }
 
-  const next: PostingSiteProfileEntry = { site, ...normalized };
-  const found = ledger.siteProfiles.some((entry) => entry.site === site);
+  const next: PostingSiteProfileEntry = { site, ...normalized, ...carried };
+  const found = ledger.siteProfiles.some(ofSite);
   return {
     ...ledger,
+    ...(unread.length > 0 ? { unreadSiteProfiles: unreadOthers } : {}),
     siteProfiles: found
       ? ledger.siteProfiles.map((entry) => (entry.site === site ? next : entry))
       : [...ledger.siteProfiles, next],
   };
 }
 
-/** 順位の省いてよい欄（見出し・期間・ジャンル）を読む。形の違う欄は持たない */
+/** 順位の省いてよい欄（出どころ・見出し・期間・ジャンル）を読む。形の違う欄は持たない */
 function readRankingExtras(
   entry: Record<string, unknown>
-): Pick<PostingRankingRecord, "boardLabel" | "span" | "genre"> {
+): Pick<PostingRankingRecord, "source" | "boardLabel" | "span" | "genre"> {
   const text = (value: unknown): string | undefined =>
     typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
   const boardLabel = text(entry.boardLabel);
   const genre = text(entry.genre);
   return {
+    ...(entry.source === "narou-api" || entry.source === "helper" ? { source: entry.source } : {}),
     ...(boardLabel !== undefined ? { boardLabel } : {}),
     ...(isPostingRankingSpan(entry.span) ? { span: entry.span } : {}),
     ...(genre !== undefined ? { genre } : {}),
@@ -1998,6 +2181,8 @@ export function withSites(
   const next = sites.map((entry) => ({
     site: entry.site,
     newEpisodeUrl: entry.newEpisodeUrl,
+    // 呼ぶ側は画面の答えから件を作り直すので、知らない欄は台帳の件から持ち越す
+    ...carriedUnknownFields(ledger.sites.find((held) => held.site === entry.site)),
   }));
   assertUniqueSites(next);
   // 外したサイトの「まだ1話も出していない」は忘れる。入れ直したときには、もう公開しているかもしれない
@@ -2104,7 +2289,8 @@ export function withPost(
     **サイトの話の番号は引き継ぐ**（6.68.7）。番号はヘルパーが送り返した値で、
     この関数を呼ぶ側は知らない——置き換えで消すと、編集画面を直に開けなくなる。
   */
-  const siteEpisodeId = ledger.posts.find(sameKey)?.siteEpisodeId;
+  const previous = ledger.posts.find(sameKey);
+  const siteEpisodeId = previous?.siteEpisodeId;
   return {
     ...ledger,
     posts: [
@@ -2117,7 +2303,10 @@ export function withPost(
         ...(bodyHash ? { bodyHash } : {}),
         ...(titleHash ? { titleHash } : {}),
         ...(siteEpisodeId ? { siteEpisodeId } : {}),
+        ...(previous?.siteEpisodeIdChecked ? { siteEpisodeIdChecked: previous.siteEpisodeIdChecked } : {}),
         ...(postRef ? { postRef } : {}),
+        // だれが書いた欄か、この版には分からないので持ち越す（あらすじの作り直しと同じ。設計書5.5.18）
+        ...carriedUnknownFields(previous),
       },
     ],
   };
@@ -2214,7 +2403,14 @@ export function withNothingPosted(
   answeredAt: string
 ): PostingLedger {
   const kept = (ledger.nothingPostedYet?.sites ?? []).filter((site) => saidNothingPosted(ledger, site));
-  return { ...ledger, nothingPostedYet: { answeredAt, sites: [...new Set([...kept, ...sites])] } };
+  return {
+    ...ledger,
+    nothingPostedYet: {
+      answeredAt,
+      sites: [...new Set([...kept, ...sites])],
+      ...carriedUnknownFields(ledger.nothingPostedYet),
+    },
+  };
 }
 
 /** 台帳に書く覚え。投稿の記録が入ったサイトの分は要らない */
@@ -2230,7 +2426,9 @@ function parseNothingPosted(raw: unknown): PostingLedger["nothingPostedYet"] {
   const { answeredAt, sites } = raw as { answeredAt?: unknown; sites?: unknown };
   if (typeof answeredAt !== "string" || !Array.isArray(sites)) return undefined;
   const known = POSTING_SITES.map((site) => site.id).filter((id) => sites.includes(id));
-  return known.length > 0 ? { answeredAt, sites: known } : undefined;
+  return known.length > 0
+    ? { answeredAt, sites: known, ...unknownFieldsOf(raw, fieldNames<NonNullable<PostingLedger["nothingPostedYet"]>>({ answeredAt: true, sites: true })) }
+    : undefined;
 }
 
 /**
@@ -2517,6 +2715,33 @@ export function siteEpisodeIdFor(
 }
 
 /**
+ * 出し直しで話の編集画面を**直に開いてよい**番号（6.68.8）。題と照らして確かめた物だけを返す。
+ *
+ * なろうの番号はいつも作者が話を選んで付けるので（題も貼り込みの印も届かない）、確かめた物と同じに扱う。
+ *
+ * note の番号も同じに扱う。ヘルパーの投稿の封筒は note の番号を送らず、付くのは記事の取り込み
+ * （`importNoteBackup.ts`）だけで、その記事から作ったファイルか、1字も違わない原稿か、作者が選んだ
+ * 原稿にしか付かない。ただし**同じ番号を2つの話が持つときは使わない**（どちらの記事か言えない）。
+ */
+export function checkedSiteEpisodeIdFor(
+  ledger: PostingLedger,
+  target: PostingEpisodeTargetLike,
+  site: PostingSiteId
+): string | undefined {
+  const key = postingEpisodeKey(target);
+  const post = ledger.posts.find((entry) => entry.site === site && postingEpisodeKey(entry) === key);
+  if (!post?.siteEpisodeId) return undefined;
+  if (site === "note") {
+    // 数えるのは記録の行でなく話。同じ話の行が重なっているだけなら、どちらの記事かは迷わない
+    const heldByOther = ledger.posts.some(
+      (entry) => entry.site === site && entry.siteEpisodeId === post.siteEpisodeId && postingEpisodeKey(entry) !== key
+    );
+    return heldByOther ? undefined : post.siteEpisodeId;
+  }
+  return site === "narou" || post.siteEpisodeIdChecked === post.siteEpisodeId ? post.siteEpisodeId : undefined;
+}
+
+/**
  * サイトの話の番号を投稿の記録へ入れる（6.68.7）。**元の台帳は書き換えない。**
  *
  * ヘルパーが投稿のあとに送り返す番号を受ける口（`novelai-posted` と `novelai-chapters` の
@@ -2525,6 +2750,8 @@ export function siteEpisodeIdFor(
  * **その話そのものの記録にだけ入れる。** `postRecordFor` のようにファイルまるごとの記録へ
  * 落とすと、合本の1話の番号がファイル全体の記録に付き、別の話の編集画面を開くことになる。
  *
+ * @param options.checked サイトの題と照らして（または作者が選んで）、この話の物と確かめたか
+ * @param options.takeFromOthers 同じ番号を持つ、ほかの話の記録から番号を外すか（作者が付け替えると答えたとき）
  * @returns 入れた台帳。当てる記録が無い（まだ投稿の記録が無い）か、番号の形が違えば undefined
  *   （呼ぶ側が黙って捨てないように、入らなかったことを返す）
  */
@@ -2532,7 +2759,8 @@ export function withSiteEpisodeId(
   ledger: PostingLedger,
   target: PostingEpisodeTargetLike,
   site: PostingSiteId,
-  siteEpisodeId: string
+  siteEpisodeId: string,
+  options: { readonly checked?: boolean; readonly takeFromOthers?: boolean } = {}
 ): PostingLedger | undefined {
   const id = siteEpisodeId.trim();
   if (!SITE_EPISODE_ID_PATTERN.test(id)) return undefined;
@@ -2541,8 +2769,14 @@ export function withSiteEpisodeId(
     (post) => post.site === site && postingEpisodeKey(post) === key
   );
   if (index < 0) return undefined;
-  const posts = [...ledger.posts];
-  posts[index] = { ...posts[index], siteEpisodeId: id };
+  const posts = ledger.posts.map((post, at) => {
+    if (at === index) {
+      return { ...post, siteEpisodeId: id, ...(options.checked ? { siteEpisodeIdChecked: id } : {}) };
+    }
+    if (!options.takeFromOthers || post.site !== site || post.siteEpisodeId !== id) return post;
+    const { siteEpisodeId: _id, siteEpisodeIdChecked: _checked, ...rest } = post;
+    return rest;
+  });
   return { ...ledger, posts };
 }
 

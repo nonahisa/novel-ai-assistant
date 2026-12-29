@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { NOTE_LINE_PATTERNS, NOTE_LINES_SOURCE, noteLineRules } from "../../../src/core/noteLines";
-import { parseNoteBlocks } from "../../../src/core/noteMarkdown";
+import { notePiecesOf, parseNoteBlocks } from "../../../src/core/noteMarkdown";
 import { memoLineMask } from "../../../src/core/sceneMemo";
 
 /**
@@ -295,12 +295,12 @@ describe("Enter", () => {
     expect(press("Enter", "前**太字|**後")).toBe("前**太字**\n|後");
   });
 
-  it("画像の行では、下に空の行を足す", () => {
+  it("画像の行では、上に空の行を足してそこへ移る。最後の行なら下に足す", () => {
     expect(press("Enter", "![猫](a.png)|")).toBe("![猫](a.png)\n|");
     expect(press("Enter", "|![猫](a.png)")).toBe("![猫](a.png)\n|");
-    // 下に行があれば、カーソルの見えている絵の上に入れる（2026-12-26）
-    expect(press("Enter", "前\n![猫](a.png)|\n後")).toBe("前\n\n![猫](a.png)|\n後");
-    expect(press("Enter", "![猫](a.png)|\n")).toBe("\n![猫](a.png)|\n");
+    expect(press("Enter", "前\n![猫](a.png)|\n後")).toBe("前\n|\n![猫](a.png)\n後");
+    expect(press("Enter", "![猫](a.png)|\n")).toBe("|\n![猫](a.png)\n");
+    expect(press("Enter", "![犬](b.png)\n![猫](a.png)|\n後")).toBe("![犬](b.png)\n|\n![猫](a.png)\n後");
   });
 
   it("隠した字の無い行はブラウザに任せる", () => {
@@ -349,9 +349,8 @@ describe("Backspace", () => {
 
   it("画像の行で押すと、画像の字を消す（空の行が残る）", () => {
     expect(press("Backspace", "前\n![猫](a.png)|\n後")).toBe("前\n|\n後");
-    // すぐ上が空行なら、絵でなく空行を消す（Enter を打ち消したつもりで絵が消えない）
-    expect(press("Backspace", "前\n\n![猫](a.png)|\n後")).toBe("前\n![猫](a.png)|\n後");
-    expect(press("Backspace", "前\n　 \n![猫](a.png)|\n後")).toBe("前\n![猫](a.png)|\n後");
+    // すぐ上が空行でも、選んで見えている絵のほうを消す
+    expect(press("Backspace", "前\n\n![猫](a.png)|\n後")).toBe("前\n\n|\n後");
   });
 
   it("画像の行のすぐ下の行の頭で押すと、画像を消す（空の行はブラウザに任せる）", () => {
@@ -382,9 +381,38 @@ describe("Backspace", () => {
     expect(press("Backspace", "**太**\n|次")).toBe("**太**|次");
   });
 
-  it("1字消して対として読めなくなったら、記号を両方外す（字は消さない）", () => {
-    expect(press("Backspace", "**太 字|**後")).toBe("太 |後");
-    expect(press("Delete", "前**|太 字**")).toBe("前| 字");
+  it("1字消して中身の端が空白になったら、空白だけを太字の外へ出す（太字ごと外さない。2026-12-26）", () => {
+    expect(press("Backspace", "**太 字|**後")).toBe("**太** |後");
+    expect(press("Delete", "前**|太 字**")).toBe("前| **字**");
+    expect(press("Backspace", "~~太\u3000 字|~~後")).toBe("~~太~~\u3000 |後");
+    // 入れ子でも、内と外の両方で出す
+    expect(press("Backspace", "**~~太 字|~~**")).toBe("**~~太~~** |");
+    // もとから外にある空白・もとから対でない字は触らない
+    expect(press("Backspace", "**字|** 後")).toBe("| 後");
+    expect(press("Backspace", "** 太字|**")).toBeNull();
+  });
+
+  it("どこを消しても、見えている字は消した1字のほか変わらない（太字・取り消し線・空白の並びの総当たり）", () => {
+    const seen = (text: string) => text.replace(/\*\*|~~|[|]/g, "");
+    const parts = ["太", " ", "\u3000", "\u{20BB7}", "~~線 字~~"];
+    for (const a of parts) for (const b of parts) for (const c of parts) {
+      const inner = a + b + c;
+      // 端が空白の対と、記号が4つ続く形は、もとから対として読まれない（記号が字として見えている）
+      if (/^\s|\s$|~~~~/.test(inner)) continue;
+      const text = "前**" + inner + "**後";
+      for (let at = 1; at <= text.length; at++) {
+        const code = text.charCodeAt(at);
+        if (code >= 0xdc00 && code <= 0xdfff) continue;
+        for (const key of ["Backspace", "Delete"] as const) {
+          const next = press(key, text.slice(0, at) + "|" + text.slice(at));
+          if (next === null) continue;
+          const before = Array.from(seen(text));
+          const after = Array.from(seen(next));
+          expect(before.length - after.length, key + " " + text + " → " + next).toBeLessThanOrEqual(1);
+          expect(before.some((_, k) => before.filter((__, n) => n !== k).join("") === after.join("")) || before.join("") === after.join(""), key + " " + text + "@" + at + " → " + next).toBe(true);
+        }
+      }
+    }
   });
 });
 
@@ -905,6 +933,68 @@ describe("対の中身の最後の1字（中から消しても記号ごと消え
         }
       }
     }
+  });
+});
+
+/**
+ * 段落の間の空行を広く見せる印（作者の決定 2026-12-26「段落の間だけ、広く空ける」。設計書6.69）。
+ */
+describe("段落の間の空行（noteMarkGaps）", () => {
+  function gapsOf(text: string, memo?: readonly unknown[], images = ALL_IMAGES): number[] {
+    const lines = text.split("\n");
+    const infos = rules.noteLineInfos(lines, memo, images);
+    rules.noteMarkGaps(lines, infos);
+    return infos.flatMap((info, index) => (info.gap ? [index] : []));
+  }
+
+  it("段落の間の空行に付く。全角の空白だけの行も同じ。段落の中の改行には付かない", () => {
+    expect(gapsOf("あ\nい\n\nう")).toEqual([2]);
+    expect(gapsOf("あ\n　\nう")).toEqual([1]);
+    expect(gapsOf("あ\n　 \t\nう")).toEqual([1]);
+    expect(gapsOf("あ\nい")).toEqual([]);
+  });
+
+  it("空行が続いても広がるのは1行目だけ（2行目からは、渡した先でも空の段落1つずつ）", () => {
+    expect(gapsOf("あ\n\n\n\nう")).toEqual([1]);
+  });
+
+  it("終わりの空行は、改行2回で段落が分かれた時点で付く。1回では付かない", () => {
+    expect(gapsOf("あ\n")).toEqual([]);
+    expect(gapsOf("あ\n\n")).toEqual([1]);
+    // 打ち始めても、付く行は変わらない（打った字の行が動かない）
+    expect(gapsOf("あ\n\nう")).toEqual([1]);
+  });
+
+  it("見出し・引用・箇条書き・区切り線・URL・表・目次・画像の前後と、本文の頭には付かない", () => {
+    for (const block of ["## 見出し", "> 引用", "- 項目", "1. 項目", "---", "https://example.com/a", "| 甲 | 乙 |", "[目次]", "![絵](a.png)"]) {
+      expect(gapsOf(`あ\n\n${block}\n\nう`), block).toEqual([]);
+      expect(gapsOf(`あ\n\n${block}\n\nう`, undefined, NO_IMAGES), block).toEqual([]);
+    }
+    expect(gapsOf("\n\nあ")).toEqual([]);
+    // 空行を続けても、見出しなどの前では広げない
+    for (const block of ["## 見出し", "> 引用", "- 項目", "---", "| 甲 | 乙 |", "![絵](a.png)"]) {
+      expect(gapsOf(`あ\n\n\n${block}`), block).toEqual([]);
+    }
+    expect(gapsOf("あ\n\n\n```\nい\n```")).toEqual([]);
+  });
+
+  it("コードの囲みの中の空行には付かない。メモの行は無いものとして前後を見る", () => {
+    expect(gapsOf("あ\n```\nい\n\nう\n```\nえ")).toEqual([]);
+    const text = "あ\n// 付箋\n\nう";
+    expect(gapsOf(text, memoLineMask(text.split("\n")))).toEqual([2]);
+  });
+
+  it("印の数は、渡す側が段落を分ける数と同じ（組み合わせを総当たり）", () => {
+    const pieces = ["あ", "い　", "", "　", " "];
+    let checked = 0;
+    for (let n = 0; n < pieces.length ** 5; n += 1) {
+      const middle = Array.from({ length: 5 }, (_, at) => pieces[Math.floor(n / pieces.length ** at) % pieces.length]);
+      const text = ["頭", ...middle, "尻"].join("\n");
+      const paragraphs = notePiecesOf(parseNoteBlocks(text)).filter((one) => one.kind === "paragraph" && one.lines.length > 0);
+      if (gapsOf(text).length !== paragraphs.length - 1) throw new Error(JSON.stringify(text));
+      checked += 1;
+    }
+    expect(checked).toBe(3125);
   });
 });
 

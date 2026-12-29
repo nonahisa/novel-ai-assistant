@@ -50,6 +50,12 @@ import {
 } from "../core/noteSurface";
 import { NOTE_HTML_SOURCE } from "../core/noteHtmlToMarkdown";
 import { NOTE_LINES_SOURCE } from "../core/noteLines";
+
+/**
+ * 段落の間の空行の高さ（ふつうの1行の何倍か。作者の決定 2026-12-26「段落の間だけ、広く空ける」）。
+ * **広さを変えるのはここだけ。** 1 で今までと同じ高さ
+ */
+export const NOTE_PARAGRAPH_GAP = 1.5;
 import { noteFormatKeyLabel, NOTE_KEYS_SOURCE } from "../core/noteKeys";
 import {
   NOTE_COVER_BUTTON_HTML,
@@ -124,8 +130,6 @@ export const NOTE_SURFACE_CSS = [
   "#notepv .note-figure { margin: 1em 0 1.4em; }",
   "#notepv .note-img { display: block; max-width: 100%; height: auto; margin: 0 auto; border-radius: 4px; }",
   "#notepv .note-figure figcaption { text-align: center; font-size: 0.85em; color: #888888; margin-top: 0.4em; }",
-  // 引用の中の段落は、引用の字下げの分だけ注意の印を外へ出す（引用の線に重ねない）
-  "#notepv .note-quote p .note-warn { left: -2.6em; }",
   "#notepv .note-tip {",
   "  display: block;",
   "  width: fit-content;",
@@ -193,6 +197,12 @@ export const NOTE_SURFACE_CSS = [
   "body.note-surface #compose p.nl-title-empty { position: relative; }",
   'body.note-surface #compose p.nl-title-empty::before { content: "題"; position: absolute; left: 0; color: rgba(127, 127, 127, 0.6); pointer-events: none; }',
   "body.note-surface #compose p.nl-title-empty::after { content: attr(data-nl-hint); display: block; font-size: 0.42em; font-weight: 400; line-height: 1.6; color: #999999; }",
+  /*
+    段落の間の空行。1行の高さは行間の設定（1lh）と #compose p の min-height の大きいほうなので、その何倍かで
+    決める（字の大きさ・行間を変えればついてくる）。**字の下に空きを足す**（箱の高さだけを増やす）——行の高さ（line-height）で増やすと、空行に
+    打ち始めた字とカーソルが下へずれ、変換が終わった所で戻る
+  */
+  `body.note-surface #compose p.nl-gap { min-height: calc(max(1lh, 1.9em) * ${NOTE_PARAGRAPH_GAP}); }`,
   "body.note-surface #compose p.nl-quote { border-left: 3px solid #d5d5d5; padding-left: 1em; color: #555555; }",
   "body.note-surface #compose p.nl-bullet, body.note-surface #compose p.nl-num { position: relative; padding-left: 1.6em; }",
   // 項目の続き（箇条書きの中の改行）：字の頭を箇条書きの字にそろえる。「・」や番号は出さない
@@ -209,7 +219,17 @@ export const NOTE_SURFACE_CSS = [
     （--nl-img-ratio）で決め、読めるまでは 16:9 の枠。高すぎる絵は画面の7割に収める
   */
   'body.note-surface #compose p.nl-image::after { content: ""; display: block; width: 100%; max-height: 70vh; aspect-ratio: var(--nl-img-ratio, 16 / 9); background: var(--nl-img, none) center / contain no-repeat; border-radius: 4px; }',
-  "body.note-surface #compose p.nl-image { min-height: 0; }",
+  /*
+    絵の上と下は、1行より狭い同じ隙間にする（作者の決定 2026-12-27）。下は行の余白で、絵が続くときは
+    次の絵の上の隙間だけにする。上の隙間はカーソルの置き場所（詰め物の br）の行なので、
+    縦棒は見せず、カーソルが来たら絵のほうを選んだ形（枠）にする。変換の途中だけは、打っている字が読めるように
+    1行の高さへ戻す（data-nl-typing）
+  */
+  "body.note-surface #compose p.nl-image { min-height: 0; line-height: 0.6em; padding-bottom: 0.6em; caret-color: transparent; }",
+  "body.note-surface #compose p.nl-image:has(+ p.nl-image) { padding-bottom: 0; }",
+  "body.note-surface #compose:focus p.nl-image[data-nl-picked]::after { outline: 3px solid var(--vscode-focusBorder, #0a66c2); outline-offset: -3px; }",
+  "body.note-surface #compose[data-nl-typing] p.nl-image[data-nl-picked] { line-height: inherit; caret-color: auto; }",
+  "body.note-surface #compose[data-nl-typing] p.nl-image[data-nl-picked]::after { outline: none; }",
   /*
     URL だけの行のカード（設計書6.69「書く面のカード」）。行の下の余白に重ねて置く。
     - URL の字は薄くするだけで、大きさは変えない（打っている途中で URL になった瞬間に字が縮むと目障り）
@@ -277,6 +297,7 @@ const COMPOSE_BODY = String.raw`
     const infos = noteLineInfos(lines, memo, noteImageShown);
     const at = noteTitleRowOf(lines, infos, noteTitleFrom);
     if (at >= 0) infos[at].title = true;
+    noteMarkGaps(lines, infos);
     return infos;
   }
 
@@ -318,6 +339,7 @@ const COMPOSE_BODY = String.raw`
   function noteRowClass(line, element, memoClass, info) {
     let names = composeLineClass(line, element, memoClass);
     if (info && info.url) names += " nl-card";
+    if (info && info.gap) names += " nl-gap";
     if (!info || noteIsPlainKind(info.kind)) return names;
     const kind = names + " nl-" + info.kind;
     if (!info.title) return kind;
@@ -412,7 +434,7 @@ const COMPOSE_BODY = String.raw`
     const kind = info ? info.kind : "text";
     if (noteIsPlainKind(kind) && layout.ranges.length === 0) {
       const plain = composeBuildLine(line, doc, mode, memoClass);
-      if (info && info.url) {
+      if (info && (info.url || info.gap)) {
         plain.setAttribute("class", noteRowClass(line, plain, memoClass, info));
         noteCardDress(plain, info);
       }
@@ -787,6 +809,7 @@ const SURFACE_BODY = String.raw`
         noteComposedMend();
         noteLeftMove();
         noteImageRowMend(null);
+        noteImagePick();
       }, 0);
     }
   }, true);
@@ -821,6 +844,19 @@ const SURFACE_BODY = String.raw`
     while (row && row.parentNode !== compose) row = row.parentNode;
     return row && row.nodeType === 1 && row.classList.contains("nl-image") ? row : null;
   }
+  /**
+   * カーソルのある画像の行に印（data-nl-picked）を付ける。絵を選んだ枠は、この印で出す。
+   * **変換中は触らない**（始まりに付けた data-nl-typing も、終わってから外す）
+   */
+  function noteImagePick() {
+    if (composing) return;
+    compose.removeAttribute("data-nl-typing");
+    const now = noteImageRowNow();
+    for (const row of compose.querySelectorAll("p[data-nl-picked]")) if (row !== now) row.removeAttribute("data-nl-picked");
+    if (now !== null) now.setAttribute("data-nl-picked", "");
+  }
+  document.addEventListener("selectionchange", noteImagePick);
+
   /** 画像の行で打った字を、画像の上の行へ入れる（core/noteLines.ts の noteImageRowSplit）。変換中は触らない */
   function noteImageRowMend(event) {
     if (composing || reviewLocked || rlOn || noteImageRowNow() === null) return;
@@ -901,6 +937,8 @@ const SURFACE_BODY = String.raw`
     const edit = noteRangeNow("", true);
     if (edit !== null) noteApplyText(edit.text, edit.start, edit.end);
     noteComposed = null;
+    // 絵を選んだまま変換を始めた：打っている字が読めるように、隙間を1行の高さにする（行の中は触らない）
+    if (noteImageRowNow() !== null) compose.setAttribute("data-nl-typing", "");
     if (!composeOn || rlOn || reviewLocked || composeOpenChunks.length > 0 || !noteNearHidden()) return;
     const now = noteCaretNow();
     if (now.start < 0) return;
@@ -1246,6 +1284,7 @@ const SURFACE_BODY = String.raw`
    */
   function noteAfterRepaint(rows) {
     noteAfterRepaintRows(rows);
+    noteImagePick();
     noteCardKeepCaret();
     // 題の行の有る無しで、頭の題の欄を出し入れする（変換中は触らない）
     if (!composing) noteTitleDress();
@@ -1699,7 +1738,22 @@ const SURFACE_BODY = String.raw`
     if (message.type === "update" && typeof message.noteKeyPriority === "string") {
       noteTakeKeyPriority(message.noteKeyPriority);
     }
+    if (message.type === "update" && typeof message.undoCaret === "number") noteRevealUndone();
   });
+
+  /**
+   * 取り消し・やり直しで戻した所を見せる、2回目（revealUndone の続き）。画像の行は、画像の場所が届いてから
+   * 絵の高さに広がるので、広がったあとでもう一度見る。カーソルのある絵は、絵の全部を見せる
+   */
+  function noteRevealUndone() {
+    const row = noteImageRowNow();
+    if (row === null || composing) {
+      revealUndone();
+      return;
+    }
+    const off = offRect(compose, row.getBoundingClientRect());
+    if (off.top !== 0) compose.scrollTop += off.top;
+  }
 
   /** update の便の、扉絵の枠と題の欄の手がかり（文字列と数だけ受け取る） */
   function noteTakeHead(message) {

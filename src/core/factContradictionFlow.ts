@@ -33,8 +33,13 @@ import type {
   WhereaboutsEntry,
 } from "./contradictionMatch";
 import type { Location } from "../models/location";
-import type { FactContradictionMark } from "../models/allowedFactContradiction";
+import {
+  allowedFactContradictionSides,
+  type AllowedFactContradiction,
+  type FactContradictionMark,
+} from "../models/allowedFactContradiction";
 import { buildLocationResolver } from "./locationConsistency";
+import { canonicalPredicate } from "./predicateArity";
 import {
   buildSceneClock,
   describeTimeCue,
@@ -305,6 +310,58 @@ function factContradictionMarkOf(
     beforeChapter: sides.left.chapter,
     afterChapter: sides.right.chapter,
   };
+}
+
+/**
+ * 外れた［これは意図的］の登録に似た指摘へ、そう添える（作者の決定 2026-12-26、台帳 D0077。設計書6.88.8）。
+ *
+ * 登録の鍵は抽出の値の文そのものなので、本文を直して言い回しが変わると外れて出直す。鍵を緩めると
+ * 別の食い違いまで隠れるので、隠さずに、同じ人物・項目・話の組の登録があったことだけを伝える。
+ *
+ * **今回どの候補にも当たらなかった登録とだけ比べる。** まだ効いている登録の隣に出た指摘は、
+ * 言い直しではなく別の食い違いである。値に同じ字が1つも無い物にも添えない（`sharesValueLetter`）
+ *
+ * @param matchedKeys 今回の候補に当たった登録の鍵
+ */
+export function withSimilarAllowedNote(
+  issue: FactContradictionIssue,
+  allowed: readonly AllowedFactContradiction[],
+  matchedKeys: ReadonlySet<string>
+): FactContradictionIssue {
+  const wanted = pairKeyOf(issue.fact);
+  if (wanted === undefined) return issue;
+  const similar = allowed.filter(
+    (entry) => !matchedKeys.has(entry.key) && pairKeyOf(entry) === wanted && sharesValueLetter(entry, issue.fact)
+  );
+  if (similar.length === 0) return issue;
+  // 同じ組に登録がいくつもあれば、あとで登録した物を見せる
+  const latest = similar.reduce((best, entry) => (entry.decidedAt >= best.decidedAt ? entry : best));
+  const said =
+    `前に意図的とした物に似ています（前の登録：${allowedFactContradictionSides(latest)}` +
+    `${similar.length > 1 ? `。ほか${similar.length - 1}件` : ""}）。別の食い違いのこともあります。`;
+  return { ...issue, note: `${said}${issue.note}` };
+}
+
+/**
+ * 両側の値のどれかが、同じ字を持つか（並びは入れ替わってよい）。
+ *
+ * 同じ人物・項目・話の組でも、値がまったく違えば別の食い違いである（けがの場所と傷の数など）。
+ * ひらがなは送り仮名や助詞でどの値にも出るので数えない。数字（漢数字も）・記号・「ー」「々」も同じ
+ */
+function sharesValueLetter(entry: FactContradictionMark, now: FactContradictionMark): boolean {
+  const lettersOf = (mark: FactContradictionMark): string[] =>
+    [...`${mark.before}${mark.after}`.normalize("NFKC").toLowerCase()].filter(
+      (char) => /\p{L}/u.test(char) && !/[\p{Lm}\p{Script=Hiragana}〇一二三四五六七八九十百千万]/u.test(char)
+    );
+  const known = new Set(lettersOf(entry));
+  return lettersOf(now).some((char) => known.has(char));
+}
+
+/** 人物・項目・話の組。どれかが分からなければ undefined（似ていると言えない） */
+function pairKeyOf(mark: FactContradictionMark): string | undefined {
+  if (!mark.subject || !mark.predicate) return undefined;
+  if (mark.beforeChapter === null && mark.afterChapter === null) return undefined;
+  return JSON.stringify([mark.subject, canonicalPredicate(mark.predicate), mark.beforeChapter, mark.afterChapter]);
 }
 
 /**

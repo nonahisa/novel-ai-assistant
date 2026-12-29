@@ -270,7 +270,8 @@ function foreshadowStatusProposal(folder: string, ledger: LedgerInput): { propos
       `伏線の状態を変える案には ledger.status（${FORESHADOW_STATUSES.join("・")} のどれか）が要ります。`
     );
   }
-  const current = readForeshadows(folder).find((record) => record.id === id);
+  const records = readForeshadows(folder);
+  const current = records.find((record) => record.id === id);
   if (!current) {
     throw new McpToolError(`伏線「${id}」が台帳にありません（novel.read kind: foreshadows の id を渡してください）。`);
   }
@@ -283,13 +284,14 @@ function foreshadowStatusProposal(folder: string, ledger: LedgerInput): { propos
   const proposal: Extract<LedgerProposal, { type: "foreshadowStatus" }> = {
     type: "foreshadowStatus",
     foreshadowId: current.id,
+    ...(current.createdAt ? { foreshadowCreatedAt: current.createdAt } : {}),
     label: current.label,
     fromStatus: current.status,
     status: status as ForeshadowStatus,
     resolvedChapter: resolved ? ledger.resolvedChapter ?? null : null,
     resolvedQuote,
   };
-  const refused = checkForeshadowStatus(current, proposal);
+  const refused = checkForeshadowStatus(current, proposal, records);
   if (refused) throw new McpToolError(refused);
   return { proposal, key: `status:${current.id}` };
 }

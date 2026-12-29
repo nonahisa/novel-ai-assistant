@@ -19,6 +19,7 @@ import {
 } from "../../../src/features/narratorMovePending";
 import { FileSystemError, FileType, workspace } from "../support/vscodeStub";
 import { folderFingerprint } from "../support/folderFingerprint";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 外部AI（MCP）の道で、語り手の取り違えの移す案を積む・読む（0.102.12。
@@ -162,7 +163,7 @@ function settingsFingerprint(folder: string): string {
 
 afterEach(() => {
   for (const folder of temporary.splice(0)) {
-    fs.rmSync(folder, { recursive: true, force: true });
+    removeTempFolder(folder);
   }
 });
 

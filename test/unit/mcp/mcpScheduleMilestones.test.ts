@@ -6,6 +6,7 @@ import { scheduleMilestones } from "../../../src/mcp/tools/scheduleMilestones";
 import { exposureOf, setExternalClientName } from "../../../src/mcp/tools/accessLog";
 import { collectMilestones, workCalendarKey } from "../../../src/core/scheduleMilestones";
 import { parseScheduleFile } from "../../../src/models/schedule";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * MCP の `schedule.milestones`（設計書6.111.15）。
@@ -75,7 +76,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  fs.rmSync(library, { recursive: true, force: true });
+  removeTempFolder(library);
   setExternalClientName("");
 });
 

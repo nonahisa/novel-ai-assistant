@@ -118,8 +118,8 @@ export async function exportNeopageImport(
 
   if (conflicted.length > 0) {
     await vscode.window.showErrorMessage(
-      `未解決の競合を含む話があるため、書き出しませんでした（${conflicted.join("、")}）。` +
-        "1話でも抜けると、取り込んだ先で話の並びがずれます。競合を直してから、もう一度押してください。"
+      `どちらの文を残すか決まっていない話があるため、書き出しませんでした（${conflicted.join("、")}）。` +
+        "1話でも抜けると、取り込んだ先で話の並びがずれます。残す文を選んでから、もう一度押してください。"
     );
     return;
   }

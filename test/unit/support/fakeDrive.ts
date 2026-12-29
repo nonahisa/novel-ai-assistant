@@ -5,7 +5,8 @@ import type { LocalWorkFiles, LocalWorkWriter, LocalWriteOutcome } from "../../.
 /**
  * Google ドライブの偽物（記憶の中）。**`fetch` の段で**まねる——
  * `createDriveClient` が組む URL・`q`・本文（multipart）をそのまま読んで答えるので、
- * 口の書式の誤りもここで落ちる。まねるのは `driveApi.ts` が使う5つの要求だけ。
+ * 口の書式の誤りもここで落ちる。まねるのは `driveApi.ts` が使う要求だけ。
+ * 分けて送る口（resumable）は公式の頁の決まりどおり：256KB の倍数でない途中・続きでない位置は断る。
  *
  * 作り物を親切にしない：知らない要求は 400 を返す（テストが通ってしまわないように）。
  */
@@ -25,13 +26,17 @@ export interface FakeDriveFile {
 export interface FakeRequest {
   method: string;
   url: URL;
-  /** どの操作か（`list`・`createFolder`・`upload`・`update`・`read`） */
+  /** どの操作か（`list`・`createFolder`・`upload`・`update`・`read`・`startParts`・`part`・`askParts`） */
   op: string;
+  /** 分けて送るときの `Content-Range` */
+  range?: string;
 }
 
 export type FakeFault =
   | { status: number; body?: unknown }
   | "network"
+  /** 受け取ったあとで切れる（送り手には届いたか分からない） */
+  | "network-after"
   | undefined;
 
 export interface FakeDriveOptions {
@@ -41,22 +46,27 @@ export interface FakeDriveOptions {
   pageLimit?: number;
   /** `sha256Checksum` を返すか（本物は「あれば」） */
   reportsSha256?: boolean;
+  /** 分けて送った1回分のうち、受け取る大きさ（少なく受け取るまね） */
+  acceptsPerPart?: number;
 }
 
 export function createFakeDrive(options: FakeDriveOptions = {}) {
   const files = new Map<string, FakeDriveFile>();
   const requests: FakeRequest[] = [];
+  /** 分けて送っている途中のもの（続きの URL の番号 → 中身） */
+  const sessions = new Map<string, { target: { id: string } | { parent: string; name: string }; mimeType: string; total: number; held: Uint8Array }>();
   let nextId = 1;
   let clock = Date.parse("2026-11-07T00:00:00.000Z");
   let token = options.token ?? "token-1";
   /** 要求のたびに呼ぶ。返したものを答えにする（undefined ならふつうに答える） */
   let fault: (request: FakeRequest) => FakeFault = () => undefined;
 
-  const respond = (status: number, body: unknown): DriveHttpResponse => {
+  const respond = (status: number, body: unknown, headers: Record<string, string> = {}): DriveHttpResponse => {
     const bytes =
       body instanceof Uint8Array ? body : new TextEncoder().encode(typeof body === "string" ? body : JSON.stringify(body));
     return {
       status,
+      headers: { get: (name) => headers[name.toLowerCase()] ?? null },
       text: async () => new TextDecoder().decode(bytes),
       arrayBuffer: async () => bytes.slice().buffer,
     };
@@ -87,17 +97,70 @@ export function createFakeDrive(options: FakeDriveOptions = {}) {
 
   const fetch: DriveFetch = async (rawUrl, init) => {
     const url = new URL(rawUrl);
-    const op = opOf(init.method, url);
-    const request: FakeRequest = { method: init.method, url, op };
+    const range = init.headers["Content-Range"];
+    const op = range?.startsWith("bytes */") ? "askParts" : opOf(init.method, url);
+    const request: FakeRequest = { method: init.method, url, op, ...(range ? { range } : {}) };
     requests.push(request);
     const injected = fault(request);
     if (injected === "network") throw new TypeError("fetch failed");
+    if (injected === "network-after") {
+      await answer(op, url, init);
+      throw new TypeError("fetch failed");
+    }
     if (injected) return respond(injected.status, injected.body ?? "");
     if (init.headers.Authorization !== `Bearer ${token}`) {
       return respond(401, { error: { code: 401, message: "Invalid Credentials", errors: [{ reason: "authError" }] } });
     }
 
+    return answer(op, url, init);
+  };
+
+  const answer = async (op: string, url: URL, init: Parameters<DriveFetch>[1]): Promise<DriveHttpResponse> => {
     switch (op) {
+      case "startParts": {
+        const total = Number(init.headers["X-Upload-Content-Length"]);
+        const mimeType = init.headers["X-Upload-Content-Type"];
+        if (!Number.isInteger(total) || !mimeType || !init.headers["Content-Type"]?.startsWith("application/json")) return respond(400, "");
+        const metadata = JSON.parse(String(init.body)) as { name?: string; parents?: string[] };
+        const id = decodeURIComponent(url.pathname.split("/").pop() ?? "");
+        if (init.method === "PATCH" && !files.has(id)) return respond(404, { error: { code: 404, errors: [{ reason: "notFound" }] } });
+        if (init.method === "POST" && (!metadata.name || metadata.parents?.length !== 1)) return respond(400, "");
+        const target = init.method === "PATCH" ? { id } : { parent: metadata.parents?.[0] ?? "", name: metadata.name ?? "" };
+        const key = `session-${nextId++}`;
+        sessions.set(key, { target, mimeType, total, held: new Uint8Array(0) });
+        return respond(200, "", { location: `https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=${key}` });
+      }
+      case "part":
+      case "askParts": {
+        const key = url.searchParams.get("upload_id") ?? "";
+        const session = sessions.get(key);
+        if (!session) return respond(404, "");
+        const body = init.body instanceof Uint8Array ? init.body : new Uint8Array(0);
+        if (op === "part") {
+          const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(init.headers["Content-Range"] ?? "");
+          if (!match) return respond(400, "");
+          const [from, to, total] = match.slice(1).map(Number);
+          const last = to + 1 === total;
+          if (from !== session.held.length || total !== session.total || body.length !== to - from + 1) return respond(400, "");
+          if (!last && body.length % (256 * 1024) !== 0) return respond(400, "");
+          const taken = body.subarray(0, options.acceptsPerPart ?? body.length);
+          const next = new Uint8Array(session.held.length + taken.length);
+          next.set(session.held);
+          next.set(taken, session.held.length);
+          session.held = next;
+        } else if (body.length > 0 || init.headers["Content-Range"] !== `bytes */${session.total}`) return respond(400, "");
+        if (session.held.length < session.total) {
+          return respond(308, "", session.held.length > 0 ? { range: `bytes=0-${session.held.length - 1}` } : {});
+        }
+        // 済んだあとに訊かれても、同じ答えを返す（2つ目は作らない）
+        const target = session.target;
+        const existing = "id" in target ? files.get(target.id) : undefined;
+        const file = existing ?? ("parent" in target ? add(target.parent, target.name, session.mimeType, session.held) : undefined);
+        if (!file) return respond(404, "");
+        file.bytes = session.held;
+        session.target = { id: file.id };
+        return respond(200, meta(file));
+      }
       case "list": {
         const q = url.searchParams.get("q") ?? "";
         const parsed = parseQuery(q);
@@ -149,6 +212,14 @@ export function createFakeDrive(options: FakeDriveOptions = {}) {
 
   return {
     fetch,
+    /** 続きの URL を切らす（1週間たったまね） */
+    expireSessions() {
+      sessions.clear();
+    },
+    /** 分けて送った分のうち、受け取った物を失くす（届いた所が後ろへ戻るまね） */
+    rewindSessions(bytes: number) {
+      for (const session of sessions.values()) session.held = session.held.slice(0, bytes);
+    },
     files,
     requests,
     accessToken: async () => token,
@@ -188,6 +259,10 @@ function opOf(method: string, url: URL): string {
   if (method === "POST" && isApi && url.pathname === "/drive/v3/files") return "createFolder";
   if (method === "POST" && isUpload && url.searchParams.get("uploadType") === "multipart") return "upload";
   if (method === "PATCH" && isUpload && url.searchParams.get("uploadType") === "media") return "update";
+  if (isUpload && url.searchParams.get("uploadType") === "resumable") {
+    if (method === "PUT") return url.searchParams.has("upload_id") ? "part" : "unknown";
+    if (method === "POST" || method === "PATCH") return "startParts";
+  }
   return "unknown";
 }
 

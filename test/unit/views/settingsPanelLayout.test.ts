@@ -126,7 +126,7 @@ describe("作品情報を設定資料集で見られる", () => {
     // 「まだありません」だけでは、作者は次に何をすればよいか分からない
     // 道順は分類から書く（各話あらすじは資料管理、紹介文・キャッチコピーは
     // 投稿脱稿。2026-09-24 に「執筆支援」を工程の束へ割った）
-    expect(script()).toContain("詳細メニューの「");
+    expect(script()).toContain("まだありません。メニューの「");
     expect(script()).toContain("資料管理 → 資料抽出 → 各話あらすじ");
     expect(script()).toContain("投稿脱稿 → 広報支援 → ");
   });
@@ -324,9 +324,11 @@ describe("AIで再読込", () => {
   test("項目を反映しても、行き先の一覧は消えない", () => {
     // ここで消すと、作者は行き先を選ぶ前に一覧を失う
     const body = script();
-    const at = body.indexOf('case "saved"');
+    const at = body.indexOf("function closedProposal");
     expect(at).toBeGreaterThan(0);
-    expect(body.slice(at, at + 900)).toContain("misattributed");
+    expect(body.slice(at, at + 300)).toContain("misattributed");
+    // 片づけるのは、この口だけを通る
+    expect(body.split("closedProposal(")).toHaveLength(4);
   });
 });
 

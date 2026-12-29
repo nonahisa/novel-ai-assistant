@@ -46,7 +46,19 @@ vi.mock("../../../src/core/git", async (importOriginal) => {
   };
 });
 
-const { GitSyncMonitor } = await import("../../../src/features/gitSync");
+const { GitSyncMonitor, describeReceiveOverlap } = await import("../../../src/features/gitSync");
+
+describe("受け取らなかったわけ", () => {
+  test("自動で書かれる記録だけが重なったときは、作者が直したとは言わない", () => {
+    const text = describeReceiveOverlap(["作品/.aiwriter/history/edits.jsonl", "作品/.aiwriter/stats/desk.json"]);
+    expect(text).toContain("自動で書かれる記録（字数や編集の履歴など）が、もう1台とこのパソコンの両方で変わっているため");
+    expect(text).toContain("「保存・同期」を押すと合わせます。");
+    expect(text).not.toContain("直しているため");
+  });
+  test("何が重なったかを調べられなかったときは、記録だけとは言わない", () => {
+    expect(describeReceiveOverlap([])).toContain("このパソコンでも直しているため、");
+  });
+});
 
 const target: WorkEntry = {
   id: "w1",

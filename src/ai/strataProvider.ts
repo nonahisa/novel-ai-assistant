@@ -270,14 +270,17 @@ export class StrataProvider implements ApiKeyProvider {
       閉じる案内は、取り合いが見えているときの別の手なので添える
     */
     if (running.length === 0 && error.kind !== "bad_response") return error;
-    return new AIError(
-      `${error.message}${strataMemoryHint(running)}`,
+    const hint = strataMemoryHint(running);
+    const hinted = new AIError(
+      `${error.message}${hint}`,
       error.kind,
       error.detail,
       error.retryAfterMs,
       error.status,
       error.overflow
     );
+    hinted.nextStep = hint;
+    return hinted;
   }
 
   private get endpoint(): string {

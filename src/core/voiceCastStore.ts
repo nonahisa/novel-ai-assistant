@@ -6,7 +6,7 @@ import { hashText } from "./hash";
 import { isNotFound } from "./fileRead";
 import { workPaths } from "./workRegistry";
 import { readingDictionaryFileName } from "./readingDictionary";
-import { episodeRelativePath } from "./readingDictionaryStore";
+import { episodeRelativePath, setAsideEpisodeRecord } from "./readingDictionaryStore";
 import {
   emptyVoiceAssignment,
   parseCastFile,
@@ -92,6 +92,80 @@ export async function saveVoiceCast(
   expectedHash: string | undefined
 ): Promise<string> {
   return writeGuarded(voiceCastPath(work, episodePath), file, expectedHash, "台詞の話者と感情");
+}
+
+/**
+ * 話の名前を変えたとき、その話の記録を新しい名前へ付け替える（設計書6.68.2。読みの辞書の
+ * `moveReadingDictionary` と同じ決まり）。返すのは付け替えたか。
+ *
+ * - 無ければ何もしない。壊れていれば動かさずに投げる（直さない）
+ * - 新しい名前の記録が既にあれば、どちらにも触れずに投げる
+ * - 中身は `episode`（どの話のものか）だけを書き直す。知らない欄も残す
+ */
+export async function moveVoiceCast(
+  work: WorkEntry,
+  fromEpisodePath: string,
+  toEpisodePath: string
+): Promise<boolean> {
+  const from = voiceCastPath(work, fromEpisodePath);
+  const to = voiceCastPath(work, toEpisodePath);
+  if (path.normalizeForComparison(from) === path.normalizeForComparison(to)) return false;
+  if ((await readTextOrUndefined(from)) === undefined) return false;
+  await loadVoiceCast(work, fromEpisodePath);
+  if ((await readTextOrUndefined(to)) !== undefined) {
+    throw new Error(
+      `「${path.basename(toEpisodePath)}」にはもう台詞の話者と感情の記録があるので、` +
+        `「${path.basename(fromEpisodePath)}」の記録を付け替えませんでした（どちらも残しています）。`
+    );
+  }
+  await vscode.workspace.fs.rename(path.toUri(from), path.toUri(to), { overwrite: false });
+  const text = await readTextOrUndefined(to);
+  const episode = episodeRelativePath(work, toEpisodePath);
+  if (text === undefined) return true;
+  const value = JSON.parse(text) as Record<string, unknown>;
+  if (value.episode !== episode) {
+    await writeGuarded(to, { ...value, episode }, hashText(text), "台詞の話者と感情");
+  }
+  return true;
+}
+
+/** その話の記録が置いてあるか（壊れていても「ある」） */
+export async function voiceCastExists(work: WorkEntry, episodePath: string): Promise<boolean> {
+  return (await readTextOrUndefined(voiceCastPath(work, episodePath))) !== undefined;
+}
+
+/** 消えた話の記録を控えの名前へ退ける（消さない。詰めた後ろの話に、消えた話の声を付けないため） */
+export async function setAsideVoiceCast(work: WorkEntry, episodePath: string): Promise<string> {
+  return setAsideEpisodeRecord(
+    voiceCastPath(work, episodePath),
+    `消えた話「${path.basename(episodePath)}」の台詞の話者と感情`
+  );
+}
+
+/** 記録のある話の絶対パス。置き場の名前と中の `episode` が合うものだけ（`listReadingDictionaryEpisodes` と同じ） */
+export async function listVoiceCastEpisodes(work: WorkEntry): Promise<string[]> {
+  const folder = path.join(workPaths(work).aiwriter, CAST_DIRECTORY);
+  let entries: [string, vscode.FileType][];
+  try {
+    entries = await vscode.workspace.fs.readDirectory(path.toUri(folder));
+  } catch (error) {
+    if (isNotFound(error)) return [];
+    throw error;
+  }
+  const found: string[] = [];
+  for (const [name, type] of entries) {
+    if (type !== vscode.FileType.File || !name.endsWith(".json")) continue;
+    try {
+      const text = await readTextOrUndefined(path.join(folder, name));
+      if (text === undefined) continue;
+      const { episode } = parseCastFile(text);
+      if (!episode || readingDictionaryFileName(episode) !== name) continue;
+      found.push(path.join(work.folderPath, ...episode.split("/")));
+    } catch {
+      // 読めない記録は候補にしない（直さず、そのまま置く）
+    }
+  }
+  return found;
 }
 
 /** 声の割り当てを読む。無ければ空、壊れていたら投げる */

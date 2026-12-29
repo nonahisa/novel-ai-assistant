@@ -1,6 +1,8 @@
 import type { AIProvider } from "../ai/types";
 import { localAiDestinationKnownSafe } from "./aiConnectivity";
 import { logStep, useLogFile } from "../core/logger";
+import { cachedMemoMarkersForPath } from "../core/memoMarkerStore";
+import { blankMemoLines } from "../core/sceneMemo";
 import { readTextFile } from "../core/textFile";
 import type { WorkEntry } from "../models/types";
 import {
@@ -48,7 +50,9 @@ export async function requestChatterComment(
   // 取り込み途中の断片を読ませても、まともな感想にはならない
   if (content.hasConflictMarkers) return undefined;
 
-  const excerpt = tailExcerpt(content.text, CHATTER_COMMENT_EXCERPT_CHARS);
+  // メモの行と画像だけの行は本文ではないので、切り出す前に外す
+  const body = blankMemoLines(content.text, cachedMemoMarkersForPath(manuscriptPath));
+  const excerpt = tailExcerpt(body, CHATTER_COMMENT_EXCERPT_CHARS);
   // 書きかけの数行に「盛り上がってきましたね」は的外れになる
   if ([...excerpt].length < CHATTER_COMMENT_MIN_CHARS) return undefined;
 

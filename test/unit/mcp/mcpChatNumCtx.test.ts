@@ -4,6 +4,7 @@ import os from "node:os";
 import nodePath from "node:path";
 import { decideNumCtx, UNKNOWN_CONTEXT_WINDOW } from "../../../src/core/ollamaChat";
 import { OUTPUT_RESERVE_TOKENS } from "../../../src/ai/contextGuard";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * MCP の相談を手元の Ollama で撃つときの num_ctx（設計書6.27.9）。
@@ -76,7 +77,7 @@ beforeEach(() => {
 
 afterEach(() => {
   setExternalClientName("");
-  for (const folder of temporary.splice(0)) fs.rmSync(folder, { recursive: true, force: true });
+  for (const folder of temporary.splice(0)) removeTempFolder(folder);
 });
 
 describe("mcpChatNumCtx", () => {

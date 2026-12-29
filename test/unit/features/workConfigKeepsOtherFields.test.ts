@@ -12,6 +12,7 @@ import { writeMemoMarkers } from "../../../src/core/memoMarkerStore";
 import { rememberNameOrigin } from "../../../src/core/nameOriginStore";
 import { setSeries } from "../../../src/features/setSeries";
 import { configureAnnouncement } from "../../../src/features/generateAnnouncement";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 作品の設定（`.aiwriter/config.json`）を書く口が、**変える欄だけを重ねる**こと
@@ -70,7 +71,7 @@ afterEach(() => {
   window.showInputBox = original.inputBox;
   window.showWarningMessage = original.warning;
   setOneStepReplaceForTests(false);
-  rmSync(shelf, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  removeTempFolder(shelf);
 });
 
 const write = (value: unknown): void => writeFileSync(file, JSON.stringify(value, null, 2));

@@ -11,11 +11,13 @@ import {
 import { isBaselineOnlyStatsChange } from "./writingStatsFiles";
 import { githubComRepoRef } from "./githubRepoRef";
 import { isRecord } from "./isRecord";
-import { findMassDeletion, findNewMarkers, findUnreadableFolders, findUnreadablePaths, type EntryStateOf } from "./recordGuard";
+import { findMassDeletion, findNewMarkers, findUnreadableFolders, findUnreadablePaths, readRepoTop, type EntryStateOf } from "./recordGuard";
 import { massDeletionUnasked, unreadableStopped, MASS_DELETION_UNKNOWN } from "./massDeleteText";
 import { hasUnseenDeletion, massDeletionPaths, type MassDeletion } from "./massDelete";
-import { describeUndecidedText } from "./conflictFile";
+import { describeNewMarkerLines, describeUndecidedText } from "./conflictFile";
 import { indexLockedText } from "./gitFailureReason";
+import { isSameFile, nameOnDisk } from "./ignoredCollisions";
+import { logFailure } from "./logger";
 
 /**
  * GitHub同期を**始める**ための操作。
@@ -65,6 +67,8 @@ export interface GitSetupResult {
    * 知らせに「残す文を選ぶ」を出すための印
    */
   undecided?: string[];
+  /** 止めたあと、載せた分を下ろせなかった。文を作り直す呼び手（`commitAllAsking`）が `withIndexLeft` で足すための印 */
+  indexLeft?: boolean;
 }
 
 /**
@@ -242,28 +246,45 @@ export async function commitAll(
   // 何も索引へ載せないうちに止める
   const unreadable = await findUnreadablePaths(cwd, run, options.stateOf);
   if (!unreadable.ok) return { ok: false, detail: unreadable.detail.trim() };
-  if (unreadable.value.length > 0) return { ok: false, stopped: true, detail: unreadableStopped(unreadable.value) };
+  if (unreadable.value.length > 0) {
+    return { ok: false, stopped: true, detail: unreadableStopped(unreadable.value, await readRepoTop(cwd, run)) };
+  }
 
+  const before = await rememberIndex(cwd, run);
+  /** 索引へ載せたあとに止める。載せた分を下ろせなかったら、止めた知らせにそのことを足す */
+  const stop = async (result: GitSetupResult, stoppedBy: readonly string[] = []): Promise<GitSetupResult> =>
+    (await unstage(cwd, run, stoppedBy, before)) ? result : { ...result, detail: withIndexLeft(result.detail), indexLeft: true };
   // 画像や音声の大きいファイルをまとめて足すと、15秒では終わらない。途中で切ると `index.lock` が残り、
   // 以後ずっと記録できなくなる（2026-12-24 に再現）。通信をしない命令なので、長めに待つ
   const added = await run(["add", "-A"], cwd, WORKTREE_WRITE_TIMEOUT_MS);
-  if (added.code !== 0) return failure(added);
+  if (added.code !== 0) {
+    // 別の git が使っている途中なら、わけはそちら（案内は呼び手が出す）
+    const tooLong = indexLockedText(added.stderr) ? [] : await findTooLongPaths(cwd, run);
+    if (tooLong.length === 0) return failure(added);
+    // 画面には直し方を出す。git の文はログにだけ残す（実装ルール5）
+    logFailure("記録：道が長すぎるファイルを足せなかった", { 置き場: cwd, 詳細: (added.stderr || added.stdout).trim() });
+    return { ok: false, stopped: true, detail: describeTooLongPaths(tooLong) };
+  }
+  if (!(await dropOldCaseNames(cwd, run))) {
+    return stop({ ok: false, stopped: true, detail: CASE_NAMES_NOT_SETTLED });
+  }
   // 一覧を読めなかったフォルダーは、中の新しい話が黙って記録から漏れる。記録したことにしない
   const skipped = await findUnreadableFolders(added.stderr, cwd, run);
-  if (!skipped.ok) return { ok: false, detail: skipped.detail.trim() };
+  if (!skipped.ok) return stop({ ok: false, detail: skipped.detail.trim() });
   if (skipped.value.length > 0) {
-    await unstage(cwd, run, []);
-    return { ok: false, stopped: true, detail: unreadableStopped(skipped.value) };
+    return stop({ ok: false, stopped: true, detail: unreadableStopped(skipped.value, await readRepoTop(cwd, run)) });
   }
 
   // **まとめて消えた形は、理由が何であってもここで止まる**（読めない・一覧が空・本当に無い）。
   // 改名を消えたと数えないために、索引へ載せたあとの差分で見る
   if (options.acceptDeleted !== "all") {
     const found = await findMassDeletion(cwd, run, "staged");
-    if (!found.ok) return { ok: false, stopped: true, detail: MASS_DELETION_UNKNOWN };
+    if (!found.ok) return stop({ ok: false, stopped: true, detail: MASS_DELETION_UNKNOWN });
     if (found.value && hasUnseenDeletion(found.value, options.acceptDeleted ?? [])) {
-      await unstage(cwd, run, massDeletionPaths(found.value));
-      return { ok: false, stopped: true, massDeletion: found.value, detail: massDeletionUnasked(found.value) };
+      return stop(
+        { ok: false, stopped: true, massDeletion: found.value, detail: massDeletionUnasked(found.value) },
+        massDeletionPaths(found.value)
+      );
     }
   }
 
@@ -272,10 +293,12 @@ export async function commitAll(
     const marked = await findNewMarkers(cwd, run);
     if (!marked.ok || marked.value.length > 0) {
       const files = marked.ok ? marked.value : [];
-      await unstage(cwd, run, files);
-      return marked.ok
-        ? { ok: false, detail: describeUndecidedText(files), undecided: files }
-        : { ok: false, detail: CONFLICT_UNKNOWN };
+      return stop(
+        marked.ok
+          ? { ok: false, detail: describeNewMarkerLines(files), undecided: files }
+          : { ok: false, detail: CONFLICT_UNKNOWN },
+        files
+      );
     }
   }
 
@@ -295,16 +318,165 @@ export async function commitAll(
   return { ok: true };
 }
 
+/** Windows の道の長さの上限（ドライブの字から数えた字数。終わりの印を入れて260）。git は、これ以上長い道のファイルを扱えない */
+const WINDOWS_PATH_LIMIT = 260;
+
+/**
+ * `add` が断られたときに、道が長すぎるファイルを探す（置き場の根からの道）。**git の文からは当てず、道の長さを測る。**
+ * 1つも無ければ、わけは別にある
+ */
+async function findTooLongPaths(cwd: string, run: GitCommandRunner): Promise<string[]> {
+  if (process.platform !== "win32") return [];
+  // 長い道を許す設定なら、足せないわけは長さではない
+  const allowed = await run(["config", "--type=bool", "core.longpaths"], cwd, LOCAL_TIMEOUT_MS);
+  if (allowed.stdout.trim() === "true") return [];
+  const root = await readRepoTop(cwd, run);
+  const waiting = await run(["ls-files", "--others", "--modified", "--exclude-standard", "--full-name", "-z", ":/"], cwd, LOCAL_TIMEOUT_MS);
+  if (waiting.code !== 0) return [];
+  const names = new Set(waiting.stdout.split("\0").filter((name) => name !== ""));
+  return [...names].filter((name) => `${root}/${name}`.length >= WINDOWS_PATH_LIMIT);
+}
+
+function describeTooLongPaths(files: readonly string[]): string {
+  const more = files.length > 1 ? `ほか${files.length - 1}件` : "";
+  const name = files[0].slice(files[0].lastIndexOf("/") + 1);
+  const shown = name.length > 40 ? `${name.slice(0, 40)}…` : name;
+  return (
+    "まだ記録も送信もしていません。フォルダーの名前まで合わせた長さが長すぎて、記録できないファイルがあります" +
+    `（「${shown}」${more}）。ファイルかフォルダーの名前を短くしてから、もう一度押してください。`
+  );
+}
+
+/**
+ * 全角の英字の大小だけを変えた名前（Ａ → ａ）の、**古いほうの名前を索引から外す**（設計書5.5.18 ①）。
+ *
+ * Windows・Mac では2つの名前が同じ1つのファイルを指す。git は、半角の大小の違いは見抜くが全角は見抜かず、古い名前も
+ * 「まだ在る」と読んで両方を記録に残す。残すと「未記録の変更」がずっと消えず、取り込みが止まる。
+ * **ファイルには触らない。** ディスクの本当の名前がどちらかを確かめられた組だけを外す
+ *
+ * @returns 外せなかったら false。そのまま記録すると2つの名前が両方入り、次からは見分けられずに残る
+ */
+async function dropOldCaseNames(cwd: string, run: GitCommandRunner): Promise<boolean> {
+  const listed = await run(["ls-files", "-z", "--full-name", ":/"], cwd, LOCAL_TIMEOUT_MS);
+  if (listed.code !== 0) return true;
+  const groups = new Map<string, string[]>();
+  for (const name of new Set(listed.stdout.split("\0").filter((one) => one !== ""))) {
+    const key = name.toLowerCase();
+    const group = groups.get(key);
+    if (group) group.push(name);
+    else groups.set(key, [name]);
+  }
+  const doubled = [...groups.values()].filter((group) => group.length > 1);
+  if (doubled.length === 0) return true;
+  /*
+    前の記録にもう両方が在るなら、いまの改名ではない。名前の大小を分ける機械で作った別々の2つの話かもしれず、
+    外すと、このパソコンでは見えていないほうの話が記録から消える。触らない（前のバージョンで両方入った
+    作品は、まったく別の名前に変えれば、両方とも片づく）
+  */
+  const recorded = await run(["ls-tree", "-r", "-z", "--name-only", "--full-tree", "HEAD"], cwd, LOCAL_TIMEOUT_MS);
+  if (recorded.code !== 0) return true;
+  const before = new Set(recorded.stdout.split("\0"));
+  const root = await readRepoTop(cwd, run);
+  const old: string[] = [];
+  for (const group of doubled) {
+    if (group.filter((name) => before.has(name)).length > 1) continue;
+    const real = await nameOnDisk(root, group[0]);
+    if (real === undefined || !group.includes(real)) continue;
+    for (const name of group) {
+      if (name !== real && (await isSameFile(`${root}/${name}`, `${root}/${real}`))) old.push(name);
+    }
+  }
+  if (old.length === 0) return true;
+  const dropped = await runGitForPaths(run, ["rm", "--cached", "--force", "--quiet"], old.map((name) => `:(top,literal)${name}`), cwd, LOCAL_TIMEOUT_MS);
+  if (dropped.code === 0) return true;
+  logFailure("記録：大小だけを変えた話の、古い名前を外せなかった", { 置き場: cwd, 詳細: (dropped.stderr || dropped.stdout).trim() });
+  return false;
+}
+
+const CASE_NAMES_NOT_SETTLED =
+  "まだ記録も送信もしていません。大文字と小文字だけを変えた話の、古いほうの名前を記録から外せませんでした（詳しくはログにあります）。" +
+  "少し待ってから、もう一度押してください。";
+
+/** `add -A` の前の索引 */
+interface IndexBefore {
+  /** 索引の中身を写したもの（`write-tree`） */
+  tree: string;
+  /** そのときの記録。まだ1つも無ければ空 */
+  head: string;
+}
+
+/**
+ * `add -A` の前の索引を控える。**控えられなければ undefined**（止めたときは、記録のとおりへ戻す）。
+ *
+ * 索引のファイルを写しておいて書き戻す形は採らない。別の git が動いている間に置き換えると、そちらが
+ * 載せた分を消す。git の命令で戻せば、動いているあいだは git が断る
+ */
+async function rememberIndex(cwd: string, run: GitCommandRunner): Promise<IndexBefore | undefined> {
+  const head = await headOf(cwd, run);
+  if (head === undefined) return undefined;
+  const tree = await run(["write-tree"], cwd, WORKTREE_WRITE_TIMEOUT_MS);
+  const id = tree.stdout.trim();
+  return tree.code === 0 && /^[0-9a-f]{40,64}$/.test(id) ? { tree: id, head } : undefined;
+}
+
+/** いまの記録。まだ1つも無ければ空、確かめられなければ undefined */
+async function headOf(cwd: string, run: GitCommandRunner): Promise<string | undefined> {
+  const head = await run(["rev-parse", "-q", "--verify", "HEAD"], cwd, LOCAL_TIMEOUT_MS);
+  if (head.code === 0) return head.stdout.trim();
+  return head.code === 1 ? "" : undefined;
+}
+
 /**
  * 止めたときに、`add -A` で載せた分を索引から下ろす。**「消した」を残すと、ソース管理の画面の記録や次の合流が拾う。**
  *
- * 合流の途中では、下ろすのは止めたわけの分（消えた・印が増えた）だけにする（全部を下ろすと、作者が合わせ終えた
- * ファイルの印まで消える）
+ * **`add` の前の索引へ戻す**（2026-12-26。合流の途中も同じ。合流の途中の印 `MERGE_HEAD` には触らない）。記録のとおりまで戻すと、作者が `git rm --cached` で外した
+ * 印や、途中まで載せた分も消える。止めている間に別の窓が記録していたら戻さない——前の索引は新しい記録より
+ * 古いので、戻すと「先の記録を取り消す」印になる
+ *
+ * 前の索引へ戻せないとき、合流の途中（か、途中かを確かめられないとき）に下ろすのは、止めたわけの分（消えた・印が
+ * 増えた）だけにする（全部を下ろすと、作者が合わせ終えたファイルの印まで消える）。わけの分が分からなければ何も
+ * 下ろせていないので、戻せたとは言わない
+ *
+ * **戻せたかを返す**（2026-12-26）。ほかの git が索引を握っていると、2つの命令がどちらも断られ、載せた分が残る。
+ * 次の `commitAll` は、全部を集め直してから前の記録と比べて止めるので、残っていても同じ所で止まる。ほかの道
+ * （ソース管理の画面・合流の締めの記録）は索引をそのまま記録するので、作者に知らせる
  */
-async function unstage(cwd: string, run: GitCommandRunner, stoppedBy: readonly string[]): Promise<void> {
+async function unstage(
+  cwd: string,
+  run: GitCommandRunner,
+  stoppedBy: readonly string[],
+  before: IndexBefore | undefined
+): Promise<boolean> {
+  let refused = "";
+  if (before && (await headOf(cwd, run)) === before.head) {
+    // `-m` は、変わらないファイルの印（更新時刻・skip-worktree）を引き継ぐ。作業の木には触らない
+    const restored = await run(["read-tree", "-m", before.tree], cwd, WORKTREE_WRITE_TIMEOUT_MS);
+    if (restored.code === 0) return true;
+    refused = (restored.stderr || restored.stdout).trim();
+  }
   const merging = await run(["rev-parse", "-q", "--verify", "MERGE_HEAD"], cwd, LOCAL_TIMEOUT_MS);
   const targets = merging.code === 1 ? [":/"] : stoppedBy.map((one) => `:(top,literal)${one}`);
-  await runGitForPaths(run, ["reset", "-q"], targets, cwd, LOCAL_TIMEOUT_MS);
+  const reset =
+    targets.length === 0
+      ? { code: 1, stdout: "", stderr: "合流の途中で、下ろす分が分からない" }
+      : await runGitForPaths(run, ["reset", "-q"], targets, cwd, LOCAL_TIMEOUT_MS);
+  if (reset.code === 0) return true;
+  logFailure("記録：止めたあと、索引を元に戻せなかった", {
+    置き場: cwd,
+    前の索引へ戻す: refused,
+    記録のとおりへ戻す: (reset.stderr || reset.stdout).trim(),
+  });
+  return false;
+}
+
+/** 止めたわけの文のあとへ、記録の準備が残っていることと、次にすることを足す */
+export function withIndexLeft(detail: string | undefined): string {
+  const said = detail ?? "";
+  // 話の名前を並べて終わる文には、行を分けて足す
+  return (
+    `${said}${said.includes("\n") ? "\n" : ""}記録の準備を元に戻せませんでした。` +
+    "ほかに git を使うアプリがあれば閉じてから、もう一度押してください。"
+  );
 }
 
 /**

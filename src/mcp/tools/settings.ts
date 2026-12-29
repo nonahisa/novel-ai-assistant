@@ -1,6 +1,7 @@
 import {
   BASE_SYSTEM_PROMPT,
   CHARACTER_EXTRACT_SCHEMA,
+  characterExtractSchemaFor,
   CHARACTER_EXTRACT_TEMPERATURE,
   CHARACTER_EXTRACT_VERSION,
   buildCharacterExtractPrompt,
@@ -401,6 +402,7 @@ export interface SettingsValidateResult {
     droppedTruncatedAliases: unknown[];
     droppedSharedFamilyNameAliases: unknown[];
     droppedRelativeAliases: unknown[];
+    droppedPluralAliases: unknown[];
     /** 推測・断りで、関係になっていなかった関係（測定台が数える） */
     droppedRelations: unknown[];
     correctedRelations: unknown[];
@@ -489,6 +491,7 @@ function validateAgainst(
       droppedTruncatedAliases: people.droppedTruncatedAliases,
       droppedSharedFamilyNameAliases: people.droppedSharedFamilyNameAliases,
       droppedRelativeAliases: people.droppedRelativeAliases,
+      droppedPluralAliases: people.droppedPluralAliases,
       droppedRelations: people.droppedRelations,
       correctedRelations: people.correctedRelations,
       movedAddressRelations: people.movedAddressRelations,
@@ -640,7 +643,8 @@ export async function settingsRun(
       model: model as string,
       systemPrompt: prompts.systemPrompt,
       userPrompt,
-      schema: prompts.schema,
+      // 外へ返す形（`prompts.schema`）と違い、Ollama には製品と同じ、抜けない形を渡す
+      schema: characterExtractSchemaFor("ollama"),
       numCtx: input.numCtx,
       temperature,
       allowRemote: input.allowRemote,

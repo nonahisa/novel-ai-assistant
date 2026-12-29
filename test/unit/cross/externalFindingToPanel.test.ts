@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import nodePath from "node:path";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 外から置いた指摘が、提案パネルの読み取りでそのまま並ぶか（2026-10-01）。
@@ -155,7 +156,7 @@ beforeEach(() => setExternalClientName("claude-code"));
 afterEach(() => {
   setExternalClientName("");
   for (const folder of temporary.splice(0)) {
-    fs.rmSync(folder, { recursive: true, force: true });
+    removeTempFolder(folder);
   }
 });
 

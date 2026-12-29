@@ -1,4 +1,5 @@
 import { hasUnsavedEdits } from "../core/documentDirty";
+import { saveDocument } from "../core/documentSave";
 import * as vscode from "vscode";
 import * as path from "../core/paths";
 import { fromUri } from "../core/paths";
@@ -56,6 +57,8 @@ import { registeredPostingSites } from "./postingCopyRegistered";
 import { reloadOpenDocumentAfterWrite } from "./reloadAfterWrite";
 import { UTF8_CONVERT_HINT, asSentence } from "../core/utf8ConvertHint";
 import { offerUtf8Conversion } from "./utf8ConvertOffer";
+import { newEpisodeNameFor } from "../core/noteWork";
+import { noteWorkOrUnset } from "../core/noteWorkStore";
 
 /**
  * 原稿エディターの［入力］→「テキストファイルから」「Word から」（作者の決定 2026-11-08。
@@ -173,10 +176,13 @@ export async function importIntoEpisode(input: {
     ハッシュで照らして書くため。保存できなければ何もしない
   */
   if (input.document && hasUnsavedEdits(input.document)) {
-    const saved = await input.document.save();
-    if (!saved || input.document.isDirty) {
+    const { written, pending } = await saveDocument(input.document);
+    if (!written || pending) {
+      // 本文を書き換えるので、書けていても残りの字があれば進めない
       void vscode.window.showWarningMessage(
-        "開いている話を保存できなかったため、取り込みをやめました（何も書いていません）。保存してからもう一度お試しください。"
+        written
+          ? "保存しているあいだに打った字が、まだ保存されていないため、取り込みをやめました（何も書いていません）。打ち終えてから、もう一度お試しください。"
+          : "開いている話を保存できなかったため、取り込みをやめました（何も書いていません）。保存してからもう一度お試しください。"
       );
       return none;
     }
@@ -197,7 +203,7 @@ export async function importIntoEpisode(input: {
   }
   if (disk.hasConflictMarkers) {
     void vscode.window.showErrorMessage(
-      `開いている話（${current.fileName}）に同期の競合の印（<<<<<<< など）が残っているため、取り込みをやめました。先に競合を解決してください。`
+      `開いている話（${current.fileName}）に同期の競合の印（<<<<<<< など）が残っているため、取り込みをやめました。先に、どちらの文を残すか選んで直してください。`
     );
     return none;
   }
@@ -247,10 +253,11 @@ export async function importIntoEpisode(input: {
     }
   }
 
+  const noteWork = await noteWorkOrUnset(work);
   const latestSeparator = latest ? (episodeNameStyleOf(latest.fileName)?.separator ?? null) : null;
   const nextFileName =
-    pivot === null ? undefined : nextEpisodeName(scan.episodes, current, folder, pivot, title);
-  const lastNaming = nameLastEpisode(scan, sourceName, title, latestSeparator);
+    pivot === null ? undefined : nextEpisodeName(scan.episodes, current, folder, pivot, title, noteWork);
+  const lastNaming = nameLastEpisode(scan, sourceName, title, latestSeparator, noteWork);
 
   let choice: ImportChoice | "fill";
   if (plan.kind === "fill") {
@@ -412,7 +419,9 @@ export function nextEpisodeName(
   current: EpisodeFile,
   folder: string,
   pivot: number,
-  title: string | null
+  title: string | null,
+  /** note の記事の作品か（設計書6.69）。手元の話が .txt でも、足す話は原稿（note）で開ける名前にする */
+  noteWork: boolean | undefined
 ): string {
   const fallback = episodeNaming();
   const neighbor = episodes.find(
@@ -421,14 +430,20 @@ export function nextEpisodeName(
       episodeNumberOf(episode.fileName) === pivot
   );
   if (neighbor) {
-    return insertedEpisodeFileName({
-      neighborFileName: neighbor.fileName,
-      number: pivot,
-      subtitle: title ?? "",
-      fallback,
-    });
+    return newEpisodeNameFor(
+      insertedEpisodeFileName({
+        neighborFileName: neighbor.fileName,
+        number: pivot,
+        subtitle: title ?? "",
+        fallback,
+      }),
+      noteWork
+    );
   }
-  const plain = nextEpisodeFileNameLike({ latestFileName: current.fileName, number: pivot, fallback });
+  const plain = newEpisodeNameFor(
+    nextEpisodeFileNameLike({ latestFileName: current.fileName, number: pivot, fallback }),
+    noteWork
+  );
   return title
     ? appendSubtitle(plain, title, episodeNameStyleOf(current.fileName)?.separator ?? null)
     : plain;
@@ -444,7 +459,8 @@ function nameLastEpisode(
   /** 作者が「1行目を題にする」を選んだときの題。名前のサブタイトルにする */
   title: string | null,
   /** いちばん新しい話の名前の、番号とサブタイトルの区切り（読めなければ null で `_`） */
-  separator: string | null
+  separator: string | null,
+  noteWork: boolean | undefined
 ):
   | { ok: true; named: { file: MissingEpisodeFile; name: string } }
   | { ok: false; reason: string } {
@@ -474,14 +490,14 @@ function nameLastEpisode(
   if (result.named.length === 0) {
     return { ok: false, reason: result.skipped.map((entry) => entry.reason).join("、") };
   }
-  const named = result.named[0];
+  const named = { ...result.named[0], name: newEpisodeNameFor(result.named[0].name, noteWork) };
   return {
     ok: true,
     named: title ? { ...named, name: appendSubtitle(named.name, title, separator) } : named,
   };
 }
 
-/** 取り込む文の純文字数（窓に出す。下の欄と同じ数え方） */
+/** 取り込む文の純文字数（窓に出す。原稿エディターの字数と同じ数え方） */
 function charsOf(text: string, notation: "markdown" | "plain"): number {
   return countEpisodeChars(text, {
     ext: notation === "markdown" ? ".md" : ".txt",
@@ -699,7 +715,7 @@ function describeWriteFailure(
         "中身を確かめてから、もう一度お試しください。"
       );
     case "conflict_markers":
-      return head + "同期の競合の印（<<<<<<< など）があります。先に競合を解決してください。";
+      return head + "同期の競合の印（<<<<<<< など）があります。先に、どちらの文を残すか選んで直してください。";
     case "unsaved_changes":
       return head + "保存していない変更があります。保存してからもう一度お試しください。";
     case "encoding_error":

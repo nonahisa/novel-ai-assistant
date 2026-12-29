@@ -13,6 +13,8 @@ function synced(uploaded: string[], written: string[]): DriveWorkSyncResult {
   return {
     kind: "done",
     uploaded,
+    tooLarge: [],
+    notSent: [],
     receive: {
       kind: "received",
       written,

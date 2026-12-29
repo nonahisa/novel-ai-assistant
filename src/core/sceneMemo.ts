@@ -2,6 +2,7 @@
 // `paths` ごと取り込むと `vscode` が付いてくるので、純粋な側を直に指す
 // （設計書6.87.3）
 import * as paths from "./pathText";
+import { isImageLine } from "./imageLine";
 import {
   DEFAULT_MEMO_MARKERS,
   MEMO_MARKER_DEFS,
@@ -372,6 +373,17 @@ export function memoLineMask(
   return scanMemoLines(lines, markers).memo;
 }
 
+/**
+ * 行の並びの、AI へ送らない行（メモと、画像だけの行）。`blankMemoLines` と同じ見分けを、行を落として
+ * 送る所・前後の段落を選ぶ所で使う
+ */
+export function unsentLineMask(
+  lines: readonly string[],
+  markers: MemoMarkers = DEFAULT_MEMO_MARKERS
+): boolean[] {
+  return memoLineMask(lines, markers).map((memo, index) => memo || isImageLine(lines[index]));
+}
+
 /** 閉じていない `<!--` の行（1始まり）。無ければ null。囲みがオフの組では必ず null */
 export function unclosedMemoCommentLine(
   text: string,
@@ -511,13 +523,31 @@ function parseMemoBody(content: string): { tag: string; text: string } {
  *
  * AIへ渡す本文はこちらを通す。行が減ると、AIが返す行番号が本文とずれ、
  * **別の行を書き換える**ことになる。
+ *
+ * **画像だけの行（`![説明](道)`）も空行にする**（2026-12-26）。本文ではないのに、誤字脱字や抽出の材料に
+ * 入っていた。AI へ渡す本文はほぼここを通るので、機能ごとに外さず、ここ1か所で外す。画像の行の無い
+ * 本文は1字も変わらない（チャンクキャッシュの鍵が変わると、全作品が読み直しになる）
  */
 export function blankMemoLines(text: string, markers: MemoMarkers = DEFAULT_MEMO_MARKERS): string {
+  return blankLines(text, markers, isImageLine);
+}
+
+/**
+ * メモだけを空行にする（画像の行は残す）。**ファイルに残すハッシュを取るとき**に使う。
+ *
+ * 各話あらすじの `sourceHash` は、ほかの端末・古いバージョン・モバイル版と同じファイルで比べ合う。
+ * 画像まで抜いて取ると、画像のある話が端末ごとに「本文が変わった」と見え、作り直しが続く
+ */
+export function blankOnlyMemoLines(text: string, markers: MemoMarkers = DEFAULT_MEMO_MARKERS): string {
+  return blankLines(text, markers, () => false);
+}
+
+function blankLines(text: string, markers: MemoMarkers, alsoBlank: (line: string) => boolean): string {
   const lines = splitLines(text);
   const memo = memoLineMask(lines.map((line) => line.body), markers);
   let out = "";
   lines.forEach((line, index) => {
-    out += (memo[index] ? "" : line.body) + line.eol;
+    out += (memo[index] || alsoBlank(line.body) ? "" : line.body) + line.eol;
   });
   return out;
 }

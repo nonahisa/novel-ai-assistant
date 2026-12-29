@@ -16,6 +16,12 @@
 
 import { isDateKey } from "./workGoals";
 import { POSTING_SITES, type PostingSiteId } from "./posting";
+import {
+  fieldNames,
+  unknownFieldsOf,
+  withUnknownFieldsRestored,
+  type WithUnknownFields,
+} from "./unknownFields";
 
 export const SCHEDULE_FILE = "スケジュール.json";
 export const SCHEDULE_SCHEMA_VERSION = "1";
@@ -134,7 +140,7 @@ export function defaultStepActor(key: StepKey): StepActor {
 /** 段の所要日数の上限。巡航速度の完成予定（6.3.6.3）と同じ10年 */
 export const MAX_STEP_DAYS = 3650;
 
-export interface ScheduleStep {
+export interface ScheduleStep extends WithUnknownFields {
   id: string;
   key: StepKey;
   label: string;
@@ -167,7 +173,7 @@ export function stepActorOf(step: Pick<ScheduleStep, "key" | "actor">): StepActo
 }
 
 /** WEB連載の決まり（設計書6.111.5） */
-export interface SerialRule {
+export interface SerialRule extends WithUnknownFields {
   /**
    * 更新する曜日（0=日〜6=土）。毎日なら7つ全部。**空は許さない**
    * （更新しない連載は予定を並べられない）。
@@ -191,7 +197,7 @@ export interface SerialRule {
 
 export const DEFAULT_BUFFER_EPISODES = 5;
 
-export interface Schedule {
+export interface Schedule extends WithUnknownFields {
   id: string;
   kind: ScheduleKind;
   /**
@@ -216,7 +222,7 @@ export interface Schedule {
   updatedAt: string;
 }
 
-export interface ScheduleFile {
+export interface ScheduleFile extends WithUnknownFields {
   schemaVersion: string;
   schedules: Schedule[];
 }
@@ -224,6 +230,60 @@ export interface ScheduleFile {
 export function emptyScheduleFile(): ScheduleFile {
   return { schemaVersion: SCHEDULE_SCHEMA_VERSION, schedules: [] };
 }
+
+/**
+ * ファイルへ書く中身。知らない欄を元の高さ（一番上・予定・段・連載の決まり）へ戻す
+ * （設計書5.5.18。2台のバージョンが違うあいだは、古いほうの保存で新しい欄が消える）
+ */
+export function scheduleFileBody(file: ScheduleFile): Record<string, unknown> {
+  return {
+    schemaVersion: file.schemaVersion || SCHEDULE_SCHEMA_VERSION,
+    schedules: file.schedules.map((schedule) => ({
+      ...withUnknownFieldsRestored(schedule),
+      steps: schedule.steps.map(withUnknownFieldsRestored),
+      serial: schedule.serial && withUnknownFieldsRestored(schedule.serial),
+    })),
+    ...file.unknownFields,
+  };
+}
+
+const SCHEDULE_FIELDS = fieldNames<Schedule>({
+  id: true,
+  kind: true,
+  name: true,
+  followsGoals: true,
+  milestone: true,
+  targetChars: true,
+  steps: true,
+  serial: true,
+  note: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+const STEP_FIELDS = fieldNames<ScheduleStep>({
+  id: true,
+  key: true,
+  label: true,
+  days: true,
+  due: true,
+  status: true,
+  doneAt: true,
+  note: true,
+  parallelWith: true,
+  actor: true,
+});
+
+const SERIAL_FIELDS = fieldNames<SerialRule>({
+  weekdays: true,
+  time: true,
+  bufferEpisodes: true,
+  firstEpisode: true,
+  endEpisode: true,
+  endDate: true,
+  charsPerEpisode: true,
+  site: true,
+});
 
 /**
  * 外部AI（MCP）へ見せるスケジュールの名前。作品目標設定に従う公募は名前を持たない
@@ -257,6 +317,7 @@ export function parseScheduleFile(raw: unknown): ScheduleFile {
     schemaVersion:
       typeof value.schemaVersion === "string" ? value.schemaVersion : SCHEDULE_SCHEMA_VERSION,
     schedules,
+    ...unknownFieldsOf(value, fieldNames<ScheduleFile>({ schemaVersion: true, schedules: true })),
   };
 }
 
@@ -298,6 +359,7 @@ function parseSchedule(raw: unknown, where: string): Schedule {
     note: typeof value.note === "string" ? value.note : "",
     createdAt: typeof value.createdAt === "string" ? value.createdAt : "",
     updatedAt: typeof value.updatedAt === "string" ? value.updatedAt : "",
+    ...unknownFieldsOf(value, SCHEDULE_FIELDS),
   };
 }
 
@@ -331,6 +393,7 @@ function parseStep(raw: unknown, where: string): ScheduleStep {
     note: typeof value.note === "string" ? value.note : "",
     parallelWith: parseParallelWith(value.parallelWith, `${where}.parallelWith`),
     actor: parseActor(value.actor, key as StepKey, `${where}.actor`),
+    ...unknownFieldsOf(value, STEP_FIELDS),
   };
 }
 
@@ -391,6 +454,7 @@ function parseSerial(raw: unknown, where: string): SerialRule {
     endDate: optionalDate(value.endDate, `${where}.endDate`),
     charsPerEpisode: optionalCount(value.charsPerEpisode, `${where}.charsPerEpisode`),
     site: typeof site === "string" ? (site as PostingSiteId) : null,
+    ...unknownFieldsOf(value, SERIAL_FIELDS),
   };
 }
 

@@ -98,7 +98,8 @@ export function isBlankText(text: string): boolean {
  * 押すたびにそこへ戻ってしまう。
  */
 export function isBlankEpisode(episode: {
-  counts: { gross: number };
+  counts: { gross: number; paragraphs?: number };
 }): boolean {
-  return episode.counts.gross === 0;
+  // 画像だけの行は字に数えない（`charCount.ts`）ので、絵だけの話は字数が0になる。段落があれば白紙ではない
+  return episode.counts.gross === 0 && !episode.counts.paragraphs;
 }

@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import * as fs from "node:fs";
 import * as nodePath from "node:path";
-import { runGit } from "../../../src/core/git";
+import { readSyncStatus, runGit, type GitCommandRunner } from "../../../src/core/git";
 import { commitAll } from "../../../src/core/gitSetup";
 import { setFileReaderForTests } from "../../../src/core/fileRead";
 import type { WorkRegistry } from "../../../src/core/workRegistry";
 import type { GitSyncMonitorLike } from "../../../src/features/gitSyncStub";
 import { ConflictContentProvider, useConflictProvider } from "../../../src/features/resolveConflicts";
+import { AutoResender } from "../../../src/features/autoResend";
+import { PushRejectionMemory } from "../../../src/features/pushRejectionMemory";
+import { publishLedger } from "../../../src/features/finishReview";
 import { syncAllWorks } from "../../../src/features/syncAllWorks";
 import {
   CHARACTER,
@@ -55,11 +58,11 @@ describe.each(PLACE_SHAPES)("まとめて消えた形と、もう1台の分（%s
     restoreAccess = undefined;
   });
 
-  const sync = (): Promise<void> =>
+  const sync = (run: GitCommandRunner = runGit): Promise<void> =>
     syncAllWorks({
       registry: { list: () => two.works } as unknown as WorkRegistry,
       monitor: { refreshAll: async () => undefined } as unknown as GitSyncMonitorLike,
-      run: runGit,
+      run,
     });
   const state = (): string[] => [
     two.here.git("rev-parse", "HEAD"),
@@ -82,6 +85,101 @@ describe.each(PLACE_SHAPES)("まとめて消えた形と、もう1台の分（%s
     expect(state()).toEqual(before);
     expect(two.remoteText(EPISODE)).toContain("もう1台が直した二行目");
     expect(two.remoteText(OTHER_EPISODE)).toBe("別の話。\n");
+  });
+
+  describe("［自分で消した］の答え", () => {
+    const asked = (): number => screen.shown.filter((one) => one.includes(ASKED)).length;
+    const offline: GitCommandRunner = async (args, cwd, timeoutMs, options) =>
+      args[0] === "push" ? { code: 128, stdout: "", stderr: "fatal: unable to access" } : runGit(args, cwd, timeoutMs, options);
+
+    test("送れたら忘れる。戻した話が、ほかの道でまた消えて記録されていたら、送る前にもう一度訊く", async () => {
+      screen.answers.push("自分で消した（同期する）");
+      const kept = [EPISODE, OTHER_EPISODE].map((one) => two.here.read(one));
+      dropBody();
+      await sync();
+      expect(asked()).toBe(1);
+      expect(() => two.remoteText(EPISODE)).toThrow();
+
+      [EPISODE, OTHER_EPISODE].forEach((one, index) => two.here.write(one, kept[index]));
+      await sync();
+      expect(two.remoteText(OTHER_EPISODE)).toBe("別の話。\n");
+
+      dropBody();
+      two.here.git("add", "-A");
+      two.here.git("commit", "-qm", "ほかの道の記録");
+      screen.reset();
+      screen.answers.push("同期する", "消していない（同期をやめる）");
+      await sync();
+      expect(asked()).toBe(1);
+      expect(two.remoteText(OTHER_EPISODE)).toBe("別の話。\n");
+    });
+
+    test("自動の送り直しで送れたときも忘れる", async () => {
+      screen.answers.push("自分で消した（同期する）");
+      const kept = [EPISODE, OTHER_EPISODE].map((one) => two.here.read(one));
+      dropBody();
+      await sync(offline);
+      const status = await readSyncStatus(two.here.root, runGit);
+      const resender = new AutoResender({
+        registry: { list: () => two.works },
+        monitor: { statusFor: () => status, refresh: async () => status, isOperating: () => false } as unknown as GitSyncMonitorLike,
+        run: runGit,
+        isSyncBusy: () => false,
+        settings: () => ({ enabled: true, intervalMinutes: 5 }),
+        rejections: new PushRejectionMemory(),
+      });
+      expect((await resender.attempt("interval"))?.sent).toHaveLength(1);
+      expect(() => two.remoteText(OTHER_EPISODE)).toThrow();
+
+      [EPISODE, OTHER_EPISODE].forEach((one, index) => two.here.write(one, kept[index]));
+      two.here.git("add", "-A");
+      two.here.git("commit", "-qm", "戻した");
+      two.here.git("push", "-q");
+      dropBody();
+      two.here.git("add", "-A");
+      two.here.git("commit", "-qm", "ほかの道の記録");
+      screen.reset();
+      screen.answers.push("同期する", "消していない（同期をやめる）");
+      await sync();
+      expect(asked()).toBe(1);
+      expect(two.remoteText(OTHER_EPISODE)).toBe("別の話。\n");
+    });
+
+    test("校閲の記録と一緒に、訊かない口で送れたときも忘れる", async (context) => {
+      if (shape === "書庫") return context.skip(); // 校閲の記録は、作品が置き場の形だけで送る
+      screen.answers.push("自分で消した（同期する）");
+      const kept = [EPISODE, OTHER_EPISODE].map((one) => two.here.read(one));
+      dropBody();
+      await sync(offline);
+      fs.mkdirSync(nodePath.join(two.here.work, ".aiwriter", "locks"), { recursive: true });
+      two.here.write(".aiwriter/locks/locks.jsonl", "{}\n");
+      expect(await publishLedger(two.work, "校閲の範囲を知らせる", runGit)).toBeUndefined();
+      expect(() => two.remoteText(OTHER_EPISODE)).toThrow();
+
+      [EPISODE, OTHER_EPISODE].forEach((one, index) => two.here.write(one, kept[index]));
+      two.here.git("add", "-A");
+      two.here.git("commit", "-qm", "戻した");
+      two.here.git("push", "-q");
+      dropBody();
+      two.here.git("add", "-A");
+      two.here.git("commit", "-qm", "ほかの道の記録");
+      screen.reset();
+      screen.answers.push("同期する", "消していない（同期をやめる）");
+      await sync();
+      expect(asked()).toBe(1);
+      expect(two.remoteText(OTHER_EPISODE)).toBe("別の話。\n");
+    });
+
+    test("送れなかった回では忘れない。もう一度押したら、訊き直さずに送る", async () => {
+      screen.answers.push("自分で消した（同期する）");
+      dropBody();
+      await sync(offline);
+      expect(two.remoteText(OTHER_EPISODE)).toBe("別の話。\n");
+      await sync(offline);
+      await sync();
+      expect(asked()).toBe(1);
+      expect(() => two.remoteText(OTHER_EPISODE)).toThrow();
+    });
   });
 
   test("もう1台がまとめて消した分を受け取って合わせても、この PC で消したと訊かない", async () => {

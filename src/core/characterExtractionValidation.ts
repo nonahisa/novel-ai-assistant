@@ -239,6 +239,8 @@ export interface CharacterValidationResult {
    * AIが本人の別名として返してくるので、コードで検算する。
    */
   droppedRelativeAliases: DroppedAliasRecord[];
+  /** 本文で何人もをまとめて呼んでいる語だったため、別名から落としたもの（「お子さま」） */
+  droppedPluralAliases: DroppedAliasRecord[];
   /**
    * 関係ではないもの（推測・伝聞・「本文に書かれていない」という断り、
    * および関係の欄に入った文）として落とした関係。AIが自分で
@@ -438,6 +440,7 @@ export function validateCharacterExtractResult(
   const droppedTruncatedAliases: DroppedAliasRecord[] = [];
   const droppedSharedFamilyNameAliases: DroppedAliasRecord[] = [];
   const droppedRelativeAliases: DroppedAliasRecord[] = [];
+  const droppedPluralAliases: DroppedAliasRecord[] = [];
   const droppedRelations: DroppedRelationRecord[] = [];
   const correctedRelations: CorrectedRelationRecord[] = [];
   const movedAddressRelations: MovedAddressRelationRecord[] = [];
@@ -466,6 +469,7 @@ export function validateCharacterExtractResult(
       droppedTruncatedAliases,
       droppedSharedFamilyNameAliases,
       droppedRelativeAliases,
+      droppedPluralAliases,
       droppedRelations,
       correctedRelations,
       movedAddressRelations,
@@ -582,6 +586,11 @@ export function validateCharacterExtractResult(
     options.knownNames ?? [],
     droppedTruncatedAliases
   );
+  cleanPluralAliases(
+    survived,
+    chunk.text,
+    droppedPluralAliases
+  );
   cleanSharedFamilyNameAliases(
     survived,
     options.authorEditedNames ?? [],
@@ -679,6 +688,7 @@ export function validateCharacterExtractResult(
     droppedTruncatedAliases,
     droppedSharedFamilyNameAliases,
     droppedRelativeAliases,
+    droppedPluralAliases,
     droppedRelations,
     correctedRelations,
     movedAddressRelations,
@@ -1090,6 +1100,70 @@ function cleanTruncatedAliases(
     }
     character.aliases = kept;
   }
+}
+
+/**
+ * 「がた」の付いた形の見分け。**助詞の「が」と「た」で始まる語（「お子さまがたずねた」）を拾わない**よう、
+ * うしろが助詞か区切りのときだけ当てる。「の」「も」「が」「に」は「たのむ」「たもつ」「たがう」「たに」と
+ * 続きうるので数えない。「田中様方に届いた」は家の意味なので、「方」のあとの「に」も数えない
+ */
+const PLURAL_AFTER_HONORIFIC = /^(?:がた(?=[はを、。，．・」』）？！?!\s]|$)|方々|方(?=[はをがも、。，．」』）？！?!]))/u;
+/** 「田中さん方は全焼した」は家の意味なので、名字のあとの「さん方」は数えない（「がた」「方々」だけ） */
+const PLURAL_AFTER_SAN = /^(?:がた(?=[はを、。，．・」』）？！?!\s]|$)|方々)/u;
+/** 名字でない語（「お子さん」「奥さん」）のあとの「さん方」。家を指しうる「に・を・の」の前は数えない */
+const PLURAL_AFTER_KIN_SAN = /^(?:がた(?=[はを、。，．・」』）？！?!\s]|$)|方々|方(?=[はがも]))/u;
+const KIN_SAN =
+  /^(?:[おご][\u4E00-\u9FFF]+|お(?:ば|じ|ばあ|じい|かあ|とう|ねえ|にい)|若?奥|皆|みな|親御|娘|息子|嫁|婿|兄|姉|姐|妹|弟|若?旦那|若|職人|[\u4E00-\u9FFF]+[婦員者])さん$/u;
+/** その語だけで1人を指して使っている形（「奥様は」）。「お子さま」とだけ言う台詞は、何人を指すか分からないので数えない。「がた」で始まる形も同じ（「お子さまがたのご随意に」） */
+const USED_FOR_ONE = /^(?:[はをにもとのへだで]|から|より|まで|って|が(?!た))/u;
+
+/**
+ * 本文で「お子さまがた」のように何人もをまとめて呼んでいる語は、1人の別名にしない（2026-12-27）。
+ *
+ * 兄妹のどちらも指す「お子さま」が、26b では毎回、妹の別名に入った。呼び方の一覧
+ * （`genericPersonWords.ts`）に足していっても次の言い方が来るので、**本文の書き方を証拠にする**。
+ *
+ * **1人を指していると読める余地があれば落とさない。** 正しい別名を落とすと、別名だけを手がかりに同じ人と
+ * 分かっていた記録が2件に割れる。残すのは次の3つ。
+ * - その人の名前から作った呼び名（「ヴェイル様がた」は「ヴェイル様とその連れ」とも読める）
+ * - 同じ本文で、その語だけでも使われている（「奥様は紅茶を置いた。近所の奥様方は噂した」）
+ * - 長い語の一部にだけ当たった（「女王さま方」の「王さま」・「お姉さまがた」の「姉さま」）
+ *
+ * 記録にもうある別名でも外す。誰の別名かを見ずに残すと、兄の記録にある「若様」が妹にも付いて1件にまとまる
+ */
+function cleanPluralAliases(
+  characters: ExtractedCharacter[],
+  text: string,
+  dropped: DroppedAliasRecord[]
+): void {
+  const usedForMany = (alias: string): boolean => {
+    if (!/(?:さま|様|さん)$/u.test(alias)) return false;
+    const plural = !alias.endsWith("さん")
+      ? PLURAL_AFTER_HONORIFIC
+      : KIN_SAN.test(alias) ? PLURAL_AFTER_KIN_SAN : PLURAL_AFTER_SAN;
+    let many = false;
+    for (let at = text.indexOf(alias); at >= 0; at = text.indexOf(alias, at + 1)) {
+      const after = text.slice(at + alias.length, at + alias.length + 3);
+      if (plural.test(after)) many ||= !startsInsideWord(text, at);
+      else if (USED_FOR_ONE.test(after)) return false;
+    }
+    return many;
+  };
+  for (const character of characters) {
+    const ownName = normalizeForCompare(character.name);
+    character.aliases = (character.aliases ?? []).filter((alias) => {
+      const bare = normalizeForCompare(alias);
+      if (ownName.includes(bare) || bare.includes(ownName) || !usedForMany(alias)) return true;
+      dropped.push({ characterName: character.name, alias });
+      return false;
+    });
+  }
+}
+
+/** 漢字どうし・片仮名どうしが続く途中か、頭の「お・ご・御」を落とした形か（「女王さま」の「王さま」・「お姉さま」の「姉さま」） */
+function startsInsideWord(text: string, at: number): boolean {
+  const pair = text.slice(Math.max(0, at - 1), at + 1);
+  return /^(?:[々〆ヶ\u4E00-\u9FFF]{2}|[ァ-ヴー]{2}|[おご][\u4E00-\u9FFF])$/u.test(pair);
 }
 
 /**

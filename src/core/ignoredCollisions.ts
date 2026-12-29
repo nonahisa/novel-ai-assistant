@@ -1,4 +1,4 @@
-import { lstat, readdir } from "node:fs/promises";
+import { lstat, readdir, realpath } from "node:fs/promises";
 import type { GitCommandResult, GitCommandRunner } from "./git";
 
 /**
@@ -58,10 +58,13 @@ export async function readIgnoredCollisions(
   cwd: string,
   target: string,
   mode: IncomingMode,
-  run: GitCommandRunner
+  run: GitCommandRunner,
+  /** 置き場の根からの道の頭（末尾が `/`）。ここの下だけを書き換える操作（1作品の復元）が渡す */
+  within = ""
 ): Promise<IgnoredCollisions | undefined> {
-  const incoming = await readIncomingPaths(cwd, target, mode, run);
-  if (incoming === undefined) return undefined;
+  const all = await readIncomingPaths(cwd, target, mode, run);
+  if (all === undefined) return undefined;
+  const incoming = all.filter((one) => one.path.startsWith(within));
   const found: IgnoredCollisions = { stop: [], passed: [] };
   if (incoming.length === 0) return found;
 
@@ -105,7 +108,69 @@ export async function readIgnoredCollisions(
     if (kept === "none") continue;
     (kept === "disposable" ? found.passed : found.stop).push(`${folder}/`);
   }
+  // 作者が名前を変えるのは、このパソコンの側。大小だけ違う名前で届いたときに、届いた側の名前を見せない
+  found.stop = await Promise.all(
+    found.stop.map(async (one) =>
+      one.endsWith("/") ? `${(await nameOnDisk(root, one.slice(0, -1))) ?? one.slice(0, -1)}/` : ((await nameOnDisk(root, one)) ?? one)
+    )
+  );
   return found;
+}
+
+/** ディスクの上の本当の名前（置き場の根からの道）。確かめられない・大文字と小文字のほかにも違いがあるなら undefined */
+export async function nameOnDisk(root: string, path: string): Promise<string | undefined> {
+  try {
+    const [base, real] = [await realpath(root), await realpath(`${root}/${path}`)];
+    const name = real.slice(base.length).split(String.fromCharCode(92)).join("/").replace(/^\//, "");
+    return name.toLowerCase() === path.toLowerCase() ? name : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * `reset --hard target` が上書きする、**まだ記録していない新しいファイル**（置き場の根からの道）。中身が同じものは入れない。
+ * 調べられなければ undefined（書き換えないこと）。
+ *
+ * 早送りや合流なら git が断るが、`reset --hard` は断らずに置き換える。履歴に無いので戻せない
+ */
+export async function findUnrecordedOverwrites(
+  cwd: string,
+  target: string,
+  run: GitCommandRunner
+): Promise<string[] | undefined> {
+  const top = await run(["rev-parse", "--show-toplevel"], cwd, TIMEOUT_MS);
+  const root = top.stdout.trim();
+  if (top.code !== 0 || root === "") return undefined;
+  const fresh = await run(["ls-files", "--others", "--exclude-standard", "-z"], root, TIMEOUT_MS);
+  if (fresh.code !== 0) return undefined;
+  const names = fieldsOf(fresh.stdout);
+  if (names.length === 0) return [];
+  const tree = await run(["ls-tree", "-r", "-z", target], root, TIMEOUT_MS);
+  if (tree.code !== 0) return undefined;
+  /** 届くファイル（大小を揃えた道 → 番号）と、その上のフォルダー */
+  const files = new Map<string, string>();
+  const folders = new Set<string>();
+  for (const line of fieldsOf(tree.stdout)) {
+    const key = keyOf(line.slice(line.indexOf("\t") + 1));
+    files.set(key, line.split("\t")[0].split(" ")[2] ?? "");
+    for (let at = key.lastIndexOf("/"); at > 0; at = key.lastIndexOf("/", at - 1)) folders.add(key.slice(0, at));
+  }
+  const stop: string[] = [];
+  const compare: Incoming[] = [];
+  for (const name of names) {
+    if (isDisposable(name)) continue;
+    const key = keyOf(name);
+    const id = files.get(key);
+    if (id !== undefined) compare.push({ path: name, id });
+    // 同じ名前がフォルダーで届く・上のフォルダーと同じ名前がファイルで届く
+    else if (folders.has(key) || key.split("/").some((_, depth, parts) => files.has(parts.slice(0, depth).join("/")))) {
+      stop.push(name);
+    }
+  }
+  const same = await sameContents(root, compare, run);
+  if (same === undefined) return undefined;
+  return [...stop, ...compare.map((one) => one.path).filter((path) => !same.has(path))];
 }
 
 /** 取り込むと、`HEAD` に無かった所へ置かれるファイル */
@@ -255,6 +320,40 @@ export async function isSameFile(one: string, other: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/**
+ * 渡した道のうち、`target` に無いか、ディスクの中身が `target` と違うもの（`reset --hard` で手元の中身が消える）。
+ * ディスクにファイルとして無いものは入れない。調べられなければ undefined
+ */
+export async function findDifferentFrom(
+  root: string,
+  target: string,
+  paths: readonly string[],
+  run: GitCommandRunner
+): Promise<string[] | undefined> {
+  if (paths.length === 0) return [];
+  const tree = await run(["ls-tree", "-r", "-z", target], root, TIMEOUT_MS);
+  if (tree.code !== 0) return undefined;
+  const ids = new Map(
+    fieldsOf(tree.stdout).map((line) => [line.slice(line.indexOf("\t") + 1), line.split("\t")[0].split(" ")[2] ?? ""])
+  );
+  const different: string[] = [];
+  const compare: Incoming[] = [];
+  for (const path of paths) {
+    try {
+      if (!(await lstat(`${root}/${path}`)).isFile()) continue;
+    } catch (error) {
+      const code = (error as { code?: unknown }).code;
+      if (code === "ENOENT" || code === "ENOTDIR") continue;
+      return undefined;
+    }
+    const id = ids.get(path);
+    if (id === undefined) different.push(path);
+    else compare.push({ path, id });
+  }
+  const same = await sameContents(root, compare, run);
+  return same && [...different, ...compare.map((one) => one.path).filter((path) => !same.has(path))];
 }
 
 /** 中身が同じもの。**改行の書き方だけの違いも同じとみなす**（送るときの変換のあと・そのままの、どちらかで合えばよい） */

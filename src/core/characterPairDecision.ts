@@ -7,7 +7,7 @@ import type { PendingUpdateKind, PendingUpdateSource } from "./pendingUpdateForm
 /**
  * 重複の候補（設計書6.5.4）の1組について、作者が決めたことを資料へ書く。
  *
- * - **まとめる**：残す側を退避 → まとめた内容を新規作成 → 取り下げ側を退避
+ * - **まとめる**：残す側の控えを写す → まとめた内容へ書き換える → 取り下げ側を退避
  * - **別人**：2人の `distinctFrom` に互いを足して、それぞれ `saveOrUpdate` で書き直す
  *
  * 詳細メニューの「重複をまとめる」（`features/unifyCharacters.ts`）と、設定資料パネルの
@@ -24,8 +24,10 @@ import type { PendingUpdateKind, PendingUpdateSource } from "./pendingUpdateForm
 
 /** まとめるのに使う口（`CharacterStore` の一部） */
 export interface UnifyWriter {
+  /** 元のファイルをその場に残したまま、いまの中身を回復用の場所へ写す。写しの場所を返す */
+  keepCopy(id: string): Promise<string>;
+  saveOrUpdate(character: Character): Promise<void>;
   retire(id: string): Promise<string>;
-  save(character: Character): Promise<void>;
   /**
    * 読み込んだときの保存先とハッシュ。［戻す］の札（`UnifyUndoTicket`）を作るのに使う。
    * 持たない口（古い呼び出し・単体テストの偽物）なら札を作らない
@@ -244,7 +246,7 @@ export class CharacterUnifyError extends Error {
   constructor(
     readonly stage: UnifyStage,
     readonly detail: string,
-    /** 残す側の元ファイルの退避先。作成に失敗したとき、作者が手で戻す先 */
+    /** 残す側の元の中身の控え。**元のファイルがその場所に無いときだけ**入る（作者が手で戻す先） */
     readonly keepRecoveryPath?: string
   ) {
     super(detail);
@@ -253,7 +255,7 @@ export class CharacterUnifyError extends Error {
 }
 
 export interface UnifyApplied extends UnifyResult {
-  /** 残す側の元ファイルの退避先 */
+  /** 残す側の、まとめる前の中身の控え */
   keepRecoveryPath: string;
   /** 取り下げた側のファイルの退避先（「退避先を開く」で開く） */
   absorbRecoveryPath: string;
@@ -266,7 +268,7 @@ export interface UnifyApplied extends UnifyResult {
   undo?: UnifyUndoTicket;
 }
 
-/** 退避した1つのファイル。元の保存先・退避先・中身のハッシュ */
+/** 控えのある1つのファイル。元の保存先・控えの場所・中身のハッシュ */
 export interface RetiredFile {
   id: string;
   name: string;
@@ -292,13 +294,13 @@ export interface UnifyUndoTicket {
 /**
  * 2人を1人にまとめて書く。
  *
- * このプロジェクトは既存ファイルの上書きを行わない（atomicWrite の replaceGuarded は
- * 必ず失敗する）。そのため「残す側を退避 → 新しい内容を新規作成 → 取り下げ側を退避」
- * の順で進める。
+ * 「残す側の控えを写す → まとめた内容へ書き換える → 取り下げ側を退避」の順で進める。
  *
- * 順序はわざとこうしている。新規作成に失敗した時点で止まれば、
- * 取り下げ側のファイルは手つかずのまま残る。逆順にすると、
- * 作成に失敗したときに人物が2件とも退避先へ行ってしまう。
+ * **残す側のファイルを、その場所から動かさない**（2026-12-26。設計書5.4.1）。前は退避へ動かしてから
+ * 作り直していて、作るほうが失敗すると、残すはずの人物が一覧から消えた。書き換えは
+ * `CharacterStore.saveOrUpdate` に任せる（失敗したら元のまま）。
+ *
+ * 書き換えに失敗した時点で止まるので、取り下げ側のファイルも手つかずのまま残る。
  *
  * @param everyone いま存在する人物すべて。まとめる2人以外の名前を別名にしないために使う
  * @param options.pending 人物の反映待ち。**必ず渡す**——省くと、まとめる前の写しが
@@ -315,24 +317,24 @@ export async function applyCharacterUnify(
   options: { pending: PendingCharacterWriter; plan?: UnifyResult }
 ): Promise<UnifyApplied> {
   const plan = options.plan ?? unifyCharacters(keep, absorb, everyone);
-  // 退避する前の保存先とハッシュ。退避したファイルの中身はこのハッシュと同じ
-  // （`retire` が照合してから移す）
+  // まとめる前の保存先とハッシュ。控えと退避したファイルの中身はこのハッシュと同じ
+  // （`keepCopy` と `retire` が照合してから写す・移す）
   const keepBefore = store.snapshotOf?.(keep.id);
   const absorbBefore = store.snapshotOf?.(absorb.id);
   let keepRecoveryPath: string;
   try {
-    keepRecoveryPath = await store.retire(keep.id);
+    keepRecoveryPath = await store.keepCopy(keep.id);
   } catch (error) {
     throw new CharacterUnifyError("retire_keep", messageOfStoreError(error));
   }
 
   try {
-    await store.save(plan.unified);
+    await store.saveOrUpdate(plan.unified);
   } catch (error) {
     throw new CharacterUnifyError(
       "save_unified",
       messageOfStoreError(error),
-      keepRecoveryPath
+      isLeftUnclear(error) ? keepRecoveryPath : undefined
     );
   }
 
@@ -386,7 +388,7 @@ export async function applyCharacterUnify(
 /**
  * まとめるのに失敗したときの文。
  *
- * `modal` は、作者が手で戻さないとファイルが正規の場所に無いとき（作成の失敗）だけ立てる。
+ * `modal` は、作者が手で戻さないとファイルが正規の場所に無いとき（書き換えの途中の失敗）だけ立てる。
  * そこで知らせを流れる形にすると、戻す先の道が読まれないまま消える。
  */
 export function describeUnifyFailure(
@@ -396,16 +398,22 @@ export function describeUnifyFailure(
 ): { message: string; modal: boolean } {
   if (error.stage === "retire_keep") {
     return {
-      message: `残す側のファイルを退避できませんでした。${error.detail}`,
+      message: `残す側の控えを取れなかったので、まとめていません。どちらの人物もそのままです。${error.detail}`,
       modal: false,
     };
   }
   if (error.stage === "save_unified") {
+    if (error.keepRecoveryPath === undefined) {
+      return {
+        message: `まとめた内容を保存できませんでした。どちらの人物も、まとめる前のままです。${error.detail}`,
+        modal: false,
+      };
+    }
     return {
       message:
         `まとめた内容を保存できませんでした。${error.detail}\n` +
-        `「${keepName}」の元ファイルは次の場所にあります。` +
-        `手動で戻してください:\n${error.keepRecoveryPath ?? ""}`,
+        `「${keepName}」の、まとめる前の中身は次の場所にもあります。` +
+        `一覧に「${keepName}」が見えなければ、手動で戻してください:\n${error.keepRecoveryPath}`,
       modal: true,
     };
   }
@@ -463,6 +471,11 @@ export async function applyCharacterDistinct(
       pendingBefore: [],
     },
   };
+}
+
+/** 元のファイルがその場所に残っているか、言い切れない失敗か（`CharacterStoreError` の `ambiguous`） */
+function isLeftUnclear(error: unknown): boolean {
+  return (error as { persistenceState?: unknown } | null | undefined)?.persistenceState === "ambiguous";
 }
 
 /**

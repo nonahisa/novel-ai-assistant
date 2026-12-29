@@ -419,9 +419,8 @@ export class WorkTreeProvider implements vscode.TreeDataProvider<TreeNode> {
   /**
    * 作品を1つ読み終えるたびに、その作品IDを知らせる（設計書6.109.7）。
    *
-   * 詳細メニューは、登録した作品が全部物語でない（エッセイ・歌詞）ときに
-   * 人物・伏線の操作を隠す。種類は走査が読んだ設定ファイルにあるので、
-   * **読み終えた合図**を受けて並べ直してもらう（詳細メニューが自分で
+   * メニューは、選んだ作品の種類や形式に合わない操作を灰色にする。種類は走査が読んだ設定ファイルにあるので、
+   * **読み終えた合図**を受けて並べ直してもらう（メニューが自分で
    * 設定ファイルを読みに行くと、起動直後の読みが作品の数だけ増える。6.107）。
    */
   private readonly _onDidLoadWork = new vscode.EventEmitter<string>();
@@ -885,6 +884,24 @@ export class WorkTreeProvider implements vscode.TreeDataProvider<TreeNode> {
       workRowsOf(nodes).map((node) => [node.work.id, node])
     );
     return nodes;
+  }
+
+  /** いま画面に出ている作品の行。読み終えていなければ undefined */
+  workRow(workId: string): WorkNode | undefined {
+    return this.rootRows.get(workId);
+  }
+
+  /**
+   * 親の行（`TreeView.reveal` が使う）。
+   *
+   * 移す先は作品の行だけなので（`views/workTreeSelection.ts`）、書庫の段の中の作品にだけ
+   * 段を返す。ほかの行の親は引かない
+   */
+  getParent(node: TreeNode): TreeNode | undefined {
+    if (node.type !== "work") return undefined;
+    return this.rootOrder.find(
+      (root) => root.type !== "work" && workRowsOf([root]).includes(node)
+    );
   }
 
   /**
@@ -1434,8 +1451,8 @@ export class WorkTreeProvider implements vscode.TreeDataProvider<TreeNode> {
           ...(this.syncTooltip?.(work.id) ?? []),
           ...(numberReport ? describeWorkEpisodeNumbers(numberReport) : []),
           stats.conflictedCount > 0
-            ? `\n**未解決の競合が ${stats.conflictedCount} 件あります。**\n` +
-              "これらは文字数に含めていません。解決してから執筆・AI処理を行ってください。"
+            ? `\n**どちらの文を残すか決まっていない話が ${stats.conflictedCount} 件あります。**\n` +
+              "これらは文字数に含めていません。残す文を選んでから、執筆・AIの処理を行ってください。"
             : null,
           "",
           `\`${work.folderPath}\``,
@@ -1621,7 +1638,7 @@ export class WorkTreeProvider implements vscode.TreeDataProvider<TreeNode> {
         "warning",
         new vscode.ThemeColor("problemsWarningIcon.foreground")
       );
-      item.description = "⚠ 未解決の競合（文字数は未集計）";
+      item.description = "⚠ 残す文が決まっていません（文字数は未集計）";
     } else if (ep.isInitialName && !ep.metaTitle) {
       item.iconPath = new vscode.ThemeIcon("circle-outline");
     } else if (ep.chapterHint?.status === "inferred") {

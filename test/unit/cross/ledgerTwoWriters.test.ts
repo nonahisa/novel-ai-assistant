@@ -15,6 +15,7 @@ import { emptyAbility } from "../../../src/models/ability";
 import type { WorkEntry } from "../../../src/models/types";
 import { workspace } from "../support/vscodeStub";
 import { useRealFilesAndScreen } from "../support/twoMachines";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 1行1件の台帳と設定資料を、**別の窓や外部のAI（MCP）が同時に書いても、どちらの行も残る**（設計書5.6）。
@@ -37,7 +38,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   setOneStepReplaceForTests(false);
-  fs.rmSync(folder, { recursive: true, force: true });
+  removeTempFolder(folder);
 });
 
 /** 製品が `relative` を読んだ・書くために動いたすぐあとに、別の窓が1行を足す。返すのは、足した行 */

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import nodePath from "node:path";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 「AIで再読込」（P-20、設計書6.31.1）を外から呼ぶ feature `settingsEnrich`
@@ -65,7 +66,7 @@ const temporary: string[] = [];
 
 afterEach(() => {
   for (const folder of temporary.splice(0)) {
-    fs.rmSync(folder, { recursive: true, force: true });
+    removeTempFolder(folder);
   }
 });
 

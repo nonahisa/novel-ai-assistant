@@ -249,14 +249,16 @@ describe("タイプを決める・変える配線", () => {
   });
 
   test("形式を決め直したら、覚えている形式を捨てる", () => {
-    // 捨てないと、一覧も右クリックもステップも前のタイプのままで、
+    // 捨てないと、一覧も右クリックもメニューも前のタイプのままで、
     // **変えたのに何も起きていないように見える**
     const command = source().slice(
       source().indexOf('"novelai.setPlotBasics"')
     );
 
     expect(command.slice(0, 1200)).toContain("invalidateWorkFormat(work.id)");
-    expect(command.slice(0, 1200)).toContain("stepProvider.invalidateFormats(");
+    // メニューは覚えを持たず、捨てたあとに読み直す
+    const forget = command.indexOf("invalidateWorkFormat(work.id)");
+    expect(command.slice(forget, 1200)).toContain("mainMenu.refresh()");
   });
 
   /**

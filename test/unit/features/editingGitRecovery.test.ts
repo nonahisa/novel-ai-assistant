@@ -2,7 +2,7 @@ import * as fsp from "node:fs/promises";
 import * as nodePath from "node:path";
 import * as os from "node:os";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { FileType, window, workspace } from "../support/vscodeStub";
+import { FileSystemError, FileType, window, workspace } from "../support/vscodeStub";
 import { runGit } from "../../../src/core/git";
 import type { WorkEntry } from "../../../src/models/types";
 
@@ -21,6 +21,7 @@ const {
   cloneWithCredential,
   importEditorProposalsQuietly,
   rememberRegisteredWorks,
+  sendToEditor,
 } = await import("../../../src/features/shareWithEditor");
 const { publishLedger } = await import("../../../src/features/finishReview");
 
@@ -93,10 +94,18 @@ describe("編集用リポジトリの立ち直り", { timeout: REAL_GIT_TIMEOUT_
         };
       },
       readFile: async (uri: { fsPath: string }) =>
-        new Uint8Array(await fsp.readFile(uri.fsPath)),
+        new Uint8Array(
+          await fsp.readFile(uri.fsPath).catch((error: NodeJS.ErrnoException) => {
+            // 本物の VS Code と同じ形で「無い」を返す
+            throw error.code === "ENOENT" ? new FileSystemError(uri.fsPath, "FileNotFound") : error;
+          })
+        ),
       writeFile: async (uri: { fsPath: string }, bytes: Uint8Array) => {
         await fsp.mkdir(nodePath.dirname(uri.fsPath), { recursive: true });
         await fsp.writeFile(uri.fsPath, bytes);
+      },
+      rename: async (from: { fsPath: string }, to: { fsPath: string }) => {
+        await fsp.rename(from.fsPath, to.fsPath);
       },
       readDirectory: async (uri: { fsPath: string }) => {
         const entries = await fsp.readdir(uri.fsPath, { withFileTypes: true });
@@ -104,6 +113,9 @@ describe("編集用リポジトリの立ち直り", { timeout: REAL_GIT_TIMEOUT_
           entry.name,
           entry.isDirectory() ? FileType.Directory : FileType.File,
         ]);
+      },
+      copy: async (from: { fsPath: string }, to: { fsPath: string }) => {
+        await fsp.cp(from.fsPath, to.fsPath, { recursive: true });
       },
       delete: async (uri: { fsPath: string }, options?: { recursive?: boolean }) => {
         await fsp.rm(uri.fsPath, { recursive: options?.recursive ?? false, force: true });
@@ -163,6 +175,10 @@ describe("編集用リポジトリの立ち直り", { timeout: REAL_GIT_TIMEOUT_
     expect(proposals).toContain('{"kind":"decision","proposalId":"a1"}');
     expect((await lines(author, LOCKS)).length).toBe(1);
     expect(await read(author, "本文/001.txt")).toBe("はじまり");
+    // 送っていなかった書き換えは控えに残り、次の記録には入らない
+    const home = nodePath.join(author, ".novelai-recovery");
+    const [place] = await fsp.readdir(home);
+    expect(await read(nodePath.join(home, place), "本文/001.txt")).toBe("作者が書き換えた");
 
     // 記録してもう一度送れる
     await commitAll(author, "合わせ直し");
@@ -170,6 +186,49 @@ describe("編集用リポジトリの立ち直り", { timeout: REAL_GIT_TIMEOUT_
     const shared = await git(base, "--git-dir", remote, "show", "main:.aiwriter/proposals/proposals.jsonl");
     expect(shared).toContain('"id":"e1"');
     expect(shared).toContain('"proposalId":"a1"');
+    expect(await git(base, "--git-dir", remote, "ls-tree", "-r", "--name-only", "main")).not.toContain("novelai-recovery");
+  });
+
+  test("B2：作者の .gitignore が除外を打ち消す書き方でも、控えは GitHub へ送られない", async () => {
+    const author = await cloneInto("author");
+    const editor = await cloneInto("editor");
+    // 「全部外して、要る物だけ戻す」書き方。この機械だけの除外（info/exclude）より強い
+    await put(author, ".gitignore", "*\n!*/\n!*.txt\n!*.jsonl\n!.gitignore\n");
+    await commitAll(author, "外す物");
+    await git(author, "push");
+    await git(editor, "pull");
+    await put(editor, PROPOSALS, '{"kind":"proposal","id":"e1"}\n');
+    await commitAll(editor, "編集部の提案");
+    await git(editor, "push");
+    await put(author, "本文/001.txt", "作者が書き換えた");
+    await commitAll(author, "作者の記録");
+
+    const result = await reconcileDiverged(author, runGit);
+
+    if (!result.ok || !result.kept) throw new Error("控えが無い");
+    expect(await read(result.kept.place, "本文/001.txt")).toBe("作者が書き換えた");
+    await put(author, "本文/002.txt", "次の話");
+    await commitAll(author, "次の記録");
+    await git(author, "push");
+    expect(await git(base, "--git-dir", remote, "-c", "core.quotepath=false", "ls-tree", "-r", "--name-only", "main"))
+      .toBe(".aiwriter/proposals/proposals.jsonl\n.gitignore\n本文/001.txt\n本文/002.txt");
+  });
+
+  test("B2：作品の側に同じ名前のフォルダーがあっても、控えへ写して進む", async () => {
+    const author = await cloneInto("author");
+    const editor = await cloneInto("editor");
+    await put(editor, PROPOSALS, '{"kind":"proposal","id":"e1"}\n');
+    await commitAll(editor, "編集部の提案");
+    await git(editor, "push");
+    await put(author, "資料", "写しではファイル");
+    await commitAll(author, "作者の記録");
+    const source = nodePath.join(base, "source");
+    await put(source, "資料/地図.txt", "作品ではフォルダー");
+
+    const result = await reconcileDiverged(author, runGit, { source });
+
+    if (!result.ok || !result.kept) throw new Error(result.ok ? "控えが無い" : result.detail);
+    expect(await read(result.kept.place, "資料")).toBe("写しではファイル");
   });
 
   test("B2：reconcileDiverged を直に呼んでも、未記録の台帳の行まで残る", async () => {
@@ -229,6 +288,216 @@ describe("編集用リポジトリの立ち直り", { timeout: REAL_GIT_TIMEOUT_
     expect(await git(base, "--git-dir", remote, "show", "main:本文/001.txt")).toBe(
       "作者の新しい版"
     );
+  });
+
+  /**
+   * 編集用フォルダーを VS Code で開いて直に書いた物は、写し直し（本文と設定をまるごと置き換える）で消えていた
+   * （2026-12-26）。合わせ直し（reset）の前だけ控えていて、分かれていないときは何も残さなかった
+   */
+  describe("編集用フォルダーに直に書いた物は、写し直す前に控える", () => {
+    const EPISODE = "本文/001.txt";
+    const NEW_EPISODE = "本文/書き足した話.txt";
+    let folder = "";
+    let source = "";
+    let work: WorkEntry;
+
+    beforeEach(async () => {
+      folder = await cloneInto("editing");
+      source = nodePath.join(base, "source");
+      await put(source, EPISODE, "はじまり");
+      await put(source, "設定/characters/char_001.json", "{}\n");
+      await put(source, ".gitignore", "*.memo\n");
+      work = { id: "w", title: "氷の街", folderPath: source, registeredAt: "2026-10-28T00:00:00.000Z" };
+      expect(await send()).toMatchObject({ ok: true, outcome: "pushed" });
+      expect(notices()).toEqual([]);
+    }, REAL_GIT_TIMEOUT_MS);
+
+    const url = "https://github.com/me/x-editing.git";
+    /** 送り先の名前だけ GitHub に見せる（覚えている送り先と同じなら、非公開かを訊きに行かない）。送る先は手元の置き場 */
+    const send = (run = runGit) =>
+      sendToEditor(work, folder, {
+        run: async (args, ...rest) =>
+          args[0] === "remote" && args[1] === "get-url" ? { code: 0, stdout: `${url}\n`, stderr: "" } : run(args, ...rest),
+        site: { remoteUrl: url },
+        allowCreate: false,
+      });
+    const notices = (): string[] =>
+      vi.mocked(window.showInformationMessage).mock.calls.map((call) => String(call[0])).filter((one) => one.includes("控えの場所："));
+    /** 控えの1回分ずつの、中のファイルと中身 */
+    const kept = async (home = nodePath.join(folder, ".novelai-recovery")): Promise<Record<string, string>[]> => {
+      const rounds = (await fsp.readdir(home).catch(() => [] as string[])).sort();
+      return Promise.all(
+        rounds.map(async (round) => {
+          const files = await fsp.readdir(nodePath.join(home, round), { recursive: true, withFileTypes: true });
+          const inside = files.filter((one) => one.isFile()).map((one) => nodePath.relative(nodePath.join(home, round), nodePath.join(one.parentPath, one.name)).replace(/\\/g, "/"));
+          return Object.fromEntries(await Promise.all(inside.sort().map(async (one) => [one, await read(nodePath.join(home, round), one)])));
+        })
+      );
+    };
+    /** 記録だけが断られる git（送信まで届かず、写したままの話が残る） */
+    const refusingCommit: typeof runGit = async (args, ...rest) =>
+      args[0] === "commit" ? { code: 1, stdout: "", stderr: "error: 記録できない" } : runGit(args, ...rest);
+
+    test("書き足した話・直した話・同期から外した物を控えに残し、終わりに場所を1回言う。控えは送らない", async () => {
+      await put(folder, NEW_EPISODE, "編集用フォルダーにだけ在る話");
+      await put(folder, EPISODE, "編集用フォルダーで直した");
+      await put(folder, "本文/走り書き.memo", "同期から外した覚え書き");
+      await put(folder, "本文/Thumbs.db", "OS が作り直す物");
+      await put(source, EPISODE, "作品の側の新しい版");
+
+      expect(await send()).toMatchObject({ ok: true, outcome: "pushed" });
+
+      expect(await read(folder, EPISODE)).toBe("作品の側の新しい版");
+      expect(await kept()).toEqual([
+        { [EPISODE]: "編集用フォルダーで直した", [NEW_EPISODE]: "編集用フォルダーにだけ在る話", "本文/走り書き.memo": "同期から外した覚え書き" },
+      ]);
+      expect(notices()).toHaveLength(1);
+      expect(notices()[0]).toContain("3件");
+      expect(notices()[0]).toContain(nodePath.join(folder, ".novelai-recovery"));
+      expect(await git(folder, "ls-tree", "-r", "--name-only", "-z", "HEAD")).not.toContain("recovery");
+    });
+
+    test("ふつうに何度渡しても、控えも知らせも増えない（同期から外した物を作品で直したときも）", async () => {
+      await put(source, "設定/下書き.memo", "一");
+      for (const text of ["二", "三", "四"]) {
+        expect(await send()).toMatchObject({ ok: true });
+        await put(source, EPISODE, `作品で直した${text}`);
+        await put(source, `本文/${text}.txt`, text);
+        await put(source, "設定/下書き.memo", text);
+      }
+      await fsp.rm(nodePath.join(source, "本文/二.txt"));
+      expect(await send()).toMatchObject({ ok: true });
+      expect(await read(folder, "設定/下書き.memo")).toBe("四");
+      expect(await kept()).toEqual([]);
+      expect(notices()).toEqual([]);
+      expect(await git(folder, "status", "--porcelain")).toBe("");
+    });
+
+    test("記録できずに写したままの話は、作品が進んでいても控えない。そこへ直に書いた分だけを控える", async () => {
+      await put(source, EPISODE, "作品で直した一");
+      await put(source, NEW_EPISODE, "新しい話の一");
+      expect((await send(refusingCommit)).ok).toBe(false);
+      await put(source, EPISODE, "作品で直した二");
+      expect((await send(refusingCommit)).ok).toBe(false);
+      expect(await kept()).toEqual([]);
+
+      await put(folder, NEW_EPISODE, "新しい話の一に、直に書き足した");
+      await put(source, EPISODE, "作品で直した三");
+      expect((await send(refusingCommit)).ok).toBe(false);
+      expect(await kept()).toEqual([{ [NEW_EPISODE]: "新しい話の一に、直に書き足した" }]);
+      expect(await send()).toMatchObject({ ok: true, outcome: "pushed" });
+      expect(await kept()).toHaveLength(1);
+      expect(notices()).toHaveLength(1);
+    });
+
+    test("控えを作れなければ、写さずに止める", async () => {
+      await put(folder, NEW_EPISODE, "編集用フォルダーにだけ在る話");
+      await put(folder, ".novelai-recovery", "同じ名前のファイルがあって、控えの置き場を作れない");
+      const before = await git(folder, "rev-parse", "HEAD");
+
+      const result = await send();
+
+      expect(result).toMatchObject({ ok: false, stopped: true });
+      expect(result.detail).toContain("編集者へは渡していません");
+      expect(await read(folder, NEW_EPISODE)).toBe("編集用フォルダーにだけ在る話");
+      expect(await git(folder, "rev-parse", "HEAD")).toBe(before);
+      expect(notices()).toEqual([]);
+    });
+
+    test("控えたあとの写しが止まって押し直しても、同じ物をもう1つ控えない", async () => {
+      await put(folder, NEW_EPISODE, "編集用フォルダーにだけ在る話");
+      const remove = workspace.fs.delete;
+      workspace.fs.delete = (async () => {
+        throw new Error("ほかのアプリが使っています");
+      }) as never;
+      expect((await send()).ok).toBe(false);
+      expect((await send()).ok).toBe(false);
+      workspace.fs.delete = remove;
+      expect(await send()).toMatchObject({ ok: true });
+      expect(await kept()).toEqual([{ [NEW_EPISODE]: "編集用フォルダーにだけ在る話" }]);
+    });
+
+    test("`.git` が欠けたフォルダーでも、直に書いた話を控えてから写す。用意できなければ写さない", async () => {
+      await fsp.rm(nodePath.join(folder, ".git"), { recursive: true, force: true });
+      await put(folder, NEW_EPISODE, "編集用フォルダーにだけ在る話");
+      const noInit: typeof runGit = async (args, ...rest) =>
+        args[0] === "init" ? { code: 1, stdout: "", stderr: "fatal: 用意できない" } : runGit(args, ...rest);
+      expect(await send(noInit)).toMatchObject({ ok: false, stopped: true });
+      expect(await read(folder, NEW_EPISODE)).toBe("編集用フォルダーにだけ在る話");
+      expect(await kept()).toEqual([]);
+
+      await send();
+      expect(await kept()).toEqual([{ [NEW_EPISODE]: "編集用フォルダーにだけ在る話" }]);
+      expect(notices()).toHaveLength(1);
+      expect(await git(folder, "status", "--porcelain", "--untracked-files=all")).not.toContain("novelai-recovery");
+    });
+
+    test("初めて渡すときに git の用意だけができなくても、次に渡すとき、直に書いた話を控える", async () => {
+      folder = nodePath.join(base, "first");
+      const noInit: typeof runGit = async (args, ...rest) =>
+        args[0] === "init" ? { code: 1, stdout: "", stderr: "fatal: 用意できない" } : runGit(args, ...rest);
+      expect((await send(noInit)).ok).toBe(false);
+      expect(await read(folder, EPISODE)).toBe("はじまり");
+      await put(folder, NEW_EPISODE, "編集用フォルダーにだけ在る話");
+      await send();
+      expect(await kept()).toEqual([{ [NEW_EPISODE]: "編集用フォルダーにだけ在る話" }]);
+    });
+
+    test("フォルダーとファイルが入れ替わっていても、消える物を控える", async () => {
+      await fsp.rm(nodePath.join(folder, "本文"), { recursive: true });
+      await put(folder, "本文", "フォルダーと同じ名前のファイルに書いた");
+      await fsp.rm(nodePath.join(folder, ".gitignore"));
+      await put(folder, ".gitignore/覚え書き.txt", "ファイルと同じ名前のフォルダーに書いた");
+      await send();
+      expect(await kept()).toEqual([
+        { 本文: "フォルダーと同じ名前のファイルに書いた", ".gitignore/覚え書き.txt": "ファイルと同じ名前のフォルダーに書いた" },
+      ]);
+    });
+
+    test("途中のフォルダーがファイルに替わった道を「フォルダーではない」と返す機械（Mac）でも、消える物を控える", async () => {
+      const { readFile, stat } = workspace.fs;
+      const likeMac = <T>(real: (uri: never) => PromiseLike<T>) =>
+        async (uri: { fsPath: string }): Promise<T> => {
+          try {
+            return await real(uri as never);
+          } catch (error) {
+            const parent = await fsp.stat(nodePath.dirname(uri.fsPath)).catch(() => undefined);
+            throw parent?.isFile() ? new FileSystemError(uri.fsPath, "FileNotADirectory") : error;
+          }
+        };
+      Object.assign(workspace.fs, { readFile: likeMac(readFile as never), stat: likeMac(stat as never) });
+      await fsp.rm(nodePath.join(folder, "本文"), { recursive: true });
+      await put(folder, "本文", "フォルダーと同じ名前のファイルに書いた");
+      await send();
+      expect(await kept()).toEqual([{ 本文: "フォルダーと同じ名前のファイルに書いた" }]);
+    });
+
+    test("送っている間に、同期から外した資料を作品で直しても、控えは増えない", async () => {
+      const memo = "設定/下書き.memo";
+      await put(source, memo, "0");
+      for (const n of ["1", "2", "3"]) {
+        await put(source, EPISODE, `作品で直した${n}`);
+        const editing: typeof runGit = async (args, ...rest) => {
+          if (args[0] === "push") await put(source, memo, n);
+          return runGit(args, ...rest);
+        };
+        expect(await send(editing)).toMatchObject({ ok: true, outcome: "pushed" });
+        expect(await read(source, memo)).toBe(n);
+      }
+      expect(await kept()).toEqual([]);
+      expect(notices()).toEqual([]);
+    });
+
+    test("編集者が校閲中で写し直さない話と、消さない場所の物は控えない", async () => {
+      const lock = '{"kind":"acquire","file":"本文/001.txt","holder":"編集部","holderKind":"editor","time":"2026-12-24T10:00:00.000Z","note":""}\n';
+      await put(folder, LOCKS, lock);
+      await put(folder, EPISODE, "校閲中の話に直に書いた");
+      await put(folder, "読んでください.txt", "直下に置いた物");
+      expect(await send()).toMatchObject({ ok: true });
+      expect(await read(folder, EPISODE)).toBe("校閲中の話に直に書いた");
+      expect(await read(folder, "読んでください.txt")).toBe("直下に置いた物");
+      expect(await kept()).toEqual([]);
+    });
   });
 
   describe("B9：覚えている送り先と違う origin は、非公開と確かめるまで送らない", () => {

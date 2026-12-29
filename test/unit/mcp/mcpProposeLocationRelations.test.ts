@@ -16,6 +16,7 @@ import {
   type Location,
   type LocationRelation,
 } from "../../../src/models/location";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 外部AIの提案で、場所の位置関係を受ける（F1 の1段目。設計書6.93、
@@ -99,7 +100,7 @@ beforeEach(() => setExternalClientName(TEST_CLIENT));
 afterEach(() => {
   setExternalClientName("");
   for (const folder of temporary.splice(0)) {
-    fs.rmSync(folder, { recursive: true, force: true });
+    removeTempFolder(folder);
   }
 });
 

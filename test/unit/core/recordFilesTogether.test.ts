@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
@@ -8,6 +8,7 @@ import { fileReader, setFileReaderForTests, type FileReader } from "../../../src
 import { emptyAbility } from "../../../src/models/ability";
 import { emptyCharacter } from "../../../src/models/character";
 import type { WorkEntry } from "../../../src/models/types";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /**
  * 設定資料は、1件ずつ待たずにまとめて読む（台帳 D0054）。起動の直後は1回待つたびに順番待ちが付き、
@@ -47,7 +48,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   setFileReaderForTests(undefined);
-  await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  await removeTempFolderAsync(folder);
 });
 
 const put = async (directory: string, name: string, text: string): Promise<void> => {

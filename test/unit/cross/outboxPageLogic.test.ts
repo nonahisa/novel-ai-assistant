@@ -17,6 +17,7 @@ import { editLineOf, resolveStoredFindings } from "../../../src/core/findingEdit
 import { locateAppliedFinding } from "../../../src/core/appliedFindings";
 import { STORED_TARGET_PLACEHOLDER } from "../../../src/models/targetOffset";
 import { outboxPack } from "../../../src/mcp/tools/outbox";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 出先の原稿箱のページ（`media/outbox/outbox.html`）が持つ判定の写しが、
@@ -209,7 +210,7 @@ describe("並べる指摘（outbox.pack と同じ欄）", () => {
     fs.mkdirSync(nodePath.join(root, "本文"));
     fs.mkdirSync(nodePath.join(root, ".aiwriter"));
   });
-  afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+  afterEach(() => removeTempFolder(root));
 
   it("パソコンから送る道（outbox.pack）と、ページが GitHub から組む道で、同じ指摘が同じ欄で並ぶ", () => {
     const now = new Date();
@@ -394,7 +395,7 @@ describe("製品が当てた行の、残りの指摘（書き換えの控え。�
     fs.mkdirSync(nodePath.join(root, "本文"));
     fs.mkdirSync(nodePath.join(root, ".aiwriter"));
   });
-  afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+  afterEach(() => removeTempFolder(root));
 
   const STORE = ".aiwriter/findings.jsonl";
   let records = 0;
@@ -580,7 +581,7 @@ describe("製品が当てた行の、残りの指摘（書き換えの控え。�
     const A1 = "良い、よい、よい";
     const twinText = `前の行。\n${A1}\n後の行。\n${L0}\n末。`;
     const cases: Array<[string, string, string[], Array<[string, number, number]>]> = [
-      ["同じ文の行の書き換えは、書いてなければ乗らない", twinText, [whole("b", 2), edit(10, A1, 0, { twin: true })], [["b", 4, 6]]],
+      ["同じ文の行の書き換えは、書いてなければ乗らない。離れた所の同じ文の行へも移らない", twinText, [whole("b", 2), edit(10, A1, 0, { twin: true })], []],
       ["書いてあれば乗る", twinText, [whole("b", 2), edit(10, A1, 0, { twin: true, targets: { b: 6 } })], [["b", 2, 6]]],
       ["置き場の順でなく、時刻の順にたどる", page1("良い、良い、よい"), [whole("b", 2), edit(20, "良い、良い、よい", 3), edit(10, A1, 0)], [["b", 2, 6]]],
       ["検知より前の書き換えは重ねない", page1(A1), [edit(10, A1, 0), found("b", { time: stamp(20), original: A1, target: STORED_TARGET_PLACEHOLDER, targetAt: { offset: 6, target: "よい" } })], [["b", 2, 6]]],

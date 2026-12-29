@@ -15,12 +15,13 @@ import {
   type NoteTitlePlan,
   type NoteTitleSwapSteps,
 } from "../../../src/core/noteTitleFileName";
+import { absPath, isWindowsHost, SEP } from "../support/osPath";
 
 /**
  * 原稿（note）の記事の題を、ファイル名へ反映する決まりと順番（作者の頼み 2026-12-20。設計書6.69）。
  */
 
-const DIR = "C:\\小説\\note\\本文\\";
+const DIR = absPath("小説", "note", "本文") + SEP;
 const plan = (fileName: string, title: string): NoteTitlePlan =>
   planNoteTitleRename({ filePath: DIR + fileName, text: `# ${title}\n\n本文。\n` });
 const nameOf = (fileName: string, title: string): string | undefined => {
@@ -72,13 +73,16 @@ describe("題 → 名前", () => {
     const made = plan("2026-12-13.md", "あ".repeat(250));
     expect(made).toMatchObject({ kind: "refused" });
     expect(made.kind === "refused" && made.reason).toContain("長く");
-    expect(fitsFileNameLength("C:\\b.md", "x".repeat(255))).toBe(true);
-    // 道ぜんたいは 259 字まで
-    expect(fitsFileNameLength("C:\\a\\b.md", "x".repeat(255))).toBe(false);
-    expect(fitsFileNameLength("C:\\b.md", "x".repeat(256))).toBe(false);
     // Windows 以外は1つの名前が UTF-8 で255バイトまで
     expect(fitsFileNameLength("/home/a/b.md", "あ".repeat(85))).toBe(true);
     expect(fitsFileNameLength("/home/a/b.md", "あ".repeat(86))).toBe(false);
+  });
+
+  // Windows の道の長さそのものを見る。区切りの読み方が OS で違うので、Windows でだけ流す
+  test.runIf(isWindowsHost)("Windows では、名前は255字まで、道ぜんたいは259字まで", () => {
+    expect(fitsFileNameLength("C:\\b.md", "x".repeat(255))).toBe(true);
+    expect(fitsFileNameLength("C:\\a\\b.md", "x".repeat(255))).toBe(false);
+    expect(fitsFileNameLength("C:\\b.md", "x".repeat(256))).toBe(false);
   });
 });
 

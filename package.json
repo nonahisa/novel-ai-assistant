@@ -2,7 +2,7 @@
   "name": "novel-ai-assistant",
   "displayName": "統合小説執筆環境",
   "description": "書くこと以外、引き受けます。プロットづくり・設定資料の抽出・校正・投稿の準備・EPUB／PDFでの出版までを扱うVS Code拡張機能です。AIは提案するだけで、原稿は書き換えません。無料の手元AIだけでも使えます。",
-  "version": "1.35.2",
+  "version": "1.36.0",
   "publisher": "nonahisa",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -248,24 +248,16 @@
     "views": {
       "novelai": [
         {
-          "id": "novelai.editorMenu",
-          "name": "編集者メニュー",
-          "when": "novelai.editorMode && !novelai.focusChat && (!novelai.soloView || novelai.soloView == 'editorMenu')"
+          "id": "novelai.menu",
+          "name": "メニュー",
+          "type": "webview",
+          "initialSize": 40,
+          "when": "!novelai.focusChat && (!novelai.soloView || novelai.soloView == 'menu' || novelai.soloView == 'steps' || novelai.soloView == 'actions' || novelai.soloView == 'editorMenu')"
         },
         {
           "id": "novelai.works",
           "name": "作品一覧",
           "when": "!novelai.focusChat && (!novelai.soloView || novelai.soloView == 'works')"
-        },
-        {
-          "id": "novelai.steps",
-          "name": "簡単ステップメニュー",
-          "when": "!novelai.editorMode && !novelai.focusChat && (!novelai.soloView || novelai.soloView == 'steps')"
-        },
-        {
-          "id": "novelai.actions",
-          "name": "詳細メニュー",
-          "when": "!novelai.focusChat && (!novelai.soloView || novelai.soloView == 'actions')"
         },
         {
           "id": "novelai.chatView",
@@ -499,6 +491,12 @@
         "icon": "$(symbol-class)"
       },
       {
+        "command": "novelai.setNoteWork",
+        "title": "note の記事（はい・いいえ）",
+        "category": "統合小説執筆環境",
+        "icon": "$(browser)"
+      },
+      {
         "command": "novelai.setMemoMarkers",
         "title": "メモの印（//・%% など）",
         "category": "統合小説執筆環境",
@@ -660,13 +658,7 @@
         "icon": "$(screen-full)"
       },
       {
-        "command": "novelai.soloSteps",
-        "title": "他のメニュー非表示",
-        "category": "統合小説執筆環境",
-        "icon": "$(screen-full)"
-      },
-      {
-        "command": "novelai.soloActions",
+        "command": "novelai.soloMenu",
         "title": "他のメニュー非表示",
         "category": "統合小説執筆環境",
         "icon": "$(screen-full)"
@@ -1288,14 +1280,8 @@
         "icon": "$(info)"
       },
       {
-        "command": "novelai.chooseChatWork",
-        "title": "相談作品選択",
-        "category": "統合小説執筆環境",
-        "icon": "$(book)"
-      },
-      {
         "command": "novelai.chooseStepWork",
-        "title": "ステップメニューの作品選択",
+        "title": "作品選択",
         "category": "統合小説執筆環境",
         "icon": "$(book)"
       },
@@ -1714,12 +1700,6 @@
         "title": "作者の採否一覧",
         "category": "統合小説執筆環境",
         "icon": "$(feedback)"
-      },
-      {
-        "command": "novelai.soloEditorMenu",
-        "title": "他のメニュー非表示",
-        "category": "統合小説執筆環境",
-        "icon": "$(screen-full)"
       }
     ],
     "menus": {
@@ -1771,12 +1751,7 @@
         },
         {
           "command": "novelai.showAllViews",
-          "when": "view == novelai.steps && novelai.soloView",
-          "group": "navigation@0"
-        },
-        {
-          "command": "novelai.showAllViews",
-          "when": "view == novelai.actions && novelai.soloView",
+          "when": "view == novelai.menu && novelai.soloView",
           "group": "navigation@0"
         },
         {
@@ -1790,28 +1765,13 @@
           "group": "1_solo@1"
         },
         {
-          "command": "novelai.soloSteps",
-          "when": "view == novelai.steps && !novelai.soloView",
-          "group": "1_solo@1"
-        },
-        {
-          "command": "novelai.soloActions",
-          "when": "view == novelai.actions && !novelai.soloView",
+          "command": "novelai.soloMenu",
+          "when": "view == novelai.menu && !novelai.soloView",
           "group": "1_solo@1"
         },
         {
           "command": "novelai.soloChat",
           "when": "view == novelai.chatView && !novelai.soloView",
-          "group": "1_solo@1"
-        },
-        {
-          "command": "novelai.showAllViews",
-          "when": "view == novelai.editorMenu && novelai.soloView",
-          "group": "navigation@0"
-        },
-        {
-          "command": "novelai.soloEditorMenu",
-          "when": "view == novelai.editorMenu && !novelai.soloView",
           "group": "1_solo@1"
         }
       ],
@@ -2166,11 +2126,7 @@
           "when": "false"
         },
         {
-          "command": "novelai.soloSteps",
-          "when": "false"
-        },
-        {
-          "command": "novelai.soloActions",
+          "command": "novelai.soloMenu",
           "when": "false"
         },
         {
@@ -2484,10 +2440,6 @@
         {
           "command": "novelai.viewAuthorDecisions",
           "when": "novelai.editorMode"
-        },
-        {
-          "command": "novelai.soloEditorMenu",
-          "when": "false"
         }
       ]
     },
@@ -2782,7 +2734,7 @@
         "novelai.celebrations.enabled": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "目標に届いたら祝う。\n\n・1日・1か月の目標、作品の文字量、締切前の書き上げ\n・執筆統計に風船（大きな目標は花火も）\n・原稿エディターは下の欄に一言だけ\n・同じ目標は一度だけ"
+          "markdownDescription": "目標に届いたら祝う。\n\n・1日・1か月の目標、作品の文字量、締切前の書き上げ\n・執筆統計に風船（大きな目標は花火も）\n・原稿エディターは今日の字数に「✓」だけ\n・同じ目標は一度だけ"
         },
         "novelai.readerStats.importOnFocus": {
           "type": "boolean",
@@ -2827,7 +2779,7 @@
           "type": "number",
           "default": 0,
           "minimum": 0,
-          "markdownDescription": "AIへ渡すコンテキスト長（トークン）。\n\n・`0` で自動（モデルの上限と16384の小さい方）\n・Ollamaは既定値が小さく、指定しないと入力が切り捨てられる\n・大きくするとメモリ消費が増える"
+          "markdownDescription": "AIへ渡すコンテキスト長（トークン）。\n\n・`0` で自動（送る長さに合わせて4096刻みで決める。モデルの上限は超えない）\n・値を入れると、その長さで動く。1回に送る量も、その長さに収まるように分ける\n・大きくするとメモリ消費が増える"
         },
         "novelai.ollama.streaming": {
           "type": "boolean",
@@ -2844,7 +2796,7 @@
           "type": "object",
           "default": {},
           "scope": "machine",
-          "markdownDescription": "AIチューニングで測った、モデルごとの上限と待ち時間。\n\n・測った値は拡張機能の保管庫にある。ここに残っていても使われない\n・消すときは詳細メニューの「AIチューニング削除」\n\n[セットアップ（必要なものを入れる）…](command:novelai.runFullSetup)\n\n[機能別AI割当…](command:novelai.assignFeatureAI)"
+          "markdownDescription": "AIチューニングで測った、モデルごとの上限と待ち時間。\n\n・測った値は拡張機能の保管庫にある。ここに残っていても使われない\n・消すときはメニューの「環境設定 → 初回設定 → AIチューニング削除」\n\n[セットアップ（必要なものを入れる）…](command:novelai.runFullSetup)\n\n[機能別AI割当…](command:novelai.assignFeatureAI)"
         },
         "novelai.cloudMaxTimeoutSeconds": {
           "type": "number",
@@ -3089,18 +3041,6 @@
       }
     },
     "markdown.markdownItPlugins": true,
-    "colors": [
-      {
-        "id": "novelai.pendingBadge",
-        "description": "操作メニューで、まだ反映していない件数が付いた操作の色",
-        "defaults": {
-          "light": "#9a4c00",
-          "dark": "#ffa657",
-          "highContrast": "#ffb454",
-          "highContrastLight": "#7a3d00"
-        }
-      }
-    ],
     "configurationDefaults": {
       "[plaintext]": {
         "editor.wordWrap": "on"
@@ -3128,7 +3068,7 @@
     "test:integration": "npm run build && npm run compile:integration && node scripts/runIntegrationTests.mjs",
     "test:integration:latest": "npm run build && npm run compile:integration && node scripts/runIntegrationTests.mjs --vscode=stable",
     "test:web": "npm run build && node scripts/buildWebTests.mjs && node scripts/runWebTests.mjs",
-    "test:e2e": "npm run build && vitest run --config vitest.e2e.config.mts",
+    "test:e2e": "npm run build && node scripts/e2e.mjs",
     "test:e2e:real": "npm run build && vitest run --config vitest.real.config.mts",
     "test:realime": "npm run build && vitest run --config vitest.realime.config.mts",
     "promo:record": "npm run build && vitest run --config vitest.promo.config.mts",

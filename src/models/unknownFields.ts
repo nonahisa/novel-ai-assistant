@@ -19,6 +19,23 @@ export function unknownFieldsOf(raw: unknown, known: readonly string[]): WithUnk
   return rest.length > 0 ? { unknownFields: Object.fromEntries(rest) } : {};
 }
 
+/**
+ * この版が知っている欄の名前。**型の欄が1つでも抜けていると、型検査で落ちる**——抜けた欄は「知らない欄」
+ * にも入り、書き戻すときに読んだときの値が勝って、作者の直しが元へ戻るため。
+ *
+ * `Held` は、ファイルには無い、読んだ値を持つためだけの欄
+ */
+export function fieldNames<T, Held extends keyof T = never>(
+  names: Record<Exclude<keyof T, "unknownFields" | Held>, true>
+): readonly string[] {
+  return Object.keys(names);
+}
+
+/** 前の件を組み直すときに、知らない欄だけを持ち越す。`unknownFieldsOf` と同じく、そのまま広げて混ぜる */
+export function carriedUnknownFields(entry: WithUnknownFields | undefined): WithUnknownFields {
+  return entry?.unknownFields ? { unknownFields: entry.unknownFields } : {};
+}
+
 /** ファイルへ書く形。知らない欄を元の高さへ戻す */
 export function withUnknownFieldsRestored(entry: WithUnknownFields): Record<string, unknown> {
   const { unknownFields, ...rest } = entry;

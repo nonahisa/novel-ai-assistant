@@ -313,6 +313,8 @@ describe("遅い・失敗したときのメモリの案内（作者 2026-12-17�
     expect(error).toMatchObject({ kind: "bad_response", status: 500 });
     expect((error as AIError).message).toContain("Ollamaを閉じてメモリを空ける");
     expect((error as AIError).message).not.toContain("小さいモデル");
+    // まとめて送る処理の終わりの知らせは、文ではなくこちらを出す
+    expect((error as AIError).nextStep).toContain("Ollamaを閉じてメモリを空ける");
   });
 
   test("ほかが動いていなければ、小さいモデルを選ぶ一手を添える", async () => {

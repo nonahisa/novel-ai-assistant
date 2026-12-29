@@ -1,4 +1,5 @@
 import { hasUnsavedEdits } from "../core/documentDirty";
+import { saveDocument } from "../core/documentSave";
 import * as vscode from "vscode";
 import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import * as path from "../core/paths";
@@ -52,6 +53,8 @@ import {
 import { episodeTitleSlot } from "../core/metadataParser";
 import { renamedFileName } from "../core/episodeRename";
 import { registeredPostingSites } from "./postingCopyRegistered";
+import { newEpisodeNameFor } from "../core/noteWork";
+import { noteWorkOrUnset } from "../core/noteWorkStore";
 
 /**
  * 原稿エディターの［入力］→「バックアップから」（0.150.0。設計書6.25.13）。
@@ -128,10 +131,13 @@ export async function importBackupIntoWork(input: {
 
   // 未保存の変更があれば先に保存する（0.147.0 と同じ。空かどうかを画面で見ている中身で決める）
   if (input.document && hasUnsavedEdits(input.document)) {
-    const saved = await input.document.save();
-    if (!saved || input.document.isDirty) {
+    const { written, pending } = await saveDocument(input.document);
+    if (!written || pending) {
+      // 本文を書き換えるので、書けていても残りの字があれば進めない
       void vscode.window.showWarningMessage(
-        "開いている話を保存できなかったため、取り込みをやめました（何も書いていません）。保存してからもう一度お試しください。"
+        written
+          ? "保存しているあいだに打った字が、まだ保存されていないため、取り込みをやめました（何も書いていません）。打ち終えてから、もう一度お試しください。"
+          : "開いている話を保存できなかったため、取り込みをやめました（何も書いていません）。保存してからもう一度お試しください。"
       );
       return none;
     }
@@ -152,7 +158,7 @@ export async function importBackupIntoWork(input: {
   }
   if (disk.hasConflictMarkers) {
     void vscode.window.showErrorMessage(
-      `開いている話（${current.fileName}）に同期の競合の印（<<<<<<< など）が残っているため、取り込みをやめました。先に競合を解決してください。`
+      `開いている話（${current.fileName}）に同期の競合の印（<<<<<<< など）が残っているため、取り込みをやめました。先に、どちらの文を残すか選んで直してください。`
     );
     return none;
   }
@@ -452,8 +458,9 @@ async function addAllAsNext(input: {
     分かると、番号が空いたまま残る。名前も中身もここで決めておく
   */
   const files: { filePath: string; bytes: Uint8Array }[] = [];
+  const noteWork = await noteWorkOrUnset(work);
   for (const [index, entry] of entries.entries()) {
-    const fileName = nextEpisodeName(scan.episodes, current, folder, pivot + index, entry.title);
+    const fileName = nextEpisodeName(scan.episodes, current, folder, pivot + index, entry.title, noteWork);
     const text = adaptImportedNotation(entry.body, "plain", fileName, input.emphasis);
     const bytes = encodeForNewFile(text, input.reference);
     if (!bytes) {
@@ -526,6 +533,7 @@ async function addAllAsLast(input: {
 }): Promise<ManuscriptImportResult> {
   const { work, scan, entries, sourceName } = input;
   const naming = episodeNaming();
+  const noteWork = await noteWorkOrUnset(work);
   const first = nextChapterNumber(
     scan.episodes.map((episode) => parseEpisodeFileName(episode.fileName))
   );
@@ -552,7 +560,8 @@ async function addAllAsLast(input: {
   );
   const result = nameNewEpisodes(files, scan, existing);
   const byOrder = new Map(entries.map((entry) => [entry.order, entry] as const));
-  const named: NamedEpisodeFile[] = result.named.map(({ file, name }) => {
+  const named: NamedEpisodeFile[] = result.named.map(({ file, name: decided }) => {
+    const name = newEpisodeNameFor(decided, noteWork);
     const entry = byOrder.get(file.order);
     const finalName = entry?.title ? appendSubtitle(name, entry.title, separator) : name;
     const text = entry ? adaptImportedNotation(entry.body, "plain", finalName, input.emphasis) : "";

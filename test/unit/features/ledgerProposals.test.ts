@@ -170,7 +170,7 @@ beforeEach(async () => {
 afterEach(async () => {
   workspace.fs = {} as typeof workspace.fs;
   setExternalClientName("");
-  await fsp.rm(base, { recursive: true, force: true });
+  await fsp.rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 describe("並べる", () => {
@@ -306,10 +306,32 @@ describe("採る", () => {
       reason: "r",
     });
     const record = readJson<Record<string, unknown>>("設定/foreshadows/foreshadow_0001.json");
-    write("設定/foreshadows/foreshadow_0001.json", { ...record, label: "錠前" });
+    write("設定/foreshadows/foreshadow_0001.json", { ...record, label: "錠前", createdAt: "2026-11-01T00:00:00.000Z" });
     const outcome = await applyLedgerProposal(work, nodePath.basename(placed.file, ".json"));
     expect(outcome.ok).toBe(false);
     expect(readJson<Record<string, unknown>>("設定/foreshadows/foreshadow_0001.json").status).toBe("open");
+  });
+
+  test.each([
+    ["作者が伏線の名前を直しただけなら、採れる", {}, true, "intentional"],
+    ["作った時刻の無い古い案は、名前が違えば採らない", { old: true }, false, "open"],
+    ["同じ時刻の伏線がほかにもあれば、名前が違うと採らない", { twin: true }, false, "open"],
+  ] as const)("%s", async (_name, shape: { old?: boolean; twin?: boolean }, ok, status) => {
+    const FILE = "設定/foreshadows/foreshadow_0001.json";
+    const placed = ledgerPropose({ folder, kind: "foreshadow", ledger: { foreshadowId: "foreshadow_0001", status: "intentional" }, reason: "r" });
+    const record = readJson<Record<string, unknown>>(FILE);
+    write(FILE, { ...record, label: "直した名前" });
+    if (shape.twin) write("設定/foreshadows/foreshadow_0009.json", { ...record, id: "foreshadow_0009", label: "まとめて作った別の伏線" });
+    if (shape.old) {
+      const file = readJson<{ proposal: Record<string, unknown> }>(placed.file);
+      delete file.proposal.foreshadowCreatedAt;
+      write(placed.file, file);
+    }
+    expect((await applyLedgerProposal(work, nodePath.basename(placed.file, ".json"))).ok).toBe(ok);
+    // 保存すると、ファイルの名前も伏線の名前に合わせて変わる
+    const files = fs.readdirSync(nodePath.join(folder, "設定/foreshadows")).filter((name) => name.startsWith("foreshadow_0001"));
+    expect(files).toHaveLength(1);
+    expect(readJson<Record<string, unknown>>(`設定/foreshadows/${files[0]}`)).toMatchObject({ status, label: "直した名前" });
   });
 
   test("案のファイルが無ければ断る", async () => {

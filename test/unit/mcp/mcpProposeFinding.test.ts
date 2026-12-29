@@ -22,6 +22,7 @@ import {
   type FindingLine,
 } from "../../../src/models/finding";
 import { folderFingerprint } from "../support/folderFingerprint";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 外部AIの指摘を提案パネルへ置く道（MCP `novel.propose` の `kind: "finding"`。
@@ -117,7 +118,7 @@ beforeEach(() => {
 afterEach(() => {
   setExternalClientName("");
   for (const folder of temporary.splice(0)) {
-    fs.rmSync(folder, { recursive: true, force: true });
+    removeTempFolder(folder);
   }
 });
 

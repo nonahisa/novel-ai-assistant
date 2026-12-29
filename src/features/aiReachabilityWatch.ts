@@ -297,7 +297,7 @@ const STARTUP_DELAY_MS = 3000;
 /**
  * 見張りを始める。
  *
- * @param redraw 灰色の顔ぶれが変わったときに呼ぶ（詳細メニュー・簡単ステップメニュー・
+ * @param redraw 灰色の顔ぶれが変わったときに呼ぶ（メニュー・
  *   原稿エディターの描き直し）
  */
 export function startAiReachabilityWatch(

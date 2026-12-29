@@ -7,6 +7,7 @@ import type {
 } from "../../../src/models/writingStats";
 import { WRITING_STATS_SCHEMA_VERSION } from "../../../src/models/writingStats";
 import {
+  COUNT_RULE,
   addDays,
   aggregate,
   currentStreak,
@@ -17,6 +18,7 @@ import {
   fileNetOn,
   mergeDailyStats,
   parseDeviceWritingStats,
+  placeOpenBaseline,
   progressAgainstGoal,
   rebaseline,
   recordMeasurement,
@@ -1050,5 +1052,32 @@ describe("ファイル別の記録の鍵", () => {
     expect(
       fileCountKeyFor(encodedWork, "vscode-vfs://github/o/r/作品/本文/第1話.md")
     ).toBe("本文/第1話.md");
+  });
+});
+
+describe("字数の数え方が替わった最初の回", () => {
+  const files = (picture: number) => ({
+    "本文/001.txt": { net: 100, gross: 100 },
+    "本文/002.txt": { net: 200 + picture, gross: 200 + picture },
+  });
+  const at = new Date("2026-12-26T12:00:00+09:00");
+  /** 前のバージョンが、画像の行（33字）も数えて置いた起点 */
+  const old = rebaseline(emptyDeviceStats("device-a"), { ...measurement(333), files: files(33) }, at);
+  const now: WritingMeasurement = { ...measurement(300), files: files(0), countRule: COUNT_RULE };
+
+  test("減った分を「削った」と数えず、起点だけを置き直す。次の回から数える", () => {
+    const first = recordMeasurement(old, now, { at });
+    expect(first).toMatchObject({ delta: 0, counted: false, reason: "count_rule_changed" });
+    expect(first.stats.days).toEqual([]);
+    expect(shouldPersist(first)).toBe(true);
+
+    const saved = parseDeviceWritingStats(JSON.parse(JSON.stringify(first.stats)))!;
+    const second = recordMeasurement(saved, { ...now, net: now.net + 5, gross: now.gross + 5 }, { at });
+    expect(second).toMatchObject({ delta: 5, counted: true });
+  });
+
+  test("話を開いたときは、開いていない話の分も置き直すので、そのあとに書いた分を数える", () => {
+    const opened = placeOpenBaseline(old, now, "本文/001.txt", at);
+    expect(recordMeasurement(opened, { ...now, net: now.net + 5, gross: now.gross + 5 }, { at }).delta).toBe(5);
   });
 });

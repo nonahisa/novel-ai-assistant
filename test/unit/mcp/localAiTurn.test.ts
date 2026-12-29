@@ -15,6 +15,7 @@ import {
 import { FEATURE_NAMES } from "../../../src/core/mcpFeatures";
 import { parseLease, serializeLease } from "../../../src/core/localAiLease";
 import { resetAiSequence } from "../../../src/core/aiSequence";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * MCP サーバーの側の順番待ち（設計書6.76.1）。拡張機能と同じ札を、
@@ -42,7 +43,7 @@ afterEach(() => {
   if (previousEnv === undefined) delete process.env[GLOBAL_STORAGE_ENV];
   else process.env[GLOBAL_STORAGE_ENV] = previousEnv;
   resetLocalAiLeaseForTest();
-  fs.rmSync(storage, { recursive: true, force: true });
+  removeTempFolder(storage);
 });
 
 function leaseFile(): string {

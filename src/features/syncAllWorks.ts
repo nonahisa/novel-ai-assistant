@@ -24,8 +24,8 @@ import {
 } from "../core/divergenceScan";
 import { mapLimit } from "../core/mapLimit";
 import { canFetch, pullBeforeRecording } from "./gitSync";
-import { foldDivergence } from "./resolveDivergence";
-import { checkDeletionBeforeSend, commitAllAsking } from "./massDeletionAsk";
+import { describeCaseClash, foldDivergence } from "./resolveDivergence";
+import { checkDeletionBeforeSend, commitAllAsking, forgetSentDeletions } from "./massDeletionAsk";
 import { noticeLeftDrafts } from "./strandedDraftNotice";
 import { describeLeftMarkers, findLeftMarkers, type LeftMarkers } from "./leftMarkers";
 import {
@@ -950,7 +950,9 @@ async function runPlan(
         outcome.error =
           result.failure.kind === "ignored_files"
             ? describeIgnoredCollision(result.failure.files)
-            : indexLockedText(detail) ?? describePullFailure(result.failure.kind);
+            : indexLockedText(detail) ??
+              (result.failure.kind === "failed" ? await describeCaseClash(cwd, run) : undefined) ??
+              describePullFailure(result.failure.kind);
         logFailure("すべて同期：取り込みに失敗", {
           置き場: name,
           詳細: detail ?? outcome.error,
@@ -1040,6 +1042,7 @@ async function runPlan(
     }
     outcome.pushed = true;
     globalPushRejections.forget(cwd);
+    await forgetSentDeletions(cwd, run);
     logStep(`すべて同期：送信（${name}）`);
   }
 
@@ -1087,6 +1090,7 @@ async function foldHere(
       records: result.machineRecords ?? 0,
       manuscripts: result.manuscriptConflicts.length,
       backup: result.backup,
+      ...(result.unrecorded ? { unrecorded: result.unrecorded } : {}),
     },
   };
 }

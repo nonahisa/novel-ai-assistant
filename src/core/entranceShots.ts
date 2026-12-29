@@ -20,12 +20,12 @@ export interface EntranceShot {
 export const ENTRANCE_SHOTS: readonly EntranceShot[] = [
   {
     file: "media/promo/menu-entrance.png",
-    menu: "簡単ステップメニュー",
-    rings: ["左の「統合小説執筆環境」のアイコン", "「簡単ステップメニュー」の見出し"],
+    menu: "メニュー",
+    rings: ["左の「統合小説執筆環境」のアイコン", "「メニュー」の見出し"],
   },
   {
     file: "media/promo/menu-entrance-detail.png",
-    menu: "詳細メニュー",
-    rings: ["左の「統合小説執筆環境」のアイコン", "「詳細メニュー」の見出し"],
+    menu: "メニュー",
+    rings: ["左の「統合小説執筆環境」のアイコン", "「メニュー」の見出し"],
   },
 ];

@@ -6,6 +6,7 @@ import {
   contradictionMaterial,
   contradictionPrompt,
 } from "../../../src/mcp/tools/contradiction";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * MCP の矛盾検知も、組織・能力を材料に載せる（2026-11-15 作者の決定）。
@@ -29,7 +30,7 @@ const SEEDED = path.join(
 const temps: string[] = [];
 afterEach(() => {
   for (const dir of temps.splice(0)) {
-    fs.rmSync(dir, { recursive: true, force: true });
+    removeTempFolder(dir);
   }
 });
 

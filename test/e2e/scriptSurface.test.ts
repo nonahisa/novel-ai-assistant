@@ -81,7 +81,7 @@ async function screenLines(frame: Frame): Promise<string> {
 
 /**
  * 画面（行で読んだ字）が条件を満たすまで待つ。時間切れのときは、画面の字・ファイルの字・
- * 下の欄の文を JSON で添える（離れた機械で落ちても、どの行に何が入ったかが読めるように）
+ * 本文の下の一言を JSON で添える（離れた機械で落ちても、どの行に何が入ったかが読めるように）
  */
 async function waitScreen(
   session: E2ESession,
@@ -93,7 +93,7 @@ async function waitScreen(
     const file = await fileText(session).catch((readError: unknown) => `（読めません：${String(readError)}）`);
     throw new Error(
       `${String(error)}（画面：${JSON.stringify(await screenLines(frame))}／ファイル：${JSON.stringify(file)}／` +
-        `下の欄：${JSON.stringify(await footText(frame, "note"))}）`
+        `本文の下の一言：${JSON.stringify(await footText(frame, "note"))}）`
     );
   });
 }
@@ -160,7 +160,7 @@ test("空の行の頭の Tab は ト書き→柱→台詞 と巡り、台詞は�
         async (error: unknown) => {
           throw new Error(
             `${String(error)}（画面：${JSON.stringify(await screenLines(frame))}／ファイル：${JSON.stringify(await fileText(session).catch(() => "（読めません）"))}／` +
-              `下の欄：${JSON.stringify(await footText(frame, "note"))}）`
+              `本文の下の一言：${JSON.stringify(await footText(frame, "note"))}）`
           );
         }
       );

@@ -310,8 +310,8 @@ describe("修正版の出し直し", () => {
       ],
       siteProfiles: [{ site: "kakuyomu", workId: "16816927859" }],
       posts: [
-        { episodePath: relativeEpisode, site: "kakuyomu", postedAt: "2026-10-01T00:00:00.000Z", siteEpisodeId: "16816927860" },
-        { episodePath: relativeEpisode, site: "alphapolis", postedAt: "2026-10-01T00:00:00.000Z", siteEpisodeId: "987654" },
+        { episodePath: relativeEpisode, site: "kakuyomu", postedAt: "2026-10-01T00:00:00.000Z", siteEpisodeId: "16816927860", siteEpisodeIdChecked: "16816927860" },
+        { episodePath: relativeEpisode, site: "alphapolis", postedAt: "2026-10-01T00:00:00.000Z", siteEpisodeId: "987654", siteEpisodeIdChecked: "987654" },
       ],
     });
     const picks = stubQuickPick([(items) => items, byKey("answer", "skip"), byKey("answer", "skip")]);
@@ -322,6 +322,35 @@ describe("修正版の出し直し", () => {
     ]);
     expect(picks[1].placeHolder).toContain("開いた第13話の編集画面");
     expect(picks[1].items.some((item) => item.label.includes("話の編集画面をもう一度開く"))).toBe(true);
+  });
+
+  describe("前に出した note の記事の出し直し（作者の決定 2026-12-26、台帳 D0082）", () => {
+    const noteLedger = (more: Record<string, unknown>) =>
+      writeLedger({
+        sites: [{ site: "note", newEpisodeUrl: "https://note.com/notes/new" }],
+        posts: [{ episodePath: relativeEpisode, site: "note", postedAt: "2026-10-01T00:00:00.000Z", ...more }],
+      });
+
+    test("記事の番号が記録にあれば、その記事の編集ページを開く。新しい記事のページは開かない", async () => {
+      noteLedger({ siteEpisodeId: "n1fc4142b07db" });
+      const picks = stubQuickPick([(items) => items, byKey("answer", "skip")]);
+      await postNewEpisode(work, {} as unknown as AIRegistry, episode);
+      expect(env.opened).toEqual(["https://editor.note.com/notes/n1fc4142b07db/edit/"]);
+      expect(picks[1].placeHolder).toContain("開いた第13話の編集画面");
+      // ヘルパーは本文のある記事へは入れず「新しい記事を開いて」と言うので、出し直しでは勧めない（二重に作らせない）
+      expect(picks[1].items.some((item) => item.answer === "envelope")).toBe(false);
+    });
+
+    test.each([
+      ["番号が無い", {}],
+      ["番号の形が note の記事でない", { siteEpisodeId: "123456" }],
+    ])("%sときは、今までどおり何も開かずに案内だけ出す", async (_label, more) => {
+      noteLedger(more);
+      const picks = stubQuickPick([(items) => items, byKey("answer", "skip")]);
+      await postNewEpisode(work, {} as unknown as AIRegistry, episode);
+      expect(env.opened).toEqual([]);
+      expect(picks[1].placeHolder).toContain("こちらからは開けません");
+    });
   });
 
   test("出し直しを2回記録すると、同じ話・同じサイトでも履歴として2件残る（作者の裁定 2026-11-03 昼）", async () => {

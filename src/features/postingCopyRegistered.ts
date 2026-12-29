@@ -6,7 +6,7 @@ import { logFailure, useLogFile } from "../core/logger";
 import { postingPageUrl, revisionPageUrl, type RevisionPage } from "../core/postingSiteUrls";
 import {
   isPosted,
-  siteEpisodeIdFor,
+  checkedSiteEpisodeIdFor,
   siteProfile,
   siteWorkNumberFor,
   type PostingEpisodeTarget,
@@ -97,7 +97,7 @@ export async function postingPageFor(
   return { kind: "new", url };
 }
 
-/** 「もう出している」と答えた話の画面。組み立てられないサイト（note）では undefined */
+/** 「もう出している」と答えた話の画面。組み立てられないとき（番号の無い note）は undefined */
 export async function revisionPageFor(
   work: WorkEntry,
   site: PostingSiteId,
@@ -137,6 +137,25 @@ export async function copiedEpisodeDoubt(
   }
 }
 
+/**
+ * 「どの話まで出したか」の一覧で線を引ける話か（投稿キットの `settleDoubts` と同じ判定）。1ファイルに全話が入った
+ * 原稿と、話の並びに無い話では引けない。調べられなければ引けないとみなす（一覧を出さず、2択だけで訊く）
+ */
+export async function canDrawPostedRange(work: WorkEntry, copied: CopiedEpisode): Promise<boolean> {
+  const target = copied.collected ? undefined : targetOf(work, copied);
+  if (!target) return false;
+  try {
+    const { episodes } = await scanWork(work);
+    return episodes.some(
+      (episode) => episode.collectedCount === null && episodePathFor(work.folderPath, episode.filePath) === target.episodePath
+    );
+  } catch (error) {
+    useLogFile(work.folderPath);
+    logFailure("投稿サイト用のコピー：話の並びの読み込み", { work: work.title, error });
+    return false;
+  }
+}
+
 function targetOf(work: WorkEntry, copied: CopiedEpisode): PostingEpisodeTarget | undefined {
   if (!copied.sourcePath) return undefined;
   return {
@@ -156,7 +175,7 @@ function revisePageOf(
     site,
     profile: siteProfile(ledger, site),
     postUrl: ledger.sites.find((entry) => entry.site === site)?.newEpisodeUrl,
-    siteEpisodeId: target ? siteEpisodeIdFor(ledger, target, site) : undefined,
+    siteEpisodeId: target ? checkedSiteEpisodeIdFor(ledger, target, site) : undefined,
     siteWorkNumber: siteWorkNumberFor(ledger, site),
   });
   return page ? { kind: "revise", page } : undefined;

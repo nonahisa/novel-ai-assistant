@@ -155,7 +155,7 @@ describe("章立ての話の番号", () => {
     expect(posts.find((p) => p.episodePath === "本文/002_古い地図.txt")?.siteEpisodeId).toBe("999");
     // 投稿の記録が無い3話には付けない（記録を作らない）
     expect(posts).toHaveLength(2);
-    expect(warned.some((message) => message.includes("別の話の番号"))).toBe(true);
+    expect(warned.some((message) => message.includes("食い違っています"))).toBe(true);
     expect(informed.some((message) => message.includes("投稿の記録が無い1話"))).toBe(true);
     expect(changed).toEqual([work.id]);
     for (const [key, bytes] of manuscripts) expect(disk.get(key)).toBe(bytes);
@@ -165,6 +165,31 @@ describe("章立ての話の番号", () => {
     warningAnswer = "届いた番号に替える";
     await importChaptersFromHelper(deps);
     expect(readPosts().find((p) => p.episodePath === "本文/002_古い地図.txt")?.siteEpisodeId).toBe("102");
+  });
+
+  test("番号が別の話の記録に付いていたら、一緒に訊き、替えると答えれば正しい話へ移す", async () => {
+    const ledger = JSON.parse(new TextDecoder().decode(disk.get(ledgerPath))) as { posts: Record<string, unknown>[] };
+    // 2話の記録に、1話の番号が付いている
+    for (const post of ledger.posts) {
+      delete post.siteEpisodeId;
+      if (post.episodePath === "本文/002_古い地図.txt") post.siteEpisodeId = "101";
+    }
+    disk.set(ledgerPath, new TextEncoder().encode(JSON.stringify(ledger)));
+    warningAnswer = "届いた番号に替える";
+    await importChaptersFromHelper(deps);
+    expect(warned.filter((message) => message.includes("食い違っています"))).toHaveLength(1);
+    const numbers = Object.fromEntries(readPosts().map((p) => [p.episodePath, [p.siteEpisodeId, p.siteEpisodeIdChecked]]));
+    expect(numbers).toEqual({ "本文/001_潮の匂い.txt": ["101", "101"], "本文/002_古い地図.txt": ["102", "102"] });
+  });
+
+  test("前から正しい番号には、確かめた印だけを足す（番号を記録したとは言わない）", async () => {
+    const ledger = JSON.parse(new TextDecoder().decode(disk.get(ledgerPath))) as { posts: Record<string, unknown>[] };
+    for (const post of ledger.posts) post.siteEpisodeId = post.episodePath === "本文/002_古い地図.txt" ? "102" : "101";
+    disk.set(ledgerPath, new TextEncoder().encode(JSON.stringify(ledger)));
+    await importChaptersFromHelper(deps);
+    expect(readPosts().map((p) => p.siteEpisodeIdChecked)).toEqual(readPosts().map((p) => p.siteEpisodeId));
+    expect(warned).toEqual([]);
+    expect(informed.some((message) => message.includes("話ぶん記録しました"))).toBe(false);
   });
 
   test("全部記録済みなら台帳は1バイトも変わらない", async () => {

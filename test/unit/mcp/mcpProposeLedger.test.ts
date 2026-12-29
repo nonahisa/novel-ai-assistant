@@ -113,7 +113,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  fs.rmSync(library, { recursive: true, force: true });
+  fs.rmSync(library, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   setExternalClientName("");
 });
 
@@ -270,6 +270,7 @@ describe("kind: foreshadow", () => {
       type: "foreshadowStatus",
       foreshadowId: "foreshadow_0001",
       label: "帰らない父の船",
+      foreshadowCreatedAt: "2026-09-12T00:00:00.000Z",
       fromStatus: "open",
       status: "resolved",
       resolvedChapter: 3,

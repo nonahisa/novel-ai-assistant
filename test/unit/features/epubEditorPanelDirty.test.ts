@@ -338,7 +338,8 @@ describe("退避したあとに設計図が外で変わっていたら、復元�
 
     await open();
 
-    expect(asked.join("\n")).toContain("退避したあとに設計図が変わっています");
+    // 自分で保存したあとでも出るので、別の窓や同期のせいとは言わない
+    expect(asked.join("\n")).toContain("ただし、退避したあとに設計図が保存されています。");
     expect(asked.join("\n")).toContain("復元すると今の設計図を捨てます");
     expect(offered.at(-1)).toEqual([
       "今の設計図を使う（下書きは残す）",
@@ -370,6 +371,20 @@ describe("退避したあとに設計図が外で変わっていたら、復元�
     // まだ書いていない（保存するかどうかは作者が決める）
     expect(latest().dirty).toBe(true);
     expect(has(draft)).toBe(false);
+  });
+
+  test("「下書きは残す」と答え、自分で直して保存してから開き直しても、別の所で変わったとは言わない", async () => {
+    await stashThenChangeOutside();
+    answer = "今の設計図を使う（下書きは残す）";
+    await open();
+    await send({ type: "save", config: { ...formOf(shownConfig()), label: "自分で直した文庫" } });
+    onDispose?.();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    asked.length = 0;
+    await open();
+    expect(asked.join("\n")).toContain("設計図が保存されています");
+    expect(asked.join("\n")).not.toMatch(/別の窓|同期/);
+    expect(shownConfig().label).toBe("自分で直した文庫");
   });
 
   test("「捨てる」なら、外の更新のまま開いて控えを消す", async () => {
@@ -409,7 +424,7 @@ describe("退避したあとに設計図が外で変わっていたら、復元�
       "いつの下書きか分からないため確認します" +
         "（退避したあとに設計図が変わっている可能性があります）"
     );
-    expect(message).not.toContain("退避したあとに設計図が変わっています");
+    expect(message).not.toContain("退避したあとに設計図が保存されています");
     // 訊き方（3択）は、食い違いが分かっているときと同じでよい
     expect(offered.at(-1)).toEqual([
       "今の設計図を使う（下書きは残す）",

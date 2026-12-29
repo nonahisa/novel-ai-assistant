@@ -4,6 +4,7 @@ import * as os from "node:os";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { FileType, window, workspace } from "../support/vscodeStub";
 import type { WorkEntry } from "../../../src/models/types";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /**
  * 校閲の範囲＝鍵の集合（作者の裁定、2026-10-28）。
@@ -122,7 +123,7 @@ describe("校閲の範囲", () => {
   afterEach(async () => {
     setBodyWriteGuard(undefined);
     workspace.fs = {} as typeof workspace.fs;
-    await fsp.rm(base, { recursive: true, force: true }).catch(() => undefined);
+    await removeTempFolderAsync(base).catch(() => undefined);
   });
 
   const share = () => copyForEditor(workPaths(work()), editing, undefined, undefined);

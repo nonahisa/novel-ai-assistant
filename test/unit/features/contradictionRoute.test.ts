@@ -4,7 +4,8 @@ import {
   pickContradictionRoute,
 } from "../../../src/features/checkContradictions";
 import { prerequisiteOf } from "../../../src/core/prerequisites";
-import { findAction, isItemShownInActionList } from "../../../src/views/actionList";
+import { findAction } from "../../../src/core/actionTree";
+import { listedCommands } from "../support/mainMenuItems";
 import { window } from "../support/vscodeStub";
 
 /**
@@ -20,15 +21,15 @@ afterEach(() => {
 });
 
 describe("矛盾検知の入口", () => {
-  test("詳細メニューに出るのは「矛盾検知」1つ（事実の照合は画面から外す）", () => {
+  test("メニューに並ぶのは「矛盾検知」1つ（事実の照合は画面から外す）", () => {
     const unified = findAction("novelai.checkContradictions");
     const facts = findAction("novelai.checkFactContradictions");
 
     expect(unified?.label).toBe("矛盾検知");
-    expect(isItemShownInActionList(unified!, true)).toBe(true);
+    expect(listedCommands()).toContain("novelai.checkContradictions");
     // コマンドは残す（パレットと、関門の代わりの道が使う）
     expect(facts).toBeDefined();
-    expect(isItemShownInActionList(facts!, true)).toBe(false);
+    expect(listedCommands()).not.toContain("novelai.checkFactContradictions");
   });
 
   test("押すと、両方・設定との照合だけ・話どうしだけ の順に並ぶ", () => {

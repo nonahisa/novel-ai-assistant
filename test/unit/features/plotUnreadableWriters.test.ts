@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -6,6 +6,7 @@ import { window, workspace } from "../support/vscodeStub";
 import { heldByOtherApp, realDiskFs, type RealDiskHooks } from "../support/realDiskFs";
 import type { AIRegistry } from "../../../src/ai/registry";
 import type { WorkEntry } from "../../../src/models/types";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /**
  * **「どの節が空いているか」を見てから plot.md に書く道**が、1回読めなかっただけで
@@ -88,7 +89,7 @@ afterEach(async () => {
   window.showWarningMessage = original.warning;
   window.showErrorMessage = original.error;
   window.createWebviewPanel = original.webview;
-  await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  await removeTempFolderAsync(folder);
 });
 
 function holdPlot(times: number): void {

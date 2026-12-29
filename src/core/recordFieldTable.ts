@@ -31,7 +31,12 @@ export interface ItemRule {
    * 抽出が言い方を詳しくすると鍵の字が変わる件か（「黒髪」→「短く切った黒髪」）。字の欄（`text`）の外で
    * 同じ件とみなす条件（`within`）を持つ。鍵の字だけで見ると別の件になり、もう片側で足した話数や印が消える
    */
-  refined?: { text: string; within?: string };
+  refined?: {
+    text: string;
+    within?: string;
+    /** 作者が付ける印の欄。話数の無い古い件で、どの件の印か決められないときは訊く */
+    mark?: string;
+  };
 }
 
 export type FieldRule =
@@ -106,7 +111,7 @@ const ADDRESS_FORMS: FieldRule = {
 /** 性格・口調の面。本体の文（`personality`・`speechStyle`）は面をつないだものなので、組で直す */
 const FACETS: FieldRule = {
   kind: "list",
-  item: { keyOf: keyByFields("value"), parts: { chapters: CHAPTERS }, refined: { text: "value" } },
+  item: { keyOf: keyByFields("value"), parts: { chapters: CHAPTERS }, refined: { text: "value", mark: "supersededBy" } },
 };
 
 /** 関係。場所の位置関係（種類と相手）と、人物の関係（相手と言葉）で持ち方が違う */

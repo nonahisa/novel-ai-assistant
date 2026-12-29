@@ -28,6 +28,7 @@ import {
   menuEntries as coreMenuEntries,
 } from "../../../src/core/actionTree";
 import { findMenuCommandByLabel } from "../../../src/core/menuMentions";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * AI の答えで、メニュー項目を2回点滅させる（設計書6.104。0.75.6）。
@@ -115,7 +116,7 @@ describe("外部（MCP guide.spotlight）", () => {
   });
 
   afterEach(() => {
-    fs.rmSync(folder, { recursive: true, force: true });
+    removeTempFolder(folder);
     setExternalClientName("");
   });
 
@@ -321,10 +322,7 @@ describe("依頼の読み書き", () => {
 /** 光らせた先を溜めるだけ */
 class FakeSpotlight implements ActionSpotlight {
   readonly shown: string[] = [];
-  constructor(private readonly result: SpotlightResult = {
-    shown: true,
-    view: "steps",
-  }) {}
+  constructor(private readonly result: SpotlightResult = { shown: true }) {}
   async show(command: string): Promise<SpotlightResult> {
     this.shown.push(command);
     return this.result;
@@ -455,7 +453,7 @@ describe("拡張機能側の見張り", () => {
     expect(spotlight.shown).toEqual([]);
   });
 
-  test("どちらのメニューにも無ければ、知らせだけ出さずに済ませる", async () => {
+  test("メニューに無ければ、知らせだけ出さずに済ませる", async () => {
     // **落ちないこと**が要（画面に出せない依頼で拡張機能を止めない）
     files.set(target, `${line({ command: REAL_COMMAND })}\n`);
     const spotlight = new FakeSpotlight({ shown: false });
@@ -463,8 +461,7 @@ describe("拡張機能側の見張り", () => {
     expect(spotlight.shown).toEqual([REAL_COMMAND]);
   });
 
-  test("照合先の一覧が、両方のメニューを覆っている", () => {
-    // 簡単ステップメニューは実体を持たず、詳細メニューの木を参照している
+  test("照合先の一覧が、操作の木を覆っている", () => {
     const entries = menuEntries();
     expect(entries.some((one) => one.command === REAL_COMMAND)).toBe(true);
     expect(entries.some((one) => one.command === "novelai.postNewEpisode")).toBe(

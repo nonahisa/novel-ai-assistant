@@ -386,6 +386,17 @@ export function describeUndecidedText(files: readonly string[]): string {
   );
 }
 
+/**
+ * 印の行が新しく増えているので、記録しなかったときの文（1行）。**2台で直したのか、作者が自分で書いた行なのかは
+ * 分からない**ので、見えている事実と、自分で書いたときの直し方を言う
+ */
+export function describeNewMarkerLines(files: readonly string[]): string {
+  return (
+    `2台の文が両方入ったままに見える行（「<<<<<<<」「=======」「>>>>>>>」）があるので（${listFileNames(files)}）、まだ記録していません。` +
+    "自分で書いた行なら、それぞれの行の頭に空白を入れて保存すると、記録できます。"
+  );
+}
+
 /** 道の並びを、ファイルの名前で3件まで。残りは「ほか N件」 */
 export function listFileNames(files: readonly string[]): string {
   const names = files.slice(0, 3).map((file) => file.slice(file.lastIndexOf("/") + 1));

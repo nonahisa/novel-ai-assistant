@@ -10,6 +10,7 @@ import { emptyCharacter } from "../../../src/models/character";
 import type { WorkEntry } from "../../../src/models/types";
 import { nodeBackedFs } from "../support/extractHarness";
 import { workspace } from "../support/vscodeStub";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /**
  * 名前を変える書き換えの途中で、ほかの所（設定資料パネル・抽出・見張り）が一覧を読んでも、
@@ -54,7 +55,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   setOneStepReplaceForTests(false);
-  await fsp.rm(work.folderPath, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  await removeTempFolderAsync(work.folderPath);
 });
 
 describe("名前を変えるあいだに一覧を読む", () => {
@@ -335,7 +336,7 @@ describe.each(STORES)("名前を変えたあとの失敗：$label", ({ folder, b
   });
 });
 
-test("まとめて保存の途中で止まったら、残りの件数も言う", async () => {
+test("まとめて保存の途中で止まったら、残りの名前も言う", async () => {
   const store = createAbilityStore(work);
   await store.saveAll([emptyAbility("abil_001", "火の術"), emptyAbility("abil_002", "水の術"), emptyAbility("abil_003", "風の術")]);
   await store.loadAll();
@@ -343,6 +344,6 @@ test("まとめて保存の途中で止まったら、残りの件数も言う",
   workspace.fs = { ...base, rename: async () => { throw new Error("掴まれています"); } } as never;
   await expect(
     store.saveAll([emptyAbility("abil_001", "炎の術"), emptyAbility("abil_002", "氷の術"), emptyAbility("abil_003", "嵐の術")])
-  ).rejects.toThrow(/あとの2件も保存していません/);
+  ).rejects.toThrow(/まだ保存していないもの：「炎の術」「氷の術」「嵐の術」。$/);
   workspace.fs = base as never;
 });

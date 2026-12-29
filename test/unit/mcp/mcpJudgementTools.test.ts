@@ -24,6 +24,7 @@ import {
   AUTHOR_BLOCK_END,
   TARGET_SHEET_MARKER,
 } from "../../../src/core/targetSheetDoc";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 外から呼べるようにした5つの「判断」（0.66.0。設計書6.87.13）。
@@ -46,7 +47,7 @@ const temporary: string[] = [];
 
 afterEach(() => {
   for (const folder of temporary.splice(0)) {
-    fs.rmSync(folder, { recursive: true, force: true });
+    removeTempFolder(folder);
   }
 });
 

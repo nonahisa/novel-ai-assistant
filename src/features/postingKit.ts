@@ -17,7 +17,7 @@ import {
   rankingBoardLabel,
   rankingBoards,
   revisionFor,
-  siteEpisodeIdFor,
+  checkedSiteEpisodeIdFor,
   siteFactsFor,
   siteWorkNumberFor,
   isPosted,
@@ -28,7 +28,6 @@ import {
   siteProfile,
   titleChangedSinceSent,
   unpostedSites,
-  validateNewEpisodeUrl,
   validateRankInput,
   validateSiteWorkIdInput,
   validateWorkPageUrl,
@@ -84,6 +83,7 @@ import {
   applyQueuedPostingUpdates,
   beginPostingKitSession,
   endPostingKitSession,
+  isPostingKitActive,
   queuedPostingUpdatesOf,
   rememberIssuedPostRef,
   type StoredPostingUpdate,
@@ -96,7 +96,10 @@ import {
   deriveSiteProfile,
   followNewEpisodeUrl,
   NEW_EPISODE_URL_FOLLOW_QUESTION,
+  NOTE_NEW_ARTICLE_URL,
   newEpisodeUrlDraft,
+  newEpisodeUrlInputProblem,
+  postingPageUrl,
   planNewEpisodeUrlOnWorkIdChange,
   revisionPageUrl,
 } from "../core/postingSiteUrls";
@@ -636,9 +639,26 @@ async function settleDoubts(input: {
     const gapNames = scan.episodes
       .filter((episode) => gaps.includes(episodePathFor(work.folderPath, episode.filePath)))
       .map((episode) => episodeLabelOf(episode, format));
-    const answer = await askPostedOnSite(label, site, gapNames);
+    const answer = await askPostedOnSite(label, site, gapNames, inList);
     if (answer === undefined) return stop(`${undecided}もう一度投稿を始めて、選んでください。`);
     if (answer === "notYet") {
+      confirmed.add(key);
+      continue;
+    }
+    if (answer === "range") {
+      const blocked = unreadableFolderStop("投稿を始めていません", work, scan);
+      if (blocked) {
+        void vscode.window.showWarningMessage(blocked);
+        return stop();
+      }
+      const drawn = await applyBaseline(store, work, ledger, single, format, { posting: target, site });
+      if (drawn.kind === "undecided") return stop(`${undecided}もう一度投稿を始めて、選んでください。`);
+      if (drawn.kind === "failed") return stop();
+      // 足す記録が無い（none）のは、記録済みの話までを選んだとき。この話はまだ出していない
+      if (drawn.kind === "saved") {
+        ledger = drawn.ledger;
+        changed = true;
+      }
       confirmed.add(key);
       continue;
     }
@@ -661,8 +681,10 @@ async function askPostedOnSite(
   label: string,
   site: PostingSiteId,
   /** まとめて投稿済みにできる話の名前 */
-  gaps: readonly string[]
-): Promise<"posted" | "allGaps" | "notYet" | undefined> {
+  gaps: readonly string[],
+  /** 「どの話まで」の一覧へ行けるか（1ファイルに全話が入った原稿では、線を引けない） */
+  canDrawRange: boolean
+): Promise<"posted" | "allGaps" | "range" | "notYet" | undefined> {
   const siteLabel = postingSiteInfo(site).label;
   const items = [
     {
@@ -676,6 +698,15 @@ async function askPostedOnSite(
             label: `$(history) もう出している（記録の無い${gaps.length}話を、まとめて投稿済みにする）`,
             detail: gaps.length <= 3 ? gaps.join("、") : `${gaps[0]} から ${gaps[gaps.length - 1]} まで`,
             answer: "allGaps" as const,
+          },
+        ]
+      : []),
+    ...(canDrawRange
+      ? [
+          {
+            label: "$(list-ordered) どの話まで出したかの一覧",
+            detail: "選んだ話までを、まとめて投稿済みとして記録します",
+            answer: "range" as const,
           },
         ]
       : []),
@@ -900,7 +931,8 @@ async function walkSite(input: {
     同じ話がもう1本の新しい話として公開される。サイトの話の番号が記録にあれば話の編集画面を
     直に開き、無ければ作品の管理画面を開いて、そこから作者に話を選んでもらう。なろうで小説番号が
     まだ届いていなければ、自分の作品の一覧を開く（作者の答え 2026-11-03 昼）。
-    どれも組み立てられないサイト（note）では何も開かず、どこを開くかを言う
+    note は記事の番号があれば、その記事の編集ページを開く（作者の決定 2026-12-26、台帳 D0082）。
+    どれも組み立てられないとき（番号の無い note）は何も開かず、どこを開くかを言う
   */
   const revisionPage = revise
     ? revisionPageUrl({
@@ -911,7 +943,10 @@ async function walkSite(input: {
         siteWorkNumber: siteWorkNumberFor(input.ledger, input.site),
       })
     : undefined;
-  const pageUrl = revise ? revisionPage?.url : entry.newEpisodeUrl;
+  // 登録が前に出した話の編集画面なら、そこは開かない（公開済みの話へ新しい本文を貼らせない）
+  const pageUrl = revise
+    ? revisionPage?.url
+    : postingPageUrl(input.site, entry.newEpisodeUrl, siteProfile(input.ledger, input.site));
 
   // **開くだけ。** ページの中身は読まないし、操作もしない（6.68.1）
   // Chrome でなければ初回だけ案内してから開く（`openSiteLink`）
@@ -966,6 +1001,11 @@ async function walkSite(input: {
     : autoCopied !== undefined
       ? `${autoCopied}開いた${isNote ? "記事の編集画面" : "投稿画面"}で、${helperName}のボタンを押してください。送信はご自身で。公開したら「投稿しました」を選んでください`
       : `${failedText}${copiedText}貼り付けて公開したら「投稿しました」を選んでください`;
+  if (!revise && !pageUrl) {
+    hint =
+      `${info.label}の投稿ページに、前に出した話の編集画面のURLが登録されているため、開いていません。` +
+      `新しい話を書く画面をご自分で開いて貼り付けてください（次からのために、「投稿サイト設定」でURLを直してください）。${failedText}${autoCopied ?? copiedText}公開したら「投稿しました」を選んでください`;
+  }
   // **案内の先頭に置く**——貼る前に読んでほしい。後ろに置くと、窓の幅で切れて見えない
   if (input.firstOnSite) {
     hint = `${info.label}への投稿の記録は、まだありません。もう公開した話なら、貼らずに「このサイトは飛ばす」を選んでください。${hint}`;
@@ -1248,7 +1288,8 @@ async function reviseEpisode(input: {
           rememberIssuedPostRef(input.work.id, postRef, { site, target: input.postTarget, title }),
       },
       revise: true,
-      siteEpisodeId: siteEpisodeIdFor(ledger, input.postTarget, site),
+      // 題と照らしていない番号では開かない。別の話の番号なら、公開中の別の話を書き換えうる（6.68.8）
+      siteEpisodeId: checkedSiteEpisodeIdFor(ledger, input.postTarget, site),
       titleChanged: titleChangedSinceSent(ledger, input.postTarget, site, titleCandidates),
     });
     if (answer === "abort") {
@@ -1722,6 +1763,11 @@ async function askSites(
   for (const item of picked) {
     const info = postingSiteInfo(item.site);
     const existing = current.find((entry) => entry.site === item.site);
+    // note は作品の単位が無く、新しい記事の画面はいつも同じ。開いたあとのアドレスは記事ごとに変わるので訊かない
+    if (item.site === "note") {
+      entries.push({ site: item.site, newEpisodeUrl: NOTE_NEW_ARTICLE_URL });
+      continue;
+    }
     const url = await askText({
       title: `${info.label} の新規エピソード投稿ページ`,
       prompt:
@@ -1741,7 +1787,7 @@ async function askSites(
       placeHolder: info.urlExample,
       ignoreFocusOut: true,
       validateInput: (value) =>
-        validateNewEpisodeUrl(item.site, value) ?? undefined,
+        newEpisodeUrlInputProblem(item.site, value) ?? undefined,
     });
     // **1つでも取りやめたら、何も覚えない。** 半分だけ登録されると、
     // 次に押したときに「なぜこのサイトを訊かれないのか」が分からない
@@ -2190,6 +2236,37 @@ type BaselineOutcome =
   /** 保存できなかった（知らせは出してある） */
   | { kind: "failed" };
 
+/**
+ * コピーのあとの確かめから、「どの話まで投稿済みか」の一覧を出す（設計書6.68.3 の7）。
+ *
+ * @returns 選んだら true（記録済みの話までを選んで、足す記録が無いときも）。決めなかった・書けなかったら false
+ */
+export async function drawPostedRange(work: WorkEntry, site: PostingSiteId, sourcePath: string): Promise<boolean> {
+  // 案内は読んだときの台帳で保存する。ここで書くと、案内の保存が「外部で変更」で止まる
+  if (isPostingKitActive(work.id)) {
+    void vscode.window.showWarningMessage(
+      `「${work.title}」の投稿の案内が開いているため、投稿済みの記録は変えていません。案内を終えてから、もう一度お試しください。`
+    );
+    return false;
+  }
+  const store = new PostingStore(work);
+  const scan = await scanWork(work);
+  const blocked = unreadableFolderStop("投稿済みの基準線は引いていません", work, scan);
+  if (blocked) {
+    void vscode.window.showWarningMessage(blocked);
+    return false;
+  }
+  const single = scan.episodes.filter((episode) => episode.collectedCount === null);
+  const target = single.find((episode) => episodePathFor(work.folderPath, episode.filePath) === episodePathFor(work.folderPath, sourcePath));
+  // 写した話が並びに無ければ、線を引いてもその話のことは決まらない。「決まった」と返すと、訊かずに新しい話のページが開く
+  if (!target) return false;
+  const drawn = await applyBaseline(store, work, await store.load(), single, await readWorkFormat(work), {
+    posting: target,
+    site,
+  });
+  return drawn.kind === "saved" || drawn.kind === "none";
+}
+
 async function applyBaseline(
   store: PostingStore,
   work: WorkEntry,
@@ -2403,9 +2480,9 @@ async function readEpisode(
 
   if (file.hasConflictMarkers) {
     void vscode.window.showWarningMessage(
-      `${episode.fileName} に未解決の競合（<<<<<<<）があります。` +
+      `${episode.fileName} は、どちらの文を残すか決まっていません（競合の印 <<<<<<< が残っています）。` +
         "そのまま投稿すると競合の印ごと公開されるため、中止しました。" +
-        "競合を解決してからお試しください。"
+        "残す文を選んでからお試しください。"
     );
     return undefined;
   }

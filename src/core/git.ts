@@ -74,6 +74,22 @@ function withFreshListing(args: string[]): string[] {
 }
 
 /**
+ * 渡した道を、git に**字のとおりに**読ませるか。
+ *
+ * git は道の中の `[2]` や `*` を「当てはまる名前ぜんぶ」と読むので、`第[2]話.txt` だけのつもりの命令が
+ * `第2話.txt` にも当たり、別の話の直しや話そのものを消していた（2026-12-27）。呼ぶ所ごとに印を付けると
+ * 付け忘れるので、ここで決める。`:(glob)`・`:/` のように、呼ぶ側が読み方を書いてあるときは、それに任せる。
+ * `check-ignore` はこの指定を受け付けない（渡した道を、もともと字のとおりに読む）
+ */
+export function readsPathsLiterally(args: readonly string[], input = ""): boolean {
+  if (args[0] === "check-ignore") return false;
+  const mark = args.indexOf("--");
+  const listed = args.includes("--pathspec-from-file=-") ? input.split(String.fromCharCode(0)) : [];
+  const given = [...(mark < 0 ? [] : args.slice(mark + 1)), ...listed];
+  return given.length > 0 && !given.some((one) => one.startsWith(":"));
+}
+
+/**
  * gitを1回だけ起こす（やり直しはしない。`runGit` がこれを包む）。
  *
  * **シェルを介さない**（`execFile`）。作品フォルダーのパスには空白も
@@ -106,6 +122,7 @@ const runGitOnce: GitCommandRunner = (args, cwd, timeoutMs, options) =>
           // 断らせていた（2026-11-07）。失うのは stat の覚えの書き戻しだけで、
           // 答えは変わらない
           GIT_OPTIONAL_LOCKS: "0",
+          ...(readsPathsLiterally(args, options?.input) ? { GIT_LITERAL_PATHSPECS: "1" } : {}),
         },
         // 巨大な出力でメモリを食わないよう上限を置く
         maxBuffer: options?.maxOutput ?? 4 * 1024 * 1024,
@@ -1311,15 +1328,23 @@ export async function showStage(
   cwd: string,
   relativePath: string,
   stage: 1 | 2 | 3,
-  run: GitCommandRunner = runGit
+  run: GitCommandRunner = runGit,
+  /** 受け取る上限（バイト）。省けば既定の4MB——越えたものは「文字で見せられない」側に落ちる（写真など） */
+  maxOutput?: number
 ): Promise<string | undefined> {
-  const result = await run(
-    ["show", `:${stage}:${relativePath}`],
-    cwd,
-    LOCAL_TIMEOUT_MS
-  );
+  const args = ["show", `:${stage}:${relativePath}`];
+  const result =
+    maxOutput === undefined
+      ? await run(args, cwd, LOCAL_TIMEOUT_MS)
+      : await run(args, cwd, LOCAL_TIMEOUT_MS, { maxOutput });
   return result.code === 0 ? result.stdout : undefined;
 }
+
+/**
+ * 台帳（編集履歴など）を git から受け取るときの上限。使っていれば何MBにも育つので、既定の4MBでは読めず、
+ * 行を混ぜられなくなる。GitHub に送れる1ファイルの上限（100MB）より大きくしておく
+ */
+export const LEDGER_MAX_OUTPUT = 128 * 1024 * 1024;
 
 /** 現在のHEADのコミットID。取れなければ undefined */
 export async function headCommit(

@@ -374,7 +374,7 @@ test("止まって番号の持ち主が替わったあと、開いたままの�
       );
 
       const before = await filesOf(folder);
-      await frame.locator("#detail .saverow button").click();
+      await frame.locator("#detail .saverow").getByRole("button", { name: "保存", exact: true }).click();
       await waitUntil(
         async () => (await frame.locator("#status").innerText()).includes("何も変えていません"),
         "保存を断った知らせが出る",

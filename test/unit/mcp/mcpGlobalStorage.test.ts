@@ -59,7 +59,7 @@ describe("resolveStorageRoot", () => {
   it.runIf(onWindows)("どこにも無ければ束の親へ落ち、断りの1行が出る", () => {
     const got = resolveStorageRoot(probe({}));
     expect(got?.source).toBe("bundleFallback");
-    expect(storageFallbackLine(got)).toContain("保管庫は");
+    expect(storageFallbackLine(got)).toContain("拡張機能の保存場所は");
     const noted = withStorageNote({ note: "元の注意" }, got) as { note: string };
     expect(noted.note.split("\n")).toHaveLength(2);
     expect(noted.note).toContain("元の注意");

@@ -11,7 +11,7 @@ import {
   characterExtractCacheKey,
 } from "../../../src/features/extractCharacters";
 import { emptyCharacter, type Character } from "../../../src/models/character";
-import { CHARACTER_EXTRACT_VERSION } from "../../../src/prompts/characterExtract";
+import { CHARACTER_EXTRACT_SCHEMA, CHARACTER_EXTRACT_VERSION, characterExtractSchemaFor } from "../../../src/prompts/characterExtract";
 
 /**
  * 人物が増えたら人物抽出を読み直す（作者の裁定、2026-09-24 夜）。
@@ -129,9 +129,34 @@ describe("人物抽出の使い回しの鍵に、顔ぶれを入れる", () => {
     expect(promptVersionWithKnownCast(CHARACTER_EXTRACT_VERSION, [])).toBe(
       CHARACTER_EXTRACT_VERSION
     );
-    expect(characterExtractCacheKey("ollama", "m", []).promptVersion).toBe(
+    expect(characterExtractCacheKey("claude", "m", []).promptVersion).toBe(
       CHARACTER_EXTRACT_VERSION
     );
+  });
+
+  /*
+    作者の決定 D0124（2026-12-27）「手元のAIの分だけ読み直す」。別名の抜けの直しは Ollama へ
+    渡す形だけを変えた。クラウドの鍵か形が動くと、抽出済みの話を有料で読み直させる
+  */
+  test("Ollama だけ、渡す形と鍵が変わる。ほかのサービスは鍵も形も今までと同じ", () => {
+    for (const provider of ["claude", "gemini", "openai", "sakura", "strata", "lmstudio", "vscode-lm"]) {
+      expect(characterExtractCacheKey(provider, "m", []).promptVersion, provider).toBe("5.13");
+      expect(characterExtractSchemaFor(provider), provider).toBe(CHARACTER_EXTRACT_SCHEMA);
+    }
+    expect(characterExtractCacheKey("ollama", "m", []).promptVersion).toBe("5.13:shape1");
+    // 顔ぶれの指紋は、印の後ろへ今までどおり付く
+    expect(characterExtractCacheKey("ollama", "m", cast()).promptVersion).toMatch(/^5\.13:shape1:cast[0-9a-f]{16}$/);
+    expect(characterExtractCacheKey("claude", "m", cast()).promptVersion).toMatch(/^5\.13:cast[0-9a-f]{16}$/);
+  });
+
+  test("Ollama へ渡す人物の形は、別名と呼称が必須で、呼称のすぐ次に一人称が来る（任意だと、飛ばした欄へ戻れない）", () => {
+    const schema = characterExtractSchemaFor("ollama") as typeof CHARACTER_EXTRACT_SCHEMA;
+    const person = schema.properties.characters.items;
+    expect(person.required).toEqual([...CHARACTER_EXTRACT_SCHEMA.properties.characters.items.required, "aliases", "addressTerms"]);
+    expect(person.properties).toEqual(CHARACTER_EXTRACT_SCHEMA.properties.characters.items.properties);
+    // 並びも効き目のうち（`toEqual` は並びを見ない）
+    expect(Object.keys(person.properties).slice(-3)).toEqual(["addressTerms", "firstPerson", "defaultSecondPerson"]);
+    expect(schema.properties.abilities).toBe(CHARACTER_EXTRACT_SCHEMA.properties.abilities);
   });
 
   test("読み直すぶんが、確認画面の送る量にそのまま載る", async () => {

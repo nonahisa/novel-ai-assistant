@@ -93,7 +93,7 @@ export function describeSyncTooltip(
     case "tracked":
       return [
         status.unmerged > 0
-          ? `- **未解決の競合が ${status.unmerged} 件あります**（先に解決してください）`
+          ? `- **どちらの文を残すか決まっていないファイルが ${status.unmerged} 件あります**（先に選んでください）`
           : undefined,
         divergenceLine(status) ? `- ${divergenceLine(status)}` : undefined,
         line("記録待ち", status.dirtyHere, "書いたまま、まだ履歴に残していない"),

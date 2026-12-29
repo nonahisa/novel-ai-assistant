@@ -12,6 +12,7 @@ import { GLOBAL_STORAGE_ENV } from "../../../src/mcp/globalStorage";
 import { aiSettings } from "../../../src/mcp/tools/aiSettings";
 import { exposureOf } from "../../../src/mcp/tools/accessLog";
 import { assertExternalAccessAllowed } from "../../../src/mcp/tools/permission";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * MCP の道具 `ai.settings`（作者の裁定、2026-10-01）。
@@ -38,7 +39,7 @@ beforeEach(() => {
 afterEach(() => {
   if (previousEnv === undefined) delete process.env[GLOBAL_STORAGE_ENV];
   else process.env[GLOBAL_STORAGE_ENV] = previousEnv;
-  fs.rmSync(storage, { recursive: true, force: true });
+  removeTempFolder(storage);
 });
 
 const assignmentsFile = (): string => nodePath.join(storage, ...AI_ASSIGNMENTS_SNAPSHOT_PATH);

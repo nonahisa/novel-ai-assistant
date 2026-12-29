@@ -199,7 +199,7 @@ export function keysForHost(text: string): string {
  *   `navigator.userAgentData.platform`（無ければ `navigator.platform`）から決める
  * - `novelaiApplyKeyLabels(root)`：`data-keys` の付いた要素の title・placeholder・aria-label と、
  *   子の要素を持たない要素の字を直す（HTML に書いた案内の字のため）。字はそのあとも見張り、
- *   台本が後から入れた知らせ（下の欄・保存できなかった知らせ）も直す。台本の文を1つずつ包まずに済み、
+ *   台本が後から入れた知らせ（本文の下の一言・保存できなかった知らせ）も直す。台本の文を1つずつ包まずに済み、
  *   **原稿の本文には data-keys を付けないので触らない**
  *
  * 字の並び（`KEY_TOKEN_SOURCE`）と言葉のキーはここから渡すので、決まりを2か所に写さない。

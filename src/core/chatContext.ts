@@ -1,3 +1,5 @@
+import { blankImageLines, isImageLine } from "./imageLine";
+
 /**
  * 「いま作者がどの画面を見ているか」の判定。
  *
@@ -127,16 +129,26 @@ export function buildExcerpt(input: ExcerptInput): {
       : { text: selection.slice(0, input.maxChars), truncated: true };
   }
 
-  if (input.text.length <= input.maxChars) {
-    return { text: input.text, truncated: false };
+  // **画像だけの行は、切り出す前に外す。** 切ってから外すと、端で半分になった画像の行が残る
+  const text = blankImageLines(input.text);
+  if (text.length <= input.maxChars) {
+    return { text, truncated: false };
   }
 
   // カーソルを中心に前後を採る。指定が無ければ冒頭から
-  const caret = input.caret ?? 0;
+  const caret = caretWithoutImages(input.text, input.caret ?? 0);
   const half = Math.floor(input.maxChars / 2);
-  const start = Math.max(0, Math.min(caret - half, input.text.length - input.maxChars));
+  const start = Math.max(0, Math.min(caret - half, text.length - input.maxChars));
   return {
-    text: input.text.slice(start, start + input.maxChars),
+    text: text.slice(start, start + input.maxChars),
     truncated: true,
   };
+}
+
+/** 画像だけの行を空にした本文での、カーソルの位置 */
+function caretWithoutImages(text: string, caret: number): number {
+  const lineStart = text.lastIndexOf("\n", caret - 1) + 1;
+  const nextLine = text.indexOf("\n", lineStart);
+  const line = text.slice(lineStart, nextLine < 0 ? text.length : nextLine);
+  return blankImageLines(text.slice(0, lineStart)).length + (isImageLine(line) ? 0 : caret - lineStart);
 }

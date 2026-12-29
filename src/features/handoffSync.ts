@@ -42,7 +42,7 @@ import { whenNoticePicked } from "../views/notify";
 import { isEditorMode } from "../core/actorContext";
 import { describeTooLargeToSend, findLargeFilesToSend } from "../core/gitLargeFiles";
 import { globalPushRejections } from "./pushRejectionMemory";
-import { checkDeletionBeforeSend } from "./massDeletionAsk";
+import { checkDeletionBeforeSend, forgetSentDeletions } from "./massDeletionAsk";
 import { noticeLeftDrafts, parkStrandedDraft } from "./strandedDraftNotice";
 import {
   describeIgnoredCollisionBriefly,
@@ -554,6 +554,7 @@ async function sendLocal(
   if (blocked) return { label: target.label, action, done: false, detail: blocked, target };
   const result = await push(target.root, deps.run);
   if (result.ok) {
+    await forgetSentDeletions(target.root, deps.run ?? runGit);
     logStep(`開いたときに送信した（${target.label}／${action.ahead}件）`);
     return { label: target.label, action, done: true, target };
   }
@@ -683,6 +684,7 @@ async function foldBoth(
     return { label: target.label, action, done: false, detail: "合わせましたが送信できませんでした", target };
   }
 
+  await forgetSentDeletions(target.root, deps.run ?? runGit);
   logStep(
     `開いたときに合わせて送った（${target.label}／取り込み ${folded.incoming}件）`
   );
@@ -828,7 +830,7 @@ function describeStopped(
   if (action.kind === "blocked") {
     switch (action.reason) {
       case "unmerged":
-        return `「${outcome.label}」に未解決の競合が残っています。先に解決してください。`;
+        return `「${outcome.label}」に、どちらの文を残すか決まっていない話があります。先に「残す文を選ぶ」で選んでください。`;
       case "unsaved":
         return (
           `「${outcome.label}」に保存していない原稿があるので、同期していません。` +

@@ -139,7 +139,7 @@ export class CharCountStatusBar implements vscode.Disposable {
 
     /*
       種類の目安（設計書6.109.7）は**字数のすぐ横**に添える（原稿エディタの
-      下段「このファイル 1,234字（約5分）」と同じ並び）。選択範囲の字数は
+      字数の内訳「このファイル 1,234字（約5分）」と同じ並び）。選択範囲の字数は
       その後ろ——目安はファイルぜんたいの値で、選択の値ではない。
     */
     const fileTextWith = (measure?: KindMeasure): string =>

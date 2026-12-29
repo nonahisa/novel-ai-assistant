@@ -65,12 +65,52 @@ export async function siblingNames(filePath: string): Promise<string[]> {
   }
 }
 
+/** もとの .txt が無く、同じ名前の .md だけが在るときの、その .md の名前 */
+function convertedNameIn(filePath: string, names: readonly string[]): string | undefined {
+  const source = path.basename(filePath).toLowerCase();
+  if (names.some((name) => name.toLowerCase() === source)) return undefined;
+  const target = `${source.slice(0, -path.extname(source).length)}.md`;
+  return names.find((name) => name.toLowerCase() === target);
+}
+
+/** もうほかで .md に替わっている話（.txt は無く、同じ名前の .md だけがある）なら、その .md */
+export async function alreadyMarkdown(filePath: string): Promise<string | undefined> {
+  const name = convertedNameIn(filePath, await siblingNames(filePath));
+  return name === undefined ? undefined : path.join(path.dirname(filePath), name);
+}
+
+/**
+ * 作品一覧の右クリックとメニューから、1件だけ変換する。もう .md に替わっている話なら、そう言う
+ * （知らせと傍点の道は、替わった .md をその場で開くので言わなくてよい）
+ */
+export async function convertOneFromMenu(filePath: string): Promise<string | undefined> {
+  const already = await alreadyMarkdown(filePath);
+  if (already !== undefined) {
+    void vscode.window.showInformationMessage(
+      `${path.basename(filePath)} は、もう ${path.basename(already)} に替わっています。`
+    );
+  }
+  return convertOne(filePath);
+}
+
 /** 1件だけ変換する。変換後のパスを返す */
 export async function convertOne(
   filePath: string
 ): Promise<string | undefined> {
-  const decision = planConversion(filePath, await siblingNames(filePath));
+  const names = await siblingNames(filePath);
+  const decision = planConversion(filePath, names);
   if (!decision.plan) {
+    /*
+      **もう .md に替わっている話なら、断らずにその .md を返す。** 「読み仮名が入っています」の
+      知らせは押すまで残るので、ほかの操作で替えたあとにも押せる。.txt はもう無く、上書きする
+      物も無いのに「そちらの本文が消えます」と出していた（2026-12-27）
+    */
+    const already = decision.refusal === "target_exists" ? convertedNameIn(filePath, names) : undefined;
+    if (already) {
+      // 元の名前の面が残っていると、そこへ打って保存したときに .txt が復活する（未保存の面は閉じない）
+      closeRenamedManuscript(filePath);
+      return path.join(path.dirname(filePath), already);
+    }
     void vscode.window.showErrorMessage(
       `変換できませんでした。${describeRefusal(decision.refusal!)}`
     );
@@ -166,7 +206,8 @@ export async function convertFolder(
   else void vscode.window.showInformationMessage(notice.text);
 
   const mine = plans.find((plan) => plan.from === filePath);
-  return mine?.to ?? done[0];
+  // 名前を替えられなかった話の .md は無い
+  return mine && done.includes(mine.to) ? mine.to : done[0];
 }
 
 /**
@@ -328,9 +369,11 @@ function describeWriteFailure(result: WriteTextFileResult): string {
 export async function convertToMarkdown(work: WorkEntry): Promise<boolean> {
   const active = vscode.window.activeTextEditor;
   const activePath = active ? fromUri(active.document.uri) : undefined;
-  const activeIsText = activePath
-    ? isPlainTextManuscript(activePath)
-    : false;
+  // 前に出ているのが別の作品の話なら、候補にしない（選んだ作品のつもりで別の原稿の名前を変えさせない）
+  const activeIsText =
+    activePath !== undefined &&
+    isPlainTextManuscript(activePath) &&
+    path.isPathInside(work.folderPath, activePath);
 
   const folder = await manuscriptFolder(work);
   const count = await countPlainText(folder);
@@ -373,7 +416,7 @@ export async function convertToMarkdown(work: WorkEntry): Promise<boolean> {
   if (!picked || isCancelItem(picked) || !picked.choice) return false;
 
   if (picked.choice === "one" && activePath) {
-    return Boolean(await convertOne(activePath));
+    return Boolean(await convertOneFromMenu(activePath));
   }
 
   // **まとめて変えるときは、件数を見せてから確認する。**

@@ -9,7 +9,7 @@
  * 2. 「ベクトル検索準備」で設定を入にすると、知らせに［検索索引作成／更新］が付き、押すと索引づくりが始まる
  *    （作品が1つなので選ぶ画面は出ずに索引ができる）。知らせに「検索用の索引を作る」の名前は出ない。
  *    ボタンの名前は 0.122.0 で動作の言葉「索引を作る」から命令の題へそろえた（作者の判断 2026-11-02）
- * 3. 詳細メニューの見出しの「他のメニュー非表示」で「AIに相談」などを隠したあと、詳細メニュー
+ * 3. メニューの見出しの「他のメニュー非表示」で「AIに相談」などを隠したあと、メニュー
  *    →「作品執筆」→「相談・助言」→「AIに相談」（説明欄「横に開く」。0.122.0 で「相談パネルを開く」から
  *    名前をそろえた。作者の判断 2026-11-02）を押すと、隠れていたメニューが全部戻って
  *    相談パネルが開き、「相談パネルを開けませんでした」は出ない（「他のメニュー非表示」は右クリックでなく
@@ -22,8 +22,16 @@
 import type { Frame, Page } from "playwright-core";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { fakeOllamaLaunch, passLocalAiGate, startFakeOllama, type FakeOllama } from "./support/fakeOllama";
+import {
+  menuHeader,
+  menuHeaderActions,
+  menuHeaderMoreButton,
+  openMenuGroup,
+  pressMenuRow,
+  waitMenuShown,
+} from "./support/menuRows";
 import { runCommand } from "./support/quickInput";
-import { SIDEBAR_LAUNCH, contextMenuLabels, scrollTreeUntilRow, showSidebar, treeRow, treeRowLabels } from "./support/sidebar";
+import { SIDEBAR_LAUNCH, contextMenuLabels, showSidebar, treeRow, treeRowLabels } from "./support/sidebar";
 import { E2E_WORK_TITLE, withVsCode } from "./support/vscodeApp";
 import { holdsFor, waitUntil } from "./support/wait";
 import {
@@ -97,7 +105,7 @@ test("設定資料が1件も無い作品で矛盾検知を押すと、AI を呼�
 /* ── 2. ベクトル検索準備のあとの［検索索引作成／更新］ ── */
 
 const READY_HEAD = "意味検索を入にしました。相談で使うには、作品ごとに検索索引が要ります。";
-/** 知らせのボタン。詳細メニューの木の命令の題と同じ名前（`setupVectorSearch.ts` の `buildIndexLabel`） */
+/** 知らせのボタン。メニューの操作の題と同じ名前（`setupVectorSearch.ts` の `buildIndexLabel`） */
 const BUILD_INDEX = "検索索引作成／更新";
 
 test("ベクトル検索準備で設定を入にすると、知らせに［検索索引作成／更新］が付き、押すと作品の索引づくりへ進む", async () => {
@@ -153,7 +161,7 @@ test("ベクトル検索準備で設定を入にすると、知らせに［検�
 
 /**
  * 左の列に出ている区画の名前。区画が1つだけになると VS Code は区画の見出しを描かず、
- * 列の題（「統合小説執筆環境: 詳細メニュー」）に名前を寄せるので、そのときは列の題を返す
+ * 列の題（「統合小説執筆環境: メニュー」）に名前を寄せるので、そのときは列の題を返す
  */
 async function paneHeaders(page: Page): Promise<string[]> {
   return page.evaluate(() => {
@@ -175,7 +183,7 @@ async function chatFrame(page: Page): Promise<Frame | undefined> {
   return undefined;
 }
 
-test("詳細メニューの見出しの「…」の「他のメニュー非表示」で相談を隠したあと、詳細メニューの「AIに相談」（横に開く）を押すと、隠れたメニューが全部戻って相談パネルが開く", async () => {
+test("メニューの見出しの「…」の「他のメニュー非表示」で相談を隠したあと、メニューの「AIに相談」（横に開く）を押すと、隠れたメニューが全部戻って相談パネルが開く", async () => {
   await withVsCode(
     "他のメニューを閉じたあとの相談",
     [EPISODE],
@@ -185,13 +193,13 @@ test("詳細メニューの見出しの「…」の「他のメニュー非表�
       await clearNotifications(page);
 
       /*
-        ── 詳細メニューの見出しの「…」（その他の操作）から「他のメニュー非表示」 ──
-        **項目の前提と画面が違う所**：見出しを右クリックすると、VS Code 本体の品書き（「Hide '詳細メニュー'」と
+        ── メニューの見出しの「…」（その他の操作）から「他のメニュー非表示」 ──
+        **項目の前提と画面が違う所**：見出しを右クリックすると、VS Code 本体の品書き（「Hide 'メニュー'」と
         区画の一覧）だけが出て、「他のメニュー非表示」は無い（2026-11-02 この件を書いたときに確かめた）。
         製品は見出しの「…」の中（package.json の view/title、group 1_solo）に置いているので、そこから押す
       */
-      const header = page.locator(".pane-header", { hasText: "詳細メニュー" }).first();
-      await header.waitFor({ state: "visible", timeout: 15_000 });
+      const header = menuHeader(page);
+      await waitMenuShown(page);
       await dismissWorkbenchHover(page);
       await header.click({ button: "right" });
       await waitUntil(async () => (await contextMenuLabels(page)).length > 0, "見出しの右クリックの品書きが出る", 10_000);
@@ -201,10 +209,9 @@ test("詳細メニューの見出しの「…」の「他のメニュー非表�
       await waitUntil(async () => (await page.locator(".monaco-menu").count()) === 0, "見出しの右クリックの品書きが閉じる", 5_000).catch(() => undefined);
       // 見出しに指を載せると「…」が出る
       await header.hover();
-      const more = header.locator(".actions .action-label.codicon-toolbar-more, .actions .codicon-toolbar-more").first();
+      const more = menuHeaderMoreButton(page);
       await waitUntil(async () => (await more.count()) > 0 && (await more.isVisible()), "見出しに「…」（その他の操作）が出る", 10_000).catch(async (error: unknown) => {
-        const actions = await header.evaluate((node) => Array.from(node.querySelectorAll(".actions .action-label")).map((el) => `${el.getAttribute("aria-label")}|${el.className}`));
-        throw new Error(`${String(error)}（見出しの押し口：${JSON.stringify(actions)}／右クリックの品書き：${JSON.stringify(rightClick)}）`);
+        throw new Error(`${String(error)}（見出しの押し口：${JSON.stringify(await menuHeaderActions(page))}／右クリックの品書き：${JSON.stringify(rightClick)}）`);
       });
       /*
         「…」の品書きは影の DOM（shadow root）の中に描かれ、`document.querySelectorAll` では見えない。
@@ -286,38 +293,24 @@ test("詳細メニューの見出しの「…」の「他のメニュー非表�
       await waitUntil(
         async () => {
           const shown = await paneHeaders(page);
-          return shown.some((title) => title.includes("詳細メニュー")) && !shown.some((title) => title.includes("AIに相談") || title.includes("作品一覧"));
+          return shown.some((title) => title.includes("メニュー")) && !shown.some((title) => title.includes("AIに相談") || title.includes("作品一覧"));
         },
-        "詳細メニューだけが残り、AIに相談・作品一覧が隠れる",
+        "メニューだけが残り、AIに相談・作品一覧が隠れる",
         15_000
       ).catch(async (error: unknown) => {
         throw new Error(`${String(error)}（出ている見出し：${JSON.stringify(await paneHeaders(page))}）`);
       });
 
-      /* ── 詳細メニュー →「作品執筆」→「相談・助言」→「AIに相談」（横に開く） ── */
-      for (const head of ["作品執筆", "相談・助言"]) {
-        const row = await scrollTreeUntilRow(page, "作品管理", head);
-        await row.scrollIntoViewIfNeeded();
-        if ((await row.getAttribute("aria-expanded")) !== "true") await row.click();
-        await waitUntil(async () => (await row.getAttribute("aria-expanded")) === "true", `「${head}」が開く`, 10_000);
-      }
-      const open = await scrollTreeUntilRow(page, "相談・助言", "AIに相談");
-      await open.scrollIntoViewIfNeeded();
-      /*
-        「AIに相談」は2つある（横に開く・大きく開く）。詳細メニューに出るのは横に開くほうだけで
-        （大きく開くほうは `hiddenFromActionList`）、取り違えると別のパネルが開く。
-        名前で分けた（大きく開くほうは「AIに相談（大きく開く）」。2026-11-14）ので、名前に
-        「大きく開く」が付いていないことで確かめる
-      */
-      const openLabel = (await open.getAttribute("aria-label")) ?? "";
-      expect(openLabel, `押す行の名前：${openLabel}`).not.toContain("大きく開く");
-      await open.click();
+      /* ── メニュー →「作品執筆」→「相談・助言」→「AIに相談」（横に開く） ── */
+      for (const head of ["作品執筆", "相談・助言"]) await openMenuGroup(page, "detail", head);
+      // 「AIに相談」は2つある（横に開く・大きく開く）。取り違えると別のパネルが開くので、名前の全部で押す
+      await pressMenuRow(page, "detail", { exact: "AIに相談" });
 
       await waitUntil(
         async () => {
           const shown = await paneHeaders(page);
           return (
-            ["作品一覧", "簡単ステップメニュー", "詳細メニュー", "AIに相談"].every((title) => shown.some((entry) => entry.includes(title))) &&
+            ["作品一覧", "メニュー", "AIに相談"].every((title) => shown.some((entry) => entry.includes(title))) &&
             (await chatFrame(page)) !== undefined
           );
         },

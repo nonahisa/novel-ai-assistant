@@ -21,6 +21,7 @@ import {
   runTicketFileName,
 } from "../../../src/core/runRequest";
 import { sha256Text } from "../../../src/core/hash";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * MCP の `run.request`・`run.result`（設計書6.87.22）。
@@ -77,7 +78,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  fs.rmSync(temp, { recursive: true, force: true });
+  removeTempFolder(temp);
 });
 
 describe("run.request", () => {
@@ -184,7 +185,7 @@ describe("run.request", () => {
       expect(ticket?.feature, feature).toBe(feature);
       expect(d.opened, feature).toHaveLength(1);
       // 返事を待たないので、次の機能の前に片付ける（重ねられる依頼の上限に当たらないように）
-      fs.rmSync(nodePath.join(storage, RUN_REQUEST_DIRECTORY), { recursive: true, force: true });
+      removeTempFolder(nodePath.join(storage, RUN_REQUEST_DIRECTORY));
     }
     // 抽出は「保存は extract.commit」と、頼んだ時点で言う
     const settings = await runRequest({ folder: work, feature: "settings" }, deps());
@@ -209,7 +210,7 @@ describe("run.request", () => {
       expect(ticket?.feature, feature).toBe(feature);
       expect(result.note, feature).toContain("AIは呼びません");
       expect(result.note, feature).toContain("原稿は変わりません");
-      fs.rmSync(nodePath.join(storage, RUN_REQUEST_DIRECTORY), { recursive: true, force: true });
+      removeTempFolder(nodePath.join(storage, RUN_REQUEST_DIRECTORY));
     }
   });
 

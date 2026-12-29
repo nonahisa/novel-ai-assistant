@@ -3,6 +3,7 @@ import type { WorkEntry } from "../models/types";
 import * as path from "../core/paths";
 import { isUnderFolderWithExtension } from "../core/folderWatchMatch";
 import { isPreviousVersionsPath } from "../core/previousVersions";
+import { workPaths } from "../core/workRegistry";
 import { FolderWatchHub } from "./folderWatchHub";
 
 // 本文の拡張子。以前の見張りの glob `**/*.{txt,md}` と同じ結果になる
@@ -37,7 +38,9 @@ export class WorkFolderWatchers implements vscode.Disposable {
      * 照らし直すのに使う（動作の高速化、2026-11-27）
      */
     private readonly onChanged: (work: WorkEntry, changedFiles: readonly string[]) => void,
-    hub?: FolderWatchHub
+    hub?: FolderWatchHub,
+    /** 作品の設定（`.aiwriter/config.json`。種類が書いてある）が変わった。別の窓・外の道具・同期で起きる */
+    private readonly onConfigChanged?: (work: WorkEntry) => void
   ) {
     this.ownsHub = !hub;
     this.hub = hub ?? new FolderWatchHub();
@@ -72,17 +75,23 @@ export class WorkFolderWatchers implements vscode.Disposable {
           this.onChanged(work, changed);
         }, 500);
       };
+      const configPath = workPaths(work).configFile;
+      const isConfig = (filePath: string): boolean => path.isSamePath(filePath, configPath);
       // 監視を張れない環境（古い VS Code・試験の代役）では、ハブが何も
       // 配らない。これまでどおり保存のときだけ数え直す
       entry.subscription = this.hub.subscribe({
         root: work.folderPath,
         accepts: (filePath) =>
+          isConfig(filePath) ||
           isUnderFolderWithExtension(
             work.folderPath,
             filePath,
             MANUSCRIPT_EXTENSIONS
           ),
-        onEvent: (_kind, _uri, filePath) => schedule(filePath),
+        onEvent: (_kind, _uri, filePath) => {
+          if (isConfig(filePath)) this.onConfigChanged?.(work);
+          else schedule(filePath);
+        },
       });
       this.watchers.set(key, entry);
     }

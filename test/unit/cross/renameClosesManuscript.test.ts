@@ -63,8 +63,10 @@ describe("名前が変わったら、元の名前の面を閉じる", () => {
     expect(rename).toBeGreaterThan(0);
     expect(close).toBeGreaterThan(rename);
 
-    // 呼び出し側それぞれに書かない（片方だけ直る日が来る）
-    expect(convert.split("closeRenamedManuscript(").length - 1).toBe(1);
+    // 呼び出し側それぞれに書かない（片方だけ直る日が来る）。もう1か所は、ほかで .md に替わっていて
+    // 名前を替えない道（`convertOne` の早い帰り）。替える道は上の1か所のまま
+    expect(convert.split("closeRenamedManuscript(plan.from)").length - 1).toBe(1);
+    expect(convert.split("closeRenamedManuscript(").length - 1).toBe(2);
   });
 
   test("促し側に写しを残さない（始末は1か所）", () => {

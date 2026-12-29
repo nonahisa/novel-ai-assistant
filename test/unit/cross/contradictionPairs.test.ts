@@ -17,6 +17,7 @@ import { parseCharacter } from "../../../src/models/character";
 import { parseLocation } from "../../../src/models/location";
 import { parseWorldItem } from "../../../src/models/world";
 import { parseSynopsisSet } from "../../../src/models/synopsis";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 矛盾検知の「対」の台（`test/fixtures/seeded/contradiction-pairs/`）の整合。
@@ -32,7 +33,7 @@ beforeAll(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "novelai-pairs-test-"));
 });
 afterAll(() => {
-  fs.rmSync(root, { recursive: true, force: true });
+  removeTempFolder(root);
 });
 
 describe("矛盾検知の対の台", () => {

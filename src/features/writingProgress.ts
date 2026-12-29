@@ -6,8 +6,9 @@ import type {
   FileCountMap,
   WritingMeasurement,
 } from "../models/writingStats";
-import { logFailure, useLogFile } from "../core/logger";
+import { logFailure, useLogFile, workLog } from "../core/logger";
 import {
+  COUNT_RULE,
   currentStreak,
   fileCountKey,
   fileNetOn,
@@ -207,6 +208,38 @@ export class WritingProgressTracker {
     await this.serial(() => this.rebaselineNow(work));
   }
 
+  /**
+   * 話の名前が変わったとき、この話の今日の字数と起点を新しい名前へ移す（`renameStatsFiles`）。
+   *
+   * **書くのはこの端末の記録だけ。** もう1台の記録に書くと、向こうの保存とぶつかる（設計書5.5.6）。
+   * 失敗しても改名は済んでいるので、投げずにログへ残す。
+   */
+  async followRenames(
+    work: WorkEntry,
+    renames: ReadonlyArray<{ fromPath: string; toPath: string }>,
+    removedPath?: string
+  ): Promise<void> {
+    if (!this.enabled()) return;
+    const moves = new Map(
+      renames.map((one) => [fileCountKeyFor(work, one.fromPath), fileCountKeyFor(work, one.toPath)])
+    );
+    await this.serial(async () => {
+      try {
+        await this.store(work).renameFiles(
+          moves,
+          statsDayKey(new Date(), boundaryHour()),
+          removedPath === undefined ? undefined : fileCountKeyFor(work, removedPath)
+        );
+        this.cache.delete(work.id);
+      } catch (error) {
+        workLog(work.folderPath).failure("執筆量の記録の名前の付け替えに失敗", {
+          作品: work.title,
+          詳細: error instanceof Error ? error.message : String(error),
+        });
+      }
+    });
+  }
+
   private async rebaselineNow(work: WorkEntry): Promise<void> {
     this.awaitingRebaseline.add(work.id);
     try {
@@ -244,7 +277,7 @@ export class WritingProgressTracker {
   /**
    * そのファイルで今日書いた純文字数（作者の指示、2026-08-29）。
    *
-   * 原稿エディタの下段に出す。**全端末ぶんを合算する**——同じ話を
+   * 原稿エディタの上の列に出す。**全端末ぶんを合算する**——同じ話を
    * ノートPCと自宅の両方で書いた日に、片方しか出ないのはおかしい
    * （合算するのは日ごとの記録と同じ流儀。設計書5.5.6）。
    *
@@ -335,6 +368,7 @@ function toMeasurement(work: WorkEntry, scan: WorkScan): WritingMeasurement {
     fileCount: scan.stats.fileCount,
     conflictedCount: scan.stats.conflictedCount,
     files,
+    countRule: COUNT_RULE,
   };
 }
 

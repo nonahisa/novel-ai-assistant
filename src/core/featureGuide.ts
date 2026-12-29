@@ -11,6 +11,7 @@ import { processCommandsUsableHere } from "./processAvailability";
 import { keysForHost } from "./keyLabels";
 import { CHAT_MODEL_NOTES, DETECTION_MODEL_NOTES } from "./chatModelNotes";
 import { entranceOf } from "./actionEntrance";
+import { SHOWN_THOUGH_HIDDEN } from "./mainMenuModel";
 import {
   selectGuideBundles,
   DEFAULT_BUNDLE_BUDGET,
@@ -26,7 +27,6 @@ import {
 import { activeModeForGuide, type WorkMode } from "./editorMode";
 import {
   MENU_PATH_START,
-  MENU_SECTION_NAMES,
   findEditorMenuOnlyAction,
   guideMenuEntries,
   menuPathsOf,
@@ -112,9 +112,8 @@ import { EDITOR_STEP_DEFS } from "./stepDefs";
 export const EXTRA_GUIDE = `
 【画面】
 - 作品一覧（左）: 登録した作品と話数。話を右クリックすると「この話の誤字脱字を検知」「この話を削除」が出る（押すと話数を詰めるかを訊く）
-- 簡単ステップメニュー（左）: 作品づくりの流れ（1.作品登録→2.新作構想→3.作品執筆→4.自己校正→5.投稿脱稿→6.編集者校正・校閲→7.電子出版等）に沿って主な操作を並べたメニュー。最下段に「ヘルプ」がある。最上段で選んだ作品にだけ効く。ほとんどの操作は詳細メニューにもある
-- 設定管理（詳細メニュー →「環境設定」→「設定管理」）: 文字数の数え方や待ち時間などの設定。セットアップ・ベクトル検索準備・機能別AI割当・確認省略解除は、該当する設定の説明の下のリンクから実行する。作者／編集者切替は詳細メニューの「作品管理」→「編集者連携」にもある
-- 詳細メニュー（左）: 下に並ぶ操作の一覧。分類→小分類→操作の3階層
+- メニュー（左）: いちばん上で作品を選び、分類の絵を押すと、その作品に使う操作が並ぶ。分類→小分類→操作の3階層。「操作を探す」に名前を入れても見つかる。新規執筆開始・既存原稿登録・クラウド取得・作者／編集者切替・編集者として参加は、作品を閉じているとき（作品の名前の横の［×］）だけ並ぶ。編集者モードでは、分類の上に編集者の手順が並ぶ
+- 設定管理（メニュー →「環境設定」→「設定管理」）: 文字数の数え方や待ち時間などの設定。セットアップ・ベクトル検索準備・機能別AI割当・確認省略解除は、該当する設定の説明の下のリンクから実行する。作者／編集者切替はメニューの「作品管理」→「編集者連携」にもある
 - AIに相談（左）: この画面。開いているファイルについて日本語で相談できる
 - 設定資料（エディター領域）: 登場人物・能力・組織・場所・世界観を見て、書き換えたり、AIに相談したりする画面
 - 提案（エディターの右の列）: 誤字脱字・表記ゆれの指摘が並ぶ。1件ずつ「適用」「無視」を選ぶ
@@ -131,20 +130,20 @@ export const EXTRA_GUIDE = `
 - AI機能の順番待ち: AIを使う操作を2つ以上動かすと「（先客の名前）の完了を待っています…」と出て、順番に処理される。同時には実行しません。中止ボタンで列から抜けられます
 
 【原稿エディターのキー操作】
-- Ctrl+S: 保存する。下の欄に「保存しています…」「保存しました（N字）」が出る。届かなければ赤字で知らせる（下の欄の［保存］ボタンと同じ）
+- Ctrl+S: 保存する。上の列の右端の字が「保存しています…」「保存済み」に変わる。保存できなければ「保存できていません」になり、本文の下に赤字で理由が出る（［保存］ボタンと同じ）
 - Ctrl+F: 本文を探す。上に探す欄が出る。Enter で次、Shift+Enter で前、Esc で閉じると見つけた語が選ばれる。大文字と小文字は区別する
-- Alt+↑ / Alt+↓: 前の話 / 次の話を開く。最後の話で押しても新しい話は作らない（下の「次の話 →」ボタンは作る）
+- Alt+↑ / Alt+↓: 前の話 / 次の話を開く。最後の話で押しても新しい話は作らない（上の列の［›］ボタンは作る）
 - Ctrl+＋ / Ctrl+－ / Ctrl+0、Ctrl+マウスホイール: 本文の字の大きさを変える（Ctrl+0 で元の大きさ）。VS Code 全体は拡大しない。大きさは作品の種類（小説・台本など）ごとに覚える
 - Ctrl+Z / Ctrl+Y: 取り消し / やり直し（VS Code と同じ）
-- Esc: 開いている品書き・探す欄を閉じる
+- Esc: 開いている品書き・探す欄・字数の内訳を閉じる
 - 日本語の変換中のキーは、どれも日本語入力に任せる。F6〜F10（ひらがな・カタカナ・英数への変換）も日本語入力のまま使える。F8 は変換中なら半角カナへの変換になり、次のメモへは飛ばない
 - Ctrl+Alt+T: 誤字脱字（この話）
 - Ctrl+Alt+P: 推敲（範囲を訊く窓では「この話だけ」が先頭）
 - Ctrl+Alt+H: 表記ゆれ検知
-- Ctrl+Alt+A: 校正一括実行（この話）（選んだ校正をこの話だけで実行する。作品全体でまとめて実行するのは詳細メニューの「校正一括実行」。前の名前は「この話を校正」）
+- Ctrl+Alt+A: 校正一括実行（この話）（選んだ校正をこの話だけで実行する。作品全体でまとめて実行するのはメニューの「校正一括実行」。前の名前は「この話を校正」）
 - Ctrl+Alt+M: 校正・メモパネルを開く（原稿の横に）
 - F8 / Shift+F8: 次のメモへ / 前のメモへ
-- Ctrl+/: ここにメモを追加（カーソルの行の上）。メモにする行の印（// のほか、\\\\・%%・<!-- ～ --> も選べる）は、詳細メニューの「作品別設定」の「メモの印」で、作品ごとに選ぶ。挿す印は、選んだ印のうち最初のもの
+- Ctrl+/: ここにメモを追加（カーソルの行の上）。メモにする行の印（// のほか、\\\\・%%・<!-- ～ --> も選べる）は、メニューの「作品別設定」の「メモの印」で、作品ごとに選ぶ。挿す印は、選んだ印のうち最初のもの
 - Ctrl+Alt+C: AIに相談（開いている原稿の作品で）
 - Ctrl+Alt+R: 選んだ語にルビを振る（右クリックの「ルビ付与」と同じ）
 - F2: ファイル名にサブタイトル付与（開いている話の題を付け直す。作品一覧で話を選んで F2 でも同じ。未保存なら先に保存を訊く。変換中の F2 は日本語入力に任せる）
@@ -222,14 +221,14 @@ function guideEntries<T extends ActionItem | ActionSection>(
  *
  * **これは毎回送る。** 名前が1つでも欠けると、AIは「その機能はありません」と
  * 嘘を答える。逆に名前さえ揃っていれば、説明が手元に無い操作でも
- * 「詳細メニューのここにあります」とは答えられる。
+ * 「メニューのここにあります」とは答えられる。
  *
  * 末尾に【この拡張機能の考え方】を付ける。「原稿は勝手に書き換えない」
  * 「作者が書いた内容は上書きしない」は、**どんな相談でもAIが逆を答えては
  * いけない**ことなので、質問の中身にかかわらず常に渡す。
  */
 export function buildFeatureIndex(mode: WorkMode = activeModeForGuide()): string {
-  const lines: string[] = ["【詳細メニューの操作】"];
+  const lines: string[] = ["【メニューの操作】"];
 
   // **画面に無い操作を案内させない。** 環境によって出さない操作があるので、
   // 一覧も同じ規則で絞る（`isItemVisibleInRuntime`）。絞り方は
@@ -238,11 +237,13 @@ export function buildFeatureIndex(mode: WorkMode = activeModeForGuide()): string
   const allowsProcesses = processCommandsUsableHere();
 
   /*
-    **詳細メニューから外した操作は、分類の下に並べない**（0.86.10 の担当の報告）。
-    外す前の分類の下に名前が残っていると、AIはそれを写して「詳細メニューの
+    **`hiddenFromActionList` の操作は、分類の下に並べない**（0.86.10 の担当の報告）。
+    外す前の分類の下に名前が残っていると、AIはそれを写して「メニューの
     『原稿整備』→『ルビ付与』」と案内し、作者が開いても見つからない。
     名前は欠かさず（欠けると「その機能はありません」と答える）、下の
-    【詳細メニューに無い操作】へ、実際の入口ごとにまとめて出す。
+    【上の分類に書いていない操作】へ、実際の入口ごとにまとめて出す。
+    見出しで「メニューに無い」と言わないのは、画面では分類にも並ぶ操作
+    （`SHOWN_THOUGH_HIDDEN`）が混ざるため。
     **入口ごとに1行へまとめる**のは、目次を毎回送るため——操作ごとに案内を
     付けると、それだけで数百字伸びる。1つずつの案内は説明の束が持つ。
   */
@@ -275,7 +276,7 @@ export function buildFeatureIndex(mode: WorkMode = activeModeForGuide()): string
   const hidden =
     byPlace.size > 0
       ? [
-          "【詳細メニューに無い操作（入口ごと。目次はここまでで全部）】",
+          "【上の分類に書いていない操作（入口ごと。目次はここまでで全部）】",
           // 区切りは読点。「・」「／」は操作名の中に出る（「校正・メモパネルを開く」「検索索引作成／更新」）
           ...[...byPlace].map(([place, names]) => `・${place}：${names.join("、")}`),
         ].join("\n")
@@ -296,15 +297,16 @@ export function buildFeatureIndex(mode: WorkMode = activeModeForGuide()): string
 }
 
 /**
- * 編集者メニューの目次（編集者モードのときだけ。設計書6.118）。
+ * 編集者の手順の目次（編集者モードのときだけ。設計書6.118）。
  *
- * 編集者モードでは簡単ステップメニューが出ず、横の枠の一番上に編集者メニューが出る
- * （設計書5.6.6）。目次に無いと、AIは編集者に詳細メニューの道しか案内できない。
+ * 編集者モードのメニューは、分類の上に編集者の手順が並ぶ（設計書5.6.6・6.124.5）。
+ * 目次に無いと、AIは編集者に分類の道しか案内できない。見出しの【編集者の手順】は、
+ * 相談の指示（`prompts/workChat.ts`）が目印にしているので、片方だけ替えない。
  * **名前だけ**を並べる（目次は毎回送る。説明は手順書き「編集者として参加して校閲を返す」が持つ）。
  * 中に複数の操作がある手順は、その名前を括弧に並べる——光らせる札はこの名前で拾う。
  */
 function editorMenuIndex(): string {
-  const lines = [`【${MENU_SECTION_NAMES.editorMenu}（横の枠の一番上。手順を上から順に押す）】`];
+  const lines = ["【編集者の手順】（メニューの分類の上に並ぶ。上から順に押す）"];
   for (const def of EDITOR_STEP_DEFS) {
     const names = def.entries
       .map((entry) => resolveEditorEntry(entry)?.label)
@@ -327,7 +329,7 @@ interface GuideBundleSplit {
  *
  * ## メニューは変えない
  *
- * 割るのは相談へ渡す説明の単位だけで、詳細メニュー（`ACTION_TREE`）の
+ * 割るのは相談へ渡す説明の単位だけで、メニュー（`ACTION_TREE`）の
  * 並びには手を付けない。**メニューの並びは作者の手順そのもの**であり、
  * AIへ送る量の都合で動かしてよいものではない。0.33.8で「その他支援」を
  * 割ったときは分類ごと割ったが、今回は**画面はそのままで束だけ割る**。
@@ -667,16 +669,16 @@ export function procedureActionLookup(
   if (inTree && !isItemVisibleInRuntime(inTree, runtime)) return undefined;
   const paths = menuPathsOf(command, mode, runtime);
   /*
-    **編集者メニューにしか無い操作**（置いた提案の一覧など）も引く（設計書6.118）。
-    ただし、そのモードの画面に道が無ければ引かない——作者モードの画面には編集者メニューが無い
+    **編集者の手順にしか無い操作**（置いた提案の一覧など）も引く（設計書6.118）。
+    ただし、そのモードの画面に道が無ければ引かない——作者モードの画面には編集者の手順が無い
   */
   const action = inTree ?? (paths.length > 0 ? findEditorMenuOnlyAction(command) : undefined);
   if (!action) return undefined;
 
   /*
-    **名前は、そのモードの画面に出ている字で渡す。** 編集者メニューの手順の行は、押すとそのまま
-    走る操作でも「1. 最新原稿の受け取り」のように詳細メニューと違う名前で並ぶ。
-    詳細メニューの名前で案内すると、編集者は一番上のメニューで見つけられない
+    **名前は、そのモードの画面に出ている字で渡す。** 編集者の手順の行は、押すとそのまま
+    走る操作でも「1. 最新原稿の受け取り」のように分類と違う名前で並ぶ。
+    分類の名前で案内すると、編集者は一番上のメニューで見つけられない
   */
   const first = paths[0];
   const label =
@@ -809,12 +811,14 @@ function describeAction(action: ActionItem, indent: string): string {
   const needs = prerequisiteNoteOf(action);
   const tail = needs ? ` ${needs}` : "";
   /*
-    **詳細メニューから外した操作には、実際の入口を添える**（0.86.10 の担当の報告）。
+    **`hiddenFromActionList` の操作には、実際の入口を添える**（0.86.10 の担当の報告）。
     束の見出しは「■ 作品執筆 → 原稿整備」のように外す前の分類のままなので、
-    添えないと、AIはその見出しを道順として写す
+    添えないと、AIはその見出しを道順として写す。分類にも並ぶ操作（`SHOWN_THOUGH_HIDDEN`）と、
+    もう一方のモードのメニューに並ぶ操作（`shownInModes`）には「並ばない」と言わない
   */
   const entrance = entranceOf(action);
-  const where = entrance ? `（詳細メニューには無い。入口：${entrance.text}）` : "";
+  const outside = action.hiddenFromActionList === true && !SHOWN_THOUGH_HIDDEN.has(action.command);
+  const where = entrance ? `（${outside ? "メニューには並ばない。" : ""}入口：${entrance.text}）` : "";
   return `${indent}  - ${action.label}${note}${mark}${where}: ${detail}${tail}`;
 }
 

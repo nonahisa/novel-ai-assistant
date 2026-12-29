@@ -175,6 +175,7 @@ function parseBaseline(value: unknown): WritingBaseline | undefined {
   };
   const files = parseFileCountMap(raw.files);
   if (files) baseline.files = files;
+  if (typeof raw.countRule === "number") baseline.countRule = raw.countRule;
   return baseline;
 }
 
@@ -200,12 +201,25 @@ function fileCountsOf(
   return files[key];
 }
 
+/**
+ * 字数の数え方の番号。**同じ原稿の字数が変わる直しを `core/charCount.ts` に入れたら上げる。**
+ * 上げないと、数え方の差が「今日 削った・書いた」として記録に残る。2 は、画像だけの行を数えない形（2026-12-26）
+ */
+export const COUNT_RULE = 2;
+
+/** 起点を置いたあとに数え方が替わったか */
+function countRuleChanged(baseline: WritingBaseline, measurement: WritingMeasurement): boolean {
+  return measurement.countRule !== undefined && baseline.countRule !== measurement.countRule;
+}
+
 /** 記録が付かなかったときの理由 */
 export type SkipReason =
   /** 初回。基準が無いので差が出せない */
   | "baseline"
   /** ファイルが増減した。書いた量ではないので数えない */
   | "structure_changed"
+  /** 字数の数え方が替わった。差は書いた量ではない */
+  | "count_rule_changed"
   /** 増減が無かった */
   | "no_change";
 
@@ -245,6 +259,10 @@ export function recordMeasurement(
       counted: false,
       reason: "baseline",
     };
+  }
+
+  if (countRuleChanged(stats.baseline, measurement)) {
+    return { stats: { ...stats, baseline }, delta: 0, counted: false, reason: "count_rule_changed" };
   }
 
   const structureChanged =
@@ -341,7 +359,7 @@ export function rebaseline(
  * - 起点がまだ無ければ、作品全体の起点を置く（初回と同じ）
  * - 起点があれば、**開いた話の分だけ**置き直す（作品の合計はその差だけずらす）。
  *   ほかの話の保存前の差には触らない
- * - ファイル数・競合数が変わっていたら作品全体を置き直す（`recordMeasurement` の
+ * - ファイル数・競合数・字数の数え方が変わっていたら作品全体を置き直す（`recordMeasurement` の
  *   「数えない回」と同じ理由。取り込みや新しい話は書いた量ではない）
  * - 起点か現在の内訳にその話が無いとき（名前の変更・競合中）は何も変えない
  *
@@ -356,6 +374,7 @@ export function placeOpenBaseline(
   const baseline = stats.baseline;
   if (!baseline) return { ...stats, baseline: toBaseline(measurement, at) };
   if (
+    countRuleChanged(baseline, measurement) ||
     baseline.fileCount !== measurement.fileCount ||
     baseline.conflictedCount !== measurement.conflictedCount
   ) {
@@ -373,6 +392,60 @@ export function placeOpenBaseline(
       at: at.toISOString(),
       files: { ...baseline.files, [fileKey]: { net: now.net, gross: now.gross } },
     },
+  };
+}
+
+/**
+ * 話の名前が変わったとき、内訳の鍵を新しい名前へ移す（設計書6.3。2026-12-26）。
+ *
+ * 移さないと、その話の「今日」が 0 に戻り、次の保存の分も「基準に無いパス」として数えられない。
+ * 合計（`net`・`gross`）・回数・時刻には触らない。**動かすのは起点と、その日の内訳だけ**
+ * （内訳を読むのは「この話で今日何字」を出す所だけなので、過去の日は書き換えない）。
+ *
+ * - 組はまとめて一度に当てる（番号を詰めると、行き先がほかの話の元の名前になる）
+ * - 起点：行き先がもう測り直されていれば、そちらを採る
+ * - その日の内訳：行き先に既に記録があれば足す（名前が変わってから保存が先に走った分）
+ * - `removedKey`（消えた話）は、同じ名前へ別の話が来るときだけ外す
+ *
+ * @returns 変わる所が無ければ同じ `stats`（呼ぶ側は書かない）
+ */
+export function renameStatsFiles(
+  stats: DeviceWritingStats,
+  moves: ReadonlyMap<string, string>,
+  today: string,
+  removedKey?: string
+): DeviceWritingStats {
+  const reused = removedKey !== undefined && [...moves.values()].includes(removedKey);
+  const rename = (files: FileCountMap | undefined, sum: boolean): FileCountMap | undefined => {
+    if (!files) return files;
+    const moving = Object.keys(files).filter((key) => (moves.get(key) ?? key) !== key);
+    const dropping = reused && Object.prototype.hasOwnProperty.call(files, removedKey);
+    if (moving.length === 0 && !dropping) return files;
+    const next: FileCountMap = {};
+    for (const key of Object.keys(files)) {
+      if (!moving.includes(key) && !(dropping && key === removedKey)) next[key] = files[key];
+    }
+    for (const key of moving) {
+      const to = moves.get(key) as string;
+      const there = fileCountsOf(next, to);
+      if (!there) next[to] = files[key];
+      else if (sum) next[to] = { net: there.net + files[key].net, gross: there.gross + files[key].gross };
+    }
+    return next;
+  };
+  const baselineFiles = rename(stats.baseline?.files, false);
+  let changed = baselineFiles !== stats.baseline?.files;
+  const days = stats.days.map((day) => {
+    const files = day.date === today ? rename(day.files, true) : day.files;
+    if (files === day.files) return day;
+    changed = true;
+    return { ...day, files };
+  });
+  if (!changed) return stats;
+  return {
+    ...stats,
+    ...(stats.baseline ? { baseline: { ...stats.baseline, files: baselineFiles } } : {}),
+    days,
   };
 }
 
@@ -399,6 +472,7 @@ export function sameBaseline(
 ): boolean {
   if (!left || !right) return false;
   if (
+    left.countRule !== right.countRule ||
     left.net !== right.net ||
     left.gross !== right.gross ||
     left.fileCount !== right.fileCount ||
@@ -432,6 +506,7 @@ function toBaseline(
   // 渡されなかったときは項目ごと置かない（空の内訳と「内訳を持たない」を
   // 取り違えないため。次の回に「基準に無いパス」として素通りする）
   if (measurement.files) baseline.files = { ...measurement.files };
+  if (measurement.countRule !== undefined) baseline.countRule = measurement.countRule;
   return baseline;
 }
 
@@ -726,7 +801,7 @@ export function mergeDailyStats(sets: DeviceWritingStats[]): DailyStat[] {
 /**
  * その日、そのファイルで書いた純文字数（設計書6.3）。
  *
- * 原稿エディタの下段に「今日 +560字」を出すために使う（作者の指示、
+ * 原稿エディタの上の列に「今日 +560」を出すために使う（作者の指示、
  * 2026-08-29）。**内訳を持たない日は 0 を返す。** この機能より前に
  * 書いた日には内訳が無く、そこへ作品合計を代わりに出すと
  * 「このファイルで書いた量」ではなくなる。

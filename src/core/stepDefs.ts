@@ -1,13 +1,13 @@
 import { keysForHost } from "./keyLabels";
 
 /**
- * 簡単ステップメニューの**定義**（どの段にどの操作を並べるか）。
+ * 作品づくりの流れの段（どの段にどの操作を並べるか）と、編集者の手順の**定義**。
  *
  * 画面（`views/stepMenu.ts`）から切り出した（2026-10-01。残課題 R6）。
- * 相談の目次は「その操作の入口はどこか」を、簡単ステップメニューが
- * 参照しているかで導く（`core/actionEntrance.ts`）。画面のファイルは
- * `vscode` を引くので、外から呼ぶ相談（MCP）の束からは読めなかった
- * （設計書6.87.3）。**定義はここ1か所**で、画面はここを読む。
+ * 段が画面に並んでいたのは 1.35 まで（設計書6.124.5）。いま段を読むのは使い方の
+ * マニュアル（`features/openManual.ts`）で、編集者の手順はメニュー
+ * （`core/mainMenuView.ts`）と道の図（`core/menuPath.ts`）が読む。外から呼ぶ相談（MCP）の
+ * 束からも読むので、`vscode` を引かない。**定義はここ1か所**。
  */
 
 /** 準備中の項目。まだコマンドが無い段階を、消さずに置いて予定だと伝える */
@@ -39,9 +39,9 @@ export interface StepDef {
 }
 
 /**
- * 簡単ステップメニューの中身。**この配列が画面の順序そのもの**である。
+ * 作品づくりの流れの段。**この配列がマニュアルの順序そのもの**である。
  *
- * 並べるのは「その段階でよく通る操作」だけにする。全操作は詳細メニューにある。
+ * 並べるのは「その段階でよく通る操作」だけにする。全操作はメニューの分類にある。
  *
  * 末尾の「ヘルプ」だけは番号を持たない。作品づくりの流れの中の一段階では
  * なく、**どの段階からでも寄る場所**だからである（番号を振ると
@@ -290,7 +290,7 @@ export const STEP_DEFS: readonly StepDef[] = [
 ];
 
 /**
- * 編集者メニューの手順の見分け（`core/editorProgress.ts` が「済み／次はここ／まだ」を決める鍵）。
+ * 編集者の手順の見分け（`core/editorProgress.ts` が「済み／次はここ／まだ」を決める鍵）。
  * 画面の名前を変えても、進み具合の決まりが付いて来るように、名前とは別に持つ
  */
 export type EditorStepKey =
@@ -303,10 +303,10 @@ export type EditorStepKey =
   | "decisions";
 
 /**
- * 編集者メニューに並べる操作1つ。
+ * 編集者の手順に並べる操作1つ。
  *
- * 文字列（コマンドID）なら、名前と説明は詳細メニュー（`ACTION_TREE`）から引く。
- * 詳細メニューに無い操作（「ここにメモを追加」・提案パネル・編集者メニューだけの操作）は、
+ * 文字列（コマンドID）なら、名前と説明は `ACTION_TREE` から引く。
+ * 分類に無い操作（「ここにメモを追加」・提案パネル・編集者の手順だけの操作）は、
  * ここで名前と説明を持つ（`stepMenuEditorMode.test.ts` が、どちらかで引けるかを見張る）
  */
 export interface EditorMenuEntryDef {
@@ -330,11 +330,11 @@ export interface EditorStepDef {
 }
 
 /**
- * 編集者メニュー（作者の指示 2026-11-05 夜「編集者用のメニューは専用のものを表示するように
+ * 編集者の手順（作者の指示 2026-11-05 夜「編集者用のメニューは専用のものを表示するように
  * して、上から順番に処理したら終わるようにしたほうがよさそうです」。設計書5.6.6）。
  *
- * 編集者モードでは、横の枠の一番上に専用のメニュー（`views/editorMenu.ts`）を出し、
- * 簡単ステップメニューは出さない。手順は上から順に7つで、各行の左に進み具合の印が付く。
+ * 編集者モードでは、メニューの上にこの手順（`core/mainMenuView.ts`）を出す。
+ * 手順は上から順に7つで、各行の左に進み具合の印が付く。
  *
  * - **編集者モードで押せる操作だけを並べる**（`editorMode.ts` の許可の一覧。
  *   食い違いは `stepMenuEditorMode.test.ts` が見張る）
@@ -466,7 +466,7 @@ export const EDITOR_STEP_DEFS: readonly EditorStepDef[] = [
 ];
 
 /**
- * 編集者メニューの下に小さく置くもの（作者の指示 2026-11-05 夜「下に小さく『ヘルプ』
+ * 編集者の手順の下に小さく置くもの（作者の指示 2026-11-05 夜「下に小さく『ヘルプ』
  * 『作者モードへ切替』」）。手順ではないので番号も進み具合の印も付けない
  */
 export const EDITOR_MENU_HELP: readonly EditorMenuEntry[] = [
@@ -479,8 +479,8 @@ export const EDITOR_MENU_HELP: readonly EditorMenuEntry[] = [
 export const EDITOR_MENU_BACK_COMMAND = "novelai.switchMode";
 
 /*
-  **編集者メニューの手順の外の行**（作品・招待から作品を追加・編集を終える・ヘルプ・戻る）の
-  コマンドと名前。画面（`views/editorMenu.ts`）と、使い方の答えに添える場所の図
+  **編集者の手順の外の行**（作品・招待から作品を追加・編集を終える・ヘルプ・戻る）の
+  コマンドと名前。画面（`core/mainMenuView.ts`）と、使い方の答えに添える場所の図
   （`core/menuPath.ts`。設計書6.118）が同じものを引く。画面のファイルは `vscode` を引くので、
   図を組む側（MCP の束からも読む）が読めるよう、ここへ置く。
 */
@@ -488,17 +488,19 @@ export const EDITOR_MENU_BACK_COMMAND = "novelai.switchMode";
 /** 作品の行を押したときに走るコマンド（作品の切り替え） */
 export const EDITOR_WORK_COMMAND = "novelai.chooseEditorWork";
 
-/** 作品の登録を外す（「この作品の編集終了」）。中身は詳細メニューと同じ命令 */
+/** 作品の登録を外す（「この作品の編集終了」）。中身は作品一覧の登録解除と同じ命令 */
 export const EDITOR_END_WORK_COMMAND = "novelai.removeWork";
 
 /** 「招待から作品を追加」（編集者として参加） */
 export const EDITOR_JOIN_COMMAND = "novelai.joinAsEditor";
 
-/** 編集者メニューの手順の外の行の名前（画面の字そのもの） */
+/** 編集者の手順の外に並ぶ行の名前（画面の字そのもの） */
 export const EDITOR_MENU_LABELS = {
   /** 作品をまだ選んでいないときの作品の行（選ぶと「作品：題名」になる） */
   work: "作品選択",
   endWork: "この作品の編集終了",
+  /** メニューの作品の欄に並ぶ、同じ操作の行（設計書6.124.5） */
+  endWorkRow: "校閲を終えた作品の登録解除",
   /** 参加している作品があるときの足す行 */
   addWork: "招待から作品を追加",
   /** 参加している作品がまだ無いときに一番上に出る行 */
@@ -508,18 +510,18 @@ export const EDITOR_MENU_LABELS = {
 } as const;
 
 /**
- * 編集者メニューの手順の行の名前（「6. 校閲終了・作者へ返却」など）。
+ * 編集者の手順の行の名前（「6. 校閲終了・作者へ返却」など）。
  *
  * 知らせの文で手順を名指すときはここから引く。文に書き写すと、手順の名前や番号を
  * 変えた日に文だけが古くなる（`syncEntryNames.ts` と同じ考え）
  */
 export function editorStepLabel(key: EditorStepKey): string {
   const def = EDITOR_STEP_DEFS.find((one) => one.key === key);
-  if (!def) throw new Error(`編集者メニューに手順 ${key} がありません`);
+  if (!def) throw new Error(`編集者の手順に ${key} がありません`);
   return def.label;
 }
 
-/** 編集者メニューが参照しているコマンドID（テストで実在と許可を確かめる） */
+/** 編集者の手順が参照しているコマンドID（テストで実在と許可を確かめる） */
 export const EDITOR_STEP_REFERENCED_COMMANDS: readonly string[] = [
   ...EDITOR_STEP_DEFS.flatMap((def) => def.entries),
   ...EDITOR_MENU_HELP,
@@ -541,6 +543,6 @@ function referencedCommands(defs: readonly StepDef[]): string[] {
   return commands;
 }
 
-/** 簡単ステップメニューが参照しているコマンドID */
+/** 作品づくりの流れの段が参照しているコマンドID */
 export const STEP_REFERENCED_COMMANDS: readonly string[] =
   referencedCommands(STEP_DEFS);

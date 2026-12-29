@@ -72,7 +72,7 @@ describe.each(PLACE_SHAPES)("印だけが本文に残った話（%s・本物の 
     // 止める前の形へ戻す（索引に載せたままにしない）
     expect(two.here.git("diff", "--cached", "--name-only")).toBe("");
     expect(two.here.read(EPISODE)).toBe(marked());
-    expect(screen.text()).toContain("2台で同じ所を直したファイルがあり（第1話.txt）、どちらの文を残すか決まっていません。まだ記録していません。");
+    expect(screen.text()).toContain("（第1話.txt）、まだ記録していません。");
     expect(screen.buttons).toContain("残す文を選ぶ");
 
     // 知らせのボタンが渡す作品で開く（書庫では、印のある作品）
@@ -82,6 +82,22 @@ describe.each(PLACE_SHAPES)("印だけが本文に残った話（%s・本物の 
     await sync();
     expect(two.remoteText(EPISODE)).toBe(episode(HERE));
     expect(two.remoteText(OTHER_EPISODE)).toBe("書き足した別の話。\n");
+  });
+
+  test("作者がわざと書いた印の行なら、直し方のとおり行の頭に空白を入れれば記録して送れる", async () => {
+    const lines = ["<<<<<<< 記号の飾り", "上の段", "=======", "下の段", ">>>>>>> 終わり"];
+    two.here.write(EPISODE, episode(lines.join("\n")));
+    await sync();
+    expect(subjects()).toEqual(["最初の記録"]);
+    expect(screen.text()).toContain("自分で書いた行なら、それぞれの行の頭に空白を入れて保存すると、記録できます。");
+    expect(screen.text()).not.toContain("2台で同じ所を直した");
+
+    const spaced = episode(lines.map((one) => (/^[<=>]/.test(one) ? ` ${one}` : one)).join("\n"));
+    two.here.write(EPISODE, spaced);
+    screen.reset();
+    await sync();
+    expect(two.remoteText(EPISODE)).toBe(spaced);
+    expect(screen.buttons).not.toContain("残す文を選ぶ");
   });
 
   test("［記録してから取り込む］でも止める。書庫でほかの作品から押しても、ボタンは印のある作品を開く", async () => {
@@ -100,6 +116,7 @@ describe.each(PLACE_SHAPES)("印だけが本文に残った話（%s・本物の 
     } finally {
       monitor.dispose();
     }
+    expect(screen.text()).toContain("自分で書いた行なら、");
     expect(subjects()).toEqual(["最初の記録"]);
     await chooseFromButton();
     expect(two.here.read(EPISODE)).toBe(episode(HERE));

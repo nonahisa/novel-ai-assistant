@@ -768,6 +768,63 @@ export const CHARACTER_EXTRACT_SCHEMA = {
   ],
 } as const;
 
+/**
+ * 任意の欄が、文法の作りで抜けるサービス（作者の決定 D0124、2026-12-27）。
+ *
+ * Ollama の中の llama.cpp は、**必須の欄を先に全部書かせ、任意の欄はそのあとに並べた順でしか
+ * 書かせない**。任意の `aliases` を飛ばして先の欄を書くと、もう戻れない。測った結果は
+ * `docs/measurements/2026-12-27-character-schema-order.md`
+ */
+const ORDERED_GRAMMAR_PROVIDER = "ollama";
+
+/** Ollama へ渡す人物の形で、必須に足す欄 */
+const REQUIRED_FOR_ORDERED_GRAMMAR = ["aliases", "addressTerms"] as const;
+
+/**
+ * Ollama へ渡す人物の形で、いちばん後ろへこの順に並べる欄。
+ *
+ * **必須の呼称を書き終えたすぐ次に、任意の一人称の番が来るようにする。** 前の並びのまま呼称を必須にすると、
+ * 一人称は「もう過ぎた欄」になって書かれない（作品4話で、一人称のある人物が3〜5人から2人に減った）
+ */
+const LAST_FOR_ORDERED_GRAMMAR = ["addressTerms", "firstPerson", "defaultSecondPerson"] as const;
+
+/**
+ * Ollama の鍵にだけ付ける印。**Ollama へ渡す形を変えたら、この番号を上げる。**
+ *
+ * `CHARACTER_EXTRACT_VERSION` を上げないのは、クラウドのAIで抽出した話まで読み直しになり、
+ * 作者に料金がかかるため（同じ決定「手元のAIの分だけ読み直す」）
+ */
+const ORDERED_GRAMMAR_SHAPE = "shape1";
+
+/** そのサービスへ渡すスキーマ。Ollama 以外は `CHARACTER_EXTRACT_SCHEMA` そのもの */
+export function characterExtractSchemaFor(providerId: string): object {
+  if (providerId !== ORDERED_GRAMMAR_PROVIDER) return CHARACTER_EXTRACT_SCHEMA;
+  const { characters } = CHARACTER_EXTRACT_SCHEMA.properties;
+  const { addressTerms, firstPerson, defaultSecondPerson, ...others } = characters.items.properties;
+  const last = { addressTerms, firstPerson, defaultSecondPerson } satisfies Record<(typeof LAST_FOR_ORDERED_GRAMMAR)[number], unknown>;
+  return {
+    ...CHARACTER_EXTRACT_SCHEMA,
+    properties: {
+      ...CHARACTER_EXTRACT_SCHEMA.properties,
+      characters: {
+        ...characters,
+        items: {
+          ...characters.items,
+          properties: { ...others, ...Object.fromEntries(LAST_FOR_ORDERED_GRAMMAR.map((key) => [key, last[key]])) },
+          required: [...characters.items.required, ...REQUIRED_FOR_ORDERED_GRAMMAR],
+        },
+      },
+    },
+  };
+}
+
+/** 使い回しの鍵に入れる版。Ollama だけ、渡す形の印が付く */
+export function characterExtractVersionFor(providerId: string): string {
+  return providerId === ORDERED_GRAMMAR_PROVIDER
+    ? `${CHARACTER_EXTRACT_VERSION}:${ORDERED_GRAMMAR_SHAPE}`
+    : CHARACTER_EXTRACT_VERSION;
+}
+
 /** AIから返る抽出結果 */
 export interface ExtractedCharacter {
   name: string;

@@ -36,6 +36,7 @@ import {
 } from "../../core/factsFromRecords";
 import {
   buildFactContradictionIssue,
+  withSimilarAllowedNote,
   candidateSidesOf,
   collectFactsFromChunk,
   factVerifyPromptVersion,
@@ -85,6 +86,7 @@ import {
 import {
   ALLOWED_FACT_CONTRADICTIONS_FILE,
   parseAllowedFactContradictionSet,
+  type AllowedFactContradiction,
 } from "../../models/allowedFactContradiction";
 import {
   McpToolError,
@@ -490,15 +492,15 @@ export type FactContradictionRunOutcome =
     };
 
 /**
- * 作者が［これは意図的］とした食い違いの登録の鍵（容認リスト。設計書6.88.8）。
+ * 作者が［これは意図的］とした食い違いの登録（容認リスト。設計書6.88.8）。
  * 製品と同じファイルを同じ読み方で読む。**壊れていたら止める**——空として進めると、
  * 作者が外した食い違いが黙って戻る
  */
-function readAllowedKeys(folder: string): string[] {
+function readAllowed(folder: string): AllowedFactContradiction[] {
   try {
     const raw = readSettingsFileStrict(folder, ALLOWED_FACT_CONTRADICTIONS_FILE);
     if (raw === undefined) return [];
-    return parseAllowedFactContradictionSet(raw).entries.map((entry) => entry.key);
+    return parseAllowedFactContradictionSet(raw).entries;
   } catch (error) {
     throw new McpToolError(
       `設定/${ALLOWED_FACT_CONTRADICTIONS_FILE} を読めませんでした: ${describeError(error)}`
@@ -528,7 +530,7 @@ export async function factContradictionRun(
 
   const context = loadFactWork(input);
   // AI を呼ぶ前に読む（壊れていたら、送る前に止める。製品と同じ）
-  const allowedKeys = readAllowedKeys(input.folder);
+  const allowed = readAllowed(input.folder);
   const ask = askerOf(input);
 
   /* ── 第1段：本文から事実を抜く（P-37）───────────────── */
@@ -680,9 +682,10 @@ export async function factContradictionRun(
         characters: context.characters,
       }),
     },
-    allowedKeys
+    allowed.map((entry) => entry.key)
   );
   const allowedSkipped = matchedKeys.length;
+  const allowedHits = new Set(matchedKeys);
   const factById = new Map([...matchFacts, ...identity.sceneFacts].map((fact) => [fact.id, fact]));
 
   /* ── 第4段：候補を1件ずつ確かめる（P-12b）───────────── */
@@ -796,14 +799,19 @@ export async function factContradictionRun(
     push(
       issuesByFile,
       sides.place.filePath,
-      buildFactContradictionIssue({
-        candidate,
-        sides,
-        rightLineText,
-        explanation: outcome.explanation,
-        reassigned: identity.reassigned,
-        names: nameById,
-      })
+      // 外れた登録に似ていれば、そう添える（製品と同じ関数。台帳 D0077）
+      withSimilarAllowedNote(
+        buildFactContradictionIssue({
+          candidate,
+          sides,
+          rightLineText,
+          explanation: outcome.explanation,
+          reassigned: identity.reassigned,
+          names: nameById,
+        }),
+        allowed,
+        allowedHits
+      )
     );
   }
 

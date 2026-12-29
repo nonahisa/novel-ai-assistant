@@ -92,6 +92,50 @@ describe("watchImeEnter（確定の Enter を見分ける）", () => {
     expect(isImeEnter(enter)).toBe(false);
   });
 
+  it("確定のあとに別のキーを押したら、すぐの Enter も送る（待ちは確定の Enter のためだけ）", () => {
+    for (const key of ["ArrowDown", "a", "Backspace"]) {
+      const { isImeEnter, fire, advance } = setup();
+      fire("compositionstart");
+      fire("compositionend");
+      advance(30);
+      fire("keydown", { key, keyCode: 40, isComposing: false });
+      advance(30);
+      expect(isImeEnter(enter)).toBe(false);
+    }
+  });
+
+  it("遅れて届いた変換中のキー（229・isComposing）と Enter 自身では、待ちを解かない", () => {
+    for (const late of [{ key: "Process", keyCode: 229 }, { key: "a", keyCode: 65, isComposing: true }, enter]) {
+      const { isImeEnter, fire, advance } = setup();
+      fire("compositionstart");
+      fire("compositionend");
+      fire("keydown", late);
+      advance(5);
+      expect(isImeEnter(enter)).toBe(true);
+    }
+  });
+
+  it("修飾キーと名前の無い打鍵では、待ちを解かない（確定の Enter の手前に挟まりうる）", () => {
+    for (const key of ["Shift", "Control", "Alt", "Meta", "Unidentified", "Process", "Dead", undefined]) {
+      const { isImeEnter, fire, advance } = setup();
+      fire("compositionstart");
+      fire("compositionend");
+      fire("keydown", { key, keyCode: 0, isComposing: false } as never);
+      advance(5);
+      expect(isImeEnter(enter), String(key)).toBe(true);
+    }
+  });
+
+  it("別のキーのあとに次の変換を始めて確定したら、その確定の Enter は送らない", () => {
+    const { isImeEnter, fire } = setup();
+    fire("compositionstart");
+    fire("compositionend");
+    fire("keydown", { key: "a", keyCode: 65, isComposing: false });
+    fire("compositionstart");
+    fire("compositionend");
+    expect(isImeEnter(enter)).toBe(true);
+  });
+
   it("keyup の来ない確定（マウスで候補を選んだ等）でも、上限を過ぎれば送る", () => {
     const { isImeEnter, fire, advance } = setup();
     fire("compositionstart");

@@ -1,6 +1,6 @@
 /**
  * 改行が CRLF の原稿でも LF の原稿でも、用語の色・右クリックの設定資料・ルビと傍点・
- * 下の欄の字数が正しく働く（画面の自動テスト、設計書6.113・6.34.5・6.25。実機確認
+ * 字数の内訳が正しく働く（画面の自動テスト、設計書6.113・6.34.5・6.25。実機確認
  * リスト F-27・F-28・F-32・F-35 を 2026-10-04 に移した）。
  *
  * 何を見張るか：
@@ -14,7 +14,7 @@
  *   振ったあとも改行は CRLF のまま。**見本の話は .md にする**——.txt では傍点の
  *   書き方がサイトごとに違うので、傍点は「.md で使えます」と断るのが正しい
  *   （ルビは .txt でも振れる）
- * - **下の欄に「作品／このファイル／この話で今日」が出て、保存すると今日の量が増える**
+ * - **字数の内訳に「作品／このファイル／この話で今日」が出て、保存すると今日の量が増える**
  */
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -184,11 +184,11 @@ async function rubyAndEmphasis(session: E2ESession, given: Frame, episode: strin
     const text = await rawFile(session, episode);
     return text.includes("{一行目|いちぎょうめ}") && text.includes("{{三行目}}");
   }, `${episode}：ルビと傍点がファイルに入る`).catch(async (error: unknown) => {
-    throw new Error(`${String(error)}（ファイル：${JSON.stringify(await rawFile(session, episode))}／下の欄：${await footText(frame, "note")}）`);
+    throw new Error(`${String(error)}（ファイル：${JSON.stringify(await rawFile(session, episode))}／本文の下の一言：${await footText(frame, "note")}）`);
   });
 }
 
-test("CRLF と LF の原稿で、人物の色が名前そのものに載り、右クリックの設定資料が押した語を一覧を畳んで出し、ルビ・傍点が振れて改行が保たれ、下の欄の今日の量が保存で増える", async () => {
+test("CRLF と LF の原稿で、人物の色が名前そのものに載り、右クリックの設定資料が押した語を一覧を畳んで出し、ルビ・傍点が振れて改行が保たれ、字数の内訳の今日の量が保存で増える", async () => {
   await withVsCode(
     "改行と用語・ルビ",
     [
@@ -231,12 +231,12 @@ test("CRLF と LF の原稿で、人物の色が名前そのものに載り、�
       });
 
 
-      // 下の欄の字数（作品／このファイル／この話で今日）
+      // 字数の内訳（作品／このファイル／この話で今日）
       await waitUntil(async () => {
         const counts = await footText(frame, "counts");
         return counts.includes("作品 ") && counts.includes("このファイル ") && counts.includes("この話で今日 ");
-      }, "下の欄に作品・このファイル・この話で今日の字数が出る").catch(async (error: unknown) => {
-        throw new Error(`${String(error)}（下の欄：${await footText(frame, "counts")}）`);
+      }, "内訳に作品・このファイル・この話で今日の字数が出る").catch(async (error: unknown) => {
+        throw new Error(`${String(error)}（内訳：${await footText(frame, "counts")}）`);
       });
       const todayOf = (counts: string) => Number((/この話で今日 \+?(-?[\d,]+)字/.exec(counts)?.[1] ?? "NaN").replace(/,/g, ""));
 
@@ -266,7 +266,7 @@ test("CRLF と LF の原稿で、人物の色が名前そのものに載り、�
         async () => todayOf(await footText(frame, "counts")) >= todayBefore + 4,
         `保存すると「この話で今日」が4字以上増える（前：${todayBefore}）`
       ).catch(async (error: unknown) => {
-        throw new Error(`${String(error)}（下の欄：${await footText(frame, "counts")}）`);
+        throw new Error(`${String(error)}（内訳：${await footText(frame, "counts")}）`);
       });
 
       // 落ちたときの様子に添えるため、外で持つ（下の catch）

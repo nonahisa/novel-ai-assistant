@@ -351,7 +351,7 @@ export function selectHelpMaterials(input: {
 }
 
 function renderFaqItem(item: HelpFaqItem): string {
-  return `■ ${item.title}\n${item.body}`;
+  return currentMenuNames(`■ ${item.title}\n${item.body}`);
 }
 
 /**
@@ -359,7 +359,18 @@ function renderFaqItem(item: HelpFaqItem): string {
  * 選んだ項しだいで変わり、予算どおりに収まらない
  */
 function renderFeature(doc: { version: string; item: string }): string {
-  return `- （${doc.version}）${doc.item}`;
+  return `- （${doc.version}）${currentMenuNames(doc.item)}`;
+}
+
+/**
+ * 1.36.0 で1つになったメニューの前の名前を、いまの名前にする。材料は CHANGELOG とボットの質問の写しで、
+ * 前の名前のまま渡すと、AI がもう無いメニューへ案内する。1つにまとめたと書いた項は、前の名前が要るので触らない
+ */
+function currentMenuNames(text: string): string {
+  if (text.includes("1つの「メニュー」にまとめました") || text.startsWith("前のメニューにあった操作")) return text;
+  return text
+    .replace(/詳細メニュー・簡単ステップメニュー/g, "メニュー")
+    .replace(/詳細メニュー|簡単ステップメニュー|編集者メニュー/g, "メニュー");
 }
 
 /** 照らすときは札を名前だけにする（`{{道:異字同訓}}` → 異字同訓） */
@@ -393,7 +404,7 @@ function placesOf(mode: WorkMode, runtime: boolean): Map<string, Place> {
   if (cached) return cached;
   const places = new Map<string, Place>();
   for (const { label, command } of guideMenuEntries(mode)) {
-    // 編集者モードで押せない操作（詳細メニューに灰色で並ぶもの）は、編集者へ案内しない（ボットと同じ）
+    // 編集者モードで押せない操作（メニューに灰色で並ぶもの）は、編集者へ案内しない（ボットと同じ）
     if (!isCommandAllowed(command, mode)) continue;
     const first = menuPathsOf(command, mode, runtime)[0];
     if (!first) continue;

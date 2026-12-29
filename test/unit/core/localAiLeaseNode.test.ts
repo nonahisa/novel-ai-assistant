@@ -9,6 +9,7 @@ import {
   nodeLeaseFileOps,
 } from "../../../src/core/localAiLeaseNode";
 import { ProcessLease, parseLease } from "../../../src/core/localAiLease";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 札のファイルを本物の fs で扱う部品（設計書6.76.1）。
@@ -27,7 +28,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  fs.rmSync(directory, { recursive: true, force: true });
+  removeTempFolder(directory);
 });
 
 describe("札のファイルの操作", () => {

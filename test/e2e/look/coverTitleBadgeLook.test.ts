@@ -7,8 +7,8 @@
  *
  * - 表紙：焼いた画像の題名の墨（白）が、**四辺に余白を残して枠の内側に収まる**（切れていない）。
  *   行・列が重ならないことは `unit/cross/coverCompose.test.ts` が見ているので、ここでは言い直さない
- * - 未反映件数：詳細メニューの「資料管理」の行に件数の印が出て、その色と左の列の地の色の
- *   **明るさの比**（WCAG の式）を測ってメモへ残す。比が UI の部品の下限（3:1）を割っていたら落とす
+ * - 未反映件数：メニューの「資料管理」に件数の印が出て、その字の色と印の地の色の
+ *   **明るさの比**（WCAG の式）を測ってメモへ残す。比が 小さい字の下限（4.5:1）を割っていたら落とす
  *
  * **字の向きはここでは見ない。** 2026-10-15 の写真で、縦でも横でも題名の字が1字ずつ90度横倒しに
  * 焼けていた（焼く先の canvas が、親の `.epub-page.vertical` から `writing-mode: vertical-rl` を受け継いでいた。
@@ -20,12 +20,13 @@
  */
 import { copyFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { Frame, Page } from "playwright-core";
+import type { Frame } from "playwright-core";
 import { describe, expect, test } from "vitest";
 import { defaultBookConfig } from "../../../src/models/book";
 import { emptyCharacter } from "../../../src/models/character";
 import { AIWRITER_DIR } from "../../../src/models/types";
-import { showSidebar, SIDEBAR_LAUNCH, treeRow } from "../support/sidebar";
+import { menuRowBadgeColors, type MenuRowBadgeColors } from "../support/menuRows";
+import { showSidebar, SIDEBAR_LAUNCH } from "../support/sidebar";
 import { E2E_WORK_TITLE, withVsCode, type E2ESession } from "../support/vscodeApp";
 import { waitUntil } from "../support/wait";
 import { decodePng, openEpubEditor, samplePicture } from "./epubLookSupport";
@@ -202,7 +203,7 @@ describe.skipIf(!lookEnabled)("見た目の写真：表紙の長い題名（束 
 
 // ───────────────────────── 未反映件数の色（4966） ─────────────────────────
 
-/** 置く承認待ちの数。詳細メニューの「資料管理」に、この数の印が出る */
+/** 置く承認待ちの数。メニューの「資料管理」に、この数の印が出る */
 const PENDING_COUNT = 3;
 
 /** 承認待ちの人物を、製品と同じ置き場・同じ名前で置く（`PendingUpdateStore`） */
@@ -214,38 +215,6 @@ async function stagePending(workFolder: string): Promise<void> {
     const character = emptyCharacter(`char_00${i + 1}`, names[i]);
     await writeFile(path.join(folder, `${character.id}.json`), `${JSON.stringify(character, null, 2)}\n`, "utf8");
   }
-}
-
-interface BadgeColors {
-  /** 行の中で、疑似要素（::after）に字の入っているもの（VS Code の印の描き方） */
-  badges: Array<{ content: string; color: string }>;
-  /** 行の名前（label-name）の色。印の色は名前にも付く */
-  labelColor: string;
-  /** 左の列の地の色 */
-  sidebarBackground: string;
-  /** 行の DOM の切れ端（印の在りかが版で変わったときに読むため） */
-  html: string;
-}
-
-async function badgeColors(page: Page, head: string): Promise<BadgeColors> {
-  return treeRow(page, head).evaluate((row) => {
-    const badges: Array<{ content: string; color: string }> = [];
-    for (const element of [row, ...Array.from(row.querySelectorAll("*"))]) {
-      const after = getComputedStyle(element, "::after");
-      const content = after.content;
-      if (content && content !== "none" && content !== "normal" && content !== '""') {
-        badges.push({ content, color: after.color });
-      }
-    }
-    const name = row.querySelector(".label-name");
-    const sidebar = document.querySelector(".part.sidebar");
-    return {
-      badges,
-      labelColor: name ? getComputedStyle(name).color : "",
-      sidebarBackground: sidebar ? getComputedStyle(sidebar).backgroundColor : "",
-      html: row.outerHTML.slice(0, 1200),
-    };
-  });
 }
 
 /** `rgb(r, g, b)` を読む */
@@ -274,9 +243,9 @@ const THEMES: ReadonlyArray<{ tag: string; settings: Record<string, unknown> }> 
   { tag: "明るいテーマ", settings: { "workbench.colorTheme": "Default Light Modern" } },
 ];
 
-describe.skipIf(!lookEnabled)("見た目の写真：詳細メニューの未反映件数（束 E22）", () => {
+describe.skipIf(!lookEnabled)("見た目の写真：メニューの未反映件数（束 E22）", () => {
   for (const { tag, settings } of THEMES) {
-    test(`資料管理の行に付く未反映件数（${tag}）`, async () => {
+    test(`資料管理に付く未反映件数（${tag}）`, async () => {
       await withVsCode(
         `見た目の写真：未反映件数 ${tag}`,
         [{ name: "001_はじまり.txt", text: "一行目の文。\n" }],
@@ -284,37 +253,38 @@ describe.skipIf(!lookEnabled)("見た目の写真：詳細メニューの未反�
           const { page } = session;
           await showSidebar(page, E2E_WORK_TITLE);
           await setPane(page, "作品一覧", false);
-          await setPane(page, "簡単ステップメニュー", false);
           await setRow(page, "資料管理", true);
           await setRow(page, "資料抽出", true);
 
-          let colors: BadgeColors | undefined;
+          let colors: MenuRowBadgeColors | undefined;
           await waitUntil(
             async () => {
-              colors = await badgeColors(page, "資料管理");
+              colors = await menuRowBadgeColors(page, "detail", "資料管理");
               return colors.badges.some((badge) => badge.content.includes(String(PENDING_COUNT)));
             },
-            `「資料管理」の行に未反映件数 ${PENDING_COUNT} の印が出る`,
+            `「資料管理」に未反映件数 ${PENDING_COUNT} の印が出る`,
             30_000
           ).catch(async (error: unknown) => {
-            // 印の在りかが読めないときは、そのときの行の DOM を添えて落とす（離れた機械でも原因が読めるように）
+            // 印の在りかが読めないときは、そのときの DOM を添えて落とす（離れた機械でも原因が読めるように）
             throw new Error(`${String(error)}\n行の様子：${JSON.stringify(colors)}`);
           });
-          const found = colors as BadgeColors;
+          const found = colors as MenuRowBadgeColors;
           const badge = found.badges.find((item) => item.content.includes(String(PENDING_COUNT)));
           const badgeRgb = badge ? parseRgb(badge.color) : undefined;
-          const backgroundRgb = parseRgb(found.sidebarBackground);
+          // 印は自分の地を持つ。地が透けているテーマなら、左の列の地が見える
+          const ownBackground = badge && !/rgba\(.*,\s*0\)/.test(badge.background) ? badge.background : found.sidebarBackground;
+          const backgroundRgb = parseRgb(ownBackground);
           const ratio = badgeRgb && backgroundRgb ? contrastRatio(badgeRgb, backgroundRgb) : undefined;
           await lookNote(
-            `[4966] ${tag}：印 ${badge?.content} の色 ${badge?.color}、名前の色 ${found.labelColor}、` +
+            `[4966] ${tag}：印 ${badge?.content} の色 ${badge?.color}、印の地 ${badge?.background}、` +
               `左の列の地 ${found.sidebarBackground}、明るさの比 ${ratio?.toFixed(2) ?? "測れず"}`
           );
-          await lookNote(`[4966] ${tag}：行の DOM ${found.html}`);
+          await lookNote(`[4966] ${tag}：印の付いた所の DOM ${found.html}`);
           await shootWithZoom(page, `4966-未反映件数-${tag}`, { x: 0, y: 30, width: 350, height: 500 });
 
           expect(ratio, `色が読めません：${JSON.stringify(found)}`).toBeDefined();
-          // UI の部品の明るさの比の下限（WCAG 1.4.11 の 3:1）。読めるかの判断そのものは作者が写真で行う
-          expect(ratio as number).toBeGreaterThanOrEqual(3);
+          // 小さい字の明るさの比の下限（WCAG 1.4.3 の 4.5:1）。読めるかの判断そのものは作者が写真で行う
+          expect(ratio as number).toBeGreaterThanOrEqual(4.5);
         },
         {
           ...SIDEBAR_LAUNCH,

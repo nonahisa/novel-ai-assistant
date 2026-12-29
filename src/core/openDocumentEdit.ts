@@ -1,4 +1,5 @@
 import { hasUnsavedEdits } from "./documentDirty";
+import { saveDocument } from "./documentSave";
 import * as vscode from "vscode";
 import * as path from "./paths";
 import { computeDocumentEdit, toLf } from "./eolSpace";
@@ -113,7 +114,8 @@ export async function editOpenDocument(
       return { kind: "failed", reason: "edit_rejected" };
     }
   }
-  return { kind: "edited", save: () => Promise.resolve(document.save()) };
+  // 当てた分がファイルに入ったかだけを返す。保存の間の打ち足しは作者の字で、作者が次に保存する
+  return { kind: "edited", save: async () => (await saveDocument(document)).written };
 }
 
 export type PreferOpenDocumentWriteResult =

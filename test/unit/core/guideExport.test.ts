@@ -28,10 +28,10 @@ describe("guideExport（ボットへ渡す口）", () => {
     ]);
   });
 
-  test("入口の画面ショットの一覧：画像が実在し、メニューは2つ・囲みは1枚に2つずつ", () => {
+  test("入口の画面ショットの一覧：画像が実在し、いまのメニューの名前で、囲みは1枚に2つずつ", () => {
     const shots = guideExport().ENTRANCE_SHOTS;
     expect(shots).toBe(ENTRANCE_SHOTS);
-    expect(shots.map((shot) => shot.menu)).toEqual(["簡単ステップメニュー", "詳細メニュー"]);
+    expect(shots.map((shot) => shot.menu)).toEqual(["メニュー", "メニュー"]);
     for (const shot of shots) {
       expect(existsSync(path.join(repositoryRoot, ...shot.file.split("/"))), shot.file).toBe(true);
       expect(shot.rings, shot.file).toHaveLength(2);

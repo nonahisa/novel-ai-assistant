@@ -1103,6 +1103,7 @@ export function settingsLedgerOf(results) {
     途中で切れた別名: 0,
     共有された姓: 0,
     身内を指す別名: 0,
+    何人もを呼ぶ別名: 0,
     // **落とした理由で分ける**（作者の裁定、2026-09-19「構造でも切る」）。
     // 言い回しの表は言い換えられるたびに増えるので、構造だけで落ちた数が
     // 見えないと、表を足す意味があったのかを測れない
@@ -1149,6 +1150,7 @@ export function settingsLedgerOf(results) {
     dropped.途中で切れた別名 += (people.droppedTruncatedAliases ?? []).length;
     dropped.共有された姓 += (people.droppedSharedFamilyNameAliases ?? []).length;
     dropped.身内を指す別名 += (people.droppedRelativeAliases ?? []).length;
+    dropped.何人もを呼ぶ別名 += (people.droppedPluralAliases ?? []).length;
     // 推測・断りを関係として書いたもの（「明記されていないが〜」）と、
     // 関係の欄に文が入っていたもの。**でっち上げの関係が0になったのは
     // 検算が効いたからだ**と読めるように、落とした数もここへ出す

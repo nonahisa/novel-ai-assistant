@@ -1,4 +1,5 @@
 import { relocateQuote } from "./relocateQuote";
+import { normalizeForComparison } from "./groundedEvidence";
 import type { Finding, FindingView } from "../models/finding";
 import { comparesWholeLine, originalStartIn, wordRemains } from "../models/targetOffset";
 
@@ -42,7 +43,7 @@ export type FindingLocation =
 export function locateFinding(
   finding: Pick<Finding, "hintLine" | "original" | "before" | "after"> &
     Partial<Pick<Finding, "target" | "targetOffset" | "lineAtDetection">> &
-    Pick<FindingView, "carriedLine" | "gone">,
+    Pick<FindingView, "carriedLine" | "gone" | "twinPlace">,
   text: string
 ): FindingLocation {
   if (finding.gone) return { status: "lost" };
@@ -56,13 +57,14 @@ export function locateFinding(
   // 一字違わず同じ行が1つだけなら、その行（探し直しは、後ろに書き足された別の行も「含む」と見る）
   // 読めなかった行の欄は空文字（`readLineAtDetection`）。空の行と同じと見ない
   const exact = (whole || held !== undefined) && quote !== "" ? lines.indexOf(quote) : -1;
-  const found =
+  const nearest =
     exact !== -1 && exact === lines.lastIndexOf(quote)
       ? exact + 1
       : relocateQuote(text, quote, finding.hintLine, {
           before: finding.before,
           after: finding.after,
         });
+  const found = nearest !== undefined && !finding.twinPlace && isElsewhere(lines, nearest, finding) ? undefined : nearest;
   // **原文が本文に無ければ「消えた」。** 作者が直したか、消したか、
   // 書き換えたか——どれであっても、もうその指摘に用は無い
   if (found === undefined) {
@@ -82,6 +84,53 @@ export function locateFinding(
     status: found === finding.hintLine ? "found" : "moved",
     line: found,
   };
+}
+
+/** 指した所の前後の行から何行までを、作者が行を足しただけと見るか（空行は数えない） */
+const PLACE_REACH = 3;
+
+/**
+ * 見つけた行が、指した所とは別の所か（指した所からは、文がもう消えている）。
+ *
+ * 同じ文が2か所にあり、指した側だけを作者が手で消すと、探し直しは残した側を指す。そのまま［適用］すると、
+ * 作者が残した文を書き換える（作者の知らせ 2026-12-28）。**別の所だと言い切れるときだけ true**：
+ *
+ * - 検知したときの前後の行が今も続いて（間は1行まで）在るのに、見つけた行がその間に無い
+ * - 前後の片方だけが在り、見つけた行がその近くにも、記録した行番号にも無い
+ *
+ * 前後とも書き直されていれば決められないので、今までどおり近さで決めた行を採る。
+ */
+export function isElsewhere(
+  lines: readonly string[],
+  line: number,
+  finding: Pick<Finding, "hintLine" | "before" | "after">
+): boolean {
+  const before = normalizeForComparison(finding.before);
+  const after = normalizeForComparison(finding.after);
+  if (before === "" && after === "") return false;
+  const filled = lines.flatMap((content, index) => {
+    const normalized = normalizeForComparison(content);
+    return normalized === "" ? [] : [{ line: index + 1, content: normalized }];
+  });
+  const at = filled.findIndex((one) => one.line === line);
+  if (at === -1) return false;
+  const fits = (content: string, index: number): boolean => content !== "" && filled[index]?.content === content;
+  const beforeFits = fits(before, at - 1);
+  const afterFits = fits(after, at + 1);
+  if ((beforeFits || before === "") && (afterFits || after === "")) return false;
+  if (before !== "" && after !== "") {
+    const isPlace = (index: number): boolean =>
+      fits(before, index) && (fits(after, index + 1) || fits(after, index + 2));
+    if (filled.some((_, index) => isPlace(index))) return true;
+  }
+  if (beforeFits || afterFits || line === finding.hintLine) return false;
+  const befores = filled.flatMap((one, index) => (one.content === before ? [index] : []));
+  const afters = filled.flatMap((one, index) => (one.content === after ? [index] : []));
+  if (befores.length === 0 && afters.length === 0) return false;
+  return !(
+    befores.some((index) => at > index && at - index <= PLACE_REACH) ||
+    afters.some((index) => index > at && index - at <= PLACE_REACH)
+  );
 }
 
 /**

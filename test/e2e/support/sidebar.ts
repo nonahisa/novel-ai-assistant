@@ -1,6 +1,7 @@
 /**
- * 左の「統合小説執筆環境」の列（作品一覧・簡単ステップメニュー・詳細メニュー）を
- * 押す（設計書6.113）。
+ * 左の「統合小説執筆環境」の列の、作品一覧（作品・話・資料の行）と区画の見出しを
+ * 押す（設計書6.113）。**メニューの中の操作は `menuRows.ts` を使う**（木ではなく WebView なので、
+ * ここの探し方では見つからない）。
  *
  * - 行は**読み上げ用の名前（aria-label）の頭で探す**。名前と添え書き（「3ファイル /
  *   12字」）は画面では別の字の並びに分かれていて、見えている字の連なりでは探しにくい
@@ -46,7 +47,7 @@ export async function showSidebar(page: Page, workTitle: string): Promise<void> 
 }
 
 /**
- * 左の列の区画（作品一覧・簡単ステップメニュー・詳細メニュー・AIに相談）を、見出しを押して畳む。
+ * 左の列の区画（作品一覧・AIに相談）を、見出しを押して畳む。
  *
  * 0.111.7 から、横の「AIに相談」は初めて開くときに畳まずに出る（設計書6.6.3。作者の判断）。
  * まっさらなプロファイルで起こすテストでは、相談が左の列の下半分を取り、上の木の区画が数行まで
@@ -63,6 +64,29 @@ export async function collapseSidebarPane(page: Page, title: string): Promise<vo
   if (!(await expanded())) return;
   await header.click();
   await waitUntil(async () => !(await expanded()), `左の列の「${title}」が畳まれる`, 5_000);
+}
+
+/** 区画を畳む・開くときの、待ち方の違い */
+export interface SidebarPaneOptions {
+  /** 見出しが出ていなければ飛ばす（既定は、出るまで待って、出なければ落とす） */
+  ifShown?: boolean;
+  /** 押したあと、並びが落ち着くまで置く間（写真を撮る件） */
+  settleMs?: number;
+}
+
+/**
+ * 左の列の区画を、見出しの左端（畳みの矢印）を押して開く・畳む。
+ * 見出しの真ん中を押すと、指を載せて出たボタン（作品一覧の「保存・同期」など）に当たることがある
+ */
+export async function setSidebarPane(page: Page, title: string | Locator, expanded: boolean, options: SidebarPaneOptions = {}): Promise<void> {
+  const header = typeof title === "string" ? page.locator(".pane-header", { hasText: title }).first() : title;
+  if (options.ifShown && (await header.count()) === 0) return;
+  await header.waitFor({ state: "visible", timeout: 15_000 });
+  const now = async () => (await header.getAttribute("aria-expanded")) === "true";
+  if ((await now()) === expanded) return;
+  await header.click({ position: { x: 8, y: 10 } });
+  await waitUntil(async () => (await now()) === expanded, `左の列の「${typeof title === "string" ? title : "メニュー"}」を${expanded ? "開く" : "畳む"}`, 5_000);
+  if (options.settleMs) await page.waitForTimeout(options.settleMs);
 }
 
 /**
@@ -91,15 +115,19 @@ export function treeRowName(target: TreeRowTarget): string {
     .join("・");
 }
 
-/** 名前（aria-label）が `head` で始まる行（`TreeRowTarget` の絞り込みも効く） */
-export function treeRow(page: Page, target: TreeRowTarget): Locator {
+/** 名前（aria-label）が `head` で始まる行の選び方 */
+function treeRowSelector(target: TreeRowTarget): string {
   const spec = typeof target === "string" ? { head: target } : target;
-  const selector = [
+  return [
     `.monaco-list-row[aria-label^="${quoteAttr(spec.head)}"]`,
     spec.contains ? `[aria-label*="${quoteAttr(spec.contains)}"]` : "",
     spec.lacks ? `:not([aria-label*="${quoteAttr(spec.lacks)}"])` : "",
   ].join("");
-  return page.locator(selector).first();
+}
+
+/** 名前（aria-label）が `head` で始まる行（`TreeRowTarget` の絞り込みも効く） */
+export function treeRow(page: Page, target: TreeRowTarget): Locator {
+  return page.locator(treeRowSelector(target)).first();
 }
 
 /** 名前（aria-label）が `head` で始まる行の、読み上げ用の名前全体（添え書きを含む） */
@@ -114,41 +142,6 @@ export async function treeRowLabels(page: Page): Promise<string[]> {
   return page.evaluate(() =>
     Array.from(document.querySelectorAll(".monaco-list-row")).map((row) => row.getAttribute("aria-label") ?? "")
   );
-}
-
-/**
- * 名前が `head` で始まる行が DOM に現れるまで、`anchorHead` の行の上でホイールを回して
- * 下へ送る（見つからなければ時間切れで落とす）。
- *
- * **VS Code の木は見えている行しか DOM に描かない**（仮想化）。窓が狭いと、開いた段の
- * 下のほうの行は描かれず、`treeRow` では見つからない（2026-10-10、ノートPCの 1.141.0 で
- * 「4. 自己校正」の中が「プロット逸脱検知」までしか出ず、「伏線手動追加」が見えなかった。
- * こちらの機械でも `NOVELAI_E2E_WINDOW=1024x640` で同じ形に落ちた）。
- * キーの↓は選んだ行を動かすだけだが、押す行を取り違えないよう、選びを動かさないホイールで送る
- */
-export async function scrollTreeUntilRow(page: Page, anchorHead: string, head: string, timeoutMs = 30_000): Promise<Locator> {
-  const target = treeRow(page, head);
-  /*
-    回すのは `anchorHead` の行がある区画（簡単ステップメニューなど）の真ん中。行そのものの上で
-    回すと、送ったあとに上へ貼り付く見出し（sticky scroll。同じ名前の行が2つになる）の上で
-    回すことになり、1.141.0 ではそこから先へ送れなかった（2026-10-10）
-  */
-  const pane = page.locator(".pane-body").filter({ has: treeRow(page, anchorHead) }).first();
-  const deadline = Date.now() + timeoutMs;
-  while ((await target.count()) === 0) {
-    if (Date.now() > deadline) {
-      throw new Error(
-        `「${head}」の行が出るまで左の列を下へ送りましたが、出ません（いまの行：${(await treeRowLabels(page)).join(" / ")}）`
-      );
-    }
-    const box = await pane.boundingBox();
-    if (box) {
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.75);
-      await page.mouse.wheel(0, 120);
-    }
-    await page.waitForTimeout(200);
-  }
-  return target;
 }
 
 /**

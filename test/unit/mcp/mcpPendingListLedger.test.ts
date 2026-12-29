@@ -16,6 +16,7 @@ import { describeLedgerProposal } from "../../../src/core/ledgerProposalPlan";
 import { parseLedgerProposalFile } from "../../../src/models/ledgerProposal";
 import { estimateResultTokens, READ_RESULT_TOKEN_BUDGET } from "../../../src/mcp/tools/payloadBudget";
 import { folderFingerprint } from "../support/folderFingerprint";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * `pending.list` が外部AIの台帳の案（`.aiwriter/pending-ledger/`。設計書6.87.24）も返す。
@@ -144,7 +145,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  fs.rmSync(library, { recursive: true, force: true });
+  removeTempFolder(library);
   setExternalClientName("");
 });
 

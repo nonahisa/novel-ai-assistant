@@ -516,6 +516,33 @@ async function bannerText(frame: Frame): Promise<string> {
   );
 }
 
+/**
+ * これから出る札を、消えても残しておく。札は5.3秒で消えるので、時々見に行くだけだと、遅い機械で
+ * 「出なかった」のか「出たのを見逃した」のかが分からない（2026-12-26 ノートPC）。押す前に呼ぶ
+ */
+async function startBannerLog(frame: Frame): Promise<void> {
+  await frame.evaluate(() => {
+    const store = window as unknown as { __bannerLog?: string[] };
+    if (store.__bannerLog) {
+      store.__bannerLog.length = 0;
+      return;
+    }
+    const log: string[] = [];
+    store.__bannerLog = log;
+    new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of Array.from(record.addedNodes)) {
+          if (node instanceof HTMLElement && node.classList.contains("celebrate-banner")) log.push(node.textContent ?? "");
+        }
+      }
+    }).observe(document.body, { childList: true });
+  });
+}
+
+async function loggedBanners(frame: Frame): Promise<string> {
+  return frame.evaluate(() => ((window as unknown as { __bannerLog?: string[] }).__bannerLog ?? []).join("\n"));
+}
+
 test("ランキング記録で下がった順位では何も出ず、自己最高を抜いた順位で「自己最高の30位を抜いて12位になりました！」が1回出て開いている執筆統計に札が出て、同じ記録をもう一度入れても二度は出ない", async () => {
   await withVsCode(
     "順位のお祝い（開いているとき）",
@@ -549,12 +576,12 @@ test("ランキング記録で下がった順位では何も出ず、自己最�
       await clearNotifications(page);
 
       // 自己最高を抜いた順位（同じ日の書き直しで 12位。それまでの自己最高の 30位と比べる）
+      await startBannerLog(frame);
       await recordWeekly(page, "12");
       let seenBanner = "";
       await waitUntil(
         async () => {
-          const banner = await bannerText(frame);
-          if (banner) seenBanner = banner;
+          seenBanner = await loggedBanners(frame);
           return (await riseNotices(page)).includes(RISE_NOTICE) && seenBanner.includes("おめでとうございます");
         },
         "「自己最高の30位を抜いて12位になりました！」の知らせと、執筆統計の「おめでとうございます」の札が出る",
@@ -563,7 +590,15 @@ test("ランキング記録で下がった順位では何も出ず、自己最�
         throw new Error(`${String(error)}（知らせ：${JSON.stringify(await notificationTexts(page))}／札：${JSON.stringify(seenBanner)}）`);
       });
       expect((await riseNotices(page)).filter((text) => text === RISE_NOTICE).length, "同じお祝いの知らせが2つ出ています").toBe(1);
-      await clearNotifications(page);
+      // clearNotifications は消せなくても先へ進む。残っていると、このあと「二度出た」と読み違える（ノートPCの全件で1回）
+      await waitUntil(
+        async () => {
+          await clearNotifications(page);
+          return (await riseNotices(page)).length === 0;
+        },
+        "お祝いの知らせを消す",
+        20_000
+      );
       // 札が消えるまで待つ（4.5秒で薄れ、0.8秒後に消える）
       await waitUntil(async () => (await bannerText(frame)) === "", "お祝いの札が消える", 15_000);
 
@@ -718,12 +753,12 @@ async function recordAndWatch(
 ): Promise<{ banner: string; probe: CelebrationProbe }> {
   await clearNotifications(page);
   await resetCelebrationProbe(frame);
+  await startBannerLog(frame);
   await recordWeekly(page, rank, options);
   let banner = "";
   await waitUntil(
     async () => {
-      const now = await bannerText(frame);
-      if (now) banner = now;
+      banner = await loggedBanners(frame);
       return (await riseNotices(page)).includes(notice) && banner.includes("おめでとうございます");
     },
     `「${notice}」の知らせと、執筆統計の「おめでとうございます」の札が出る`,

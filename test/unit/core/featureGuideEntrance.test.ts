@@ -3,6 +3,7 @@ import {
   buildFeatureIndex,
   buildGuideBundles,
 } from "../../../src/core/featureGuide";
+import { SHOWN_THOUGH_HIDDEN } from "../../../src/core/mainMenuModel";
 import { ACTION_TREE, type ActionItem } from "../../../src/views/actionList";
 
 /**
@@ -34,7 +35,7 @@ const rendered = (action: ActionItem): string =>
   `${action.label}${action.note ? `（${action.note}）` : ""}`;
 
 const index = buildFeatureIndex();
-const HIDDEN_HEADING = "【詳細メニューに無い操作";
+const HIDDEN_HEADING = "【上の分類に書いていない操作";
 
 describe("目次", () => {
   test("前提：メニューに出さない操作がある（ルビ付与・傍点付与など）", () => {
@@ -78,20 +79,22 @@ describe("説明の束", () => {
     .flatMap((bundle) => bundle.text.split("\n"))
     .map((line) => line.trim());
 
-  test("メニューに出さない操作の説明には、実際の入口と「詳細メニューには無い」を添える", () => {
+  test("印のある操作の説明には実際の入口を添え、分類に並ばない物にだけ「メニューには並ばない」と言う", () => {
     for (const action of hiddenActions) {
       // 補足まで含めて探す（「矛盾検知」と「矛盾検知（事実の照合）」は別の操作）
       const line = lines.find((entry) => entry.startsWith(`- ${rendered(action)}`));
       expect(line, `束に無い: ${action.label}`).toBeDefined();
-      expect(line, action.label).toContain("詳細メニューには無い");
+      expect(line, action.label).toContain("入口：");
+      // 段のメニューを無くしたときに分類へ並べた5つ（設計書6.124.5）に「並ばない」と言うと、嘘になる
+      expect(line?.includes("メニューには並ばない"), action.label).toBe(!SHOWN_THOUGH_HIDDEN.has(action.command));
     }
     const ruby = lines.find((entry) => entry.startsWith("- ルビ付与"));
     expect(ruby).toContain("原稿エディター");
   });
 
-  test("詳細メニューに出る操作の説明には、入口の断りを付けない", () => {
+  test("ふつうに分類に並ぶ操作の説明には、入口の断りを付けない", () => {
     const typos = lines.find((entry) => entry.startsWith("- 誤字脱字検知"));
     expect(typos).toBeDefined();
-    expect(typos).not.toContain("詳細メニューには無い");
+    expect(typos).not.toContain("入口：");
   });
 });

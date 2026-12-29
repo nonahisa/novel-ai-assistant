@@ -1,5 +1,5 @@
 import {
-  CHARACTER_EXTRACT_VERSION,
+  characterExtractVersionFor,
   type ExtractedCharacter,
 } from "../prompts/characterExtract";
 import type { CacheKeyBase } from "./chunkCacheStore";
@@ -226,7 +226,7 @@ export function characterExtractCacheKey(
   return {
     feature: "character_extract",
     promptVersion: promptVersionWithNarratorMarks(
-      promptVersionWithKnownCast(CHARACTER_EXTRACT_VERSION, characters),
+      promptVersionWithKnownCast(characterExtractVersionFor(providerId), characters),
       characters
     ),
     providerId,

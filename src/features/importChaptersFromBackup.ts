@@ -4,7 +4,7 @@ import * as path from "../core/paths";
 import type { WorkEntry } from "../models/types";
 import type { Chapter, ChapterSet } from "../models/chapter";
 import { siteProfile, type PostingLedger } from "../models/posting";
-import { planOutlineEpisodeIds } from "../core/postedEnvelope";
+import { planOutlineEpisodeIds, type OutlineEpisodeIdEntry } from "../core/postedEnvelope";
 import {
   applyQueuedPostingUpdates,
   isPostingKitActive,
@@ -410,47 +410,47 @@ async function recordOutlineEpisodeIds(
   const locals = await readLocalOutlineOrWarn(work);
   if (!locals) return false;
   const plan = planOutlineEpisodeIds(outline, matchOutlineEpisodes(outline, locals), ledger, site);
-  const updates: QueuedPostingUpdate[] = plan.add.map((entry) => ({
+  // どれもサイトの一覧の題と照らした話なので、確かめた印を付ける
+  const updateOf = (entry: OutlineEpisodeIdEntry, answered: boolean): QueuedPostingUpdate => ({
     kind: "episode",
     site,
     target: entry.target,
     episodeId: entry.episodeId,
-    allowReplace: false,
+    allowReplace: answered,
     label: entry.label,
-  }));
+    checked: true,
+    ...(answered ? { takeFromOthers: true } : {}),
+  });
+  const updates: QueuedPostingUpdate[] = plan.add.map((entry) => updateOf(entry, false));
 
-  if (plan.replace.length > 0) {
+  // 食い違いは、別の番号が付いている話と、番号が別の話の記録に付いている話の2通り。1度にまとめて訊く
+  const differing = [
+    ...plan.replace.map((entry) => ({ entry, now: `記録 ${entry.existing}` })),
+    ...plan.held.map((entry) => ({ entry, now: `いまは別の話（${entry.holder}）の記録に付いています` })),
+  ];
+  if (differing.length > 0) {
     const replaceLabel = "届いた番号に替える";
     const answer = await vscode.window.showWarningMessage(
-      `${plan.replace.length}話には、カクヨムの別の話の番号が記録されています。作品管理の画面の番号に替えますか？`,
+      `${differing.length}話の番号の記録が、カクヨムの作品管理の画面と食い違っています。画面の番号に替えますか？`,
       {
         modal: true,
-        detail: plan.replace
+        detail: differing
           .slice(0, 20)
-          .map((entry) => `${entry.label}：記録 ${entry.existing} → 画面 ${entry.episodeId}`)
-          .concat(plan.replace.length > 20 ? [`ほか${plan.replace.length - 20}話`] : [])
+          .map(({ entry, now }) => `${entry.label}：${now} → 画面 ${entry.episodeId}`)
+          .concat(differing.length > 20 ? [`ほか${differing.length - 20}話`] : [])
           .join("\n"),
       },
       replaceLabel
     );
     if (answer === replaceLabel) {
-      for (const entry of plan.replace) {
-        updates.push({
-          kind: "episode",
-          site,
-          target: entry.target,
-          episodeId: entry.episodeId,
-          allowReplace: true,
-          label: entry.label,
-        });
-      }
-      logLine(`別の番号が記録されていた${plan.replace.length}話を、作者の答えで作品管理の画面の番号に替えます。`);
+      for (const { entry } of differing) updates.push(updateOf(entry, true));
+      logLine(`番号の記録が食い違っていた${differing.length}話を、作者の答えで作品管理の画面の番号に替えます。`);
     } else {
-      logLine(`別の番号が記録されていた${plan.replace.length}話は、替えませんでした。`);
+      logLine(`番号の記録が食い違っていた${differing.length}話は、替えませんでした。`);
     }
   }
   for (const entry of plan.taken) {
-    logLine(`${entry.label}の番号 ${entry.episodeId} は別の話に記録されているので、記録しませんでした。`);
+    logLine(`${entry.label}の番号 ${entry.episodeId} は、同じ画面の別の話にも付いているので、記録しませんでした。`);
   }
   logLine(
     `章立ての話の番号：入れる ${updates.length}話・記録済み ${plan.same}話・投稿の記録が無い ${plan.noPost}話・` +
@@ -460,24 +460,27 @@ async function recordOutlineEpisodeIds(
   const notes: string[] = [];
   if (plan.noPost > 0) notes.push(`投稿の記録が無い${plan.noPost}話`);
   if (plan.unmatched > 0) notes.push(`手元の話と照らせなかった${plan.unmatched}話`);
-  if (plan.taken.length > 0) notes.push(`同じ番号が別の話に記録されている${plan.taken.length}話`);
+  if (plan.taken.length > 0) notes.push(`同じ番号が2つの話に付いていた${plan.taken.length}話`);
   if (droppedEpisodeIds > 0) notes.push(`番号の形が正しくなかった${droppedEpisodeIds}話`);
   const skipped = notes.length > 0 ? `（${notes.join("・")}は記録していません）` : "";
 
-  if (updates.length === 0) {
+  // 前から正しかった番号には、確かめた印だけを足す。件数には入れない（番号は変わらない）
+  const confirms = plan.confirm.map((entry) => updateOf(entry, false));
+  if (updates.length === 0 && confirms.length === 0) {
     if (notes.length > 0) {
       void vscode.window.showInformationMessage(`カクヨムの話の番号は記録しませんでした${skipped}。`);
     }
     return false;
   }
 
-  if (await queueUpdatesIfKitActive(work, updates)) {
+  if (await queueUpdatesIfKitActive(work, [...updates, ...confirms])) {
+    if (updates.length === 0) return false;
     void vscode.window.showInformationMessage(
       `カクヨムの話の番号（${updates.length}話）を受け取りました。投稿キットの案内を終えるときに記録します${skipped}。`
     );
     return false;
   }
-  const applied = applyQueuedPostingUpdates(ledger, updates);
+  const applied = applyQueuedPostingUpdates(ledger, [...updates, ...confirms]);
   for (const item of applied.waiting) {
     logLine(`話の番号を記録できませんでした：${item.reason}`);
   }
@@ -492,6 +495,13 @@ async function recordOutlineEpisodeIds(
     });
     void vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
     return false;
+  }
+  if (updates.length === 0) {
+    logLine(`前から記録していた${confirms.length}話の番号を、作品管理の画面の題と照らして確かめました。`);
+    if (notes.length > 0) {
+      void vscode.window.showInformationMessage(`カクヨムの話の番号は、新しく記録していません${skipped}。`);
+    }
+    return true;
   }
   const written = updates.length - applied.waiting.length;
   // 記録しなかった話があれば、消える知らせだけにせず残る知らせでも言う（黙って捨てない）

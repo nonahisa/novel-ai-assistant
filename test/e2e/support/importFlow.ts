@@ -83,7 +83,12 @@ async function dialogPath(page: Page): Promise<string> {
 export async function pickFileInDialog(page: Page, dialogTitle: string, file: string): Promise<void> {
   await waitForQuickInput(page, dialogTitle, 20_000);
   await waitUntil(async () => (await dialogPath(page)).length > 0, `ファイルを選ぶ窓（${dialogTitle}）の入力欄に道が入る`, 10_000);
-  await fillInput(page, file);
+  // 遅い機械では、打ったあとに窓の初めの道が入り直して、打った道が消えることがある。残ったのを見てから決める
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await fillInput(page, file);
+    await page.waitForTimeout(300);
+    if ((await dialogPath(page)) === file) break;
+  }
   for (let attempt = 0; attempt < 3 && ((await quickPickTitle(page)) ?? "").includes(dialogTitle); attempt++) {
     await page.keyboard.press("Enter");
     await waitUntil(async () => !((await quickPickTitle(page)) ?? "").includes(dialogTitle), "ファイルを選ぶ窓が閉じる", 3_000).catch(() => undefined);

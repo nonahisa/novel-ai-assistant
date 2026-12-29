@@ -159,7 +159,7 @@ describe("選び方", () => {
     expect(picked).toEqual(["typos", "contradictions"]);
   });
 
-  test("控えが無ければ、既定の4つが選ばれている", async () => {
+  test("控えが無ければ、既定の5つが選ばれている", async () => {
     selection = [];
 
     await run(undefined);
@@ -171,6 +171,7 @@ describe("選び方", () => {
       "notation",
       "typos",
       "proofread",
+      "ijiDokun",
       "contradictions",
     ]);
   });

@@ -17,6 +17,7 @@ import { mkdir, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test } from "vitest";
 import { SIDEBAR_LAUNCH, collapseSidebarPane, treeRowLabels, waitTreeSettled } from "./support/sidebar";
+import { foldMenu } from "./support/menuRows";
 import { E2E_WORK_TITLE, withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
 import { pressWorkbenchKey } from "./support/workbenchDom";
@@ -134,9 +135,8 @@ test("書庫が2つと単独の作品があると、書庫の段が2つ出て、
         （2026-12-04、1.6.0 の配布前の全件で、起こした作品の行が枠の下に隠れて -1 になった）
       */
       await pressWorkbenchKey(session.page, SHOW_SIDEBAR_PRESS);
-      for (const pane of ["簡単ステップメニュー", "詳細メニュー", "AIに相談"]) {
-        await collapseSidebarPane(session.page, pane);
-      }
+      await foldMenu(session.page);
+      await collapseSidebarPane(session.page, "AIに相談");
       const labels = await openList(session, TWO_LIBRARIES);
       const rows = labels.join(" / ");
       const mainLibrary = path.basename(path.dirname(session.workFolder));

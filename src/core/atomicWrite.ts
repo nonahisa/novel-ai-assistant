@@ -488,7 +488,7 @@ export async function putBackAfterFailedCreate(filePath: string, previous: Uint8
 }
 
 /** いまの中身を控えへ写す。いちばん新しい控えが同じ中身なら、それを使う */
-async function keepRecoveryCopy(
+export async function keepRecoveryCopy(
   filePath: string,
   current: Uint8Array
 ): Promise<{ path: string; fresh: boolean }> {

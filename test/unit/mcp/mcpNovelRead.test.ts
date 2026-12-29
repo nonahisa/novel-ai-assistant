@@ -12,6 +12,7 @@ import {
 } from "../../../src/mcp/tools/accessLog";
 import { assertExternalAccessAllowed } from "../../../src/mcp/tools/permission";
 import { folderSnapshot } from "../support/folderFingerprint";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * MCP の読む口 `novel.read`（設計書6.87.24。外部AIから届く範囲を広げる案3の1件目）。
@@ -140,7 +141,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  fs.rmSync(library, { recursive: true, force: true });
+  removeTempFolder(library);
   setExternalClientName("");
 });
 

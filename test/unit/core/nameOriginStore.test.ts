@@ -9,6 +9,7 @@ import {
   rememberNameOrigin,
 } from "../../../src/core/nameOriginStore";
 import type { WorkEntry } from "../../../src/models/types";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /**
  * 名前の系統を作品の設定（`.aiwriter/config.json` の `nameOrigin`）に覚える
@@ -55,7 +56,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   workspace.fs = {} as typeof workspace.fs;
-  await fsp.rm(base, { recursive: true, force: true }).catch(() => undefined);
+  await removeTempFolderAsync(base).catch(() => undefined);
 });
 
 describe("系統を覚える・読む", () => {

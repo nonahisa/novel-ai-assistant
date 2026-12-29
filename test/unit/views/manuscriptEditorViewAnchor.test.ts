@@ -473,3 +473,38 @@ describe("切り替えのボタンが、控えと戻しを通る", () => {
     expect(part).toContain("viewRestore(");
   });
 });
+
+/**
+ * 窓の大きさが変わったとき。右傍線の入力欄は、控えずに「欄が描き直しでカーソルへ送る」任せになっていたが、
+ * 大きさの変化では描き直しが起きず、見ていた所がずれていた（2026-12-26 に画面を出さない Edge で確かめた）
+ */
+describe("窓の大きさが変わったとき、見ていた所を保つ（右傍線の入力欄も）", () => {
+  const run = (env: Record<string, unknown>) =>
+    new Function(
+      "env",
+      `
+      let rlOn = env.rlOn, composeOn = false, composing = false, viewResizing = false, current = "本文";
+      let viewSettled = env.settled || null, viewSettledText = "本文";
+      const rlSession = { isComposing: () => env.typing === true };
+      function viewHold() { return { face: viewFaceName(), offset: 7, kind: "top", selection: { start: 1, end: 1 } }; }
+      ${["viewFaceName", "viewComposing", "viewHoldForResize", "viewResizeAnchor", "viewSettleNow"].map(functionSource).join("\n")}
+      if (env.settle) viewSettleNow();
+      return { anchor: env.settle ? viewSettled : viewResizeAnchor() };
+      `
+    )(env) as { anchor: { face: string; offset: number } | null };
+
+  it("右傍線の入力欄でも、見えている所を控える", () => {
+    expect(run({ rlOn: true, settle: true }).anchor).toMatchObject({ face: "rline", offset: 7 });
+  });
+
+  it("落ち着いていたときの控えを、同じ面なら使う。面が違えば、いまの場所を控える", () => {
+    const settled = (face: string) => ({ face, offset: 30, kind: "top", selection: null });
+    expect(run({ rlOn: true, settled: settled("rline") }).anchor?.offset).toBe(30);
+    expect(run({ rlOn: true, settled: settled("write") }).anchor?.offset).toBe(7);
+    expect(run({ rlOn: false, settled: settled("write") }).anchor?.offset).toBe(30);
+  });
+
+  it("右傍線の入力欄で変換中は控えない", () => {
+    expect(run({ rlOn: true, settle: true, typing: true }).anchor).toBeNull();
+  });
+});

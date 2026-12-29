@@ -33,7 +33,7 @@ import {
 import type { Chunk } from "../core/chunker";
 import {
   BASE_SYSTEM_PROMPT,
-  CHARACTER_EXTRACT_SCHEMA,
+  characterExtractSchemaFor,
   CHARACTER_EXTRACT_TEMPERATURE,
   CHARACTER_EXTRACT_VERSION,
   buildCharacterExtractPrompt,
@@ -204,7 +204,7 @@ export async function runSettingsExtraction(
       ok: false,
       reason:
         conflicted.length > 0
-          ? `抽出できる本文がありません（未解決の競合：${conflicted.join("・").slice(0, 120)}）。`
+          ? `抽出できる本文がありません（残す文が決まっていない話：${conflicted.join("・").slice(0, 120)}）。`
           : "抽出できる本文がありません。",
     };
   }
@@ -303,7 +303,7 @@ export async function runSettingsExtraction(
                   temperature: CHARACTER_EXTRACT_TEMPERATURE,
                   maxOutputTokens: sendOutputTokens,
                   plannedOutputTokens,
-                  jsonSchema: CHARACTER_EXTRACT_SCHEMA as unknown as object,
+                  jsonSchema: characterExtractSchemaFor(resolved.provider.id),
                   disableThinking: true,
                   signal: controller.signal,
                   meta: { feature: "character_extract", workFolder: work.folderPath },
@@ -423,7 +423,7 @@ export async function runSettingsExtraction(
       count: failed + conflicted.length,
       notes: [
         ...failureNotes,
-        ...(conflicted.length > 0 ? [`未解決の競合で読まなかった話：${conflicted.join("・")}`] : []),
+        ...(conflicted.length > 0 ? [`残す文が決まっていないため読まなかった話：${conflicted.join("・")}`] : []),
       ],
     },
     cancelled,

@@ -287,19 +287,40 @@ describe.each(PLACE_SHAPES)("同期から外してあるファイルと同じ名
     expect(screen.text()).not.toContain("同期から外してある");
   });
 
-  test("古い git（merge-tree で結果を作れない）でも、同じ名前のファイルは守り、触っていなければ止めない", async () => {
-    two.sendFromThere({ [MEMO]: THEIRS });
-    two.here.write(MEMO, MINE);
-    two.here.write(OTHER_EPISODE, "このパソコンで直した別の話。\n");
-    commitHere("このパソコンの直し");
-    const old: GitCommandRunner = async (args, cwd, timeout, options) =>
-      args[0] === "merge-tree"
-        ? { code: 129, stdout: "", stderr: "usage: git merge-tree <base-tree> <branch1> <branch2>" }
-        : runGit(args, cwd, timeout, options);
-    const target = two.here.git("rev-parse", "@{u}").trim();
-    expect(await readIgnoredCollisions(two.here.root, target, "merge", old)).toEqual({
-      stop: [two.inRepo(MEMO)],
-      passed: [],
+  describe("古い git（merge-tree で結果を作れない）でも", () => {
+    let asked = 0;
+    const old: GitCommandRunner = async (args, cwd, timeout, options) => {
+      if (args[0] !== "merge-tree") return runGit(args, cwd, timeout, options);
+      asked++;
+      return { code: 129, stdout: "", stderr: "usage: git merge-tree <base-tree> <branch1> <branch2>" };
+    };
+    const collisions = async () => {
+      asked = 0;
+      const found = await readIgnoredCollisions(two.here.root, two.here.git("rev-parse", "@{u}").trim(), "merge", old);
+      // 新しい git の道で答えていたら、この試験は何も見ていない
+      expect(asked).toBe(1);
+      return found;
+    };
+
+    test("同じ名前のファイルは守る", async () => {
+      two.sendFromThere({ [MEMO]: THEIRS });
+      two.here.write(MEMO, MINE);
+      two.here.write(OTHER_EPISODE, "このパソコンで直した別の話。\n");
+      commitHere("このパソコンの直し");
+      expect(await collisions()).toEqual({ stop: [two.inRepo(MEMO)], passed: [] });
+    });
+
+    test("前は同期していて外したファイルは、もう1台が触っていなければ止めず、直していれば止める", async () => {
+      two.sendFromThere({ [MEMO]: THEIRS });
+      two.here.git("merge", "-q", "--ff-only", "@{u}");
+      two.here.git("rm", "-q", "--cached", "--", two.inRepo(MEMO));
+      two.here.git("commit", "-qm", "同期から外す");
+      two.here.write(MEMO, MINE);
+
+      two.sendFromThere({ [EPISODE]: episode("もう1台の直し") });
+      expect(await collisions()).toEqual({ stop: [], passed: [] });
+      two.sendFromThere({ [MEMO]: "もう1台が直した覚え書き\n" });
+      expect(await collisions()).toEqual({ stop: [two.inRepo(MEMO)], passed: [] });
     });
   });
 
@@ -334,10 +355,15 @@ describe.each(PLACE_SHAPES)("同期から外してあるファイルと同じ名
       expect(two.here.read(MEMO)).toBe(MINE);
     });
 
-    test("編集用フォルダーの合わせ直しは、もう1台が触っていなくても上書きになるので止める", async () => {
-      const result = await reconcileDiverged(two.here.root, runGit);
-      expect(result.ok ? "" : result.detail).toContain(MEMO);
+    test("編集用フォルダーの合わせ直しは、もう1台が触っていなくても上書きになるので、控えに残してから合わせる", async () => {
+      // 編集者の作業フォルダーは作り直せないので止める
+      expect(await reconcileDiverged(two.here.root, runGit, { ledgerOnly: true })).toMatchObject({ ok: false });
       expect(two.here.read(MEMO)).toBe(MINE);
+      // 作者の側の写しは、控えに残してから合わせる
+      const result = await reconcileDiverged(two.here.root, runGit);
+      const place = result.ok ? (result.kept?.place ?? "") : "";
+      expect(place).not.toBe("");
+      expect(fs.readFileSync(nodePath.join(place, two.inRepo(MEMO)), "utf8")).toBe(MINE);
     });
 
     test("もう1台が直していれば、上書きせずに止める", async () => {
@@ -381,12 +407,17 @@ describe.each(PLACE_SHAPES)("同期から外してあるファイルと同じ名
     expect(head()).toBe(before);
   });
 
-  test("編集用フォルダーの合わせ直しでも、上書きしない", async () => {
+  test("編集用フォルダーの合わせ直しでも、控えに残さずに上書きしない", async () => {
     two.sendFromThere({ [MEMO]: THEIRS });
     two.here.write(MEMO, MINE);
 
-    const result = await reconcileDiverged(two.here.root, runGit);
-    expect(result.ok ? "" : result.detail).toContain(MEMO);
+    // 編集者の作業フォルダーは作り直せないので止める
+    expect(await reconcileDiverged(two.here.root, runGit, { ledgerOnly: true })).toMatchObject({ ok: false });
     expect(two.here.read(MEMO)).toBe(MINE);
+    // 作者の側の写しは、控えに残してから合わせる
+    const result = await reconcileDiverged(two.here.root, runGit);
+    const place = result.ok ? (result.kept?.place ?? "") : "";
+    expect(place).not.toBe("");
+    expect(fs.readFileSync(nodePath.join(place, two.inRepo(MEMO)), "utf8")).toBe(MINE);
   });
 });

@@ -21,6 +21,7 @@ import {
   importWriterProfileMirror,
   refreshWriterProfileMirror,
 } from "../../../src/features/adviceProfileMirror";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 執筆スタイル（作家タイプ診断の5問）の控え（点検、2026-09-23）。
@@ -115,7 +116,7 @@ beforeEach(() => {
 
 afterEach(() => {
   // 一時フォルダーを残さない（2026-11-05。%TEMP% に数万個溜まっていた）
-  fs.rmSync(tempRoot, { recursive: true, force: true });
+  removeTempFolder(tempRoot);
   if (previousEnv === undefined) delete process.env[ADVICE_STORAGE_ENV];
   else process.env[ADVICE_STORAGE_ENV] = previousEnv;
 });

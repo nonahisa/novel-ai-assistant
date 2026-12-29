@@ -47,9 +47,24 @@ export async function composeText(frame: Frame): Promise<string> {
   return frame.evaluate(() => document.getElementById("compose")?.innerText ?? "");
 }
 
-/** 下の欄（`#foot` の中の1つ。`counts`＝字数と表示倍率、`note`＝保存しました など） */
+/**
+ * 字数の内訳（`counts`。上の1行の字数を押すと出る。閉じていても字は読める）と、
+ * 本文の下の一言（`note`。10秒で消える）の字。前は下の欄（`#foot`）にあった（設計書6.124.4）
+ */
 export async function footText(frame: Frame, id: "counts" | "note"): Promise<string> {
   return frame.evaluate((elementId) => document.getElementById(elementId)?.textContent ?? "", id);
+}
+
+/** 上の1行のいちばん右、［保存］の字（保存・保存しています…・保存済み・保存できていません） */
+export async function saveLabel(frame: Frame): Promise<string> {
+  return frame.evaluate(() => document.getElementById("saveCheck")?.textContent ?? "");
+}
+
+/** 上の［保存］が「保存済み」になるまで待つ（前の「保存しました（N字）」の代わり） */
+export async function waitSaved(frame: Frame, label = "上の［保存］が「保存済み」になる", timeoutMs = 15_000): Promise<void> {
+  await waitUntil(async () => (await saveLabel(frame)) === "保存済み", label, timeoutMs).catch(async (error: unknown) => {
+    throw new Error(`${String(error)}（いまの字：「${await saveLabel(frame)}」）`);
+  });
 }
 
 /**

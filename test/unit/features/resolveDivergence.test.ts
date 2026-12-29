@@ -214,13 +214,27 @@ describe("分かれた分を合わせる", { timeout: 30_000 }, () => {
     );
   });
 
-  test("分かれていなければ、何もしない", async () => {
+  test("この PC だけが進んでいたら、「そろっています」と言わず、送っていないと言う", async () => {
+    commitHere([["短編/本文/第1話.txt", "こちら。\n"]], "こちらで加筆");
+    await resolveDivergence(deps());
+    expect(shown.join("\n")).toContain("まだ GitHub へ送っていない分があります。送るときは「保存・同期」を押してください。");
+    expect(shown.join("\n")).not.toContain("そろっています");
+    expect(status()).toContain("ahead");
+  });
+
+  test("どちらも進んでいなければ、そろっていると言う", async () => {
+    await resolveDivergence(deps());
+    expect(shown.join("\n")).toContain("2台の原稿がそろっています（作業は要りません）");
+  });
+
+  test("もう1台だけが進んでいたら、「そろっています」と言わず、受け取る所を言う。ここでは何もしない", async () => {
     pushFromOtherMachine([["短編/本文/第2話.txt", "つづき。\n"]]);
 
     answers.push("そろえる");
     await resolveDivergence(deps());
 
-    expect(shown.join("\n")).toContain("2台の原稿がそろっています");
+    expect(shown.join("\n")).toContain("もう1台で書いて、まだこのパソコンに入れていない分があります。「保存・同期」を押すと入ります。");
+    expect(shown.join("\n")).not.toContain("そろっています");
     // 取り込みもしない（それは「同期」の仕事である）
     expect(fs.existsSync(nodePath.join(root, "短編/本文/第2話.txt"))).toBe(false);
   });

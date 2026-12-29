@@ -95,6 +95,7 @@ import {
 */
 import {
   buildFactContradictionIssue,
+  withSimilarAllowedNote,
   candidateSidesOf,
   collectFactsFromChunk,
   factVerifyPromptVersion,
@@ -225,6 +226,8 @@ export interface FactContradictionRunResult {
   rejectedFacts: number;
   /** 応答を読み取れなかったチャンク数 */
   failedChunks: number;
+  /** 落ちた回の失敗（終わりの知らせの、次の一手を選ぶ）。読み取れなかった答えは入らない */
+  aiFailures: AIError[];
   /** 本文そのものを読めなかった話の数（ログに詳細） */
   unreadableEpisodes: number;
   cancelled: boolean;
@@ -562,6 +565,7 @@ export async function checkFactContradictions(
   let unlocatable = 0;
 
   let failedChunks = 0;
+  const aiFailures: AIError[] = [];
   let cancelled = false;
   /** 待っても直らない失敗を掴んだら、残りのチャンクは試さない */
   let fatalFailure = "";
@@ -673,6 +677,7 @@ export async function checkFactContradictions(
                 log.step(`${chunk.hash}: ${retry.note}`);
               } else {
                 failedChunks++;
+                aiFailures.push(raw);
                 log.failure("矛盾検知（事実の照合）", {
                   チャンク: chunk.hash,
                   理由: retry.note,
@@ -800,6 +805,7 @@ export async function checkFactContradictions(
                 log.step(`残りのチャンクは試しません: ${fatalFailure}`);
               }
               failedChunks++;
+              if (error instanceof AIError) aiFailures.push(error);
               log.failure("矛盾検知（事実の照合）", {
                 チャンク: chunk.hash,
                 詳細:
@@ -1196,7 +1202,8 @@ export async function checkFactContradictions(
     const left = issues.filter(
       (issue) => !isLateAllowed({ allowKey: issue.fact.key, fingerprint: issue.chunkHash })
     );
-    issues.splice(0, issues.length, ...left);
+    // 当たった登録が出そろったので、外れた登録に似た指摘へそう添える（作者の決定、台帳 D0077）
+    issues.splice(0, issues.length, ...left.map((issue) => withSimilarAllowedNote(issue, allowed, allowedHits)));
   }
   const allowedSkipped = allowedHits.size;
 
@@ -1249,6 +1256,7 @@ export async function checkFactContradictions(
     acceptedFacts: facts.length,
     rejectedFacts: rejections.length,
     failedChunks,
+    aiFailures,
     unreadableEpisodes: tasks.unreadableEpisodes,
     cancelled,
     processedChunks,

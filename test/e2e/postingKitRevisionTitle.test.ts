@@ -41,6 +41,7 @@ import {
   quickPickRows,
   quickPickTitle,
 } from "./support/workbenchDom";
+import { spotlightedMenuRows } from "./support/menuRows";
 import { runCommand } from "./support/quickInput";
 import {
   postingNotationTextHash,
@@ -220,19 +221,9 @@ const SCENE = "投稿の準備をする";
 const STEP1 = "各話あらすじ";
 const TOUR_END = `「${SCENE}」の案内が終わりました`;
 
-/** 左の列の行のうち、「▶」の印が付いている行の名前（`sceneGuideSpotlight.test.ts` と同じ読み方） */
+/** 光っている操作の名前 */
 async function spotlightedRows(page: Page): Promise<string[]> {
-  return page.evaluate(() =>
-    Array.from(document.querySelectorAll<HTMLElement>(".monaco-list-row"))
-      .filter((row) =>
-        Array.from(row.querySelectorAll<HTMLElement>("*")).some((el) => {
-          // 飾りの札は擬似要素の content に入る（DOM の字にはならない）
-          const after = getComputedStyle(el, "::after").content;
-          return after.includes("▶") || (el.textContent ?? "").includes("▶");
-        })
-      )
-      .map((row) => row.getAttribute("aria-label") ?? "")
-  );
+  return (await spotlightedMenuRows(page)).map((row) => row.label);
 }
 
 /** 相談パネルの面（入力欄と「本文へ」の口がある iframe） */
@@ -252,7 +243,7 @@ async function chatText(page: Page): Promise<string> {
 
 async function describeTour(page: Page): Promise<string> {
   return (
-    `（印の付いた行：${JSON.stringify(await spotlightedRows(page).catch(() => []))}` +
+    `（光っている操作：${JSON.stringify(await spotlightedRows(page).catch(() => []))}` +
     `／選ぶ画面：${await quickPickTitle(page).catch(() => undefined)}` +
     `／知らせ：${JSON.stringify(await notificationTexts(page).catch(() => []))}` +
     `／相談パネルの末尾：${(await chatText(page).catch(() => "")).slice(-400)}）`
@@ -278,13 +269,13 @@ test("場面別案内「投稿の準備をする」の途中で、新話投稿�
         expect(scene, `場面の一覧に「${SCENE}」が無い：${JSON.stringify(scenes.map((row) => row.label))}`).toBeTruthy();
         await pickQuickPickRow(page, scene?.label ?? SCENE);
 
-        // 1段目（各話あらすじ。AI を使うので押さない）に ▶ が付き、札にも1段目の名前が出る
+        // 1段目（各話あらすじ。AI を使うので押さない）が光り、札にも1段目の名前が出る
         await waitUntil(
           async () => {
             const rows = await spotlightedRows(page);
             return rows.length === 1 && rows[0].startsWith(STEP1);
           },
-          `「${STEP1}」の行だけに▶が付く`,
+          `「${STEP1}」だけが光る`,
           30_000
         ).catch(async (error: unknown) => {
           throw new Error(`${String(error)}${await describeTour(page)}`);
@@ -302,13 +293,13 @@ test("場面別案内「投稿の準備をする」の途中で、新話投稿�
         await waitUntil(async () => (await quickPickTitle(page)) === undefined, "選ぶ画面が閉じる", 10_000);
         expect((await ledger(session)).posts ?? [], "出し直しだけなのに、投稿の記録が増えた").toHaveLength(1);
 
-        // 案内は終わらず、▶ は1段目に残る（最後の段＝新話投稿を済ませたことにしない）
+        // 案内は終わらず、光は1段目に残る（最後の段＝新話投稿を済ませたことにしない）
         await holdsFor(
           async () => {
             const rows = await spotlightedRows(page);
             return !(await chatText(page)).includes(TOUR_END) && rows.length === 1 && rows[0].startsWith(STEP1);
           },
-          "出し直しだけで終えたあと、案内が終わらず▶が1段目に残る",
+          "出し直しだけで終えたあと、案内が終わらず光が1段目に残る",
           5_000
         ).catch(async (error: unknown) => {
           throw new Error(`${String(error)}${await describeTour(page)}`);
@@ -327,7 +318,7 @@ test("場面別案内「投稿の準備をする」の途中で、新話投稿�
         await waitUntil(async () => (await chatText(page)).includes(TOUR_END), `相談パネルに「${TOUR_END}」が出る`, 20_000).catch(async (error: unknown) => {
           throw new Error(`${String(error)}${await describeTour(page)}`);
         });
-        await waitUntil(async () => (await spotlightedRows(page)).length === 0, "案内が終わり、▶ が外れる", 10_000).catch(async (error: unknown) => {
+        await waitUntil(async () => (await spotlightedRows(page)).length === 0, "案内が終わり、光が消える", 10_000).catch(async (error: unknown) => {
           throw new Error(`${String(error)}${await describeTour(page)}`);
         });
       });

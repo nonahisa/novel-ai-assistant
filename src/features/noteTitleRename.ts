@@ -358,7 +358,7 @@ export class NoteTitleRenamer {
   }
 
   /** 保存が走っておらず、最後の（こちらから頼んだもののほかの）保存から十分に間が空いているか */
-  private quiet(filePath: string): boolean {
+  quiet(filePath: string): boolean {
     return (
       // 返ってこない自分の保存が残っていれば、書き終わりがあとから来うる
       ownWriteOf(keyOf(filePath)) === undefined &&
@@ -587,7 +587,7 @@ function keyOf(filePath: string): string {
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** いまの本文。原稿を閉じていれば、ディスクの本文 */
-async function textNow(filePath: string): Promise<string> {
+export async function textNow(filePath: string): Promise<string> {
   return openDocumentsOf(filePath)[0]?.getText() ?? (await readTextFile(filePath)).text;
 }
 
@@ -604,12 +604,12 @@ async function within<T, L>(work: Promise<T>, limitMs: number, late: L): Promise
   }
 }
 
-function hasUnsaved(filePath: string): boolean {
+export function hasUnsaved(filePath: string): boolean {
   return openDocumentsOf(filePath).some(hasUnsavedEdits);
 }
 
 /** ディスクにあるか。見られなかったときを「無い」にしない（場所が変わったと誤って知らせる） */
-async function presenceOf(filePath: string): Promise<FilePresence> {
+export async function presenceOf(filePath: string): Promise<FilePresence> {
   const time = await timeOf(filePath);
   return time === "unknown" ? "unseen" : time === undefined ? "gone" : "there";
 }
@@ -653,7 +653,7 @@ async function movedWhileWriting(
 }
 
 /** 文字コードを引き継いで開き直せない原稿なら、変えない理由 */
-async function encodingRefusal(filePath: string): Promise<string | undefined> {
+export async function encodingRefusal(filePath: string): Promise<string | undefined> {
   if (encodingOf(filePath) !== undefined || openDocumentsOf(filePath).length === 0) return undefined;
   // 古い VS Code は文字コードを教えず、指定して開く口も無い。化けて開いたものを保存させない
   return (await readTextFile(filePath)).encoding === "shift_jis"
@@ -662,12 +662,12 @@ async function encodingRefusal(filePath: string): Promise<string | undefined> {
 }
 
 /** 開いている文書の文字コード（VS Code の名前）。閉じている・古い VS Code なら undefined */
-function encodingOf(filePath: string): string | undefined {
+export function encodingOf(filePath: string): string | undefined {
   const value = (openDocumentsOf(filePath)[0] as { encoding?: unknown } | undefined)?.encoding;
   return typeof value === "string" ? value : undefined;
 }
 
-function openDocumentsOf(filePath: string): vscode.TextDocument[] {
+export function openDocumentsOf(filePath: string): vscode.TextDocument[] {
   return vscode.workspace.textDocuments.filter((document) =>
     paths.isSamePath(fromUri(document.uri), filePath)
   );
@@ -682,7 +682,7 @@ async function isLocked(work: WorkEntry, filePath: string): Promise<boolean> {
   }
 }
 
-async function sameNameExists(filePath: string, fileName: string): Promise<boolean> {
+export async function sameNameExists(filePath: string, fileName: string): Promise<boolean> {
   const target = paths.join(paths.dirname(filePath), fileName);
   // 英字の大小だけが違う名前は、Windows では自分自身が見つかる
   if (paths.isSamePath(target, filePath)) return false;
@@ -694,13 +694,17 @@ async function sameNameExists(filePath: string, fileName: string): Promise<boole
   }
 }
 
-/** 名前が変わった直後：書いていた所で開き直し、古い名前が残っていないかを見る */
-async function afterRenamed(
+/**
+ * 名前が変わった直後：書いていた所で開き直し、古い名前が残っていないかを見る。
+ * `viewType` を渡すと、前と違う入口で開く（［note の画面で書く］。features/noteFaceSwitch.ts）
+ */
+export async function afterRenamed(
   work: WorkEntry,
   from: string,
   to: string,
   faces: ManuscriptRenameFaces,
-  encoding: string | undefined
+  encoding: string | undefined,
+  viewType?: string
 ): Promise<void> {
   // 英字の大小だけの違いは同じファイル。面も保存先もそのままなので、打てるように戻すだけでよい
   if (paths.isSamePath(from, to)) {
@@ -709,7 +713,7 @@ async function afterRenamed(
   }
   await keepEncoding(work, to, encoding);
   try {
-    await faces.moved(to);
+    await faces.moved(to, viewType);
   } catch (error) {
     logRename(work, `名前を変えたあと、原稿を開き直せませんでした：${messageOf(error)}`);
   }

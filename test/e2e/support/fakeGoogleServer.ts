@@ -135,6 +135,11 @@ export async function startFakeGoogleServer(): Promise<FakeGoogleServer> {
       headers.Authorization = issued.has(bearer) ? `Bearer ${DRIVE_TOKEN}` : auth;
       const contentType = req.headers["content-type"];
       if (contentType) headers["Content-Type"] = String(contentType);
+      // 分けて送る口の決まり（大きさ・位置）は、作り物が見る
+      for (const name of ["Content-Range", "X-Upload-Content-Type", "X-Upload-Content-Length"]) {
+        const value = req.headers[name.toLowerCase()];
+        if (value) headers[name] = String(value);
+      }
       // フォルダーを作る本文は JSON の文字列、送る・更新はバイト（単体の作り物が読む形に合わせる）
       const sendBody =
         body.length === 0 ? undefined : contentType && /application\/json/.test(String(contentType)) ? new TextDecoder().decode(body) : body;
@@ -143,7 +148,12 @@ export async function startFakeGoogleServer(): Promise<FakeGoogleServer> {
         const answer = await drive.fetch(original, { method, headers, body: sendBody });
         const op = drive.requests[before]?.op ?? "unknown";
         record(op, answer.status);
-        res.writeHead(answer.status, { "Content-Type": "application/json" }).end(new Uint8Array(await answer.arrayBuffer()));
+        const passed: Record<string, string> = {};
+        for (const name of ["Location", "Range"]) {
+          const value = answer.headers.get(name);
+          if (value) passed[name] = value;
+        }
+        res.writeHead(answer.status, { "Content-Type": "application/json", ...passed }).end(new Uint8Array(await answer.arrayBuffer()));
       } catch {
         record(drive.requests[before]?.op ?? "unknown", 0);
         req.socket.destroy();

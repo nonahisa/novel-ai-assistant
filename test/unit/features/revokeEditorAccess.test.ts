@@ -4,6 +4,7 @@ import * as os from "node:os";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { FileType, statusBarMessages, window, workspace } from "../support/vscodeStub";
 import type { WorkEntry } from "../../../src/models/types";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /**
  * 編集部との連携の解除（作者の裁定、2026-10-28）。
@@ -74,7 +75,7 @@ describe("編集部との連携を解除", () => {
 
   afterEach(async () => {
     workspace.fs = {} as typeof workspace.fs;
-    await fsp.rm(base, { recursive: true, force: true }).catch(() => undefined);
+    await removeTempFolderAsync(base).catch(() => undefined);
   });
 
   const remainingEditorLocks = async () =>

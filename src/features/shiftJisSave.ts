@@ -21,6 +21,7 @@ import { isPreviousVersionsPath } from "../core/previousVersions";
 import {
   atomicWriteFile,
   createManagedRecoveryPath,
+  newestRecoveryHolding,
   pruneManagedRecoveries,
 } from "../core/atomicWrite";
 import { workLog } from "../core/logger";
@@ -640,14 +641,17 @@ const UTF8_BOM = new Uint8Array([0xef, 0xbb, 0xbf]);
  * 控えを残す。置き場は本文の退避と同じ `.novelai-recovery`（話の隣。5世代。タイムラインの「控え」に
  * 並び、押すと開く）。中身は UTF-8（BOM 付き）——Shift_JIS では元の字を書けないため
  */
-async function keepUnencodable(filePath: string, text: string): Promise<string | undefined> {
-  const recoveryPath = await createManagedRecoveryPath(filePath);
+export async function keepUnencodable(filePath: string, text: string): Promise<string | undefined> {
   const body = new TextEncoder().encode(text);
   const bytes = new Uint8Array(UTF8_BOM.length + body.length);
   bytes.set(UTF8_BOM);
   bytes.set(body, UTF8_BOM.length);
+  // 同じ中身の控えが並ぶと、そこにしか無い前の文が5世代の枠から出る（`newestRecoveryHolding`）
+  const already = await newestRecoveryHolding(filePath, bytes);
+  if (already) return already;
+  const recoveryPath = await createManagedRecoveryPath(filePath);
   await atomicWriteFile(recoveryPath, bytes, { mode: "create" });
-  await pruneManagedRecoveries(filePath);
+  await pruneManagedRecoveries(filePath, recoveryPath);
   return recoveryPath;
 }
 

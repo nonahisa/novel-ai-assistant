@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import type { Chunk } from "../../../src/core/chunker";
 import {
@@ -20,8 +22,12 @@ const chunk: Chunk = {
   chapterEnd: 1,
 };
 
-function validate(result: CharacterExtractResult, targetChunk = chunk) {
-  return validateCharacterExtractResult(result, targetChunk);
+function validate(
+  result: CharacterExtractResult,
+  targetChunk = chunk,
+  options?: Parameters<typeof validateCharacterExtractResult>[2]
+) {
+  return validateCharacterExtractResult(result, targetChunk, options);
 }
 
 describe("AI登場人物抽出結果の検証", () => {
@@ -1467,5 +1473,75 @@ describe("関係の欄に入った呼び名を呼称へ移す", () => {
       { name: "イント", relation: "家庭教師" },
     ]);
     expect(result.movedAddressRelations).toEqual([]);
+  });
+});
+
+describe("何人もをまとめて呼ぶ語は、1人の別名にしない（2026-12-27）", () => {
+  const extract = (name: string, alias: string, text: string) => {
+    const line = `${name}が廊下に出た`;
+    return validate({ characters: [{ name, aliases: [alias], evidence: line }] }, { ...chunk, text: `${line}。\n${text}` });
+  };
+
+  test.each(["「お子さまがたは、館から出ないで」", "お子さま方を呼んだ。", "「お子さまがた、こちらへ」"])("%s があれば「お子さま」を外し、外したことを残す", (text) => {
+    const result = extract("リーナ・ヴェイル", "お子さま", text);
+    expect(result.accepted[0].data.aliases).toEqual([]);
+    expect(result.droppedPluralAliases).toEqual([{ characterName: "リーナ・ヴェイル", alias: "お子さま" }]);
+  });
+
+  test.each([
+    ["お嬢さま", "お嬢さまがたずねた。お嬢さまがたのんだ。"],
+    ["お嬢さま", "お嬢さまの方を見た。"],
+    ["ヴェイル様", "ヴェイル様がたは、先に着いた。"],
+    ["リーナ", "リーナがた、と止まった。"],
+  ])("「%s」は「%s」では外さない", (alias, text) => {
+    const result = extract("リーナ・ヴェイル", alias, text);
+    expect(result.accepted[0].data.aliases).toEqual([alias]);
+    expect(result.droppedPluralAliases).toEqual([]);
+  });
+
+  test("測りの見本の話の本文そのままで、「お子さま」を外す", () => {
+    const story = readFileSync(join(__dirname, "../../fixtures/seeded/settings/本文/002_石の館.txt"), "utf8");
+    expect(extract("リーナ・ヴェイル", "お子さま", story).accepted[0].data.aliases).toEqual([]);
+  });
+
+  // どれも1人を指す正しい別名。落とすと、別名だけを手がかりに同じ人と分かっていた記録が2件に割れる
+  test.each([
+    ["佐伯加代", "奥様", "奥様は紅茶を置いた。近所の奥様方は噂した。"],
+    ["佐伯加代", "お嬢さま", "お嬢さまが笑った。お嬢さまがたは席を立った。"],
+    ["健一", "田中さん", "私は田中さん方に下宿していた。田中さん方を出た。"],
+    ["健一", "田中さん", "火元の田中さん方は全焼した。"],
+    ["健一", "田中さん", "隣の田中さん方が燃えた。"],
+    ["健一", "田中さん", "田中さん方も断水した。「田中さん、大丈夫ですか」"],
+    ["健一", "田中様", "手紙は田中様方に届いた。"],
+    ["佐伯加代", "奥様", "奥様方は噂した。奥様より先に出た。"],
+    ["リーナ", "王さま", "女王さま方は笑った。"],
+    ["佐伯加代", "奥様", "昨夜奥様は出かけた。近所の奥様方は噂した。"],
+    ["佐伯加代", "奥様", "奥様から便りが来た。近所の奥様方は噂した。"],
+    ["リーナ", "姉さま", "「姉さま！」お姉さまがたは振り向いた。"],
+  ])("「%s」の「%s」は「%s」では外さない（1人を指している）", (name, alias, text) => {
+    const result = extract(name, alias, text);
+    expect(result.accepted[0].data.aliases).toEqual([alias]);
+    expect(result.droppedPluralAliases).toEqual([]);
+  });
+
+  test("「お子さん方は」も何人もを指すと読む（「田中さん方に」は家なので読まない）", () => {
+    expect(extract("リーナ", "お子さん", "お子さん方は走った。").accepted[0].data.aliases).toEqual([]);
+    expect(extract("佐伯加代", "奥さん", "近所の奥さん方が噂した。").accepted[0].data.aliases).toEqual([]);
+  });
+
+  test.each(["妹さん", "旦那さん", "看護婦さん", "おばさん", "おじいさん"])("名字でない「%s方は」も何人もを指すと読む", (alias) => {
+    expect(extract("リーナ", alias, `近所の${alias}方は噂した。`).accepted[0].data.aliases).toEqual([]);
+  });
+
+  test("「お子さまやお年寄り」の「や」は、1人を指す証拠にしない", () => {
+    expect(extract("リーナ", "お子さま", "お子さまがたは寝た。お子さまやお年寄りに配る。").accepted[0].data.aliases).toEqual([]);
+  });
+
+  test("ほかの人の記録に同じ別名があっても外す（残すと、兄と妹が1件にまとまる）", () => {
+    const line = "リーナが廊下に出た";
+    const input = { characters: [{ name: "リーナ", aliases: ["若様"], evidence: line }] };
+    const text = { ...chunk, text: `${line}。\n若様がたは、先に着いた。` };
+    const known = { knownNames: ["トビー", "若様"], knownRecordNames: ["トビー", "若様"] };
+    expect(validate(input, text, known).accepted[0].data.aliases).toEqual([]);
   });
 });

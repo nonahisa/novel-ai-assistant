@@ -2,7 +2,7 @@ import * as path from "./paths";
 import { isAuthoredFile, isConflictSideFile, parseConflicts } from "./conflictFile";
 import { GIT_START_PATTERN, hasLongMarkerLines } from "./conflictMarkers";
 import { toLf } from "./eolSpace";
-import { fileReader, isNotFound } from "./fileRead";
+import { fileReader, isFileAbsent } from "./fileRead";
 // git を起こす部品は型だけ借りる（`extension.ts` が起動時にここまで読むので、値を借りるとブラウザ版が落ちる）
 import type { GitCommandRunner } from "./git";
 import { mapLimit } from "./mapLimit";
@@ -37,9 +37,7 @@ const defaultStateOf: EntryStateOf = async (absolutePath) => {
     // 同じ名前のフォルダーに変わったなら、ファイルとしては消えている
     return stat.type === "directory" ? "gone" : "present";
   } catch (error) {
-    // ENOTDIR は、途中のフォルダーがファイルに変わった形（ファイルは無い）
-    const missing = isNotFound(error) || (error as { code?: unknown } | undefined)?.code === "ENOTDIR";
-    return missing ? "gone" : "unreadable";
+    return isFileAbsent(error) ? "gone" : "unreadable";
   }
 };
 
@@ -57,10 +55,12 @@ export type Checked<T> = { ok: true; value: T } | { ok: false; detail: string };
 export async function findUnreadablePaths(
   cwd: string,
   run: GitCommandRunner,
-  stateOf: EntryStateOf = defaultStateOf
+  stateOf: EntryStateOf = defaultStateOf,
+  /** 見る範囲（git の道の書き方）。省けば置き場ぜんぶ。一部だけを記録する道は、その一部だけを見る */
+  scope = ":/"
 ): Promise<Checked<string[]>> {
   for (let attempt = 0; ; attempt++) {
-    const listed = await run(["ls-files", "--deleted", "--full-name", "-z", "--", ":/"], cwd, TIMEOUT_MS);
+    const listed = await run(["ls-files", "--deleted", "--full-name", "-z", "--", scope], cwd, TIMEOUT_MS);
     if (listed.code !== 0) return { ok: false, detail: listed.stderr || listed.stdout };
     const deleted = [...new Set(splitNul(listed.stdout))];
     if (deleted.length === 0) return { ok: true, value: [] };

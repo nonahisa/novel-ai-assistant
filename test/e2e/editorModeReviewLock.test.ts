@@ -8,7 +8,7 @@
  * 「編集部の側で押さえた台帳」を見本として置けば、作者の側の振る舞いを見られる。
  * 同期（GitHub）で台帳が相手へ届くことは見ない（作者の手に残す）。
  *
- * 1. 編集者の側（4714・4719）：簡単ステップメニュー「6. 編集部校正・校閲」→「作者／編集者切替」で
+ * 1. 編集者の側（4714・4719）：メニューの探す欄で見つけた「作者／編集者切替」で
  *    確認の窓が出て、［編集者にする］で設定 `novelai.mode` が `editor` になる（設定ファイルで見る）。
  *    続けて「校閲開始／終了」で、校閲する話の範囲（始めの話・終わりの話の2つの選択）を選ぶと、
  *    範囲の話ぶんだけ台帳に「編集者が押さえた」行が増える（範囲の外の話は押さえない。作者の裁定 2026-10-28）
@@ -31,6 +31,7 @@ import type { Frame } from "playwright-core";
 import { expect, test } from "vitest";
 import { findAction } from "../../src/core/actionTree";
 import type { LockEvent } from "../../src/models/fileLock";
+import { pressSearchedMenuRow } from "./support/menuRows";
 import { runCommand, waitForQuickInput } from "./support/quickInput";
 import {
   OPEN_PROPOSALS_LAUNCH,
@@ -39,7 +40,7 @@ import {
   readJsonLines,
   writeSampleFinding,
 } from "./support/sampleFinding";
-import { collapseSidebarPane, SIDEBAR_LAUNCH, scrollTreeUntilRow, showSidebar } from "./support/sidebar";
+import { collapseSidebarPane, SIDEBAR_LAUNCH, showSidebar } from "./support/sidebar";
 import { E2E_WORK_TITLE, withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
 import { readFileWhenPresent } from "./support/fileSettle";
 import { holdsFor, waitUntil } from "./support/wait";
@@ -67,7 +68,6 @@ const EPISODE_2 = "002_街.txt";
 const EPISODE_3 = "003_宿.txt";
 const EPISODE_4 = "004_朝.txt";
 const OTHER_TEXT = ["　街は静かだった。", ""].join("\n");
-const STEP = "6. 編集者校正・校閲";
 
 function labelOf(command: string): string {
   const label = findAction(command)?.label;
@@ -113,7 +113,7 @@ async function waitDialog(session: E2ESession, includes: string, label: string):
 
 /* ── 1. 編集者の側：切り替えと、押さえる ── */
 
-test("簡単ステップメニュー「6. 編集者校正・校閲」の「作者／編集者切替」で編集者モードになり、「校閲開始／終了」で選んだ範囲の話が編集者の名で押さえられる", async () => {
+test("メニューの探す欄で見つけた「作者／編集者切替」で編集者モードになり、「校閲開始／終了」で選んだ範囲の話が編集者の名で押さえられる", async () => {
   await withVsCode(
     "編集者モードと校閲のロック",
     [
@@ -125,17 +125,11 @@ test("簡単ステップメニュー「6. 編集者校正・校閲」の「作�
     async (session) => {
       const { page, root, workFolder } = session;
       await showSidebar(page, E2E_WORK_TITLE);
-      // 横の「AIに相談」が左の列の下半分を取り、簡単ステップメニューが数行まで低くなるので畳む（collapseSidebarPane）
+      // 横の「AIに相談」が左の列の下半分を取るので畳む（collapseSidebarPane）
       await collapseSidebarPane(page, "AIに相談");
 
-      /* ── ステップメニューの「6. 編集部校正・校閲」を開き、「作者／編集者切替」を押す ── */
-      // 窓が低いと、畳んでも「6.」が区画の外で描かれないことがある（ノートPCの狭い窓）。描かれるまで区画を送る
-      const step = await scrollTreeUntilRow(page, "1. 作品登録", STEP);
-      await step.scrollIntoViewIfNeeded();
-      if ((await step.getAttribute("aria-expanded")) !== "true") await step.click();
-      await waitUntil(async () => (await step.getAttribute("aria-expanded")) === "true", `「${STEP}」が開く`);
-      const row = await scrollTreeUntilRow(page, STEP, labelOf("novelai.switchMode"));
-      await row.click();
+      /* ── 「作者／編集者切替」を探して押す（作品を選んでいる間は、分類には並ばない） ── */
+      await pressSearchedMenuRow(page, labelOf("novelai.switchMode"));
 
       const ask = await waitDialog(session, "この環境を「編集者」として使いますか。", "「編集者」として使うかの確認の窓が出る");
       // 押す前に、できなくなることが具体的に書かれている（設計書5.6.1）

@@ -86,6 +86,10 @@ export type PresaveFailureReason =
   | "conflict"
   /** 保存を頼んだが、保存されなかった */
   | "saveFailed"
+  /** 保存はできたが、その間に打った字が残っている（記録に入らない） */
+  | "typing"
+  /** ファイルの中身は画面と同じだが、未保存の印が残っている（外の変更とのぶつかりなど）。**止めるのは同じ** */
+  | "stillMarked"
   /** 原稿エディターで打った字を、原稿へ入れられなかった */
   | "rejected"
   /** 原稿エディターで打った字が原稿へ入るのを、待ちきれなかった */
@@ -101,6 +105,8 @@ export interface PresaveFailure {
 export const PRESAVE_FAILURE_TEXT: Record<PresaveFailureReason, string> = {
   conflict: "競合の印（<<<<<<<）が入っているので保存しませんでした",
   saveFailed: "保存できませんでした",
+  typing: "保存しているあいだに打った字が、まだ保存されていません",
+  stillMarked: "ファイルには書けていますが、未保存の印（●）が残っています",
   rejected: "原稿エディターで打った字を原稿へ入れられませんでした",
   timeout: "原稿エディターで打った字が原稿へ入り終わるのを待ちきれませんでした",
   unsent: "原稿エディターの画面の字が、まだ原稿へ届いていません",
@@ -127,8 +133,12 @@ export function describePresaveFailures(
       `「${basename(failure.filePath)}」（${PRESAVE_FAILURE_TEXT[failure.reason]}）`
     );
   }
+  // 書けている話しか無いのに「保存できなかった」と言うと、書いた字が無くなったと読まれる
+  const head = failures.every((one) => one.reason === "stillMarked")
+    ? "保存が終わったと確かめられない話があるので"
+    : "保存できなかった話があるので";
   return (
-    `保存できなかった話があるので、記録を止めました：${parts.join("、")}。` +
+    `${head}、記録を止めました：${parts.join("、")}。` +
     "保存してから、もう一度同期してください。"
   );
 }

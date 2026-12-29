@@ -10,6 +10,7 @@ import {
   writePairWork,
 } from "../../../scripts/contradictionPairs.mjs";
 import { factsOfPairSide, type PairFact } from "../support/contradictionPairFacts";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 「対」の台の40対（設定・時系列・状態・知識）を、MCP の口（測りと同じ道）に通す。
@@ -67,7 +68,7 @@ beforeAll(() => {
   root = fs.mkdtempSync(nodePath.join(os.tmpdir(), "nai-pairs-"));
 });
 afterAll(() => {
-  fs.rmSync(root, { recursive: true, force: true });
+  removeTempFolder(root);
 });
 
 const KEEP = { verdict: "採用", explanation: "作り物の判定", confidence: "high" };

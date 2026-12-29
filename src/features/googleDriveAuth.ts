@@ -263,6 +263,7 @@ function driveFetchVia(testBase: string | undefined): DriveFetch {
     });
     return {
       status: response.status,
+      headers: response.headers,
       text: () => response.text(),
       arrayBuffer: () => response.arrayBuffer(),
     };

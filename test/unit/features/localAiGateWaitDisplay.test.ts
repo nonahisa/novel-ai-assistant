@@ -7,6 +7,7 @@ import { startLocalAiGate } from "../../../src/features/localAiGate";
 import { localAiGate } from "../../../src/core/localAiGate";
 import { AiQueueAbortError, resetAiSequence } from "../../../src/core/aiSequence";
 import { serializeLease } from "../../../src/core/localAiLease";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 単発の送信が別の窓を待つときの、ステータスバーの表示（作者の裁定「題を短くする」、
@@ -37,7 +38,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   dispose?.();
   resetAiSequence();
-  fs.rmSync(storage, { recursive: true, force: true });
+  removeTempFolder(storage);
 });
 
 describe("単発の順番待ちの表示", () => {

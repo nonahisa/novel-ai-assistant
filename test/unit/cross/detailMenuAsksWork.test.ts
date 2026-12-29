@@ -3,44 +3,45 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 /**
- * 詳細メニューから押した命令は、作品を毎回選ばせる（作者の判断 2026-11-02）。
+ * メニューから押した操作は、選んだ作品で動き、訊かない（設計書6.124.5）。
  *
- * 印を渡す側（`views/actionList.ts`）と並べる関数（`core/workTarget.ts`）は
- * それぞれの試験で見ている。ここでは **`activate` の中の繋ぎ**——包みが印を外し、
- * 作品を決める所が推し量りを飛ばす——を、ソースの形で確かめる。`activate` は
- * 単体で動かせないので、繋ぎを外す書き換えが入ったら気づけるようにする。
+ * メニューの上に作品名が出ているので、名指しと同じに扱う。訊くのは、選んだ作品が無いときだけ。
+ *
+ * 決め方の表は `workTargetOrder.test.ts`、印を渡す側は `core/mainMenuEntrances.test.ts` が見る。
+ * ここでは **`activate` の中の繋ぎ**をソースの形で確かめる（`activate` は単体で動かせない）。
  */
 const source = readFileSync(
   resolve(__dirname, "../../../src/extension.ts"),
   "utf8"
 );
 
-describe("詳細メニューから押したら作品を選ばせる繋ぎ", () => {
-  test("コマンド登録の包みが印を外し、本体へ引数なしで届ける", () => {
+describe("メニューから押したら、選んだ作品で動かす繋ぎ", () => {
+  test("コマンド登録の包みが、印を押した時点の選んだ作品に替える", () => {
     expect(source).toMatch(
-      /const fromDetailMenu = isDetailMenuArgs\(args\[0\]\);\s*if \(fromDetailMenu\) args = \[undefined, \.\.\.args\.slice\(1\)\];/
+      /const fromDetailMenu = isDetailMenuArgs\(args\[0\]\);\s*if \(fromDetailMenu\) \{\s*args = \[selectedWorkRefFor\(command\), \.\.\.args\.slice\(1\)\];/
     );
   });
 
-  test("相談から光らせた項目を押した1回は、選ばせない", () => {
+  test("選ばせる印を立てるのは、渡す作品が無かったときだけ", () => {
     expect(source).toMatch(
-      /fromDetailMenu && litWork === undefined \? \{\} : undefined/
+      /fromDetailMenu && args\[0\] === undefined \? \{\} : undefined/
     );
   });
 
-  test("作品を決める所は、印があれば推し量らずに選ぶ画面を出す", () => {
-    const body = source.slice(
-      source.indexOf("async function resolveWorkUnrouted("),
-      source.indexOf("async function resolveWorkUnrouted(") + 6000
-    );
-    expect(body).toContain("const askFromMenu = detailMenuAsk !== undefined;");
-    expect(body).toContain("orderByLikelyWork(works, likelyWorkHints?.() ?? {})");
-    expect(body).toContain("describeLikelyWorkReason(reason)");
+  test("作品を決める所と種類の関門は、同じ決め方（decideWorkTarget）を通る", () => {
+    for (const name of ["async function resolveWorkUnrouted(", "function workOfCommandArgs("]) {
+      const start = source.indexOf(name);
+      expect(start, name).toBeGreaterThan(-1);
+      const body = source.slice(start, source.indexOf("\n}\n", start));
+      expect(body).toContain("decideWorkTarget({");
+      expect(body).toContain("detailMenuAsk !== undefined");
+    }
   });
 
-  test("前提の関門も、印があれば開いているファイルで作品を決めない", () => {
-    expect(source).toContain(
-      "vscode.window.activeTextEditor && detailMenuAsk === undefined"
-    );
+  test("前提の関門は、自分で作品を決めずに resolveWork へ任せる", () => {
+    const start = source.indexOf("const guardPrerequisites = async (");
+    const body = source.slice(start, source.indexOf("\n  };\n", start));
+    expect(body).toContain("given?.work ?? (await resolveWork(undefined, registry))");
+    expect(body).not.toContain("activeTextEditor");
   });
 });

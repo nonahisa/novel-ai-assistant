@@ -4,6 +4,7 @@ import * as nodePath from "node:path";
 import { describe, expect, test } from "vitest";
 import { runByRunner } from "../../../src/mcp/tools/run";
 import { openChunkCache } from "../../../src/mcp/tools/chunkCacheFile";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * MCP の `novel.run`（runner ollama）で、同じ要素の繰り返しで途中止めした答えを
@@ -68,7 +69,7 @@ describe("途中止めの答えの控え（MCP）", () => {
       expect(calls).toBe(1);
       expect(second).toMatchObject({ runner: "ollama", results: [JSON.parse(ANSWER)] });
     } finally {
-      fs.rmSync(folder, { recursive: true, force: true });
+      removeTempFolder(folder);
     }
   });
 });

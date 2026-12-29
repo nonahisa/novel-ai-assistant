@@ -9,6 +9,7 @@ import { settleLogWrites } from "../../../src/core/logger";
 import type { WorkEntry } from "../../../src/models/types";
 import { heldByOtherApp, realDiskFs } from "../support/realDiskFs";
 import { window, workspace } from "../support/vscodeStub";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 「この変更を守る」を押したのに、守れなかった資料があるとき（2026-12-24 の点検）。
@@ -63,7 +64,7 @@ beforeEach(() => {
 afterEach(async () => {
   await settleLogWrites();
   workspace.fs = realFs;
-  fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  removeTempFolder(root);
 });
 
 describe("外で直された資料を守る", () => {

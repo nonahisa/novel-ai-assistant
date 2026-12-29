@@ -319,6 +319,11 @@ export interface GenerateMeta {
    */
   feature: string;
   /**
+   * 同じ機能でも、1回に書く量がまるで違う送り方の名前（設定資料の抽出の「1話ずつ」など）。
+   * **量の実測だけを分けて覚える。** 混ぜると、時間の目安が両方で外れる
+   */
+  outputGroup?: string;
+  /**
    * 記録先を決める作品フォルダ（`WorkEntry.folderPath`）。
    *
    * **無ければ記録しない。** 作品に属さない呼び出し（接続確認など）を
@@ -642,6 +647,12 @@ export interface ContextOverflowFacts {
 
 /** AI呼び出しの失敗を表す。UI側でメッセージを出し分けるために種別を持つ */
 export class AIError extends Error {
+  /**
+   * AI の側が `message` に添えた次の一手（Strata のメモリの案内）。まとめて送る処理の知らせは
+   * `message` を出さないので、文から切り出さずに済むよう別にも持つ（`core/failureNextStep.ts`）
+   */
+  nextStep?: string;
+
   constructor(
     message: string,
     readonly kind:

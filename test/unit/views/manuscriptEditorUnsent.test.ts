@@ -146,6 +146,8 @@ interface UnsentHarness {
   advance(ms: number): void;
   fireWindow(type: string, event?: unknown): void;
   fireDocument(type: string, event?: unknown): void;
+  /** 本体の本文で画面を組み直した（次の便の元が、その本文になる） */
+  takeIncoming(text: string): void;
   setComposing(value: boolean): void;
   composing(): boolean;
   bannerOpen(): boolean;
@@ -307,12 +309,14 @@ function unsentHarness(
         else takeEditApplied(message);
       },
       update: (message) => { current = message.text; rescueTakeUpdate(message); },
+      takeIncoming: (text) => setEditBase(text),
       setComposing: (value) => { composing = value; },
       composing: () => composing,
     };
     `
   )(env) as {
     postEdit(text: string): void;
+    takeIncoming(text: string): void;
     receive(message: unknown): void;
     update(message: Record<string, unknown>): void;
     setComposing(value: boolean): void;
@@ -340,6 +344,7 @@ function unsentHarness(
     fireDocument(type, event) {
       for (const fn of env.documentHandlers[type] ?? []) fn(event ?? {});
     },
+    takeIncoming: (text) => api.takeIncoming(text),
     setComposing: (value) => api.setComposing(value),
     composing: () => api.composing(),
     bannerOpen: () => env.bar.contains("open"),
@@ -424,6 +429,80 @@ describe("便に元の本文の指紋を添える", () => {
     h.advance(60_000);
     expect(h.edits()).toHaveLength(1);
     expect(h.bannerOpen()).toBe(false);
+  });
+
+  /*
+    **打ち続けた便で同じ字が入ったら、帯を下ろす**（2026-12-26）。本体は、重なって入れなかった便の
+    次の便を、入らなかった分もまとめて当て直す（core/screenEditRebase.ts の「鎖」）。それが入れば
+    控えの字も原稿にある。帯だけ残すと、［戻す］→［それでも戻す］で続きの字と本体の変更が消える
+  */
+  describe("重なって入らなかった字が、打ち続けた便で入ったとき", () => {
+    const T1 = "前の字と《《強調》》あ。";
+    function typedOn(texts: string[]) {
+      const store: { state?: unknown } = {};
+      const h = unsentHarness({ store });
+      h.update({ type: "update", docKey: "doc", text: "前の字と強調。" });
+      h.postEdit(T1);
+      for (const text of texts) h.postEdit(text);
+      h.receive({ type: "editApplied", seq: 1, ok: true, conflict: true, text: T1 });
+      expect(h.rescueOpen()).toBe(true);
+      return { h, store };
+    }
+
+    it("続きを足しただけの便が入ったら、帯を下ろして控えも消す", () => {
+      const { h, store } = typedOn(["前の字と《《強調》》あい。", "前の字と《《強調》》あいう。"]);
+      h.receive({ type: "editApplied", seq: 2, ok: true });
+      expect(h.rescueOpen()).toBe(false);
+      expect(bandTextsIn(store)).toEqual([]);
+      expect(h.note()).toContain("原稿に入りました");
+      expect(h.posted().some((message) => message.type === "rescueSettled" && message.text === T1)).toBe(true);
+    });
+
+    it("続きの便も重なったら、どちらの帯も残す。そのあとの便が入れば、両方下ろす", () => {
+      const T2 = "前の字と《《強調》》あい。";
+      const { h, store } = typedOn([T2, "前の字と《《強調》》あいう。"]);
+      h.receive({ type: "editApplied", seq: 2, ok: true, conflict: true, text: T2 });
+      expect(bandTextsIn(store)).toEqual([T1, T2]);
+      h.receive({ type: "editApplied", seq: 3, ok: true });
+      expect(h.rescueOpen()).toBe(false);
+      expect(bandTextsIn(store)).toEqual([]);
+    });
+
+    it.each([
+      ["続きの便も断られた", ["前の字と《《強調》》あい。"], { ok: false }],
+      ["続きで字を消した・替えた（控えの字が全部は入っていない）", ["前の字と《《強調》》い。"], { ok: true }],
+      ["続きで控えの字を取り消した", ["前の字と強調。"], { ok: true }],
+    ])("言い切れなければ残す：%s", (_label, texts, reply) => {
+      const { h, store } = typedOn(texts);
+      h.receive({ type: "editApplied", seq: 2, ...reply });
+      expect(h.rescueOpen()).toBe(true);
+      expect(bandTextsIn(store)).toEqual([T1]);
+    });
+
+    it("画面が本体の本文で組み直されたあとの便では、下ろさない（控えの続きではない）", () => {
+      const h = unsentHarness();
+      h.update({ type: "update", docKey: "doc", text: "前の字と強調。" });
+      h.postEdit(T1);
+      h.receive({ type: "editApplied", seq: 1, ok: true, conflict: true, text: T1 });
+      h.takeIncoming("前の字と強調。");
+      h.postEdit("前の字と強調。い");
+      h.receive({ type: "editApplied", seq: 2, ok: true });
+      expect(h.rescueOpen()).toBe(true);
+    });
+
+    it("待っている別の控え（前回の控え）は残り、続けて出る", () => {
+      const store: { state?: unknown } = {
+        state: { rescue: { docKey: "doc", text: "前回の控え", at: 0, baseLength: 1, baseHash: "x" } },
+      };
+      const h = unsentHarness({ store });
+      h.update({ type: "update", docKey: "doc", text: "前の字と強調。" });
+      h.postEdit(T1);
+      h.postEdit(T1 + "い");
+      h.receive({ type: "editApplied", seq: 1, ok: true, conflict: true, text: T1 });
+      h.receive({ type: "editApplied", seq: 2, ok: true });
+      expect(h.rescueText()).toContain("前回");
+      expect(bandTextsIn(store)).toEqual(["前回の控え"]);
+    });
   });
 
   it("［戻す］は確かめを1段挟み、選んだ全文を、最後に届いた本体の本文を元にして送る", () => {
@@ -700,17 +779,19 @@ describe("届かないときの知らせの帯", () => {
   });
 
   /*
-    作者の依頼（2026-10-01）：上の赤い帯を、下の欄の「打った字が原稿に
-    入りました」と同じ場所へ赤字で出す。上に帯が出ると本文が押し下がり、
-    書いている行が動く。
+    作者の依頼（2026-10-01）：上の赤い帯を、「打った字が原稿に入りました」と
+    同じ場所へ赤字で出す。上に帯が出ると本文が押し下がり、書いている行が動く。
+    下の段を無くしたあとも、本文の下に出す（設計書6.124.2）。
   */
-  it("**知らせは下の欄（#foot）に、「原稿に入りました」と同じ場所へ出す**", () => {
-    const foot = html.slice(html.indexOf('<div id="foot">'), html.indexOf("</div>", html.indexOf('<div id="foot">')));
-    expect(foot).toContain('id="unsent"');
-    expect(foot).toContain('role="alert"');
-    expect(foot).toContain('id="unsentCopy"');
-    // 「入りました」の #note の直前に置く（出ている間は #note の場所を使う）
-    expect(foot.indexOf('id="unsent"')).toBeLessThan(foot.indexOf('id="note"'));
+  it("**知らせは本文の下（#notices）に、「原稿に入りました」と同じ所へ出す**", () => {
+    const notices = html.slice(html.indexOf('<div id="notices">'), html.indexOf("</div>", html.indexOf('<div id="notices">')));
+    expect(notices).toContain('id="unsent"');
+    expect(notices).toContain('role="alert"');
+    expect(notices).toContain('id="unsentCopy"');
+    // 「入りました」の #note の直前に置く（出ている間は #note を隠す）
+    expect(notices.indexOf('id="unsent"')).toBeLessThan(notices.indexOf('id="note"'));
+    expect(html).toContain("#unsent.open + #note { display: none; }");
+    expect(html).toContain("#saveFail.open ~ #note { display: none; }");
     // 上の帯（本文の上）には、もう置かない
     const surface = html.indexOf('<div id="surface">');
     expect(html.indexOf('id="unsent"')).toBeGreaterThan(surface);
@@ -719,7 +800,7 @@ describe("届かないときの知らせの帯", () => {
   it("赤字はテーマの色から取る（暗いテーマでも読める）", () => {
     const css = html.slice(html.indexOf("#unsent {"), html.indexOf("}", html.indexOf("#unsent {")));
     expect(css).toContain("var(--vscode-errorForeground");
-    // 帯（背景の塗り）にはしない
+    // 目立つ色の背景は塗らない
     expect(css).not.toContain("background:");
   });
 

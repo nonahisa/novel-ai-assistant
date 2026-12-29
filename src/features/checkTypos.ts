@@ -133,6 +133,8 @@ export interface TypoCheckRunResult {
    */
   alreadyAppliedCount: number;
   failedChunks: number;
+  /** 落ちた回の失敗（終わりの知らせの、次の一手を選ぶ）。読み取れなかった答えは入らない */
+  aiFailures: AIError[];
   /**
    * 送るはずだったチャンクの総数。
    *
@@ -330,7 +332,7 @@ export async function checkTypos(
   } else if (conflicted.length > 0) {
     const proceed = await suggestAction({
       message:
-        `未解決の競合が ${conflicted.length} 件あります（${conflicted
+        `どちらの文を残すか決まっていない話が ${conflicted.length} 件あります（${conflicted
           .slice(0, 3)
           .join(", ")}${conflicted.length > 3 ? " ほか" : ""}）。` +
         "これらのファイルは処理対象から除外されます。",
@@ -609,6 +611,7 @@ export async function checkTypos(
    */
   let alreadyAppliedCount = 0;
   let failedChunks = 0;
+  const aiFailures: AIError[] = [];
   /** 時間切れで落ちた数。作者へ「待ち時間を測れます」と出すかの判断に使う */
   let timedOutChunks = 0;
   let ceilingTimedOutChunks = 0;
@@ -880,6 +883,7 @@ export async function checkTypos(
             }
             // 下限まで割っても入らない。**黙って飛ばさず、理由を残す**
             failedChunks++;
+            aiFailures.push(e);
             log.failure("誤字脱字検知", {
               チャンク: label,
               理由: retry.note,
@@ -891,6 +895,7 @@ export async function checkTypos(
             model: resolved.model,
           });
           failedChunks++;
+          if (e instanceof AIError) aiFailures.push(e);
           // **時間切れだけは別に数える。** 直し方が「待ち時間を延ばす」で
           // はっきりしており、ほかの失敗と束ねると案内が出せない
           if (e instanceof AIError && e.kind === "timeout") timedOutChunks++;
@@ -931,6 +936,7 @@ export async function checkTypos(
       rejectedCount,
       alreadyAppliedCount,
       failedChunks,
+      aiFailures,
       totalChunks: chunks.length,
       timedOutChunks,
       ceilingTimedOutChunks,
@@ -955,6 +961,8 @@ export async function checkTypos(
     rejectedCount,
     alreadyAppliedCount,
     failedChunks,
+    // 接続・回数の上限で打ち切ったときは、上の知らせが次の一手をもう言っている
+    aiFailures: connectivityLost || rateLimit.gaveUp ? [] : aiFailures,
     totalChunks: chunks.length,
     timedOutChunks,
     ceilingTimedOutChunks,

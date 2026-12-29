@@ -19,6 +19,7 @@ import {
   EDITOR_STEP_REFERENCED_COMMANDS,
 } from "../../../src/core/stepDefs";
 import type { WorkMode } from "../../../src/core/editorMode";
+import { menuOutline } from "../support/mainMenuItems";
 
 /**
  * 使い方の答えに添える「メニューの場所の図」（設計書6.118）。
@@ -67,13 +68,23 @@ describe("どの操作にも、画面のどこかに行ける道がある", () =
     }
   });
 
-  test("編集者モードでは簡単ステップメニューを通らない（ビューが出ていない）", () => {
-    for (const item of treeActions()) {
-      expect(
-        menuPathsOf(item.command, "editor", true).some((path) => path.place === "steps"),
-        item.command
-      ).toBe(false);
+  test("分類の道は、いまの並びをたどれる（並びに無い分類・小分類を言わない）", () => {
+    for (const mode of MODES) {
+      const outline = new Set(
+        [menuOutline({ mode }), menuOutline({ mode, hasSelectedWork: false })].flat().map((line) => line.trim())
+      );
+      for (const item of treeActions()) {
+        for (const path of menuPathsOf(item.command, mode, true)) {
+          if (path.place !== "actions") continue;
+          expect([...path.trail].filter((name) => name !== "メニュー" && !outline.has(name)), item.command).toEqual([]);
+        }
+      }
     }
+  });
+
+  test("作品を閉じているときだけ並ぶ操作は、そう添える（図どおりに開いても見当たらない、にしない）", () => {
+    expect(renderMenuPathText("novelai.addWork", "author", true)).toContain("作品を閉じているときに並びます");
+    expect(renderMenuPathText("novelai.checkTypos", "author", true)).not.toContain("閉じている");
   });
 });
 
@@ -104,28 +115,25 @@ describe("図の形", () => {
     }
   });
 
-  test("作者モードの「編集者の提案一覧」は、簡単ステップメニューが先で、詳細メニューも添える", () => {
+  test("作者モードの「編集者の提案一覧」は、作品管理の編集者連携の中", () => {
     const text = renderMenuPathText("novelai.viewEditorProposals", "author", true);
     const lines = text.split("\n");
     // 1本目は木（1行の道は出さない。作者の裁定 2026-11-07）
     expect(lines.slice(0, 3)).toEqual([
       MENU_PATH_START,
-      "└ 簡単ステップメニュー",
-      "　└ 6. 編集者校正・校閲",
+      "└ メニュー",
+      "　└ 作品管理",
     ]);
     expect(text).toContain(`${MENU_PATH_TARGET_MARK} 編集者の提案一覧（ここ）`);
     // 兄弟も並ぶ（どこにあるかを周りの行で確かめられる）
     expect(text).toContain("・ 編集者へ受け渡し");
-    expect(text).toContain(
-      `ほかの道：${MENU_PATH_START} → 詳細メニュー → 作品管理 → 編集者連携 → 編集者の提案一覧`
-    );
   });
 
   test("編集者モードの「置いた提案の一覧」は、編集者メニューの5の中", () => {
     const text = renderMenuPathText("novelai.listPlacedProposals", "editor", true);
     expect(text.split("\n").slice(0, 3)).toEqual([
       MENU_PATH_START,
-      "└ 編集者メニュー",
+      "└ メニュー",
       "　└ 5. 置いた提案の見直し",
     ]);
     expect(text).toContain(`${MENU_PATH_TARGET_MARK} 置いた提案の一覧（ここ）`);
@@ -133,7 +141,7 @@ describe("図の形", () => {
 
   test("押すとそのまま走る手順は、手順の行そのものを指す", () => {
     const text = renderMenuPathText("novelai.finishReviewAndReturn", "editor", true);
-    expect(text.split("\n").slice(0, 2)).toEqual([MENU_PATH_START, "└ 編集者メニュー"]);
+    expect(text.split("\n").slice(0, 2)).toEqual([MENU_PATH_START, "└ メニュー"]);
     expect(text).toContain(`${MENU_PATH_TARGET_MARK} 6. 校閲終了・作者へ返却（ここ）`);
     // 一番上の階層の兄弟（7つの手順）が並ぶ
     for (const def of EDITOR_STEP_DEFS) expect(text).toContain(def.label);
@@ -171,7 +179,7 @@ describe("図の形", () => {
     const paths = menuPathsOf("novelai.viewEditorProposals", "editor", true);
     expect(paths).toHaveLength(1);
     expect(paths[0].place).toBe("entrance");
-    expect(menuPathLine(paths[0])).toContain("作者モードの詳細メニュー");
+    expect(menuPathLine(paths[0])).toContain("作者モードのメニュー");
   });
 
   test("編集者モードで押せない操作には、その旨を添える", () => {
@@ -196,10 +204,10 @@ describe("図の形", () => {
 
   test("手順書き用の短い場所は、区画から親まで", () => {
     expect(shortMenuPath("novelai.shareWithEditor", "author", true)).toBe(
-      "簡単ステップメニュー → 6. 編集者校正・校閲"
+      "メニュー → 作品管理 → 編集者連携"
     );
     expect(shortMenuPath("novelai.listPlacedProposals", "editor", true)).toBe(
-      "編集者メニュー → 5. 置いた提案の見直し"
+      "メニュー → 5. 置いた提案の見直し"
     );
   });
 });

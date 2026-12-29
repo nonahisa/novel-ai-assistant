@@ -14,6 +14,7 @@ import { chunkFromId, chunkIdOf } from "../../../src/mcp/tools/shared";
 import { extractStashFileOf, readExtractStash } from "../../../src/mcp/tools/extractStash";
 import { replayChunksOf } from "../../../src/mcp/tools/extractCommit";
 import { CHARACTER_EXTRACT_VERSION } from "../../../src/prompts/characterExtract";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 外から頼む設定資料の抽出（`run.request` feature: settings。2026-10-16）の貯め方。
@@ -47,7 +48,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  fs.rmSync(temp, { recursive: true, force: true });
+  removeTempFolder(temp);
 });
 
 function chunksOfFile(relative: string, maxChars: number) {

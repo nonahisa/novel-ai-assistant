@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import nodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 矛盾検知の「過去の場面の抜粋」と世界観の予算を、製品と MCP で同じ決め方にする
@@ -117,7 +118,7 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const folder of temporaries.splice(0)) {
-    fs.rmSync(folder, { recursive: true, force: true });
+    removeTempFolder(folder);
   }
 });
 

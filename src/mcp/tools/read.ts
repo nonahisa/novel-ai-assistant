@@ -1308,8 +1308,8 @@ function readPosting(folder: string, input: NovelReadInput): PostingReadResult {
   }
   if (decoded.hasConflictMarkers) {
     throw new McpToolError(
-      `${shown} に未解決の競合（<<<<<<<）があります。そのまま投稿すると競合の印ごと公開されるため、変換しません。` +
-        "競合を解決してから呼んでください。"
+      `${shown} は、どちらの文を残すか決まっていません（競合の印 <<<<<<< が残っています）。そのまま投稿すると競合の印ごと公開されるため、変換しません。` +
+        "残す文を選んでから呼んでください。"
     );
   }
 

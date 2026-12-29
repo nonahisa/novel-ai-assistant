@@ -258,7 +258,7 @@ export interface ExtractCommitResult {
 
 /** 承認待ちに添える理由。承認の画面にそのまま出る */
 const PENDING_REASON =
-  "外部AIが行った設定資料の抽出で、台帳にある記録の内容が変わりました。差分を見て採否を決めてください。";
+  "外部AIが抽出した内容で、すでにある設定資料が変わりました。差分を見て採否を決めてください。";
 
 export function extractCommit(input: ExtractCommitInput): ExtractCommitResult {
   const dryRun = input.dryRun === true;
@@ -404,12 +404,12 @@ export function extractCommit(input: ExtractCommitInput): ExtractCommitResult {
           pendingCount > 0 || movesStaged > 0
             ? "既存の記録への変更" +
               (movesStaged > 0 ? "と、語り手の取り違えの移す案" : "") +
-              "は承認待ちです。VS Code の詳細メニュー「設定資料更新分反映」（提案パネル）で採否を決めます。"
+              "は承認待ちです。VS Code のメニューの「資料管理 → 資料抽出 → 設定資料更新分反映」（提案パネル）で採否を決めます。"
             : "",
           stashProblem ? stashLeftNote(stashProblem) : "",
         ].join(""),
     note:
-      "拡張機能の［設定資料を抽出］と同じ検算とマージを通しました。" +
+      "拡張機能の［設定資料を抽出］と同じ確認とまとめを通しました。" +
       "新しい記録は保存し、既存の記録への変更は承認待ちへ置きます（既存のファイルは書き換えません）。" +
       "既存の能力・場所・組織・世界観への変更も承認待ちです（拡張機能はそのまま保存します）。" +
       "能力体系（総称・決まり）は保存していません（abilitySystem に読み取れたものを載せています）。" +
@@ -687,18 +687,51 @@ function loadBaseline(settingsDir: string): LoadedBaseline {
   };
 }
 
+/** 一覧と中身が揃わなかったときに、取り直す回数と間（本体の書き換えは一瞬で終わる） */
+const LEDGER_RETRIES = 3;
+const LEDGER_RETRY_WAIT_MS = 50;
+
+/**
+ * 1つの置き場を読む。**一覧を取ってから読むまでに本体が名前を変えると**、古い名前は「無い」、新しい名前は一覧に
+ * 無く、人物を1人見落とす。読めないものが出た・読む前と後で一覧が違うときは、一覧から取り直す。
+ * 本当に壊れているファイルは、取り直しても読めないので、今までどおり止まる
+ */
 function loadLedger<T extends { id: string }>(
   directory: string,
   parse: (raw: unknown) => T
 ): { records: T[]; errors: string[] } {
+  for (let tried = 1; ; tried++) {
+    const before = ledgerNames(directory);
+    const loaded = readLedgerFiles(directory, before, parse);
+    const after = ledgerNames(directory);
+    const settled = loaded.errors.length === 0 && JSON.stringify(before) === JSON.stringify(after);
+    if (settled) return loaded;
+    if (tried >= LEDGER_RETRIES) {
+      return loaded.errors.length > 0
+        ? loaded
+        : { ...loaded, errors: ["読んでいる間にファイルの名前が変わり続けています。少し待ってからもう一度保存してください。"] };
+    }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, LEDGER_RETRY_WAIT_MS);
+  }
+}
+
+function ledgerNames(directory: string): string[] {
+  if (!fs.existsSync(directory)) return [];
+  return fs
+    .readdirSync(directory, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".json") && !entry.name.startsWith("_"))
+    .map((entry) => entry.name);
+}
+
+function readLedgerFiles<T extends { id: string }>(
+  directory: string,
+  names: readonly string[],
+  parse: (raw: unknown) => T
+): { records: T[]; errors: string[] } {
   const records: T[] = [];
   const errors: string[] = [];
-  if (!fs.existsSync(directory)) return { records, errors };
   const ids = new Set<string>();
-  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
-    if (!entry.isFile()) continue;
-    const name = entry.name;
-    if (!name.endsWith(".json") || name.startsWith("_")) continue;
+  for (const name of names) {
     try {
       const record = parse(
         JSON.parse(fs.readFileSync(nodePath.join(directory, name), "utf8"))

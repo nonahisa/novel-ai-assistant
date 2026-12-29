@@ -1,21 +1,21 @@
 import { describe, expect, test } from "vitest";
+import { SHOWN_THOUGH_HIDDEN } from "../../../src/core/mainMenuModel";
 import {
   ACTION_TREE,
-  isItemShownInActionList,
   type ActionItem,
   type ActionSection,
 } from "../../../src/core/actionTree";
+import { everListed } from "../support/mainMenuItems";
 
 /**
- * 詳細メニューに見えている名前は、全角9字ぶんに収める（作者の裁定
+ * メニューに見えている名前は、全角9字ぶんに収める（作者の裁定
  * 「長い名前を短くする」、2026-10-03。設計書6.17.8）。
  *
  * サイドバーの既定の幅（約240px）では、「統合小説執筆環境設定」が
  * 「統合小説執筆…」に、「AIチューニング実測一覧」が途中で切れていた。
  *
  * **半角は全角の半分と数える**（「AI」で全角1字ぶん）。見るのは画面に
- * 出るものだけ——詳細メニューから外した操作（`hiddenFromActionList`）は
- * サイドバーに並ばないので数えない。
+ * 出るものだけ——並びから外した操作は数えない。
  *
  * 9字で切れないとは限らない。右に出る薄字（「AIを使わない」、押せない理由）
  * も同じ行の幅を使う。ここが見張るのは名前の側だけである。
@@ -29,9 +29,17 @@ function width(label: string): number {
   );
 }
 
+const listed = new Set([
+  ...everListed(),
+  ...everListed({ runtimeAllowsProcesses: false }),
+  ...everListed({ mode: "editor" }),
+]);
+
 /** 手元のVS Codeか、ブラウザ版のどちらかで画面に並ぶか */
 function shownSomewhere(item: ActionItem): boolean {
-  return isItemShownInActionList(item, true) || isItemShownInActionList(item, false);
+  // 段にだけ出ていた操作の長い名前は、右クリックなどほかの入口と揃えたもの（作者の裁定、2026-10-03）。
+  // いまのメニューは名前を折り返すので切れない
+  return listed.has(item.command) && !SHOWN_THOUGH_HIDDEN.has(item.command);
 }
 
 function shownLabels(): string[] {

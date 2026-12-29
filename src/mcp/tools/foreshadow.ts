@@ -163,7 +163,7 @@ export function foreshadowPrompt(
         chunkId,
         reason:
           open.length === 0
-            ? "台帳に未回収の伏線がありません"
+            ? "未回収の伏線がありません"
             : "この本文より後で張られた伏線しかありません",
       });
       continue;

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
@@ -6,6 +6,7 @@ import { window, workspace } from "../support/vscodeStub";
 import { WorkRegistry } from "../../../src/core/workRegistry";
 import { EchoingMemento } from "../support/echoingMemento";
 import { realDiskFs } from "../support/realDiskFs";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /**
  * 同じフォルダーの登録を、ほぼ同時に2回呼んでも1件しか入らない（2026-10-04）。
@@ -44,7 +45,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   window.showWarningMessage = originalWarn;
-  await rm(root, { recursive: true, force: true });
+  await removeTempFolderAsync(root);
 });
 
 function registryOn(memento: EchoingMemento): WorkRegistry {
@@ -145,7 +146,7 @@ describe("同じフォルダーの登録を2回ほぼ同時に呼ぶ", () => {
       expect(b).toBeDefined();
       expect(registry.list().map((w) => w.title).sort()).toEqual(["一つ目", "二つ目"]);
     } finally {
-      await rm(other, { recursive: true, force: true });
+      await removeTempFolderAsync(other);
     }
   });
 

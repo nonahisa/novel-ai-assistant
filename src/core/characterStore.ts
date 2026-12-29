@@ -15,6 +15,7 @@ import {
   atomicWriteFile,
   createManagedRecoveryPath,
   KeepingReplaceError,
+  keepRecoveryCopy,
   pruneManagedRecoveries,
   renameAndReplace,
   replaceKeepingRecovery,
@@ -25,10 +26,11 @@ import {
   detectJsonFileFormat,
   formatJsonForFile,
   NEW_JSON_FILE_FORMAT,
-  type JsonFileFormat,
 } from "./jsonFileFormat";
 import { messageOf } from "./errorMessage";
+import { logFailure } from "./logger";
 import { readRecordFiles } from "./recordFiles";
+import { describePartialSave, holdsSameRecord, saveTogether } from "./recordSave";
 import { LoadedIds, recordLoadErrorOf, type RecordLoadError } from "./recordLoadError";
 
 interface CharacterSnapshot {
@@ -41,6 +43,8 @@ interface PreparedCharacterSave {
   destinationPath: string;
   snapshot: CharacterSnapshot | undefined;
   bytes: Uint8Array;
+  /** 在るファイルが、もうこの中身（更新の時刻のほかは同じ）。書かなくてよい */
+  unchanged: boolean;
 }
 
 /** saveAll 失敗時の相互排他的な永続化結果。 */
@@ -235,34 +239,49 @@ export class CharacterStore {
     }
     // 既存パスのガード付き置換は必ず未保存になるため、独立して安全に配置できる
     // 新規人物・名前変更先を先に処理する。各群の入力順は維持し、曖昧な失敗では停止する。
+    // 変わっていない人物は書かない（済んだ数には入れる）
     const persistenceOrder = [
-      ...prepared.filter((item) => !isGuardedSamePathSave(item)),
-      ...prepared.filter((item) => isGuardedSamePathSave(item)),
+      ...prepared.filter((item) => !item.unchanged && !isGuardedSamePathSave(item)),
+      ...prepared.filter((item) => !item.unchanged && isGuardedSamePathSave(item)),
     ];
-    const completedIds: string[] = [];
-    for (let index = 0; index < persistenceOrder.length; index++) {
-      const item = persistenceOrder[index];
-      try {
-        await this.persist(item);
-        completedIds.push(item.character.id);
-      } catch (error) {
-        const storeError = asCharacterStoreError(error);
-        const ambiguous = storeError.persistenceState === "ambiguous";
-        throw new CharacterStoreError(storeError.message, storeError.kind, {
-          persistenceState: storeError.persistenceState,
-          recoveryPaths: storeError.recoveryPaths,
-          batchProgress: {
-            completedIds: [...completedIds],
-            ambiguousIds: ambiguous ? [item.character.id] : [],
-            remainingIds: [
-              ...(!ambiguous ? [item.character.id] : []),
-              ...persistenceOrder
-                .slice(index + 1)
-                .map((pending) => pending.character.id),
-            ],
-          },
+    const completed = prepared.filter((item) => item.unchanged);
+    for (const group of savedTogetherGroups(persistenceOrder)) {
+      const { saved, failed } = await saveTogether(
+        group,
+        (item) => [item.destinationPath],
+        (item) => this.persist(item)
+      );
+      completed.push(...saved);
+      if (failed.length === 0) continue;
+
+      const errors = failed.map(({ item, error }) => ({ item, error: asCharacterStoreError(error) }));
+      const ambiguous = errors.filter(({ error }) => error.persistenceState === "ambiguous");
+      // 保存できたかを言い切れない人が1人でも居れば、そのわけを先に言う
+      const first = (ambiguous[0] ?? errors[0]).error;
+      const settled = new Set([...completed, ...ambiguous.map(({ item }) => item)]);
+      const remaining = persistenceOrder.filter((item) => !settled.has(item));
+      const nameOf = ({ character }: PreparedCharacterSave): string => character.name;
+      if (validated.length > 1) {
+        logFailure("人物のまとめ保存が途中で止まった", {
+          わけ: errors.map(({ item, error }) => `${nameOf(item)}：${error.message}`).join("\n"),
+          保存していない: remaining.map(nameOf).join("、"),
+          確かめが要る: ambiguous.map(({ item }) => nameOf(item)).join("、"),
+          保存できた: completed.map(nameOf).join("、"),
         });
       }
+      throw new CharacterStoreError(
+        first.message + describePartialSave(remaining.map(nameOf), completed.map(nameOf)),
+        first.kind,
+        {
+          persistenceState: first.persistenceState,
+          recoveryPaths: errors.flatMap(({ error }) => error.recoveryPaths),
+          batchProgress: {
+            completedIds: completed.map((item) => item.character.id),
+            ambiguousIds: ambiguous.map(({ item }) => item.character.id),
+            remainingIds: remaining.map((item) => item.character.id),
+          },
+        }
+      );
     }
   }
 
@@ -278,6 +297,28 @@ export class CharacterStore {
     const recoveryPath = await this.moveToRecovery(id, snapshot.filePath);
     this.snapshots.delete(id);
     return recoveryPath;
+  }
+
+  /**
+   * 元のファイルをその場に残したまま、いまの中身を回復用の場所へ写す（人物を1人にまとめる手）。
+   * 続けて `saveOrUpdate` すると、同じ中身の控えを使い回す（2つは増えない）
+   */
+  async keepCopy(id: string): Promise<string> {
+    const snapshot = await this.verifiedSnapshot(id);
+    const bytes = await this.readFileIfExists(snapshot.filePath);
+    // 照らしてから読むまでに外で変わっていたら、控えの中身とハッシュが食い違い、［戻す］が効かなくなる
+    if (!bytes || hashBytes(bytes) !== snapshot.hash) {
+      throw new CharacterStoreError(`人物「${id}」は読み込み後に変更されています。`, "modified_externally");
+    }
+    try {
+      return (await keepRecoveryCopy(snapshot.filePath, bytes)).path;
+    } catch (error) {
+      throw new CharacterStoreError(
+        `人物「${id}」のファイルを退避できませんでした: ${messageOf(error)}`,
+        "io_error",
+        { recoveryPaths: [snapshot.filePath] }
+      );
+    }
   }
 
   /** 読み込んだときの控え。読み込んでいない・未保存の変更がある・外で変わっているなら投げる */
@@ -408,6 +449,39 @@ export class CharacterStore {
   }
 
   /**
+   * いまのファイルを、回復用の場所へ退避してあった中身（元のバイトのまま）へ書き換える（人物をまとめた手の［戻す］）。
+   * **人物のファイルが、その場所から無くなる瞬間を作らない**（`update` と同じ口）。いまの中身は回復先に残る
+   */
+  async replaceWithRetired(
+    id: string,
+    recoveryPath: string,
+    destinationPath: string,
+    expectedHash: string
+  ): Promise<void> {
+    const bytes = await this.readFileIfExists(recoveryPath);
+    if (!bytes || hashBytes(bytes) !== expectedHash) {
+      throw new CharacterStoreError(
+        `回復用の場所のファイルが見つからないか、退避したときから変わっています: ${recoveryPath}`,
+        "modified_externally"
+      );
+    }
+    let owner: string;
+    try {
+      owner = parseCharacter(JSON.parse(new TextDecoder().decode(bytes))).id;
+    } catch (error) {
+      throw new CharacterStoreError(
+        `回復用の場所のファイルを人物として読めません: ${messageOf(error)}`,
+        "io_error",
+        { recoveryPaths: [recoveryPath] }
+      );
+    }
+    if (owner !== id) {
+      throw new CharacterStoreError(`回復用の場所のファイルは、人物「${id}」のものではありません。`, "path_conflict");
+    }
+    await this.placeOver(id, await this.verifiedSnapshot(id), destinationPath, bytes);
+  }
+
+  /**
    * 新規なら作成、既存なら書き換える。
    *
    * **既存ファイルの上書きはできない**（`atomicWrite` を参照）ので、
@@ -438,7 +512,18 @@ export class CharacterStore {
     } catch (error) {
       throw asCharacterStoreError(error);
     }
-    const { destinationPath, bytes } = prepared;
+    // 変わっていないのに書くと、更新の時刻だけの差分と、同じ中身の控えが増える
+    if (prepared.unchanged) return;
+    await this.placeOver(id, snapshot, prepared.destinationPath, prepared.bytes);
+  }
+
+  /** 在る人物のファイルを、新しい中身へ置き換える。名前が変わるなら、先に名前を変える */
+  private async placeOver(
+    id: string,
+    snapshot: CharacterSnapshot,
+    destinationPath: string,
+    bytes: Uint8Array
+  ): Promise<void> {
     if (!samePath(snapshot.filePath, destinationPath)) {
       await this.rewriteUnderNewName(id, snapshot, destinationPath, bytes);
       return;
@@ -500,15 +585,18 @@ export class CharacterStore {
     // **改行は元のファイルに合わせる**（0.81.1）。Windows で git が CRLF に
     // したファイルを LF で書き直すと、1項目の変更で全行が差分になる。
     // 控え（snapshots の hash）は `persist` がこの bytes から取る
-    const body = formatJsonForFile(
-      { ...character, updatedAt: new Date().toISOString() },
-      existing ?? NEW_JSON_FILE_FORMAT
-    );
+    const format = existing ? detectJsonFileFormat(existing) : NEW_JSON_FILE_FORMAT;
+    const body = formatJsonForFile({ ...character, updatedAt: new Date().toISOString() }, format);
     return {
       character,
       destinationPath,
       snapshot,
       bytes: new TextEncoder().encode(body),
+      unchanged:
+        existing !== undefined &&
+        snapshot !== undefined &&
+        samePath(snapshot.filePath, destinationPath) &&
+        holdsSameRecord(existing, character, format),
     };
   }
 
@@ -630,13 +718,13 @@ export class CharacterStore {
 
   /**
    * 保存してよいかを確かめる。既存の人物なら、照合に通ったファイルの
-   * 改行の形を返す（新規なら undefined）。
+   * 中身を返す（新規なら undefined）。
    */
   private async assertSaveAllowed(
     id: string,
     destinationPath: string,
     snapshot: CharacterSnapshot | undefined
-  ): Promise<JsonFileFormat | undefined> {
+  ): Promise<Uint8Array | undefined> {
     const dirtyPaths = await this.dirtyDocumentPaths();
     if (dirtyPaths.length > 0) {
       throw new CharacterStoreError(
@@ -681,7 +769,7 @@ export class CharacterStore {
         "path_conflict"
       );
     }
-    return detectJsonFileFormat(currentBytes);
+    return currentBytes;
   }
 
   private async findFilesById(id: string): Promise<string[]> {
@@ -736,6 +824,20 @@ export class CharacterStore {
       { persistenceState: "ambiguous", recoveryPaths }
     );
   }
+}
+
+/**
+ * まとめて並べてよい組に分ける。**並べるのは、続いている新しい人物だけ。** 名前が変わる人物は、元のファイルを
+ * 控えへ移すまでに何度も照らすので、前と同じく1人ずつ進める（途中で止まったときに、手で見る人を1人にする）
+ */
+function savedTogetherGroups(order: readonly PreparedCharacterSave[]): PreparedCharacterSave[][] {
+  const groups: PreparedCharacterSave[][] = [];
+  for (const item of order) {
+    const last = groups[groups.length - 1];
+    if (last && !item.snapshot && !last[0].snapshot) last.push(item);
+    else groups.push([item]);
+  }
+  return groups;
 }
 
 function isGuardedSamePathSave(prepared: PreparedCharacterSave): boolean {

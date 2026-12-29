@@ -52,6 +52,9 @@ const notation = (surface: string, reading: string, day: number): Item => ({ sur
 const iji = (group: string, kanji: string, day: number): Item => ({ group, kanji, reading: group, decidedAt: `2026-12-0${day}` });
 const choices = (...items: Item[]): string => `${JSON.stringify({ schemaVersion: 1, choices: items }, null, 2)}\n`;
 
+/** 3往復は git を何十回も起こす。1件だけなら9秒ほどで済むが、ほかの試験と重なると60秒を越えた（2026-12-26） */
+const LONG = 180_000;
+
 describe.each(PLACE_SHAPES)("一覧の形の設定を2台で別々に直したとき（%s・本物の git）", { timeout: 60_000 }, (shape) => {
   const template = twoMachinesTemplate(shape);
   let two: TwoMachines;
@@ -275,7 +278,7 @@ describe.each(PLACE_SHAPES)("一覧の形の設定を2台で別々に直した�
       expectSettled(PERSON);
     });
 
-    test("2台が別々の話から拾った呼び名は、3往復してもどちらも残り、書き直しが行き来しない", async () => {
+    test("2台が別々の話から拾った呼び名は、3往復してもどちらも残り、書き直しが行き来しない", { timeout: LONG }, async () => {
       startFrom(PERSON, text(person()));
       const entryOf = (one: Machine): WorkEntry[] => [{ ...two.work, id: "w-one", folderPath: one.work }];
       const [here, there] = [entryOf(two.here), entryOf(two.there)];
@@ -300,7 +303,7 @@ describe.each(PLACE_SHAPES)("一覧の形の設定を2台で別々に直した�
     });
   });
 
-  test("2台で3往復しても書き換えが行き来せず、足し終えたら記録が増えない", async () => {
+  test("2台で3往復しても書き換えが行き来せず、足し終えたら記録が増えない", { timeout: LONG }, async () => {
     const entryOf = (one: Machine): WorkEntry[] => [{ ...two.work, id: "w-one", folderPath: one.work }];
     const here = entryOf(two.here);
     const there = entryOf(two.there);

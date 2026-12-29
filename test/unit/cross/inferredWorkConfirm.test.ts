@@ -22,9 +22,10 @@ import { answerConfirms } from "../support/confirmPicker";
  *
  * ## 裁定
  *
- * - 作品一覧の選択・相談パネルの対象・開いているファイルの作品から決めたとき
- *   （推し量ったとき）→ 覚えていても確認を出す
- * - 作品を右クリックしたとき・作品を選ぶ画面で選んだとき（名指し）→ これまでどおり訊かない
+ * - 作品を渡さずに動かして、選んだ作品・相談の作品・開いているファイルの作品で
+ *   決めたとき（推し量ったとき）→ 覚えていても確認を出す
+ * - 作品を右クリックしたとき・作品を選ぶ画面で選んだとき・作品名の出ているメニューから
+ *   押したとき（名指し。設計書6.124.5）→ 訊かない
  */
 
 /** 「以降は訊かない」の覚え書きを差し替える（`notify.test.ts` と同じ形） */
@@ -69,10 +70,10 @@ const LOCAL_AI = { providerId: "ollama", model: "gemma4:e4b", paid: false };
 
 describe("推し量った作品の印", () => {
   test("印を付けたのは写しで、元の作品には付かない", () => {
-    const marked = markInferredWork(WORK, "tree");
+    const marked = markInferredWork(WORK, "selected");
     expect(marked).not.toBe(WORK);
     expect(marked).toEqual(WORK);
-    expect(inferredWorkSource(marked)).toBe("tree");
+    expect(inferredWorkSource(marked)).toBe("selected");
     // 登録簿の作品そのものに印を付けると、あとで右クリックしたときまで
     // 「推し量った」ことになる
     expect(inferredWorkSource(WORK)).toBeUndefined();
@@ -100,13 +101,13 @@ describe("confirmRun：推し量った作品は、覚えていても訊く", () 
     }
   });
 
-  test("作品一覧の選択から決めた作品なら、窓を出す（理由と作品名を添える）", async () => {
+  test("メニューの外から選んだ作品で動いたときは、窓を出す（理由と作品名を添える）", async () => {
     const restoreMemory = stubConfirmMemory({ "ai.run.extractCharacters": "実行" });
     const modal = captureModal("実行");
     try {
       const result = await confirmRun("15 チャンクを処理します。", "実行", {
         remember: { id: "ai.run.extractCharacters", ai: LOCAL_AI },
-        work: markInferredWork(WORK, "tree"),
+        work: markInferredWork(WORK, "selected"),
       });
       expect(result).toBe(true);
       expect(modal.calls).toHaveLength(1);
@@ -115,7 +116,7 @@ describe("confirmRun：推し量った作品は、覚えていても訊く", () 
       expect(options).toMatchObject({ picker: true });
       const text = String(message);
       expect(text.startsWith(`作品：${WORK.title}`)).toBe(true);
-      expect(text).toContain("作品一覧");
+      expect(text).toContain("いま選んでいる作品");
       // 長い一言は窓の幅で折り返されるので、改行を除いて探す
       expect(text.replace(/\n/g, "")).toContain("推し量ったので、確かめています");
       expect(text).toContain("15 チャンクを処理します。");
@@ -165,7 +166,7 @@ describe("confirmRun：推し量った作品は、覚えていても訊く", () 
     try {
       await confirmRun("15 チャンクを処理します。", "実行", {
         remember: { id: "ai.run.extractCharacters", ai: LOCAL_AI },
-        work: markInferredWork(WORK, "tree"),
+        work: markInferredWork(WORK, "selected"),
       });
       const [message, , ...buttons] = modal.calls[0];
       expect(message).toBe(`作品：${WORK.title}\n15 チャンクを処理します。`);
@@ -202,19 +203,20 @@ describe("作品を推し量る所は、どれも印を付けて返す", () => {
     "utf8"
   );
 
-  test("resolveWork：作品一覧・相談の対象から決めたら印を付ける（1作品だけのときは付けない）", () => {
+  test("resolveWork：決め方の表が「推し量った」と言ったときに印を付ける", () => {
     // 0.81.4 で、入口（resolveWork）はログの書き先を向けるだけの包みになり、
     // 作品を決める中身は resolveWorkUnrouted へ移った
     const start = source.indexOf("async function resolveWorkUnrouted(");
     expect(start).toBeGreaterThan(-1);
     const body = source.slice(start, source.indexOf("\n}\n", start));
-    expect(body).toMatch(/markInferredWork\(\s*found,\s*hinted\.source\s*\)/);
-    expect(body).toContain('hinted.source === "single"');
+    // どのときに付けるか（1作品だけ・メニューからは付けない）は `workTargetOrder.test.ts`
+    expect(body).toMatch(
+      /decision\.inferred\s*\?\s*markInferredWork\(\s*found,\s*decision\.inferred\s*\)/
+    );
   });
 
   test("開いているファイルから作品を決める所は、印を付ける", () => {
-    // 前提の関門（詳細メニュー・簡単ステップ・コマンドパレットの共通の口）と、
-    // 単話プロットの検査
+    // 開いているファイルから決めるのは、単話プロットの検査だけ（ほかは選んだ作品）
     const matches = [
       ...source.matchAll(
         /openedPath \? findWorkForPath\(registry, openedPath\) : undefined/g
@@ -222,7 +224,7 @@ describe("作品を推し量る所は、どれも印を付けて返す", () => {
     ];
     expect(matches).toHaveLength(0);
     const marked = [...source.matchAll(/inferredWorkOfPath\(registry, openedPath\)/g)];
-    expect(marked.length).toBeGreaterThanOrEqual(2);
+    expect(marked).toHaveLength(1);
   });
 
   test("相談パネルからの実行は、相談の対象として印を付ける", () => {

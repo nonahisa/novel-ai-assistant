@@ -602,6 +602,60 @@ describe("選ばずに太字・取り消し線を押す（押すたびに入る�
   });
 });
 
+/**
+ * 印を外すと、項目の続きの行（字下げした行）の空白2つが字として見えた（2026-12-20 に見つけて残し、
+ * 2026-12-26 に直した）。続きの空白は、項目の行があるあいだだけ隠れる
+ */
+describe("箇条書き・番号つきの印を外すとき、項目の続きの行", () => {
+  const off = (text: string, at: number, to = at, action: "bullet" | "numbered" = "bullet") =>
+    applyNoteFormat(text, at, to, action);
+
+  it("続きの行の頭の空白も外す（カーソルは項目の行だけにあってよい）", () => {
+    expect(off("- 項目\n  続き\n  もう1行\n次", 3)).toEqual({ text: "項目\n続き\nもう1行\n次", start: 1, end: 1 });
+    expect(off("1. 項目\n   続き\n次", 4, 4, "numbered").text).toBe("項目\n続き\n次");
+    // 続きの行まで選んで押しても外れる（続きの行に印を足さない）
+    const text = "- 一\n  続き\n- 二\n  続き";
+    expect(off(text, 0, text.length)).toEqual({ text: "一\n続き\n二\n続き", start: 0, end: 9 });
+  });
+
+  it("続きでない字下げは変えない（次の項目・字下げした項目・空白の無い空行の先・囲みの中・メモ）", () => {
+    expect(off("- 一\n- 二\n  続き", 2).text).toBe("一\n- 二\n  続き");
+    expect(off("- 一\n  - 子\n  続き", 2).text).toBe("一\n  - 子\n  続き");
+    expect(off("- 一\n\n  字下げ", 2).text).toBe("一\n\n  字下げ");
+    expect(off("```\n- 一\n  コード\n```", 6).text).toBe("```\n一\n  コード\n```");
+    expect(off("- 一\n  // メモ\n  続き", 2).text).toBe("一\n  // メモ\n  続き");
+    // 空白1つ・全角の字下げは、もとから字として見えている
+    expect(off("- 一\n 字\n　字", 2).text).toBe("一\n 字\n　字");
+  });
+
+  it("空白を外すと見出しになってしまう続きは、空白を残す（字が書式に化けない）", () => {
+    expect(off("- 一\n  ## 字\n  続き", 2).text).toBe("一\n  ## 字\n続き");
+  });
+
+  it("箇条書きに番号つき・番号つきに箇条書きを押すと、印を付け替える", () => {
+    expect(off("- あ\n  続き\n- い", 0, 12, "numbered").text).toBe("1. あ\n  続き\n2. い");
+    expect(off("1. あ\n2. い", 0, 11).text).toBe("- あ\n- い");
+    expect(off("- 1. あ\n字", 0, 9).text).toBe("- 1. あ\n- 字");
+  });
+
+  it("1行目が空行で、カーソルが本文の先頭にあるとき、2行目と空行の数を変えない", () => {
+    expect(off("\n- 二\n三", 0).text).toBe("- \n- 二\n三");
+    expect(off("\n二", 0, 0, "numbered").text).toBe("1. \n二");
+  });
+
+  it("印を付けるときは、続きの行に印を足さない（同じ項目のまま）", () => {
+    const text = "- 一\n  続き\n二";
+    expect(off(text, 0, text.length).text).toBe("- 一\n  続き\n- 二");
+  });
+
+  it("外したあとの本文に、隠れていた空白が残らない（行の種類を見分ける本物で読む）", () => {
+    const text = "- 一\n  続き\n  \n  終わり\n次";
+    const next = off(text, 2).text;
+    expect(noteLineRules().noteLineInfos(next.split("\n")).map((info) => info.kind)).toEqual(Array(5).fill("text"));
+    expect(next).toBe("一\n続き\n\n終わり\n次");
+  });
+});
+
 /** 抜けたあとに入った字を、閉じの記号の後ろへ移す本文（core/noteLines.ts の noteLeftFix） */
 describe("抜けたあとに入った字の移し方", () => {
   const rules = noteLineRules();

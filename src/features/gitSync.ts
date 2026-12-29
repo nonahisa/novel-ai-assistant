@@ -58,6 +58,13 @@ export function describeReceiveOverlap(files: readonly string[]): string {
   if (authored.length > 0 && authored.every(isPostingLedgerPath)) {
     return `投稿の記録を2台の話の並びに合わせる必要があるため、GitHub からは受け取りませんでした。「${saveAndSyncLabel()}」を押すと合わせます。`;
   }
+  // ファイルの一覧が空なのは、調べられなかったとき。そのときは記録だけとは言わない
+  if (files.length > 0 && authored.length === 0) {
+    return (
+      "自動で書かれる記録（字数や編集の履歴など）が、もう1台とこのパソコンの両方で変わっているため、GitHub からは受け取りませんでした。" +
+      `「${saveAndSyncLabel()}」を押すと合わせます。`
+    );
+  }
   return (
     "GitHub で変わったファイルを、このパソコンでも直しているため" +
     (authored.length > 0 ? `（${listFileNames(authored)}）` : "") +
@@ -74,7 +81,7 @@ import { isEditorMode } from "../core/actorContext";
 import { canRunProcesses } from "../core/runtime";
 import { globalFetchTroubleMemory } from "./fetchTroubleMemory";
 import { globalPushRejections } from "./pushRejectionMemory";
-import { checkDeletionBeforeSend, commitAllAsking } from "./massDeletionAsk";
+import { checkDeletionBeforeSend, commitAllAsking, forgetSentDeletions } from "./massDeletionAsk";
 import { parkStrandedDraft } from "./strandedDraftNotice";
 import { describeTooLargeToSend, findLargeFilesToSend } from "../core/gitLargeFiles";
 import { indexLockedText, noReasonText } from "../core/gitFailureReason";
@@ -1812,7 +1819,7 @@ ${reason}` : ""}`,
         // 「記録できませんでした」だけでは、わけも次に押す所も分からない
         // 書庫では、残す文の決まっていない話が、押した作品とは別の作品にあることがある
         const top = (await readRepoRoot(root, run)) ?? root;
-        await this.askToChooseText(worksTouchedByPaths(top, this.registry.list(), committed.undecided).at(-1) ?? work);
+        await this.askToChooseText(worksTouchedByPaths(top, this.registry.list(), committed.undecided).at(-1) ?? work, committed.detail);
         return false;
       }
       // **ボタンを待たない**（2026-10-11、0.103.5）。ここは取り込みの旗
@@ -1836,10 +1843,14 @@ ${reason}` : ""}`,
   }
 
   /** 残す文が決まっていないので止めたと知らせ、その場のボタンで選ぶ画面を開く */
-  private async askToChooseText(work: WorkEntry): Promise<void> {
+  private async askToChooseText(
+    work: WorkEntry,
+    /** 記録しなかったわけ（`commitAll` の答え） */
+    reason?: string
+  ): Promise<void> {
     // **押す所をその場に出す**（作者の判断 2026-11-01、洗い出しの3）。以前の文は
     // 一覧に出ない項目（「GitHub の書き換えを受け取る」）を指していた
-    const text = describeStoppedByConflict(work.title);
+    const text = describeStoppedByConflict(work.title, reason);
     const answer = await vscode.window.showWarningMessage(
       text.message,
       { modal: true, detail: text.detail },
@@ -2141,6 +2152,7 @@ ${reason}` : ""}`,
         );
     if (result.ok) {
       globalPushRejections.forget(status.root);
+      await forgetSentDeletions(status.root, sendRun);
       await this.refreshRoot(work, { fetch: false, notify: false });
       vscode.window.showInformationMessage(
         `「${work.title}」の変更を送信しました。`
@@ -2353,7 +2365,7 @@ function describeForTooltip(work: WorkEntry, status: GitSyncStatus): string {
   // **記録していない変更も出す**（設計書6.15.1）。記録も送信もしていない
   // 原稿は、別の機械からは存在しないのと同じである
   if (status.dirty > 0) parts.push(`まだ記録していない変更 ${status.dirty}件`);
-  if (status.unmerged > 0) parts.push(`未解決の競合 ${status.unmerged}件`);
+  if (status.unmerged > 0) parts.push(`残す文が決まっていないファイル ${status.unmerged}件`);
   return `- **${work.title}**（${status.branch}）: ${parts.join(" / ")}`;
 }
 
@@ -2388,7 +2400,7 @@ export function describeStatus(status: GitSyncStatus): string {
         if (status.behind > 0) parts.push(`未取得 ${status.behind}件`);
         if (status.ahead > 0) parts.push(`未送信 ${status.ahead}件`);
       }
-      if (status.unmerged > 0) parts.push(`未解決の競合 ${status.unmerged}件`);
+      if (status.unmerged > 0) parts.push(`残す文が決まっていないファイル ${status.unmerged}件`);
       if (status.dirty > 0) parts.push(`未コミットの変更 ${status.dirty}件`);
       if (parts.length === 0) return `${status.branch}: 同期が取れています。`;
       return `${status.branch}: ${parts.join(" / ")}`;

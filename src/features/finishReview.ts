@@ -31,8 +31,10 @@ import { CHOOSE_TEXT_TO_KEEP } from "../core/gitSyncMenuText";
 import { globalFetchTroubleMemory } from "./fetchTroubleMemory";
 import { keysForHost } from "../core/keyLabels";
 import { findMissingWorksAt, noticeMissingWorksForEditor } from "./missingWorksNotice";
-import { checkDeletionBeforeSend } from "./massDeletionAsk";
+import { checkDeletionBeforeSend, forgetSentDeletions } from "./massDeletionAsk";
 import { indexLockedText } from "../core/gitFailureReason";
+import { unreadableRecordsStopped } from "../core/massDeleteText";
+import { findUnreadableFolders, findUnreadablePaths, type EntryStateOf } from "../core/recordGuard";
 
 /**
  * 校閲を終えて、作者へ返す（編集者モード専用。作者の裁定、2026-10-28）。
@@ -275,8 +277,14 @@ export async function finishReviewAndReturn(
 async function commitLedger(
   work: WorkEntry,
   message: string,
-  run: GitCommandRunner
+  run: GitCommandRunner,
+  stateOf?: EntryStateOf
 ): Promise<string | undefined> {
+  // **「読めない」を「消した」と記録しない**（設計書5.5.22）。`commitAll` を通らない道なので、ここでも同じに確かめる
+  const unreadable = await findUnreadablePaths(work.folderPath, run, stateOf, LEDGER_DIRECTORY);
+  if (!unreadable.ok) return `記録の準備に失敗しました: ${unreadable.detail.trim()}`;
+  if (unreadable.value.length > 0) return unreadableRecordsStopped(unreadable.value);
+
   const staged = await runGitForPaths(
     run,
     ["add", "-A"],
@@ -286,6 +294,14 @@ async function commitLedger(
   );
   if (staged.code !== 0) {
     return `記録の準備に失敗しました: ${indexLockedText(staged.stderr) ?? staged.stderr.trim()}`;
+  }
+  const skipped = await findUnreadableFolders(staged.stderr, work.folderPath, run);
+  if (!skipped.ok || skipped.value.length > 0) {
+    // 載せた分を下ろす。残すと、次の記録が拾う
+    await runGitForPaths(run, ["reset", "-q"], [LEDGER_DIRECTORY], work.folderPath, 15_000);
+    return skipped.ok
+      ? unreadableRecordsStopped(skipped.value)
+      : `記録の準備に失敗しました: ${skipped.detail.trim()}`;
   }
 
   // 記録するものがあるときだけ記録する（`.aiwriter` に変わりが無いこともある）
@@ -320,9 +336,11 @@ async function commitLedger(
 export async function publishLedger(
   work: WorkEntry,
   message: string,
-  run: GitCommandRunner = runGit
+  run: GitCommandRunner = runGit,
+  /** 試験で「在るのに読めない」を作る口 */
+  options: { stateOf?: EntryStateOf } = {}
 ): Promise<string | undefined> {
-  return (await publishLedgerResult(work, message, run))?.detail;
+  return (await publishLedgerResult(work, message, run, false, options.stateOf))?.detail;
 }
 
 /**
@@ -339,7 +357,8 @@ async function publishLedgerResult(
   message: string,
   run: GitCommandRunner,
   /** 編集者が押した道か。静かな口（校閲の範囲を知らせる）では訊かずに、送らないだけにする */
-  ask = false
+  ask = false,
+  stateOf?: EntryStateOf
 ): Promise<PublishFailure | undefined> {
   const local = (detail: string): PublishFailure => ({ detail, remote: false });
   // **頭で、本文などの未記録の変更が無いか確かめる**（「返す」の確認と同じ検査）。
@@ -357,7 +376,7 @@ async function publishLedgerResult(
     );
   }
 
-  const committed = await commitLedger(work, message, run);
+  const committed = await commitLedger(work, message, run, stateOf);
   if (committed) return local(committed);
 
   // 送る直前の関所（設計書5.5.22）。合わせ直したあとの送り直しでも、もう一度見る
@@ -373,7 +392,7 @@ async function publishLedgerResult(
     // 台帳3本以外に変更か送れていない記録があれば、reset せずに止める（黙って消さない）
     const reconciled = await reconcileDiverged(work.folderPath, run, { ledgerOnly: true });
     if (!reconciled.ok) return { detail: reconciled.detail, remote: true };
-    const again = await commitLedger(work, message, run);
+    const again = await commitLedger(work, message, run, stateOf);
     if (again) return local(again);
     const beforeAgain = await blocked();
     if (beforeAgain) return beforeAgain;
@@ -382,6 +401,8 @@ async function publishLedgerResult(
   if (!sent.ok) {
     return { detail: `送信に失敗しました: ${sent.detail ?? "（詳細なし）"}`, remote: true };
   }
+  // 訊かない口（校閲の範囲を知らせる）でも、送れたら忘れる。前に送れなかった回の答えが残っていることがある
+  await forgetSentDeletions(work.folderPath, run);
   return undefined;
 }
 

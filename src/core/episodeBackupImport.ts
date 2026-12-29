@@ -41,7 +41,7 @@ export interface BackupImportEntry {
   readonly title: string | null;
   /** 本文（改行は LF。頭の空行と末尾の空白は落としてある） */
   readonly body: string;
-  /** 本文の純文字数（原稿エディターの下の欄と同じ数え方） */
+  /** 本文の純文字数（原稿エディターの字数と同じ数え方） */
   readonly chars: number;
 }
 

@@ -32,7 +32,19 @@ describe("本文に添える番号", () => {
     expect(post).toBeGreaterThan(readSeq);
     // 本文と番号のあいだに待ちを挟まない（挟むと、本文は古いのに番号だけ進む）
     expect(body.slice(readText, readSeq)).not.toContain("await ");
-    expect(body.slice(post)).toContain("handledSeq: textHandledSeq,");
+    expect(body.slice(post)).toContain("handledSeq: pageSeq.toPage(textHandledSeq),");
+  });
+
+  // 計算そのものは core/pageSeq.test.ts。ここは、番号の出入りが全部そこを通っていることを見る
+  test("画面が読み込み直しても、番号を通しで数える（どの出入りでも直す）", () => {
+    expect(between('case "ready":', "break;")).toContain("pageSeq.restarted();");
+    expect(between('case "edit":', "break;")).toContain("seq: pageSeq.receive(message.seq)");
+    expect(source).toContain("panel.webview.postMessage({ ...ack, seq: pageSeq.toPage(ack.seq) })");
+    const save = between("private async saveFromButton(", "await runSaveRequest(");
+    // 受付を返す待ちの間に読み込み直すと土台が変わるので、待つ前に直す
+    expect(save.indexOf("const lastEdit = pageSeq.fromPage(target);")).toBeGreaterThan(-1);
+    expect(save.indexOf("const lastEdit = pageSeq.fromPage(target);")).toBeLessThan(save.indexOf("await "));
+    expect(source).toContain("waitApplied: () => tracker.waitFor(lastEdit, SAVE_APPLY_WAIT_MS)");
   });
 });
 
@@ -82,6 +94,16 @@ describe("番号を進める時機", () => {
     const locked = between("if (await this.lockedByEditor(document)) {", 'return "conflict";');
     expect(locked.indexOf("markHandled(item);")).toBeGreaterThan(-1);
     expect(locked.indexOf("markHandled(item);")).toBeLessThan(locked.indexOf("sendNow();"));
+  });
+
+  // 覚え直さないと、入っていない字の控えの帯を画面が下ろす（core/screenEditRebase.test.ts に理由）
+  test("原稿へ入れなかった便は、どの道でも「入れなかった」と台帳に覚える", () => {
+    const locked = between("if (await this.lockedByEditor(document)) {", 'return "conflict";');
+    expect(locked).toContain("ledger.rememberRejected(");
+    expect(locked).not.toMatch(/if \(\w*[dD]ecision\.kind/);
+    expect(between("if (await lateEdits.route(", 'return "conflict";')).toContain("ledger.rememberRejected(");
+    const thrown = between("const queueEdit = createEditQueue<SentEdit>(", "} finally {");
+    expect(thrown).toContain("ledger.rememberRejected(item.text, item.base);");
   });
 
   test("差の無い便でも、裁く前の本文を送っていたら送り直す", () => {

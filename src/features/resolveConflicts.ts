@@ -39,6 +39,7 @@ import { findLeftMarkers } from "./leftMarkers";
 import { saveAndSyncLabel } from "../core/syncEntryNames";
 import {
   decideByUpdatedAt,
+  decideSettingsConflict,
   isSettingsJsonPath,
 } from "../core/settingsConflictRule";
 import { isWorkConfigPath } from "../core/workConfigMerge";
@@ -56,6 +57,8 @@ import {
   type ConflictParseResult,
 } from "../core/conflictFile";
 import { hasMarkerLines } from "../core/conflictMarkers";
+import { toLf } from "../core/eolSpace";
+import { describeConflictFields } from "../core/recordFieldLabels";
 import { readMachineName } from "./windowCard";
 import { countChars, formatCount } from "../core/charCount";
 import { logFailure, logStep, showLog, useLogFile } from "../core/logger";
@@ -485,6 +488,8 @@ interface PreparedConflict {
   handMade: boolean;
   /** 並べた時点のファイル。無ければ undefined（片方で消した話など） */
   current?: { hash: string; content: TextFileContent };
+  /** 両方で違う欄の呼び名（設定資料・作品の設定で、言えるときだけ） */
+  fields?: string[];
   /** 在るのに読めなかったか。**手が入っているか分からず、控えも写せない**ので、確定させない（設計書5.5.22） */
   unreadable: boolean;
 }
@@ -618,12 +623,11 @@ async function reviewOnce(
       action: "theirs",
     },
   ];
+  const asIsName = file.relativePath.toLowerCase().endsWith(".json") ? "いまの中身のまま確定" : "いまの原稿のまま確定";
   if ((options.asIs || prepared.handMade) && prepared.current) {
     // 手で印を消して保存した形。**書いた文をそのまま残す**のがいちばん多い答えなので、先頭に置く
     items.unshift({
-      label: file.relativePath.toLowerCase().endsWith(".json")
-        ? "$(check) いまの中身のまま確定"
-        : "$(check) いまの原稿のまま確定",
+      label: `$(check) ${asIsName}`,
       description: `${formatCount(countChars(prepared.current.content.text).net)}字`,
       detail: "自分で直して保存した文を、そのまま残します。",
       action: "asIs",
@@ -640,11 +644,25 @@ async function reviewOnce(
       action: "both",
     });
   }
+  /*
+    **印の入っていないファイルを「2台の文が両方入った原稿」と言わない。** 作品の設定は、訊いている間も読めるように
+    このパソコンの中身を置いてあり（`keepWorkConfigReadable`）、その途中で落ちると、印の無いまま止まる
+  */
+  const isMarked = file.parsed.hunks.length > 0 || file.parsed.malformed;
+  const holdsOnlyHere =
+    !isMarked &&
+    !ours.removed &&
+    !theirs.removed &&
+    prepared.current !== undefined &&
+    toLf(prepared.current.content.text) === toLf(ours.text) &&
+    toLf(ours.text) !== toLf(theirs.text);
   if (!omitted.has("manual")) {
     items.push({
       label: "$(edit) 自分で直す",
       description: "ファイルを開く",
-      detail: "2台の文が両方入った原稿を開きます。要らない方を消して保存してください。",
+      detail: isMarked
+        ? "2台の文が両方入った原稿を開きます。要らない方を消して保存してください。"
+        : `${holdsOnlyHere ? "いま入っているのは、このパソコンの内容だけです。" : ""}残したい形に直して保存してください。`,
       action: "manual",
     });
   }
@@ -652,11 +670,13 @@ async function reviewOnce(
   // **差分を読みに行っても閉じない**（ignoreFocusOut）。作者は差分の画面を
   // 触って読み比べるので、そのたびに一覧が消えると「選ばずに閉じた」になる
   // （2026-10-11、作者の実機確認で、選ぶ前に一覧が消えて最初へ戻った）
+  const fields = describeConflictFields(prepared.fields ?? []);
+  const placeHolder = describeChoicePlaceholder(file.parsed, names) + (fields ? `／${fields}` : "");
   const pickAction = async (): Promise<(typeof items)[number] | undefined> => {
     for (;;) {
       const picked = await showQuickPickKeepingFocus([...items, cancelItem()], {
         title: `${fileName}：どちらの文を残しますか`,
-        placeHolder: describeChoicePlaceholder(file.parsed, names),
+        placeHolder,
         ignoreFocusOut: true,
       });
       if (picked && "action" in picked) return picked;
@@ -670,9 +690,11 @@ async function reviewOnce(
   if (choice.action === "manual") {
     await openFile(file.absolutePath);
     void vscode.window.showInformationMessage(
-      FIX_BY_HAND_GUIDE +
+      (isMarked
+        ? FIX_BY_HAND_GUIDE
+        : `${holdsOnlyHere ? `${fileName} に入っているのは、このパソコンの内容だけです。` : ""}残したい形に直して保存してください。`) +
         (file.unmerged
-          ? "保存したら、もう一度「残す文を選ぶ」で「いまの原稿のまま確定」を選びます。"
+          ? `保存したら、もう一度「残す文を選ぶ」で「${asIsName}」を選びます。`
           : `保存したら、「${saveAndSyncLabel()}」を押すと送れます。`)
     );
     return "manual";
@@ -752,6 +774,7 @@ async function prepareSides(
     added: known !== undefined && !known.has(1),
     handMade,
     unreadable,
+    ...(fields.length > 0 ? { fields } : {}),
     ...(current ? { current } : {}),
   });
   const stages = known
@@ -762,6 +785,7 @@ async function prepareSides(
     : undefined;
 
   const json = file.relativePath.toLowerCase().endsWith(".json");
+  const fields = await conflictFieldNames(work, file, stages, known, run);
   /*
     **片側の版そのものに、前に記録された印が残っていることがある**（12-23 までの版が印ごと送った話を、
     2台で直した形）。前の印の上下は、このパソコン・もう1台と同じ向きとは限らない（取り込んだ文が上）。
@@ -791,6 +815,30 @@ async function prepareSides(
     removed: !known.has(stage),
   });
   return swap({ ours: whole(stages.ours, 2), theirs: whole(stages.theirs, 3) });
+}
+
+/**
+ * 設定資料・作品の設定の、両方で違う欄の呼び名。訊かずに合わせる決まり（`settingsConflictRule.ts`）が「決められない」と
+ * 言った欄をそのまま出す。言えないもの（壊れた JSON・一覧など）は空
+ */
+async function conflictFieldNames(
+  work: ConflictScope,
+  file: ConflictedFile,
+  stages: { ours: string | undefined; theirs: string | undefined } | undefined,
+  known: ReadonlySet<number> | undefined,
+  run: GitCommandRunner | undefined
+): Promise<string[]> {
+  if (!isSettingsJsonPath(file.relativePath)) return [];
+  if (stages?.ours === undefined || stages.theirs === undefined) return [];
+  const base = await showStage(work.folderPath, file.relativePath, 1, run);
+  const decision = decideSettingsConflict({
+    path: file.relativePath,
+    base,
+    baseUnreadable: base === undefined && known?.has(1) === true,
+    ours: stages.ours,
+    theirs: stages.theirs,
+  });
+  return decision.side === "conflict" ? (decision.fields ?? []) : [];
 }
 
 /**
@@ -1102,6 +1150,8 @@ export interface WalkConflictsResult {
    * 「自分が何を選んだのか」を思い出せなくする
    */
   resolved: string[];
+  /** `resolved` のうち、別の名前と1組で1回だけ訊いた、もう1つの名前。**件数を数えるときは除く** */
+  secondNames?: string[];
   /** 「全部、新しいほうを採る」で確定したファイル */
   bulkResolved: string[];
   /**
@@ -1178,6 +1228,7 @@ export async function walkConflicts(
   options: WalkConflictsOptions = {}
 ): Promise<WalkConflictsResult> {
   const resolved: string[] = [];
+  const secondNames: string[] = [];
   const bulkResolved: string[] = [];
   const sideFiles: string[] = [];
   const kept: string[] = [];
@@ -1185,6 +1236,7 @@ export async function walkConflicts(
   const asMerged = await contentHashes(scope.folderPath, files);
   const finish = (aborted: boolean, unavailable = false): WalkConflictsResult => ({
     resolved,
+    secondNames,
     bulkResolved,
     sideFiles,
     kept,
@@ -1203,8 +1255,18 @@ export async function walkConflicts(
     return finish(true, true);
   }
 
+  // 同じ話を2台で別々の名前に変えたものは、2つの名前を1組で訊く（1つずつ訊くと、両方とも消せてしまう）
+  const { askFolderName, findRenamedApart, groupByFolder, reviewRenamedApart, settleByFolder } = await import("./renamedApart.js");
+  const pairs = await findRenamedApart(scope.folderPath, files, options.run);
+  const pairOf = (file: string) => pairs.find((pair) => pair.here === file || pair.there === file);
+
   const settingsFiles = files.filter((file) => isSettingsJsonPath(file));
-  const start = await chooseStart(files, settingsFiles, options.start);
+  // 入口の窓の件数も、訊く回数に合わせる（1組は1件）
+  const start = await chooseStart(
+    files.filter((file) => pairOf(file)?.there !== file),
+    settingsFiles,
+    options.start
+  );
   if (start !== KEEP_ALL_NEWEST && start !== ONE_BY_ONE) {
     return finish(true);
   }
@@ -1224,11 +1286,6 @@ export async function walkConflicts(
     );
     return true;
   };
-
-  // 同じ話を2台で別々の名前に変えたものは、2つの名前を1組で訊く（1つずつ訊くと、両方とも消せてしまう）
-  const { findRenamedApart, reviewRenamedApart } = await import("./renamedApart.js");
-  const pairs = await findRenamedApart(scope.folderPath, files, options.run);
-  const pairOf = (file: string) => pairs.find((pair) => pair.here === file || pair.there === file);
 
   let toReview: readonly string[] = files;
   if (start === KEEP_ALL_NEWEST) {
@@ -1272,6 +1329,30 @@ export async function walkConflicts(
     const pair = pairOf(file);
     return !pair || toReview.indexOf(file === pair.here ? pair.there : pair.here) > index;
   });
+  // フォルダーごと別々の名前に変えたなら、名前は1回だけ訊く。文も違う話だけが、下の1件ずつへ残る
+  const nameFrom = new Map<string, "here" | "there">();
+  for (const group of groupByFolder(pairs)) {
+    const side = await askFolderName(group, askAfterClosed);
+    if (!side) return finish(true);
+    if (side === "each") continue;
+    const settled = new Set<string>();
+    for (const pair of group.pairs) {
+      nameFrom.set(pair.here, side);
+      const outcome = await settleByFolder(scope.folderPath, pair, side, {
+        run: options.run,
+        asMerged,
+        kept,
+        keepCopy: keepRecoveryCopy,
+      });
+      if (outcome === "failed") return finish(true, true);
+      if (outcome === "ask") continue;
+      // 作者が選んだのは1回なので、知らせの件数も1件にする
+      secondNames.push(...(settled.size > 0 ? [pair.here] : []), pair.there);
+      resolved.push(pair.here, pair.there);
+      settled.add(pair.here).add(pair.there);
+    }
+    toReview = toReview.filter((file) => !settled.has(file));
+  }
   for (const [index, relative] of toReview.entries()) {
     const pair = pairOf(relative);
     if (pair) {
@@ -1282,9 +1363,11 @@ export async function walkConflicts(
         kept,
         keepCopy: keepRecoveryCopy,
         onClosed: askAfterClosed,
+        nameFrom: nameFrom.get(pair.here),
       });
       if (outcome !== "resolved") return finish(true, outcome !== "cancelled");
       resolved.push(pair.here, pair.there);
+      secondNames.push(pair.there);
       if (!(await askNext(relative, toReview.length - index - 1))) return finish(true);
       continue;
     }
@@ -1424,7 +1507,7 @@ export function describeWalkStartDetail(
 
   const guidance =
     settings > 0
-      ? `設定資料は「${KEEP_ALL_NEWEST}」で一度に片づきます。` +
+      ? `設定資料は「${KEEP_ALL_NEWEST}」で一度に片づきます（資料を丸ごと新しいほうにするので、古い側のメモも消えます）。` +
         "原稿と、更新時刻の無い設定資料は、1件ずつ見ていただきます。"
       : "どちらを残すかは、書いたご本人にしか分かりません。" +
         "1件ずつ両方を並べますので、お選びください。";
