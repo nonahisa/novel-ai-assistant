@@ -155,8 +155,6 @@ export interface NoteLinkGaps {
   readonly added: readonly string[];
   /** 手元で字に化けていて、アドレスの行へ戻したもの */
   readonly restored: readonly string[];
-  /** `restored` に替わって消える、カードや引用の字（同じ順。作者に見せる） */
-  readonly replaced: readonly string[];
   /** 手元に無いが、どこに在ったかを決められず、足していないアドレス */
   readonly unplaced: readonly string[];
 }
@@ -193,7 +191,6 @@ export function noteLinkGaps(local: string, arrived: string): NoteLinkGaps {
   });
   const lines = replaceTexts(original, embeds);
   const restored = embeds.map((one) => one.url);
-  const replaced = embeds.map((one) => original.slice(one.from, one.to + 1).map(plain).filter((line) => line !== "").join(" "));
 
   // 同じアドレスが2か所に在る記事もあるので、数で足りないかを見る
   const lack = countLinks(arrived);
@@ -233,7 +230,7 @@ export function noteLinkGaps(local: string, arrived: string): NoteLinkGaps {
     }
     i = end - 1;
   }
-  if (inserts.length === 0 && embeds.length === 0) return { text: local, added, restored, replaced, unplaced };
+  if (inserts.length === 0 && embeds.length === 0) return { text: local, added, restored, unplaced };
 
   const out: string[] = [];
   lines.forEach((line, index) => {
@@ -249,7 +246,7 @@ export function noteLinkGaps(local: string, arrived: string): NoteLinkGaps {
       if ((lines[index + 1] ?? "").trim() !== "") out.push("");
     }
   });
-  return { text: out.join("\n"), added, restored, replaced, unplaced };
+  return { text: out.join("\n"), added, restored, unplaced };
 }
 
 function countLinks(text: string): Map<string, number> {

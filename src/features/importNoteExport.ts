@@ -53,7 +53,7 @@ import {
  * **ZIP は動かさず、消さない。** 記事を置く・手元と照らす道は、ヘルパーから1本ずつ届くとき（`importNoteBackup.ts`）と同じ。
  *
  * 手元に在る記事は、既定では触らない。例外は、エクスポートに在る埋め込みリンクが手元で抜けている・字に化けている記事で、
- * リンクの行だけを直す（D0189）。直すアドレスと消える字を一覧に出し、作者が印を付けた物だけを直す。
+ * リンクの行だけを直す（D0189）。作者が印を付けた記事の違いを並べて見せ、［直す］と答えたときだけ書く。
  */
 
 /** ダウンロードフォルダーを見る口（Node 専用なので、呼ぶ側が動的に渡す） */
@@ -117,11 +117,22 @@ export function importNoteExportFile(filePath: string, deps: NoteBackupImportDep
 type Held =
   | { readonly kind: "same" }
   | { readonly kind: "different" }
-  | { readonly kind: "gaps"; readonly gaps: NoteLinkGaps };
+  | { readonly kind: "gaps"; readonly gaps: NoteLinkGaps; readonly before: string };
 
 type Task =
   | { readonly kind: "new" | "draft"; readonly article: NoteExportArticle }
-  | { readonly kind: "gaps" | "different"; readonly article: NoteExportArticle; readonly holder: LoadedWork; readonly record: PostingRecord };
+  | { readonly kind: "different"; readonly article: NoteExportArticle; readonly holder: LoadedWork; readonly record: PostingRecord }
+  | LinkTask;
+
+/** リンクの行を直す記事。作者に見せた前後の本文を持ち、見せたものと違う書き換えはしない */
+interface LinkTask {
+  readonly kind: "gaps";
+  readonly article: NoteExportArticle;
+  readonly holder: LoadedWork;
+  readonly record: PostingRecord;
+  readonly gaps: NoteLinkGaps;
+  readonly before: string;
+}
 
 type TaskItem = vscode.QuickPickItem & { task?: Task };
 
@@ -164,7 +175,9 @@ async function run(filePath: string, deps: NoteBackupImportDeps): Promise<void> 
     matchOnDescription: true,
     ignoreFocusOut: true,
   });
-  const tasks = (picked ?? []).flatMap((item) => (item.task ? [item.task] : []));
+  const chosen = (picked ?? []).flatMap((item) => (item.task ? [item.task] : []));
+  const fixing = chosen.filter((task) => task.kind === "gaps");
+  const tasks = (await confirmLinkFixes(fixing)) ? chosen : chosen.filter((task) => task.kind !== "gaps");
   if (tasks.length === 0) return;
 
   // 入れる先は、新しい記事があるときだけ決める（リンクを足すだけなら要らない）
@@ -218,8 +231,7 @@ async function sortArticles(
         groups.gaps.push({
           label,
           description: linkCounts(held.gaps),
-          detail: linkChanges(held.gaps),
-          task: { kind: "gaps", article, holder, record },
+          task: { kind: "gaps", article, holder, record, gaps: held.gaps, before: held.before },
         });
       } else groups.different.push({ label, description: holder.work.title, task: { kind: "different", article, holder, record } });
       continue;
@@ -281,18 +293,6 @@ async function sameArticle(work: WorkEntry, name: string, local: string, article
   );
 }
 
-/** 直す所を1件ずつ。字が消えるものは、その字を見せる */
-function linkChanges(gaps: NoteLinkGaps): string {
-  return [
-    ...gaps.restored.map((url, at) => {
-      const text = Array.from(gaps.replaced[at]);
-      return `「${text.slice(0, 40).join("")}${text.length > 40 ? "…" : ""}」→ ${url}`;
-    }),
-    ...gaps.added.map((url) => `追加：${url}`),
-    ...gaps.unplaced.map((url) => `足さない：${url}`),
-  ].join("　");
-}
-
 async function compareHeld(work: WorkEntry, record: PostingRecord, article: NoteExportArticle, body: string, noteWork: boolean): Promise<Held> {
   const filePath = path.join(work.folderPath, record.episodePath);
   const name = path.basename(filePath);
@@ -306,7 +306,7 @@ async function compareHeld(work: WorkEntry, record: PostingRecord, article: Note
   // 下の「同じか」はアドレスの行を見ないので、note の記事で足せないリンクも、ここで行に出して知らせる
   if (noteWork) {
     const gaps = linkGaps(record, name, local.text, body);
-    if (gaps.added.length + gaps.restored.length + gaps.unplaced.length > 0) return { kind: "gaps", gaps };
+    if (gaps.added.length + gaps.restored.length + gaps.unplaced.length > 0) return { kind: "gaps", gaps, before: local.text };
   }
   return { kind: (await sameArticle(work, name, local.text, article, body)) ? "same" : "different" };
 }
@@ -315,7 +315,7 @@ async function compareHeld(work: WorkEntry, record: PostingRecord, article: Note
 function linkGaps(record: PostingRecord, name: string, local: string, body: string): NoteLinkGaps {
   const gaps = noteLinkGaps(local, body);
   if (canReplace(record, name)) return gaps;
-  return { text: local, added: [], restored: [], replaced: [], unplaced: [...gaps.restored, ...gaps.added, ...gaps.unplaced] };
+  return { text: local, added: [], restored: [], unplaced: [...gaps.restored, ...gaps.added, ...gaps.unplaced] };
 }
 
 function linkCounts(gaps: NoteLinkGaps): string {
@@ -324,6 +324,58 @@ function linkCounts(gaps: NoteLinkGaps): string {
     ...(gaps.added.length > 0 ? [`抜けたリンク${gaps.added.length}件を追加`] : []),
     ...(gaps.unplaced.length > 0 ? [`場所の分からないリンク${gaps.unplaced.length}件（足さない）`] : []),
   ].join("・");
+}
+
+/** 違いの画面の、仮の文書の置き場 */
+const LINK_DIFF_SCHEME = "novelai-note-links";
+let linkDiffSequence = 0;
+
+/**
+ * 直す前と後を、選んだ記事ぶん1つの画面に並べて見せ、直すかを訊く。
+ * 選ぶ一覧の中では、替わる字を見せきれない（1行に収まる分しか出ない）
+ */
+async function confirmLinkFixes(tasks: readonly LinkTask[]): Promise<boolean> {
+  const shown = tasks.filter((task) => task.gaps.text !== task.before);
+  // 場所を決められないリンクだけの記事は、書き換えずにアドレスを知らせるだけ
+  if (shown.length === 0) return true;
+  linkDiffSequence += 1;
+  const texts = new Map<string, string>();
+  const rows = shown.map(({ record, before, gaps }, index) => {
+    const uriOf = (side: string, text: string): vscode.Uri => {
+      const uri = vscode.Uri.from({ scheme: LINK_DIFF_SCHEME, path: `/${linkDiffSequence}/${index}/${side}/${path.basename(record.episodePath)}` });
+      texts.set(uri.toString(), text);
+      return uri;
+    };
+    const after = uriOf("直したあと", gaps.text);
+    return [after, uriOf("いま", before), after];
+  });
+  const count = shown.reduce((sum, { gaps }) => sum + gaps.restored.length + gaps.added.length, 0);
+  const title = `埋め込みリンクの直し：${shown.length}本`;
+  const provider = vscode.workspace.registerTextDocumentContentProvider(LINK_DIFF_SCHEME, {
+    provideTextDocumentContent: (uri) => texts.get(uri.toString()) ?? "",
+  });
+  try {
+    await vscode.commands.executeCommand("vscode.changes", title, rows);
+    const picked = await showQuickPickKeepingFocus(
+      [{ label: "$(check) 直す", detail: "左の文は原稿に残りません（控えには残ります）", fix: true }, cancelItem("手元のまま")],
+      { title, placeHolder: `左がいまの原稿、右が直したあとです（リンク${count}件）`, ignoreFocusOut: true }
+    );
+    return picked !== undefined && "fix" in picked;
+  } finally {
+    await closeLinkDiff(title);
+    provider.dispose();
+  }
+}
+
+async function closeLinkDiff(title: string): Promise<void> {
+  try {
+    // まとめた違いの画面は、タブの中身から見分ける口が無いので、題で見る
+    const tabs = vscode.window.tabGroups.all.flatMap((group) => group.tabs).filter((tab) => tab.label.startsWith(title));
+    if (tabs.length > 0) await vscode.window.tabGroups.close(tabs);
+  } catch (error) {
+    // 読み取り専用の仮の文書なので、残っても作者が閉じればよい
+    logLine(`リンクの違いの画面を閉じられませんでした：${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 /* ── 書く ────────────────────────────────────── */
@@ -440,8 +492,8 @@ async function placeDraft(article: NoteExportArticle, entry: LoadedWork, deps: N
   return true;
 }
 
-/** 埋め込みリンクの行だけを直す。一覧を出したあとに原稿が変わっていれば、いまの本文で場所を決め直す */
-async function fillLinks(task: Task & { kind: "gaps" | "different" }, deps: NoteBackupImportDeps): Promise<number> {
+/** 埋め込みリンクの行だけを直す。作者が見た違いと同じものだけを書く */
+async function fillLinks(task: LinkTask, deps: NoteBackupImportDeps): Promise<number> {
   const { work } = task.holder;
   const filePath = path.join(work.folderPath, task.record.episodePath);
   const name = path.basename(filePath);
@@ -451,7 +503,8 @@ async function fillLinks(task: Task & { kind: "gaps" | "different" }, deps: Note
   if (!bytes) throw new ImportStopped(`手元の「${name}」が見つからないため、リンクを足していません。`);
   const local = decodeBytes(bytes);
   if (local.hasConflictMarkers) throw new ImportStopped(`手元の「${name}」に、同期の食い違いの印が残っているため、リンクを足していません。`);
-  const gaps = linkGaps(task.record, name, local.text, noteExportBody(task.article.envelope).text);
+  if (local.text !== task.before) throw new ImportStopped(`違いを見ている間に手元の「${name}」が変わったため、リンクを直していません。もう一度取り込むと、今の中身と比べます。`);
+  const { gaps } = task;
   if (gaps.added.length + gaps.restored.length === 0) {
     if (gaps.unplaced.length > 0) throw new ImportStopped(`入れる場所を決められないため、足していません。手で足すリンク：${gaps.unplaced.join("、")}`);
     return 0;

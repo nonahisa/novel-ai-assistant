@@ -1747,8 +1747,9 @@ describe("note のエクスポート（ZIP）", () => {
       const mine = "# 秋の駅\r\n\r\n秋の話。\r\n\r\n手元で足した文。\r\n";
       await place(mine);
       choose = () => true;
+      answers = ["直す"];
       await bring([linked]);
-      expect(lists.at(-1)![1]).toMatchObject({ label: "秋の駅", description: "抜けたリンク1件を追加", detail: `追加：${NOTE_LINK}` });
+      expect(lists.at(-1)![1]).toMatchObject({ label: "秋の駅", description: "抜けたリンク1件を追加" });
       expect(lists.at(-1)![1].picked, "原稿を直す行には、初めから印を付けない").toBeUndefined();
       expect(dec(article(name))).toBe(`# 秋の駅\r\n\r\n秋の話。\r\n\r\n${NOTE_LINK}\r\n\r\n手元で足した文。\r\n`);
       expect([...disk].filter(([key]) => key.includes(".novelai-recovery")).map(([, bytes]) => new TextDecoder().decode(bytes))).toContain(mine);
@@ -1760,7 +1761,7 @@ describe("note のエクスポート（ZIP）", () => {
       await place("# 秋の駅\n\n秋の話。\n\n秋の話。\n");
       const before = snapshot();
       await bring([linked]);
-      expect(lists.at(-1)![1]).toMatchObject({ description: "場所の分からないリンク1件（足さない）", detail: `足さない：${NOTE_LINK}` });
+      expect(lists.at(-1)![1]).toMatchObject({ description: "場所の分からないリンク1件（足さない）" });
       choose = () => true;
       await bring([linked]);
       expect(snapshot()).toEqual(before);
@@ -1781,6 +1782,21 @@ describe("note のエクスポート（ZIP）", () => {
       expect(lists.at(-1)?.some((row) => row.description?.includes("リンク")) ?? false).toBe(false);
       expect(dec(story)).toBe(before.get(story));
       expect(manuscripts()).toEqual([story]);
+    });
+
+    test("違いを見て「手元のまま」なら変わらない。見ている間に手元が変わったら、書かずに知らせる", async () => {
+      await place("# 秋の駅\n\n秋の話。\n");
+      const before = snapshot();
+      choose = () => true;
+      answers = ["手元のまま"];
+      await bring([linked]);
+      expect(snapshot()).toEqual(before);
+      answers = ["直す"];
+      const newer = "# 秋の駅\n\n秋の話。書き足した。\n";
+      whilePicking = () => void disk.set(article(name), enc(newer));
+      await bring([linked]);
+      expect(dec(article(name))).toBe(newer);
+      expect(warned.join("")).toContain("違いを見ている間に");
     });
 
     test("印を付けなければ、手元は変わらない", async () => {

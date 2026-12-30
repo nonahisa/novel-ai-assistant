@@ -40,7 +40,7 @@ describe("字に化けた埋め込み", () => {
 describe("手元の本文へ戻す", () => {
   test("抜けたリンクは、前の行と同じ所へ足す。ほかの字は変わらない", () => {
     const gaps = noteLinkGaps("# 題\n\n前の段落。\n\n手元で足した文。\n", `前の段落。\n\n${NOTE}\n\n後の段落。`);
-    expect(gaps).toEqual({ text: `# 題\n\n前の段落。\n\n${NOTE}\n\n手元で足した文。\n`, added: [NOTE], restored: [], replaced: [], unplaced: [] });
+    expect(gaps).toEqual({ text: `# 題\n\n前の段落。\n\n${NOTE}\n\n手元で足した文。\n`, added: [NOTE], restored: [], unplaced: [] });
   });
 
   test("前の行が手元に無ければ、後ろの行の前へ", () => {
@@ -49,7 +49,7 @@ describe("手元の本文へ戻す", () => {
 
   test("前も後ろも無い・同じ行が2つあるなら、足さずに言う", () => {
     for (const local of ["まるで違う文。", "前の段落。\n\n字\n\n前の段落。"]) {
-      expect(noteLinkGaps(local, `前の段落。\n\n${NOTE}`)).toEqual({ text: local, added: [], restored: [], replaced: [], unplaced: [NOTE] });
+      expect(noteLinkGaps(local, `前の段落。\n\n${NOTE}`)).toEqual({ text: local, added: [], restored: [], unplaced: [NOTE] });
     }
   });
 
@@ -58,7 +58,7 @@ describe("手元の本文へ戻す", () => {
     const goods = "https://www.amazon.co.jp/%E9%9B%A8/dp/B0ABCDEFGH";
     const local = `前。\n\n${POST}\n\n[**雨の本** www.amazon.co.jp 1,320円](https://www.amazon.co.jp/dp/B0ABCDEFGH?tag=note-22)\n\n後。`;
     const gaps = noteLinkGaps(local, `前。\n\n${post}\n\n${goods}\n\n後。`);
-    expect(gaps).toEqual({ text: `前。\n\n${post}\n\n${goods}\n\n後。`, added: [], restored: [post, goods], replaced: ["雨の日の駅。pic.twitter.com/aaa —見本(@sample_x)July11,2026", "雨の本www.amazon.co.jp1,320円"], unplaced: [] });
+    expect(gaps).toEqual({ text: `前。\n\n${post}\n\n${goods}\n\n後。`, added: [], restored: [post, goods], unplaced: [] });
   });
 
   describe("作者が書いた字は消さない", () => {

@@ -301,6 +301,14 @@ test("note のエクスポートの ZIP をメニューから選ぶと、記事�
           await toggleQuickPickRow(page, "夏の駅");
           if (lookEnabled) await shootNow(page, "noteエクスポート-2-抜けたリンク");
           await acceptQuickPick(page);
+          await waitForQuickPick(page, "埋め込みリンクの直し：1本", 30_000);
+          const compared = async (): Promise<boolean> =>
+            (await readTabState(page)).some((group) => group.tabs.some((tab) => tab.name.includes("埋め込みリンクの直し")));
+          await waitUntil(compared, "直す前と後を並べた画面が出る", 10_000);
+          await page.waitForTimeout(lookEnabled ? 1_500 : 0);
+          if (lookEnabled) await shootNow(page, "noteエクスポート-3-違い");
+          await pickQuickPickRow(page, "直す");
+          await waitUntil(async () => !(await compared()), "並べた画面が閉じる", 10_000);
           await waitForNotice(session, (message) => message.includes("埋め込みリンク1件を直しました"), "リンクを直したと知らせる", {
             since: second,
             timeoutMs: 30_000,
