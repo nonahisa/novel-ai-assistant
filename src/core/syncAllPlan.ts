@@ -3,6 +3,7 @@ import type { GitSyncStatus } from "./git";
 import type { WorkEntry } from "../models/types";
 import { divergenceLine } from "./gitSyncStatusText";
 import { isPathInside, isSameFolder, join } from "./pathText";
+import { folderSeenFrom } from "./placeAlias";
 import { classifyConflicts, settingsToChooseCount, type ConflictWalkStart } from "./divergenceScan";
 import { listFileNames } from "./conflictFile";
 import { finishReviewLabel, saveAndSyncLabel, setupGithubLabel } from "./syncEntryNames";
@@ -519,11 +520,10 @@ export function worksTouchedByPaths(
 ): WorkEntry[] {
   if (relativePaths.length === 0) return [];
   const absolute = relativePaths.map((one) => join(root, one));
-  return works.filter(
-    (work) =>
-      isSameFolder(work.folderPath, root) ||
-      absolute.some((file) => isPathInside(work.folderPath, file))
-  );
+  return works.filter((work) => {
+    const folder = folderSeenFrom(root, work.folderPath);
+    return isSameFolder(folder, root) || absolute.some((file) => isPathInside(folder, file));
+  });
 }
 
 /**

@@ -1,3 +1,4 @@
+import { execSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as nodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -56,8 +57,7 @@ const originalWorkspace = { fs: workspace.fs, saveAll: (workspace as { saveAll?:
 
 beforeEach(() => {
   mode.editor = false;
-  // 一時フォルダーの短い名前（8.3。CI の RUNNER~1）と、git の返す長い名前の食い違いを避ける（`twoMachines.ts` と同じ）
-  dir = fs.realpathSync.native(template.copy());
+  dir = template.copy();
   const at = (repo: string, work: string, id: string) =>
     ({ id, title: work, folderPath: nodePath.join(dir, repo, work) }) as WorkEntry;
   works = {
@@ -177,6 +177,110 @@ describe("開いている作品だけの［保存・同期］", () => {
     expect(onRemote("書庫", works.yoru)).toBe("はじめ\n");
     expect(shown.join("\n")).toContain("作品のフォルダーが見つからない");
     expect(shown.join("\n")).toContain("夜の作品");
+  });
+
+  /*
+    git は置き場の根を、ディスクの本当の道で返す。登録の道が短い名前（8.3）やリンク越しだと
+    文字が合わず、ほかの作品の名前を出さないまま送っていた（2026-12-30、CI の RUNNER~1 で見つかった）
+  */
+  describe("登録の道の書き方が、git の返す道と違う", () => {
+    /** 書庫をリンク越しに見た、その作品 */
+    const linked = (work: WorkEntry): WorkEntry => {
+      const link = nodePath.join(dir, "入口");
+      if (!fs.existsSync(link)) fs.symlinkSync(nodePath.join(dir, "書庫"), link, "junction");
+      return { ...work, folderPath: nodePath.join(link, work.title) };
+    };
+    /** 短い名前（8.3）の道で見た、その作品。短い名前を作らないドライブなら undefined */
+    const shortened = (work: WorkEntry): WorkEntry | undefined => {
+      const long = fs.realpathSync.native(dir);
+      const short = execSync(`for %I in ("${long}") do @echo %~sI`, { encoding: "utf8" }).trim();
+      if (short.toLowerCase() === long.toLowerCase() || !fs.existsSync(short)) return undefined;
+      return { ...work, folderPath: nodePath.join(short, "書庫", work.title) };
+    };
+    const upper = (work: WorkEntry): WorkEntry => ({ ...work, folderPath: work.folderPath.toUpperCase() });
+
+    test.each([
+      ["両方がリンク越し", true, true],
+      ["押した作品だけがリンク越し", true, false],
+      ["ほかの作品だけがリンク越し", false, true],
+    ])("%s：ほかの作品の名前も確認の窓に出る", async (_name, first, second) => {
+      if (first) works.asa = linked(works.asa);
+      if (second) works.yoru = linked(works.yoru);
+      write(works.asa, "朝の続き\n");
+      write(works.yoru, "夜の続き\n");
+      await press(works.asa);
+      expect(shown[0]).toContain("朝の作品");
+      expect(shown[0]).toContain("夜の作品");
+      expect(shown[0]).not.toContain("昼の作品");
+      expect(onRemote("書庫", works.yoru)).toBe("夜の続き\n");
+      expect(presaved).toEqual([[works.asa.folderPath, works.yoru.folderPath]]);
+    });
+
+    test.each([true, false])("リンク越しの作品のフォルダーが無ければ、送らずに止める（1作品に絞る：%s）", async (only) => {
+      works.asa = linked(works.asa);
+      works.yoru = linked(works.yoru);
+      write(works.asa, "朝の続き\n");
+      fs.rmSync(works.yoru.folderPath, { recursive: true });
+      const before = head("書庫");
+      await press(only ? works.asa : undefined);
+      expect(head("書庫")).toBe(before);
+      expect([...shown, ...warned].join("\n")).toContain("作品のフォルダーが見つからない");
+      expect([...shown, ...warned].join("\n")).toContain("夜の作品");
+      expect([...shown, ...warned].join("\n")).not.toContain("原稿が1話");
+    });
+
+    // 本文が無い作品は「原稿が無くなっています」の確かめに当たらず、設定資料の削除が黙って送られていた
+    test.for([
+      ["リンク越し", true],
+      ["リンク越し", false],
+      ["短い名前", true],
+      ["短い名前", false],
+    ] as const)("%sの、設定資料だけの作品が無くても、削除を送らない（1作品に絞る：%s）", async ([how, only], context) => {
+      if (how === "短い名前" && process.platform !== "win32") return context.skip();
+      const seen = how === "リンク越し" ? linked : shortened;
+      const [asa, yoru] = [seen(works.asa), seen(works.yoru)];
+      if (!asa || !yoru) return context.skip();
+      const root = nodePath.join(dir, "書庫");
+      const sheet = nodePath.join(root, "夜の作品", "設定", "characters.json");
+      fs.mkdirSync(nodePath.dirname(sheet), { recursive: true });
+      fs.writeFileSync(sheet, "[]\n");
+      fs.rmSync(nodePath.join(root, "夜の作品", "本文"), { recursive: true });
+      git(root, "add", "-A");
+      git(root, "commit", "--quiet", "-m", "設定だけ");
+      git(root, "push", "--quiet");
+      works.asa = asa;
+      works.yoru = yoru;
+      write(works.asa, "朝の続き\n");
+      fs.rmSync(works.yoru.folderPath, { recursive: true });
+      const before = head("書庫");
+      await press(only ? works.asa : undefined);
+      expect(head("書庫")).toBe(before);
+      expect(git(nodePath.join(dir, "書庫.git"), "show", "main:夜の作品/設定/characters.json")).toBe("[]\n");
+      expect([...shown, ...warned].join("\n")).toContain("作品のフォルダーが見つからない");
+    });
+
+    test("作品だけがリンクのとき、となりの無関係な作品は置き場の中と数えない", async () => {
+      const shelf = nodePath.join(dir, "棚");
+      fs.mkdirSync(nodePath.join(shelf, "夜の作品", "本文"), { recursive: true });
+      fs.symlinkSync(works.asa.folderPath, nodePath.join(shelf, "朝の作品"), "junction");
+      works.asa = { ...works.asa, folderPath: nodePath.join(shelf, "朝の作品") };
+      works.yoru = { ...works.yoru, folderPath: nodePath.join(shelf, "夜の作品") };
+      write(works.asa, "朝の続き\n");
+      await press(works.asa);
+      expect(shown[0]).toContain("1か所を同期します");
+      expect(shown[0]).not.toContain("夜の作品");
+      expect(presaved).toEqual([[works.asa.folderPath]]);
+      expect(onRemote("書庫", works.asa)).toBe("朝の続き\n");
+    });
+
+    test.runIf(process.platform === "win32")("大文字と小文字だけが違う", async () => {
+      works.asa = upper(works.asa);
+      works.yoru = upper(works.yoru);
+      write(works.asa, "朝の続き\n");
+      write(works.yoru, "夜の続き\n");
+      await press(works.asa);
+      expect(shown[0]).toContain("夜の作品");
+    });
   });
 
   test("ほかの置き場の作品のフォルダーが無くても、そのことは言わずに同期する", async () => {

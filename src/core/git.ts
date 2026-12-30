@@ -12,6 +12,7 @@ import { isSameLocation } from "./locationCompare";
 import { folderKeyForComparison } from "./pathText";
 import { isPushRejected, pickGitFailureReason } from "./gitFailureReason";
 import { IGNORED_CHECK_FAILED, readIgnoredCollisions } from "./ignoredCollisions";
+import { learnRealPlaces } from "./realPlace";
 
 /**
  * gitコマンドの薄い層。
@@ -509,7 +510,9 @@ export async function readRepoRoot(
   const result = await run(["rev-parse", "--show-toplevel"], cwd, LOCAL_TIMEOUT_MS);
   if (result.code !== 0) return undefined;
   const root = result.stdout.trim();
-  return root.length > 0 ? root : undefined;
+  if (root.length === 0) return undefined;
+  await learnRealPlaces([root], [cwd]);
+  return root;
 }
 
 /**
@@ -653,6 +656,7 @@ export async function readSyncStatus(
   if (!root) {
     return { kind: "failed", detail: "リポジトリの場所を読めませんでした" };
   }
+  await learnRealPlaces([root], [cwd]);
 
   // **作業ツリーの状態は、どの分かれ道でも要る。** リモートが無くても
   // 「記録していない変更が何件あるか」は作者に見せたい

@@ -1,5 +1,6 @@
 import * as path from "./paths";
 import type { WorkEntry } from "../models/types";
+import { folderSeenFrom, isTextuallyInside } from "./placeAlias";
 
 /**
  * 同期する置き場（設計書5.7.9）。
@@ -42,14 +43,10 @@ export function worksInside(
   folderPath: string
 ): WorkEntry[] {
   // 同じ場所かは登録簿の重複の見方と同じ鍵で見る（末尾の区切り・前後の
-  // 空白の違いを同じとみなす。2026-09-24）
-  const parent = path.folderKeyForComparison(folderPath);
-  return works.filter((work) => {
-    const candidate = path.folderKeyForComparison(work.folderPath);
-    if (candidate === parent) return true;
-    const relative = path.relative(parent, candidate);
-    return relative.length > 0 && !path.goesOutside(parent, relative);
-  });
+  // 空白の違いを同じとみなす。2026-09-24）。短い名前・リンク越しの道は読み替える
+  return works.filter((work) =>
+    isTextuallyInside(folderPath, folderSeenFrom(folderPath, work.folderPath))
+  );
 }
 
 /**
@@ -67,7 +64,7 @@ export function buildSyncTarget(
   return {
     folderPath,
     label:
-      inside.length === 1 && path.isSameFolder(inside[0].folderPath, folderPath)
+      inside.length === 1 && path.isSameFolder(folderSeenFrom(folderPath, inside[0].folderPath), folderPath)
         ? inside[0].title
         : folderName,
     works: inside,
@@ -138,7 +135,7 @@ export function syncLogPlace(
   works: readonly WorkEntry[]
 ): { folder: string; library: boolean } | undefined {
   if (works.length === 0) return undefined;
-  const self = works.find((work) => path.isSameFolder(work.folderPath, root));
+  const self = works.find((work) => path.isSameFolder(folderSeenFrom(root, work.folderPath), root));
   if (self) return { folder: self.folderPath, library: false };
   return { folder: root, library: true };
 }

@@ -16,6 +16,7 @@ import {
 import { describeSkippedDriveWorks } from "../core/driveDestination";
 import { countBaselineOnlyStats, countTrackableFiles, hasCommitIdentity } from "../core/gitSetup";
 import * as paths from "../core/paths";
+import { learnRealPlaces } from "../core/realPlace";
 import { buildSyncTarget } from "../core/syncTarget";
 import {
   readDivergenceConflicts,
@@ -555,6 +556,13 @@ async function collectStates(
       }
       return "fetched";
     })
+  );
+
+  // 根を git に訊いていない作品（1作品に絞った回のほかの作品・フォルダーが無い作品）も、
+  // 登録の道の書き方の違いで見落とさない
+  await learnRealPlaces(
+    firsts.map((first) => first.root),
+    deps.registry.list().map((entry) => entry.folderPath)
   );
 
   // **置き場ごとの読み直し・衝突の数え・記録できる件数も、同時に（上限つきで）。**
