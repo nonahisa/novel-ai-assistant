@@ -386,7 +386,7 @@ describe("作品の並べ方と受け取り箱", () => {
  * 既定の20秒を越えて落ちた（1.19.2 の package:vsix で2回）。比べる回数を減らすと
  * 見本が痩せる（下の「比べた回数」「並んだ件数」の下限）ので、中身はそのままに上限だけ延ばす
  */
-const HEAVY_COMPARE_TIMEOUT_MS = 120_000;
+const HEAVY_COMPARE_TIMEOUT_MS = 300_000;
 
 describe("製品が当てた行の、残りの指摘（書き換えの控え。設計書6.8.9）", () => {
   let root: string;

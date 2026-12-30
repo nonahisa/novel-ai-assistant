@@ -154,7 +154,7 @@ async function run(filePath: string, deps: NoteBackupImportDeps): Promise<void> 
     void vscode.window.showInformationMessage(`note のエクスポートの記事は、どれも手元にあり、中身も同じでした（${same}本）。`);
     return;
   }
-  const picked = await vscode.window.showQuickPick(items, {
+  const picked = await showQuickPickKeepingFocus(items, {
     canPickMany: true,
     title: `note のエクスポート：公開${read.articles.length - drafts}本・下書き${drafts}本`,
     placeHolder:

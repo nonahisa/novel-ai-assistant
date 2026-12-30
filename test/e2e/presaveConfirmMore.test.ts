@@ -290,7 +290,12 @@ test("「以降は訊かない」を覚えている誤字脱字は、未保存�
       expect(confirm.rows, `確認の行：${JSON.stringify(confirm.rows)}`).toContain("実行");
       expect(confirm.rows.some((row) => row.includes("以降は訊かない")), `覚えている回に「以降は訊かない」が並んでいます：${JSON.stringify(confirm.rows)}`).toBe(false);
       await expectNoOldNotice(page, "以降は訊かない・未保存あり");
-      expect(await actionLog(session)).toContain("未保存の文書を保存するので確認を出す（以降は訊かないを覚えていても）");
+      // 記録の行は、窓より少し遅れて書かれることがある（遅いPCで落ちた。2026-12-30）
+      await waitUntil(
+        async () => (await actionLog(session)).includes("未保存の文書を保存するので確認を出す（以降は訊かないを覚えていても）"),
+        "未保存があるので確認を出したと、操作の記録に残る",
+        10_000
+      );
 
       await pressRun(page);
       await waitUntil(async () => (await readEpisode(session)).includes(MARK), "［実行］で打った字がファイルに保存される", 20_000);

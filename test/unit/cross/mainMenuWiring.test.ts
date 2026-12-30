@@ -113,7 +113,7 @@ describe("作品を追加したら、その作品を選ぶ", () => {
   test("ヘルパーの合図で届いた note の記事では替えない", () => {
     expect(source).toContain("importNote: () => runNoteBackupImport(),");
     const at = source.indexOf('registerCommand("novelai.importNoteBackup"');
-    expect(source.slice(at, at + 260)).toContain("selectAddedWork(added)");
+    expect(source.slice(at, source.indexOf("registerReaderStatsHelperLink(", at))).toContain("selectAddedWork(added)");
   });
 
   test("届いた物を訊かずに取り込んだ回は、書いている作品を替えない", () => {

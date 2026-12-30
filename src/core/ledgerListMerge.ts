@@ -276,7 +276,7 @@ const NOTE_ARTICLES_RULE: LedgerRule = {
       settle: articleSettle,
     },
     // エクスポートから入れた下書きの場所。片側が消えると、もう一度取り込んだときに2本目ができる
-    drafts: { kind: "keyed", label: "下書き", keyOf: byId, settle: byReadAt(["path"]) },
+    drafts: { kind: "keyed", label: "下書き", keyOf: byId, ordered: true, settle: byReadAt(["path", "readAt"]) },
   },
 };
 

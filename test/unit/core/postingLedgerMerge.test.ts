@@ -314,10 +314,11 @@ describe("総当たり：公開済みの話を訊かずに新しい話として�
     expect(found.merged).toBeGreaterThan(5_000);
     expect(summary(found)).toEqual(CLEAN);
   }, 180_000);
+  // ノートPCの全件で300秒を越えた（2026-12-30）
   test("2台とも2回ずつ動かした", async () => {
     const found = await sweep({ gaps: [["甲", "乙"], ["甲", "丙"]], ours: [EVERY, 2], theirs: [EVERY, 2] });
     expect(summary(found)).toEqual(CLEAN);
-  }, 300_000);
+  }, 600_000);
   test("もう1台が3回動かし、こちらが投稿した（両方を直して入れ替えた形が入る）", async () => {
     const found = await sweep({ gaps: [["甲", "乙"], ["甲", "丙"]], ours: [["post", "edit"], 1], theirs: [["insert", "swap", "edit", "remove"], 3] });
     expect(found.merged).toBeGreaterThan(5_000);
