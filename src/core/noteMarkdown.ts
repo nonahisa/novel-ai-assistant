@@ -539,6 +539,26 @@ export function parseNoteBlocks(text: string, markers?: MemoMarkers): NoteBlock[
   return blocks;
 }
 
+/** 引用の出典の行の頭。引用の最後の行に書く（設計書6.69「引用の出典」） */
+export const NOTE_QUOTE_SOURCE_MARK = "出典：";
+const QUOTE_SOURCE = /^\s*出典[：:]\s*(\S.*?)\s*$/;
+
+/**
+ * 引用の行を、引用の文と出典に分ける。
+ *
+ * **出典と読むのは、引用の最後の行が「出典：…」のときだけ**。引用の文が1行も無い
+ * （「出典：…」だけの）引用は、分けると中身の無い引用になるので、ふつうの引用のまま返す
+ */
+export function noteQuoteParts(lines: readonly string[]): { lines: string[]; source?: string } {
+  let end = lines.length;
+  while (end > 0 && lines[end - 1].trim() === "") end -= 1;
+  const source = end > 0 ? QUOTE_SOURCE.exec(lines[end - 1])?.[1] : undefined;
+  let bodyEnd = end - 1;
+  while (bodyEnd > 0 && lines[bodyEnd - 1].trim() === "") bodyEnd -= 1;
+  if (source === undefined || bodyEnd <= 0) return { lines: [...lines] };
+  return { lines: lines.slice(0, bodyEnd), source };
+}
+
 /**
  * 続く引用行を1つのかたまりへ。
  *
@@ -563,7 +583,8 @@ function quoteAt(
       continue;
     }
     // 空行の先に引用が続いていれば、引用の中の空行として繋ぐ
-    if (isNoteBlankLine(lines[at])) {
+    // （出典の行で終わった引用は、そこで1つ。繋ぐと、出典が引用の途中の行になる）
+    if (isNoteBlankLine(lines[at]) && noteQuoteParts(collected).source === undefined) {
       let ahead = at;
       while (ahead < lines.length && isNoteBlankLine(lines[ahead])) ahead += 1;
       if (ahead < lines.length && QUOTE.test(lines[ahead])) {

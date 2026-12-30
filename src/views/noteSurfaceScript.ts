@@ -668,7 +668,9 @@ export const NOTE_HOOKS = {
  */
 function actionTitle(action: NoteFormatAction): string {
   const key = noteFormatKeyLabel(action);
-  return key === undefined ? "" : ` data-keys title="${ACTION_LABELS[action]}（${key}）"`;
+  // 出典の書き方は、見ただけでは分からない（引用の中の1行なので）。ここでだけ言う
+  const more = action === "quote" ? "。最後の行に「出典：…」と書くと、note の出典の欄に入ります" : "";
+  return key === undefined ? "" : ` data-keys title="${ACTION_LABELS[action]}（${key}）${more}"`;
 }
 
 /** 上の列。#bar のすぐ下に置く */

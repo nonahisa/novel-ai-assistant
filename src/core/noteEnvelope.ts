@@ -6,6 +6,7 @@ import {
   imageLabel,
   noteHeadingLevel,
   noteParagraphsOf,
+  noteQuoteParts,
   noteStartAttribute,
   notePiecesOf,
   parseNoteBlocks,
@@ -39,7 +40,8 @@ import type { MemoMarkers } from "./sceneMemo";
  *
  * ## タグはヘルパーが残すものだけ
  *
- * h2・h3・p・br・strong・blockquote・hr・ul・ol・li・pre・code・a（https の href だけ）と
+ * h2・h3・p・br・strong・blockquote・hr・ul・ol・li・pre・code・a（https の href だけ）・
+ * figure・figcaption（引用の出典だけ）と
  * `<img data-ref>`（ヘルパーの `common/richText.js` の `KEEP`）。属性は a の href・img の
  * data-ref と、1から始まらない ol の start だけ（start はヘルパー 1.5.0 までは落ちる）。**img は段落の外に置く**——段落の中に置くと、ヘルパーが段落を閉じて
  * 開き直し、空の殻が残る。
@@ -319,10 +321,14 @@ export function buildNoteHtml(
       case "rule":
         push("<hr>");
         return;
-      case "quote":
+      case "quote": {
         // 引用の中も、本文と同じまとめ方（続く行は1つの段落、空行で段落が分かれる）
-        push(`<blockquote>${noteParagraphsOf(block.lines).map(paragraph).join("") || "<p></p>"}</blockquote>`);
+        const { lines, source } = noteQuoteParts(block.lines);
+        const quote = `<blockquote>${noteParagraphsOf(lines).map(paragraph).join("") || "<p></p>"}</blockquote>`;
+        // 出典は note の出典の欄へ入る形（ヘルパーが 2026-12-06 に本物の note で確かめた形）
+        push(source === undefined ? quote : `<figure>${quote}<figcaption>${inline(source)}</figcaption></figure>`);
         return;
+      }
       case "list": {
         if (block.items.some((item) => item.depth > 0)) notices.add(NOTE_ENVELOPE_NOTICES.nestedList);
         // 項目の中の改行は <br>。尻の中身の無い続き（Shift+Enter を押しただけの行）は落とす

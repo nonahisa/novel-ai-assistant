@@ -1008,7 +1008,7 @@ body.note:not(.vertical) #aloudmarks {
     "Meiryo", sans-serif;
   /* 字の大きさだけは道具箱の ＋／ー に従う（押して何も起きないと壊れて見える） */
   font-size: var(--novelai-size, 16px);
-  line-height: 1.8;
+  line-height: 2;
 }
 body.notepv #notepv { display: block; }
 /* **ほかの面は描かせない。** 二重に見えるうえ、重ね敷きは位置を測り続ける */
@@ -1023,19 +1023,26 @@ body.notepv #compose, body.notepv #aloudmarks { display: none; }
 #notepv p, #notepv h1, #notepv h2, #notepv h3,
 #notepv ul, #notepv ol, #notepv blockquote {
   position: relative;
-  margin: 0 0 1.2em;
+  margin: 0 0 2em;
 }
 /* 空行は、そのまま間隔として残す（noteは空行が1つの塊になる） */
-#notepv .note-empty { margin: 0 0 1.2em; min-height: 0.6em; }
+#notepv .note-empty { margin: 0 0 2em; min-height: 2em; }
 /* noteの見出しは2段しかない（大見出し＝## ・小見出し＝### ）。
    貼るときも同じ段へ丸めるので（core/noteMarkdown.ts）、大きさも2つで足りる
    ——3段目を残しておくと、いつか誰かが3段に見えるプレビューを作る */
-#notepv .note-h1 { font-size: 1.5em; font-weight: 700; margin: 1.6em 0 0.8em; }
-#notepv .note-h2 { font-size: 1.22em; font-weight: 700; margin: 1.5em 0 0.7em; }
+#notepv .note-h1 { font-size: 1.6em; line-height: 1.5; font-weight: 700; margin: 1.7em 0 0.5em; }
+#notepv .note-h2 { font-size: 1.12em; line-height: 1.5; font-weight: 700; margin: 1.95em 0 1em; }
 /* コード・画像の印・埋め込みの枠（設計書6.84）。620pxの幅に収める */
+/* 引用とコードの空き・色・字の大きさは、2026-12-30 に作者が撮った本物の note の画面から
+   測った比（本文18pxのとき、引用16px・コード12px・内側の空き36px）。
+   pre と code の両方に当てる——VS Code の既定の見た目が code に赤い字と大きさを付けるため */
 #notepv .note-code {
-  white-space: pre-wrap; overflow-wrap: anywhere; font-family: Consolas, "Courier New", monospace;
-  font-size: 0.9em; background: #f4f4f4; padding: 0.8em 1em; margin: 1em 0; border-radius: 4px;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+  background: #f5f8fa; padding: 2em; margin: 2em 0; line-height: 1;
+}
+#notepv .note-code code {
+  display: block; padding: 0; background: none; color: inherit;
+  font-family: Consolas, "Courier New", monospace; font-size: 0.67em; line-height: 1.5;
 }
 #notepv .note-image {
   border: 1px dashed #b0b0b0; padding: 1em; margin: 1em 0; text-align: center; color: #666;
@@ -1045,11 +1052,17 @@ body.notepv #compose, body.notepv #aloudmarks { display: none; }
   background: #fafafa; overflow-wrap: anywhere;
 }
 #notepv .note-embed-label { display: block; font-size: 0.8em; color: #888; margin-top: 0.3em; }
-#notepv .note-link { color: #0a66c2; text-decoration: underline; cursor: default; }
+#notepv .note-link { color: inherit; text-decoration: underline; cursor: default; }
 #notepv .note-quote {
-  padding: 0.2em 0 0.2em 1em;
-  border-left: 3px solid #d0d0d0;
-  color: #555555;
+  font-size: 0.89em; line-height: 2.25;
+  /* 左の線は VS Code の既定の見た目にもあるので、消す */
+  border: none; background: #f5f8fa; color: inherit; padding: 1.5em 2.25em;
+}
+/* 引用の出典（引用の最後の行「出典：…」）。note と同じく枠の右下へ小さく */
+#notepv .note-quote-figure { margin: 0 0 2em; }
+#notepv .note-quote-figure .note-quote { margin: 0; }
+#notepv .note-quote-source {
+  position: relative; margin-top: 0.4em; text-align: right; font-size: 0.78em; color: #787c7b;
 }
 #notepv .note-hr {
   border: none;
@@ -1057,8 +1070,8 @@ body.notepv #compose, body.notepv #aloudmarks { display: none; }
   margin: 2em 0;
 }
 #notepv .note-list { padding-left: 1.5em; }
-#notepv .note-item { margin: 0 0 0.4em; }
-#notepv .note-item .note-list { margin: 0.4em 0 0; }
+#notepv .note-item { margin: 0 0 0.5em; }
+#notepv .note-item .note-list { margin: 0.5em 0 0; }
 /* **リンクは下線だけ。** 押しても開かない（飛び先そのものを持たせていない） */
 #notepv .note-link { text-decoration: underline; }
 /* noteに無い記法の印（設計書6.69）。

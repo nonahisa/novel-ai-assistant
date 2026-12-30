@@ -5,6 +5,7 @@ import {
   imageLabel,
   noteHeadingLevel,
   noteParagraphsOf,
+  noteQuoteParts,
   noteStartAttribute,
   notePiecesOf,
   noteTocEntries,
@@ -148,11 +149,18 @@ function renderBlock(
       // まとまるので、行ごとに区切ると線が何本も並ぶ。
       // 中のまとめ方は本文の段落と同じ（空行で段落が分かれる）。最後の段落は p で包まない
       // ——段落の下の余白のぶん、引用の線が字より長く伸びるため
-      const paragraphs = noteParagraphsOf(block.lines);
+      const parts = noteQuoteParts(block.lines);
+      const paragraphs = noteParagraphsOf(parts.lines);
       const last = renderLines(paragraphs.pop() ?? []);
-      return (
+      const quote =
         `<blockquote class="note-quote${last.flagged}">` +
-        `${paragraphs.map(renderParagraph).join("")}${last.html}</blockquote>`
+        `${paragraphs.map(renderParagraph).join("")}${last.html}</blockquote>`;
+      if (parts.source === undefined) return quote;
+      // 出典は note と同じく、引用の枠の右下へ小さく出す
+      const source = renderLines([parts.source]);
+      return (
+        `<figure class="note-quote-figure">${quote}` +
+        `<figcaption class="note-quote-source${source.flagged}">${source.html}</figcaption></figure>`
       );
     }
 

@@ -240,6 +240,9 @@ const BODY = String.raw`
     const lists = [];
     const items = [];
     const heads = [];
+    // 引用の入った figure と、その下の説明（出典）の中
+    const figures = [];
+    const sources = [];
     /** 字が入ったら「字だけにした」と数える物 */
     let weak = [];
     /** 出したかたまりの数（中身の無い段落を見分ける） */
@@ -448,6 +451,11 @@ const BODY = String.raw`
         if (title !== "") emit({ kind: "head", quote: 0, mark: head.level <= 2 ? "## " : "### ", lines: [title] });
         return;
       }
+      if (live(sources) !== null) {
+        const source = lines.filter(function (line) { return line !== ""; }).join(" ");
+        if (source !== "") emit({ kind: "source", quote: quote, lines: [(/^出典[：:]/.test(source) ? "" : "出典：") + source] });
+        return;
+      }
       emit({ kind: paras > 0 ? "para" : "line", quote: quote, lines: lines });
     };
     /** かたまりの切れ目 */
@@ -647,6 +655,8 @@ const BODY = String.raw`
         else if (!inQuote) {
           seq += 1;
           quote = seq;
+          const figure = live(figures);
+          if (figure !== null) figure.quote = seq;
           el.undo.push(function () { quote = 0; });
         }
         return;
@@ -676,6 +686,20 @@ const BODY = String.raw`
         emit(item);
         pushState(el, items, { root: list.root });
         return;
+      }
+      if (name === "figure") {
+        pushState(el, figures, { quote: 0 });
+        return;
+      }
+      // 引用の下の説明は出典。引用の最後の行「出典：…」にする（noteMarkdown.ts の noteQuoteParts と対）
+      if (name === "figcaption" && !inItem && !inQuote) {
+        const figure = live(figures);
+        if (figure !== null && figure.quote !== 0) {
+          quote = figure.quote;
+          pushState(el, sources, {});
+          el.undo.push(function () { quote = 0; });
+          return;
+        }
       }
       const head = /^h([1-6])$/.exec(name);
       if (head && !inItem && !inQuote) {
@@ -815,6 +839,12 @@ const BODY = String.raw`
         while (i + 1 < blocks.length && blocks[i + 1].kind === "line" && blocks[i + 1].quote === block.quote) {
           for (const line of blocks[++i].lines) lines.push(line);
         }
+      }
+      // 出典は、引用の文のすぐ下の行（あいだを空けない）
+      if (block.kind === "source" && lastQuote === block.quote) {
+        extra = 0;
+        out.push("> " + lines[0]);
+        continue;
       }
       if (block.kind !== "line" && block.kind !== "para") {
         add(lines, block.quote, block.mark);
