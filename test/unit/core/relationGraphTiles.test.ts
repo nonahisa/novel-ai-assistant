@@ -162,9 +162,9 @@ describe("所属ごとの枠を敷き詰める", () => {
     layoutTiles(graphOf([40, 30, 30, 20, 20], 60), WIDE);
     const took = performance.now() - started;
     console.log(`200人：${Math.round(took)}ミリ秒`);
-    // CI の遅い機械を見込んだ上限
-    expect(took).toBeLessThan(10_000);
-  }, 30_000);
+    // 手元は3秒ほど。網羅率を取る CI の遅い機械では20秒かかった（2026-12-30）ので、その3倍まで。桁違いに重くなったときだけ落とす
+    expect(took).toBeLessThan(60_000);
+  }, 120_000);
 });
 
 describe("名札の字", () => {
