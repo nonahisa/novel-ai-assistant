@@ -1,4 +1,4 @@
-import * as path from "./paths";
+import * as path from "./pathText";
 
 /**
  * 同じ場所の、書き方の違いを読み替える（設計書5.7.9「同じ場所の書き方が違うとき」）。

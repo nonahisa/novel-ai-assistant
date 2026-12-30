@@ -1,5 +1,5 @@
 import { realpath } from "node:fs/promises";
-import * as path from "./paths";
+import * as path from "./pathText";
 import { forgetPlaceAlias, isTextuallyInside, rememberPlaceAlias } from "./placeAlias";
 
 const sameText = (a: string, b: string): boolean =>
