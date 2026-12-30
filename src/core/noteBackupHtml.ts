@@ -26,6 +26,11 @@ const DROP_WITH_CONTENT: ReadonlySet<string> = new Set([
   "script", "style", "iframe", "object", "template", "noscript", "svg", "math", "head", "title", "textarea", "select",
 ]);
 
+export interface NoteBackupHtmlOptions {
+  /** `http://` のリンクも残す。封筒の約束は https だけだが、エクスポートには作者が昔書いた http のリンクが在る */
+  readonly plainHttp?: boolean;
+}
+
 export interface NoteBackupHtml {
   html: string;
   /** 札に合うアドレスが届いていない画像の数 */
@@ -38,7 +43,12 @@ export interface NoteBackupHtml {
   broken: boolean;
 }
 
-export function rebuildNoteBackupHtml(html: string, images: readonly NoteBackupImage[]): NoteBackupHtml {
+export function rebuildNoteBackupHtml(
+  html: string,
+  images: readonly NoteBackupImage[],
+  options: NoteBackupHtmlOptions = {}
+): NoteBackupHtml {
+  const address = options.plainHttp ? /^https?:\/\/[^\s"<>]+$/iu : /^https:\/\/[^\s"<>]+$/iu;
   const urls = new Map(images.map((image) => [image.ref, image.url]));
   const placed = new Set<string>();
   const removed = new Set<string>();
@@ -125,7 +135,7 @@ export function rebuildNoteBackupHtml(html: string, images: readonly NoteBackupI
     if (name === "a" && !closing) {
       const href = attributeOf(attributes, "href") ?? "";
       // 飛び先を空にすると、変換が「リンクは字だけにしました」と数える（知らせの言い方を1か所で持つ）
-      out.push(`<a href="${/^https:\/\/[^\s"<>]+$/iu.test(href) ? href : ""}">`);
+      out.push(`<a href="${address.test(href) ? href : ""}">`);
       continue;
     }
     if (name === "ol" && !closing) {
@@ -162,8 +172,12 @@ export interface NoteBackupBody {
 }
 
 /** 封筒の本文を、原稿の記法と「落としたものの知らせ」にする */
-export function noteBackupBody(html: string, images: readonly NoteBackupImage[]): NoteBackupBody {
-  const rebuilt = rebuildNoteBackupHtml(html, images);
+export function noteBackupBody(
+  html: string,
+  images: readonly NoteBackupImage[],
+  options: NoteBackupHtmlOptions = {}
+): NoteBackupBody {
+  const rebuilt = rebuildNoteBackupHtml(html, images, options);
   const read = noteHtmlToMarkdown(rebuilt.html);
   const problems: string[] = [];
   if (rebuilt.missingImages > 0) {

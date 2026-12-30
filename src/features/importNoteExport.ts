@@ -1,10 +1,10 @@
 import * as vscode from "vscode";
 import { isEditorMode } from "../core/actorContext";
 import { logLine, useLogFile } from "../core/logger";
-import { noteBackupBody } from "../core/noteBackupHtml";
 import { parseNoteBackupClipboard } from "../core/noteBackupEnvelope";
 import {
   isNoteExportFileName,
+  noteExportBody,
   NOTE_EXPORT_MAX_BYTES,
   NoteExportError,
   readNoteExport,
@@ -33,6 +33,7 @@ import {
   findLocalArticles,
   importArticle,
   importNoteBackup,
+  keepDraftPlace,
   ImportStopped,
   loadWork,
   loadWorks,
@@ -203,7 +204,7 @@ async function sortArticles(
   // 新しい記事を上に
   for (const article of [...articles].reverse()) {
     const { envelope, draft } = article;
-    const body = noteBackupBody(envelope.html, envelope.images);
+    const body = noteExportBody(envelope);
     if (body.broken || body.text.trim() === "") {
       empty += 1;
       continue;
@@ -212,17 +213,17 @@ async function sortArticles(
     const holder = loaded.find((entry) => recordOf(entry, envelope.id) !== undefined);
     if (holder) {
       const record = recordOf(holder, envelope.id)!;
-      const held = await compareHeld(holder.work, record, article, body.text);
+      const held = await compareHeld(holder.work, record, article, body.text, own.some((entry) => entry.work.id === holder.work.id));
       if (held.kind === "same") same += 1;
       else if (held.kind === "gaps") {
         groups.gaps.push({
           label,
           description: linkCounts(held.gaps),
-          detail: [...held.gaps.restored, ...held.gaps.added].join("  "),
-          picked: true,
+          detail: [...held.gaps.restored, ...held.gaps.added, ...held.gaps.unplaced].join("  "),
+          picked: held.gaps.restored.length + held.gaps.added.length > 0,
           task: { kind: "gaps", article, holder, record },
         });
-      } else groups.different.push({ label, task: { kind: "different", article, holder, record } });
+      } else groups.different.push({ label, description: holder.work.title, task: { kind: "different", article, holder, record } });
       continue;
     }
     if (draft) {
@@ -261,7 +262,7 @@ async function draftIsHere(id: string, own: readonly LoadedWork[]): Promise<bool
   return false;
 }
 
-async function compareHeld(work: WorkEntry, record: PostingRecord, article: NoteExportArticle, body: string): Promise<Held> {
+async function compareHeld(work: WorkEntry, record: PostingRecord, article: NoteExportArticle, body: string, noteWork: boolean): Promise<Held> {
   const filePath = path.join(work.folderPath, record.episodePath);
   const name = path.basename(filePath);
   if (!path.isPathInside(work.folderPath, filePath)) return { kind: "different" };
@@ -270,9 +271,11 @@ async function compareHeld(work: WorkEntry, record: PostingRecord, article: Note
   if (!bytes) return { kind: "different" };
   const local = decodeBytes(bytes);
   if (local.hasConflictMarkers) return { kind: "different" };
-  if (canReplace(record, name)) {
-    const gaps = noteLinkGaps(local.text, body);
-    if (gaps.added.length + gaps.restored.length > 0) return { kind: "gaps", gaps };
+  // 小説の話を note に出した記録には足さない（note だけに付けた「前の話へ」などのリンクが、小説の原稿へ入る）。
+  // 下の「同じか」はアドレスの行を見ないので、note の記事で足せないリンクも、ここで行に出して知らせる
+  if (noteWork) {
+    const gaps = linkGaps(record, name, local.text, body);
+    if (gaps.added.length + gaps.restored.length + gaps.unplaced.length > 0) return { kind: "gaps", gaps };
   }
   const memoMarkers = resolveMemoMarkers((await readWorkConfig(work))?.memoMarkers);
   const title = article.envelope.title || noteLocalTitle(local.text);
@@ -281,6 +284,13 @@ async function compareHeld(work: WorkEntry, record: PostingRecord, article: Note
     sameNoteText(withEmbedLinks(withoutNoteToc(local.text)), arrived) ||
     sameAsSentToNote({ text: local.text, fileName: name, memoMarkers }, { title: article.envelope.title, body });
   return { kind: same ? "same" : "different" };
+}
+
+/** 書き換えてよい形の記事（.md）でなければ、どのリンクも「足せない」に入れる */
+function linkGaps(record: PostingRecord, name: string, local: string, body: string): NoteLinkGaps {
+  const gaps = noteLinkGaps(local, body);
+  if (canReplace(record, name)) return gaps;
+  return { text: local, added: [], restored: [], unplaced: [...gaps.restored, ...gaps.added, ...gaps.unplaced] };
 }
 
 /**
@@ -304,6 +314,7 @@ function linkCounts(gaps: NoteLinkGaps): string {
   return [
     ...(gaps.restored.length > 0 ? [`字になったリンク${gaps.restored.length}件を戻す`] : []),
     ...(gaps.added.length > 0 ? [`抜けたリンク${gaps.added.length}件を追加`] : []),
+    ...(gaps.unplaced.length > 0 ? [`場所の分からないリンク${gaps.unplaced.length}件（足さない）`] : []),
   ].join("・");
 }
 
@@ -332,7 +343,7 @@ async function carryOut(
         };
       },
       sources: (id, local) =>
-        current?.envelope.id === id ? pairByOrder(local, noteBackupBody(current.envelope.html, current.envelope.images).text) : new Map(),
+        current?.envelope.id === id ? pairByOrder(local, noteExportBody(current.envelope).text) : new Map(),
       told: (message, problem) => {
         logLine(message);
         if (problem) problems.push(message);
@@ -345,6 +356,8 @@ async function carryOut(
 
   const done = { new: 0, draft: 0, gaps: 0, different: 0 };
   let links = 0;
+  /** 選ばれた下書きのうち、同じものが手元に在った数 */
+  let already = 0;
   let stopped = false;
   let entry = target;
   await withCancellableProgress("note の記事を取り込んでいます", async (progress, token) => {
@@ -360,7 +373,12 @@ async function carryOut(
         if (task.kind === "gaps") links += await fillLinks(task, batch);
         else if (task.kind === "different") await importArticle(envelope, [task.holder], batch);
         else if (entry) {
-          if (task.kind === "draft") await placeDraft(task.article, entry, batch);
+          if (task.kind === "draft") {
+            if (!(await placeDraft(task.article, entry, batch))) {
+              already += 1;
+              continue;
+            }
+          }
           else {
             // 前の1本で台帳が替わっているので、読み直してから渡す
             const next: LoadedWork = { ...(await loadWork(entry.work)), ...(entry.account ? { account: entry.account } : {}) };
@@ -384,6 +402,7 @@ async function carryOut(
     ...(done.gaps > 0 ? [`${done.gaps}本の埋め込みリンク${links}件を直しました`] : []),
     ...(done.different > 0 ? [`${done.different}本を見比べました`] : []),
     ...(done.draft > 0 ? [`下書き${done.draft}本を「記事／下書き」に入れました`] : []),
+    ...(already > 0 ? [`下書き${already}本は、同じものが手元にありました`] : []),
   ];
   const summary = `${stopped ? "途中で止めました。" : ""}${parts.length > 0 ? `${parts.join("。")}。` : ""}`;
   logLine(`note のエクスポートの取り込み：${summary}${problems.length > 0 ? `知らせ${problems.length}件。` : ""}`);
@@ -395,11 +414,21 @@ async function carryOut(
   } else if (summary) void vscode.window.showInformationMessage(summary);
 }
 
-async function placeDraft(article: NoteExportArticle, entry: LoadedWork, deps: NoteBackupImportDeps): Promise<void> {
-  const body = noteBackupBody(article.envelope.html, article.envelope.images);
-  // 手元で書いて note の下書きへ送った記事。1字も違わなければ、もう1つ作らない
-  if ((await findLocalArticles(article.envelope, body, [entry])).some((one) => one.identical)) return;
+async function placeDraft(article: NoteExportArticle, entry: LoadedWork, deps: NoteBackupImportDeps): Promise<boolean> {
+  const body = noteExportBody(article.envelope);
+  // 手元で書いて note の下書きへ送った記事。1字も違わなければ、もう1つ作らず、場所だけを控える
+  const same = (await findLocalArticles(article.envelope, body, [entry])).find((one) => one.identical);
+  if (same) {
+    try {
+      await keepDraftPlace(entry.work, article.envelope, same.filePath);
+    } catch (error) {
+      // 控えられなくても害は、次の一覧にもう一度並ぶだけ
+      logLine(`下書き ${article.envelope.id} の場所を控えられませんでした：${error instanceof Error ? error.message : String(error)}`);
+    }
+    return false;
+  }
   await placeArticle(article.envelope, body, entry.work, "", deps, true);
+  return true;
 }
 
 /** 埋め込みリンクの行だけを直す。一覧を出したあとに原稿が変わっていれば、いまの本文で場所を決め直す */
@@ -413,12 +442,15 @@ async function fillLinks(task: Task & { kind: "gaps" | "different" }, deps: Note
   if (!bytes) throw new ImportStopped(`手元の「${name}」が見つからないため、リンクを足していません。`);
   const local = decodeBytes(bytes);
   if (local.hasConflictMarkers) throw new ImportStopped(`手元の「${name}」に、同期の食い違いの印が残っているため、リンクを足していません。`);
-  const gaps = noteLinkGaps(local.text, noteBackupBody(task.article.envelope.html, task.article.envelope.images).text);
-  if (gaps.added.length + gaps.restored.length === 0) return 0;
+  const gaps = linkGaps(task.record, name, local.text, noteExportBody(task.article.envelope).text);
+  if (gaps.added.length + gaps.restored.length === 0) {
+    if (gaps.unplaced.length > 0) throw new ImportStopped(`入れる場所を決められないため、足していません。手で足すリンク：${gaps.unplaced.join("、")}`);
+    return 0;
+  }
   const result = await writeTextFilePreservingFormat(filePath, gaps.text, local, local.hash);
   if (!result.ok) throw new ImportStopped(`「${name}」にリンクを足していません。${REPLACE_FAILURE[result.reason]}`);
-  // 作者が書いた字は変わらない。執筆量の基準は置き直さない（置き直すと、今日書いた字が消える）
-  await changed(deps, work, { manuscripts: false });
+  // 引用やカードの字がアドレスに替わると字数が大きく減る。その分を「今日書いた字」から引かない
+  await changed(deps, work, { manuscripts: true });
   deps.batch?.told(
     `「${name}」の埋め込みリンクを直しました（${linkCounts(gaps)}）。` +
       (gaps.unplaced.length > 0 ? `場所を決められず、足していないリンク：${gaps.unplaced.join("、")}。` : ""),

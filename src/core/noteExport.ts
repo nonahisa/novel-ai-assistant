@@ -1,4 +1,5 @@
 import { unzipSync } from "fflate";
+import { noteBackupBody, type NoteBackupBody } from "./noteBackupHtml";
 import {
   NOTE_ACCOUNT,
   NOTE_ARTICLE_ID,
@@ -103,6 +104,11 @@ export function readNoteExportImages(bytes: Uint8Array, addresses: readonly stri
   if (wanted.size === 0) return new Map();
   const files = unzipSync(bytes, { filter: (file) => wanted.has(file.name) && file.originalSize <= MAX_IMAGE });
   return new Map(Object.entries(files).map(([name, image]) => [wanted.get(name)!, image]));
+}
+
+/** エクスポートの記事の本文を、原稿の記法へ直す */
+export function noteExportBody({ html, images }: Pick<NoteBackupArticle, "html" | "images">): NoteBackupBody {
+  return noteBackupBody(html, images, { plainHttp: true });
 }
 
 /** エクスポートの仮のアドレスか（原稿に残してはいけない） */

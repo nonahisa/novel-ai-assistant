@@ -1,7 +1,7 @@
 import { strToU8, zipSync } from "fflate";
 import { describe, expect, test } from "vitest";
 import { noteBackupBody } from "../../../src/core/noteBackupHtml";
-import { hasNoteExportAddress, isNoteExportFileName, readNoteExport, readNoteExportImages } from "../../../src/core/noteExport";
+import { hasNoteExportAddress, isNoteExportFileName, noteExportBody, readNoteExport, readNoteExportImages } from "../../../src/core/noteExport";
 import { NOTE_EXPORT_NAME, noteExportZip, samplePng } from "../support/noteExportSample";
 
 /** note 本家のエクスポートの ZIP を読む（設計書6.121） */
@@ -56,6 +56,12 @@ describe("記事", () => {
     );
     expect(read.articles.map((article) => article.envelope.title)).toEqual(["</item> と ]]> の話", "次"]);
     expect(read.articles[0].envelope.html).toBe(html);
+  });
+
+  test("http のリンクも残す（封筒の約束は https だけ）", () => {
+    const { envelope } = one('<p>昔の<a href="http://example.com/">サイト</a></p>').articles[0];
+    expect(noteExportBody(envelope).text.trim()).toBe("昔の[サイト](http://example.com/)");
+    expect(noteBackupBody(envelope.html, envelope.images).text.trim()).toBe("昔のサイト");
   });
 
   test("番号の形が違う記事は、入れずに数える", () => {

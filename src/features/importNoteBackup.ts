@@ -29,7 +29,7 @@ import {
 } from "../core/noteBackupEnvelope";
 import { matchNoteArticle, noteBodyPlain, sameAsSentToNote, type NoteArticleMatch } from "../core/noteArticleMatch";
 import { noteBackupBody, type NoteBackupBody } from "../core/noteBackupHtml";
-import { hasNoteExportAddress } from "../core/noteExport";
+import { hasNoteExportAddress, noteExportBody } from "../core/noteExport";
 import { withEmbedLinks, withoutNoteToc } from "../core/noteLinkGaps";
 import { noteAssetRefusal, noteImageAddresses, withNoteImageSources } from "../core/noteImageLinks";
 import {
@@ -524,7 +524,7 @@ export async function importArticle(
   loaded: readonly LoadedWork[],
   deps: NoteBackupImportDeps
 ): Promise<void> {
-  const read = noteBackupBody(envelope.html, envelope.images);
+  const read = deps.batch ? noteExportBody(envelope) : noteBackupBody(envelope.html, envelope.images);
   // 画面から写した本文には、note が作る目次が混ざり、埋め込みは字に化けている。エクスポートにはどちらも無い
   const body = deps.batch ? read : { ...read, text: withEmbedLinks(withoutNoteToc(read.text)) };
   if (body.broken || body.text.trim() === "") {
@@ -1169,11 +1169,8 @@ export async function placeArticle(
   // 番号より先に控える。番号を書けずに終わっても、次の取り込みが画像の組で「同じ中身」と分かる
   const kept = await keepArticleDetails(work, envelope, images.pairs);
   try {
-    if (draft) {
-      await updateNoteArticles(work, (current) =>
-        withNoteDraft(withNoteAccount(current, undefined), envelope.id, episodePathFor(work.folderPath, filePath), envelope.readAt)
-      );
-    } else await store.save(withArticleNumber(ledger, episodePathFor(work.folderPath, filePath), envelope, true));
+    if (draft) await keepDraftPlace(work, envelope, filePath);
+    else await store.save(withArticleNumber(ledger, episodePathFor(work.folderPath, filePath), envelope, true));
   } catch (error) {
     await changed(deps, work, { manuscripts: true });
     throw new ImportStopped(
@@ -1190,7 +1187,8 @@ export async function placeArticle(
       missedImagesNote(images.missed, cover.missed),
       ...body.problems,
       memoLines,
-      ...(envelope.title === "" ? ["題を読めなかったので、題の行は入れていません。"] : []),
+      // 下書きに題が無いのはふつうのこと。知らせるほどではない
+      ...(envelope.title === "" && !draft ? ["題を読めなかったので、題の行は入れていません。"] : []),
       note,
     ],
     done:
@@ -1243,7 +1241,7 @@ async function keepArticleDetails(
 ): Promise<string> {
   try {
     await updateNoteArticles(work, (current) =>
-      withNoteArticleImages(withNoteArticle(current, envelope), envelope.id, images)
+      withNoteArticleImages(withNoteArticle(current, envelope), envelope.id, noteAddressed(images))
     );
     return "";
   } catch (error) {
@@ -1252,16 +1250,28 @@ async function keepArticleDetails(
   }
 }
 
+/** エクスポートの仮のアドレスは控えない（ZIP を読むあいだだけの名前で、note のどの画像かを指さない） */
+function noteAddressed(images: ReadonlyMap<string, string>): Map<string, string> {
+  return new Map([...images].filter(([url]) => !hasNoteExportAddress(url)));
+}
+
 /** 保存した画像の組だけを控える。書けなければ知らせの1文を返す */
 async function keepArticleImages(work: WorkEntry, id: string, images: ReadonlyMap<string, string>): Promise<string> {
   if (images.size === 0) return "";
   try {
-    await updateNoteArticles(work, (current) => withNoteArticleImages(withNoteAccount(current, undefined), id, images));
+    await updateNoteArticles(work, (current) => withNoteArticleImages(withNoteAccount(current, undefined), id, noteAddressed(images)));
     return "";
   } catch (error) {
     logFailure("note の記事の画像の控え", { 作品: work.title, 内容: messageOf(error) });
     return `保存した画像を控えられませんでした（${messageOf(error)}）。`;
   }
+}
+
+/** エクスポートの下書きが、手元のどのファイルかを控える */
+export async function keepDraftPlace(work: WorkEntry, envelope: NoteBackupArticle, filePath: string): Promise<void> {
+  await updateNoteArticles(work, (current) =>
+    withNoteDraft(withNoteAccount(current, undefined), envelope.id, episodePathFor(work.folderPath, filePath), envelope.readAt)
+  );
 }
 
 /** 記事を置くフォルダー。無ければ作る */

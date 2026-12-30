@@ -1593,6 +1593,20 @@ async function settled(done: () => boolean): Promise<void> {
   expect(done(), JSON.stringify({ informed, warned, failed })).toBe(true);
 }
 
+describe("ヘルパーから届いた記事の、目次と埋め込み", () => {
+  test("note の目次は入らず、字に化けたカードはアドレスの行になる。同じ封筒の2度目は変わらない", async () => {
+    const html =
+      '<h2>目次</h2><ol><li>朝</li></ol><h2>朝</h2><p>駅の朝。</p>' +
+      '<p><a href="https://rawi.example/a"><strong>春の駅</strong> 雨の日の話です。 rawi.example</a></p>';
+    answers = ["新規作成"];
+    await receive(longer(html));
+    expect(dec(ARTICLE)).toBe("# 第1話 春の雨\n\n## 朝\n\n駅の朝。\n\nhttps://rawi.example/a\n");
+    const before = snapshot();
+    await receive(longer(html));
+    expect(snapshot()).toEqual(before);
+  });
+});
+
 describe("note のエクスポート（ZIP）", () => {
   const ZIP = fsPathOf(`downloads/${NOTE_EXPORT_NAME}`);
   const NOTE_LINK = "https://note.com/sample_writer/n/n9f8e7d6c5b4a";
@@ -1644,6 +1658,7 @@ describe("note のエクスポート（ZIP）", () => {
       ["n3c4d5e6f7a8b", "2026-11-27T22:16:35.000Z"],
     ]);
     expect(manuscripts()).toHaveLength(2);
+    expect([...snapshot().values()].filter((text) => text.includes("note-export.invalid")), "仮のアドレスが残った").toEqual([]);
     expect(warned).toEqual([]);
     expect(informed).toEqual(["記事2本を取り込みました。"]);
     // 執筆量の基準の置き直しは、作品ごとに1回
@@ -1673,6 +1688,20 @@ describe("note のエクスポート（ZIP）", () => {
     expect(json<{ drafts: unknown[] }>(RECORDS).drafts).toEqual([
       { id: "n4d5e6f7a8b9c", path: `記事/下書き/${path.basename(placed)}`, readAt: expect.any(String) },
     ]);
+  });
+
+  test("手元と1字も違わない下書きは、もう1つ作らず、次の一覧にも出ない", async () => {
+    answers = ["新規作成"];
+    await bring([NEXT]);
+    const mine = article("書きかけ.md");
+    disk.set(mine, enc("# 冬の駅\n\n書きかけの話。\n"));
+    choose = () => true;
+    informed.length = 0;
+    await bring([{ ...DRAFT, title: "冬の駅" }]);
+    expect(manuscripts().sort()).toEqual([article("2026-11-28_秋の駅.md"), mine].sort());
+    expect(informed).toEqual(["下書き1本は、同じものが手元にありました。"]);
+    await bring([{ ...DRAFT, title: "冬の駅" }]);
+    expect(lists).toHaveLength(2);
   });
 
   test("入れた下書きが note で公開されても、記事は2本にならない。番号はその原稿に付く", async () => {
@@ -1707,7 +1736,34 @@ describe("note のエクスポート（ZIP）", () => {
       expect(dec(article(name))).toBe(`# 秋の駅\r\n\r\n秋の話。\r\n\r\n${NOTE_LINK}\r\n\r\n手元で足した文。\r\n`);
       expect([...disk].filter(([key]) => key.includes(".novelai-recovery")).map(([, bytes]) => new TextDecoder().decode(bytes))).toContain(mine);
       expect(informed).toEqual(["1本の埋め込みリンク1件を直しました。"]);
-      expect(changes).toEqual([{ id: "work_note_sample_writer", manuscripts: false }]);
+      expect(changes).toEqual([{ id: "work_note_sample_writer", manuscripts: true }]);
+    });
+
+    test("場所を決められないリンクは「同じ」に数えず、印の無い行で知らせる。選んでも原稿は変えずにアドレスを言う", async () => {
+      await place("# 秋の駅\n\n秋の話。\n\n秋の話。\n");
+      const before = snapshot();
+      await bring([linked]);
+      expect(lists.at(-1)![1]).toMatchObject({ description: "場所の分からないリンク1件（足さない）", detail: NOTE_LINK, picked: false });
+      choose = () => true;
+      await bring([linked]);
+      expect(snapshot()).toEqual(before);
+      expect(warned.join("")).toContain(`手で足すリンク：${NOTE_LINK}`);
+    });
+
+    test("小説の話に付いた note の番号では、小説の原稿へリンクを足さない", async () => {
+      await place("# 秋の駅\n\n秋の話。\n");
+      const story = path.join(NOVEL.folderPath, "第1話.md");
+      disk.set(story, enc("# 秋の駅\n\n秋の話。\n"));
+      const ledger = json<{ posts: Array<Record<string, unknown>> }>(LEDGER);
+      disk.set(path.join(NOVEL.folderPath, "設定", "投稿状態.json"), enc(JSON.stringify({ ...ledger, posts: [{ ...ledger.posts[0], episodePath: "第1話.md" }] })));
+      disk.set(LEDGER, enc(JSON.stringify({ ...ledger, posts: [] })));
+      disk.delete(article(name));
+      const before = snapshot();
+      choose = () => true;
+      await bring([linked]);
+      expect(lists.at(-1)?.some((row) => row.description?.includes("リンク")) ?? false).toBe(false);
+      expect(dec(story)).toBe(before.get(story));
+      expect(manuscripts()).toEqual([story]);
     });
 
     test("印を外せば、手元は変わらない", async () => {
