@@ -56,7 +56,8 @@ const originalWorkspace = { fs: workspace.fs, saveAll: (workspace as { saveAll?:
 
 beforeEach(() => {
   mode.editor = false;
-  dir = template.copy();
+  // 一時フォルダーの短い名前（8.3。CI の RUNNER~1）と、git の返す長い名前の食い違いを避ける（`twoMachines.ts` と同じ）
+  dir = fs.realpathSync.native(template.copy());
   const at = (repo: string, work: string, id: string) =>
     ({ id, title: work, folderPath: nodePath.join(dir, repo, work) }) as WorkEntry;
   works = {
