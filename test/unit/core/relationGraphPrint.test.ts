@@ -78,7 +78,8 @@ describe("紙の並び", () => {
     expect(new Set(names).size).toBe(150);
     expect(names).toHaveLength(150);
     for (const page of whole) expect(page.svg).toContain("scale(1.0000)");
-  });
+    // 網羅率を取る CI の遅い機械で13秒かかった（2026-12-30。既定の上限は20秒）
+  }, 120_000);
 
   test("関係の無い人は図に入れず、人数を書く。関係が1つも無ければ紙を作らない", () => {
     const pages = relationPages(graphOf(people(10), 7));
