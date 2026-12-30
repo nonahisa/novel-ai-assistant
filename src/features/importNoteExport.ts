@@ -357,7 +357,8 @@ async function confirmLinkFixes(tasks: readonly LinkTask[]): Promise<boolean> {
   try {
     await vscode.commands.executeCommand("vscode.changes", title, rows);
     const picked = await showQuickPickKeepingFocus(
-      [{ label: "$(check) 直す", detail: "左の文は原稿に残りません（控えには残ります）", fix: true }, cancelItem("手元のまま")],
+      // 続けて Enter を押しただけで書かないように、「手元のまま」を先頭に置く
+      [cancelItem("手元のまま"), { label: "$(check) 直す", detail: "左の文は原稿に残りません（控えには残ります）", fix: true }],
       { title, placeHolder: `左がいまの原稿、右が直したあとです（リンク${count}件）`, ignoreFocusOut: true }
     );
     return picked !== undefined && "fix" in picked;
