@@ -223,6 +223,39 @@ test("相手30人の人を中心にしても、線の上の言葉が全員ぶん
 });
 
 /*
+  マウスを載せると上の案内の字が替わる。字が細い列で折り返していたころは、行数が変わるたびに図が
+  上下にずれ、押した所が隣の人に外れた（2026-12-30、相手30人の試験が落ちて見つかった）。
+*/
+test("全体の図で、人にマウスを載せて案内と凡例が替わっても、図も札も動かない", async () => {
+  await withVsCode(
+    "相関図の案内で図がずれない",
+    [{ name: "001_はじまり.txt", text: "イントは皆と旅に出た。\n" }],
+    async (session) => {
+      await writeCast(session, crowdCast());
+      const frame = await openGraph(session);
+      await waitStill(frame);
+      const placed = async () => JSON.stringify([await rectsOf(frame, "#canvas"), await rectsOf(frame, ".g-card")].map((boxes) =>
+        boxes.map(({ left, right, top, bottom }) => [left, right, top, bottom].map(Math.round))
+      ));
+      const guide = async () => (await frame.locator("#status").innerText()).trim();
+      const before = await placed();
+      const first = await guide();
+      expect(first, "はじめの案内がありません").toContain("人を押すと");
+      for (const name of [CROWD_HUB, "相手17"]) {
+        await frame.locator(".g-card", { hasText: name }).first().hover();
+        await waitUntil(async () => (await guide()).startsWith(name), `案内が「${name}」に替わる`, 10_000);
+        await waitStill(frame);
+        expect(await placed(), `「${name}」に載せると、図がずれます`).toBe(before);
+      }
+      await frame.locator("#search").hover();
+      await waitUntil(async () => (await guide()) === first, "マウスを外すと、はじめの案内に戻る", 10_000);
+      expect(await placed(), "マウスを外すと、図がずれます").toBe(before);
+    },
+    { keybindings: [{ key: OPEN_GRAPH_KEY, command: "novelai.openRelationGraph" }] }
+  );
+});
+
+/*
   マウスの戻る・進むボタン（作者の実機確認、2026-10-04「マウスの戻るボタンで反応が欲しいです」。
   設計書6.38.4）。Playwright の mouse は左・右・中しか押せないので、Chromium の入力の口
   （CDP の Input.dispatchMouseEvent、button "back"／"forward"）から、図の上で横のボタンを押す。

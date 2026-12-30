@@ -200,10 +200,10 @@ async function savedCharacter(session: E2ESession, name: string): Promise<Charac
   return found as Character;
 }
 
-/** 相関図の面（SVG の人物の点 `.g-node` を持つ） */
+/** 相関図の面（人の札 `.g-card` を持つ） */
 async function graphFrame(session: E2ESession): Promise<Frame | undefined> {
   for (const frame of session.page.frames()) {
-    const has = await frame.evaluate(() => document.querySelector(".g-node") !== null).catch(() => false);
+    const has = await frame.evaluate(() => document.querySelector(".g-card") !== null).catch(() => false);
     if (has) return frame;
   }
   return undefined;
@@ -239,16 +239,19 @@ test("人物抽出で関係の欄に「呼び名は『イント君』」が返�
       const into = await savedCharacter(session, "イント");
       expect(into.speechStyle ?? null, "地の文を根拠にした口調が資料に入っています").toBeNull();
 
-      // ── 画面：相関図の線を押すと、呼び合いに「マイナ様はイントを『イント君』と呼ぶ」
+      // ── 画面：相関図でマイナ様を中心にし、線の上の言葉を押すと、呼び合いに「マイナ様はイントを『イント君』と呼ぶ」
       await session.page.keyboard.press(OPEN_GRAPH_PRESS);
       let graph: Frame | undefined;
       await waitUntil(
-        async () => (graph = await graphFrame(session)) !== undefined && (await graph.locator(".g-edge-hit").count()) > 0,
-        "人物相関図に人物の点と線が並ぶ",
+        async () => (graph = await graphFrame(session)) !== undefined,
+        "人物相関図に人の札が並ぶ",
         30_000
       );
       const frame = graph as Frame;
-      await frame.locator(".g-edge-hit").first().click({ force: true });
+      // 全体の図は線を出さない（D0174）。人を押すと、その人が中心の図になって線の上に言葉が出る
+      await frame.locator(".g-card", { hasText: "マイナ様" }).first().click();
+      await waitUntil(async () => (await frame.locator(".g-line-label").count()) > 0, "マイナ様が中心の図に、線の上の言葉が出る", 15_000);
+      await frame.locator(".g-line-label").first().click();
       let side = "";
       await waitUntil(
         async () => {

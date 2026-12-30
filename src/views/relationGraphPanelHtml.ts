@@ -193,7 +193,7 @@ svg {
 }
 svg.dragging { cursor: grabbing; }
 /* 拡大・縮小のボタン。図に重ねると、下の列の人が押せなくなる */
-#zoom { display: flex; align-items: center; gap: 4px; }
+#zoom { display: flex; align-items: center; gap: 4px; margin-left: auto; }
 #zoom button { padding: 2px 10px; }
 #zoomValue {
   min-width: 3.6em;
@@ -247,7 +247,17 @@ svg.dragging { cursor: grabbing; }
   font-size: 12px;
   color: var(--vscode-descriptionForeground);
 }
-#status { flex: 1; }
+/* 案内は1行だけの段に置く。凡例と同じ段に入れると細く折り返し、マウスを人に載せて字が
+   替わるたびに行数が変わって、図が上下にずれる（押した所が隣の人に外れる。2026-12-30） */
+#status {
+  flex: 1 0 100%;
+  min-width: 0;
+  height: 1.5em;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 #legend { display: flex; gap: 10px; }
 #legend svg { position: static; display: inline-block; width: 18px; height: 8px; margin-right: 4px; vertical-align: middle; cursor: default; }
 /* 狭い欄（スマホの幅）。線は出さず、中心の人の相手を上下に回して選ぶ（作者の答え 2026-12-29、D0171） */

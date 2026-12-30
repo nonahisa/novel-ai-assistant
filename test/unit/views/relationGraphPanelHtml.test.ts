@@ -49,6 +49,16 @@ describe("人物相関図のHTML", () => {
   });
 });
 
+describe("図の上の列", () => {
+  /** 図がずれないことの本番は E2E（relationGraph.test.ts）。ここは折り返しへ戻さないための見張り */
+  it("案内の字は1行だけの段に置き、字が替わっても高さが変わらない", () => {
+    const rule = /#status \{([^}]*)\}/.exec(html)?.[1] ?? "";
+    expect(rule).toContain("flex: 1 0 100%");
+    expect(rule).toContain("height: 1.5em");
+    expect(rule).toContain("white-space: nowrap");
+  });
+});
+
 describe("画面の入口", () => {
   it("2つの図を行き来するボタンがある", () => {
     expect(html).toContain('id="toAll"');

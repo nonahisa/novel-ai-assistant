@@ -126,12 +126,12 @@ test("人物相関図を開いたまま関係を直すと、設定資料パネ�
        */
       const graphSide = async (): Promise<string[]> => {
         for (const frame of page.frames()) {
-          const has = await frame.evaluate(() => document.querySelector(".g-node") !== null).catch(() => false);
+          const has = await frame.evaluate(() => document.querySelector(".g-card") !== null).catch(() => false);
           if (!has) continue;
           return frame.evaluate(() => {
-            if (!document.querySelector(".g-node-circle.g-center")) {
-              const node = Array.from(document.querySelectorAll(".g-node")).find((n) => (n.textContent ?? "").includes("リナ"));
-              node?.querySelector(".g-node-hit")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+            if (!document.querySelector(".g-center")) {
+              const card = Array.from(document.querySelectorAll(".g-card")).find((n) => (n.textContent ?? "").includes("リナ"));
+              card?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
             }
             return Array.from(document.querySelectorAll(".side-row"))
               .filter((row) => row.querySelector(".person-link") !== null)
