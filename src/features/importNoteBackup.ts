@@ -29,10 +29,13 @@ import {
 } from "../core/noteBackupEnvelope";
 import { matchNoteArticle, noteBodyPlain, sameAsSentToNote, type NoteArticleMatch } from "../core/noteArticleMatch";
 import { noteBackupBody, type NoteBackupBody } from "../core/noteBackupHtml";
+import { hasNoteExportAddress } from "../core/noteExport";
+import { withEmbedLinks, withoutNoteToc } from "../core/noteLinkGaps";
 import { noteAssetRefusal, noteImageAddresses, withNoteImageSources } from "../core/noteImageLinks";
 import {
   missingNoteArticles,
   NOTE_ARTICLE_DIR,
+  NOTE_DRAFT_DIR,
   noteAccountFolderName,
   noteAccountOf,
   noteArticleFileName,
@@ -43,6 +46,7 @@ import {
   sameNoteText,
   withNoteAccount,
   withNoteArticle,
+  withNoteDraft,
   withNoteArticleImages,
   withNoteList,
   type JsonObject,
@@ -81,10 +85,11 @@ import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import {
   missedImagesNote,
   type PlacedImages,
+  type ArrivedImages,
   placeArrivedCover,
   placeArrivedImages,
   presentSources,
-  readArrivedImages,
+  readArrivedImages as readFromNote,
   savedImagesNote,
   wantedCover,
 } from "./noteBackupImages";
@@ -127,6 +132,17 @@ export interface NoteBackupImportDeps {
   openArticle(filePath: string): Promise<unknown>;
   /** 名前を引く口（試験で差し替える。省けば本物） */
   resolveHost?: ResolveHost;
+  /** note のエクスポートからまとめて取り込む回（`importNoteExport.ts`）。1本ごとの知らせと更新を、終わりの1回にまとめる */
+  batch?: NoteImportBatch;
+}
+
+export interface NoteImportBatch {
+  /** 本文の画像を ZIP から読む（note へは読みに行かない） */
+  images(addresses: readonly string[]): ArrivedImages;
+  /** 手元の記事の画像と、ZIP の画像の組（比べる前に両側をそろえる） */
+  sources(id: string, local: string): ReadonlyMap<string, string>;
+  told(message: string, problem: boolean): void;
+  changed(work: WorkEntry, manuscripts: boolean): void;
 }
 
 const SITE: PostingSiteId = "note";
@@ -135,12 +151,17 @@ const SAVE_IMAGES = "画像の保存";
 const PRESS_AGAIN = "note の画面で、統合小説執筆環境ヘルパーのアイコンを押してから、もう一度お試しください。";
 
 /** 作者に見せる理由で止める合図（この文がそのまま出る） */
-class ImportStopped extends Error {}
+export class ImportStopped extends Error {}
 
 /** 取り込みの途中か。違いを選ぶ窓が出ている間に次の封筒を読むと、同じ記事を2つ作りうる */
 let running = false;
 
-export async function importNoteBackup(deps: NoteBackupImportDeps): Promise<void> {
+export function importNoteBackup(deps: NoteBackupImportDeps): Promise<void> {
+  return exclusively(() => run(deps));
+}
+
+/** 取り込みを1つだけ走らせ、失敗を作者への文にする。クリップボードとエクスポートの両方の入口が通る */
+export async function exclusively(task: () => Promise<void>): Promise<void> {
   useLogFile(undefined);
   logLine("note記事取込の呼び出しを受けました。");
   if (isEditorMode()) {
@@ -157,7 +178,7 @@ export async function importNoteBackup(deps: NoteBackupImportDeps): Promise<void
   }
   running = true;
   try {
-    await run(deps);
+    await task();
   } catch (error) {
     logFailure("note記事取込", { 内容: messageOf(error) });
     if (error instanceof ImportStopped) {
@@ -217,9 +238,17 @@ async function run(deps: NoteBackupImportDeps): Promise<void> {
   }
 }
 
+/** 本文の画像と扉絵を読む。まとめての回は ZIP から（扉絵はエクスポートに無い） */
+async function readArrivedImages(
+  deps: NoteBackupImportDeps,
+  input: Parameters<typeof readFromNote>[0]
+): Promise<ArrivedImages> {
+  return deps.batch ? deps.batch.images(input.addresses) : readFromNote({ ...input });
+}
+
 /* ── 作品の記録を読む ────────────────────────────── */
 
-interface LoadedWork {
+export interface LoadedWork {
   readonly work: WorkEntry;
   /** 投稿の記録。読めなければ無い */
   readonly ledger?: PostingLedger;
@@ -236,11 +265,11 @@ interface LoadedWork {
 }
 
 /** 全部の作品の記録を読む。並べて読む（作品の数だけ順に待つと、遅い置き場で窓が出るまでが長い） */
-function loadWorks(works: readonly WorkEntry[]): Promise<LoadedWork[]> {
+export function loadWorks(works: readonly WorkEntry[]): Promise<LoadedWork[]> {
   return Promise.all(works.map(loadWork));
 }
 
-async function loadWork(work: WorkEntry): Promise<LoadedWork> {
+export async function loadWork(work: WorkEntry): Promise<LoadedWork> {
   let entry: LoadedWork = { work };
   try {
     const ledger = await new PostingStore(work).load();
@@ -269,7 +298,7 @@ function heldArticleIds(loaded: readonly LoadedWork[]): Set<string> {
   );
 }
 
-function recordOf(entry: LoadedWork, id: string): PostingRecord | undefined {
+export function recordOf(entry: LoadedWork, id: string): PostingRecord | undefined {
   return entry.preferred?.get(id) ?? entry.ledger?.posts.find((post) => post.site === SITE && post.siteEpisodeId === id);
 }
 
@@ -321,7 +350,7 @@ function unreadableNote(loaded: readonly LoadedWork[]): string {
  * 控えに書いてあるアカウント名 → フォルダー名 `note_<アカウント名>` の順で引く。どちらも無いときだけ、
  * 作ってよいかを1度訊く（決まれば控えに書くので、次からは訊かない）。**推し量って決めない。**
  */
-async function resolveAccountWork(
+export async function resolveAccountWork(
   account: string | undefined,
   loaded: readonly LoadedWork[],
   deps: NoteBackupImportDeps
@@ -345,7 +374,7 @@ async function resolveAccountWork(
 }
 
 /** 控えのアカウント名か、フォルダーの名前で決まる作品（ふつうは0か1つ） */
-function accountWorks(account: string | undefined, loaded: readonly LoadedWork[]): readonly LoadedWork[] {
+export function accountWorks(account: string | undefined, loaded: readonly LoadedWork[]): readonly LoadedWork[] {
   if (account === undefined) return [];
   const known = loaded.filter((entry) => entry.account === account);
   if (known.length > 0) return known;
@@ -490,12 +519,14 @@ async function registered(result: Promise<WorkEntry | undefined>, folderPath: st
 
 /* ── 記事 ────────────────────────────────────── */
 
-async function importArticle(
+export async function importArticle(
   envelope: NoteBackupArticle,
   loaded: readonly LoadedWork[],
   deps: NoteBackupImportDeps
 ): Promise<void> {
-  const body = noteBackupBody(envelope.html, envelope.images);
+  const read = noteBackupBody(envelope.html, envelope.images);
+  // 画面から写した本文には、note が作る目次が混ざり、埋め込みは字に化けている。エクスポートにはどちらも無い
+  const body = deps.batch ? read : { ...read, text: withEmbedLinks(withoutNoteToc(read.text)) };
   if (body.broken || body.text.trim() === "") {
     throw new ImportStopped(
       (body.broken
@@ -559,7 +590,7 @@ async function importArticle(
  *
  * 台帳を書かないので、投稿キットの案内が開いていてもよい
  */
-async function reconcileHeld(
+export async function reconcileHeld(
   envelope: NoteBackupArticle,
   body: NoteBackupBody,
   work: WorkEntry,
@@ -599,12 +630,12 @@ async function reconcileHeld(
   const arrived = noteArticleText(title, body.text);
   const kept = await keepArticleDetails(work, envelope);
   // 手元は道・届いた本文はアドレスなので、控えの組でそろえてから比べる
-  const sources = await articleImages(work, envelope.id);
+  const sources = new Map([...(await articleImages(work, envelope.id)), ...(deps.batch?.sources(envelope.id, local.text) ?? [])]);
   const inSources = (text: string) => withNoteImageSources(text, sources);
   const lead = bound ? `手元の「${name}」と結びました。` : "";
   const memoMarkers = resolveMemoMarkers((await readWorkConfig(work))?.memoMarkers);
   if (
-    sameNoteText(inSources(local.text), inSources(arrived)) ||
+    sameNoteText(inSources(withEmbedLinks(withoutNoteToc(local.text))), inSources(arrived)) ||
     sameAsSentToNote({ text: local.text, fileName: name, memoMarkers }, { title: envelope.title, body: body.text })
   ) {
     logLine(`記事 ${envelope.id} は手元の ${record.episodePath} と同じ中身でした${bound ? "（番号だけを記録しました）" : ""}。`);
@@ -647,7 +678,8 @@ async function reconcileHeld(
     // 本文を替えなくても、扉絵の枠が空なら入れる（手元で直した記事ほど、ここを通る）
     const cover = await saveHeldCover(work, filePath, record, envelope, deps);
     if (bound || cover.saved) await changed(deps, work, { manuscripts: false });
-    void vscode.window.showInformationMessage(
+    tell(
+      deps,
       kept +
         missedImagesNote([], cover.missed) +
         (bound
@@ -670,7 +702,7 @@ async function saveHeldCover(
   // 合本は1つのファイルに何話も入っているので、1話の扉絵を付けない
   const single = record.chapter === undefined && record.order === undefined;
   const wanted = single ? await wantedCover(work, filePath, envelope.cover) : undefined;
-  const read = await readArrivedImages({ work, addresses: [], cover: wanted, resolveHost: deps.resolveHost });
+  const read = await readArrivedImages(deps, { work, addresses: [], cover: wanted });
   return placeArrivedCover(work, filePath, read.cover);
 }
 
@@ -678,7 +710,7 @@ async function saveHeldCover(
  * 本文を丸ごと書き換えてよい記事か。合本の1話や .txt の話（小説の話を note に出した記録）は、ほかの話が
  * 消えるか、note の記法が字のまま入る
  */
-function canReplace(record: PostingRecord, name: string): boolean {
+export function canReplace(record: PostingRecord, name: string): boolean {
   return record.chapter === undefined && record.order === undefined && /\.md$/iu.test(name);
 }
 
@@ -723,7 +755,7 @@ async function saveLeftImages(work: WorkEntry, filePath: string, id: string, dep
     const before = await editableArticle(work, filePath, name);
     const known = await presentSources(work, filePath, await articleImages(work, id));
     const addresses = noteAddressesIn(before.text).filter((address) => !known.has(address));
-    const read = await readArrivedImages({ work, addresses, resolveHost: deps.resolveHost });
+    const read = await readArrivedImages(deps, { work, addresses });
     useLogFile(work.folderPath);
     const local = await editableArticle(work, filePath, name);
     // ほかの場所のアドレスは、作者が書いたもの。数にも入れない
@@ -870,7 +902,7 @@ async function settleLocalArticle(
   return "done";
 }
 
-async function findLocalArticles(
+export async function findLocalArticles(
   envelope: NoteBackupArticle,
   body: NoteBackupBody,
   scope: readonly LoadedWork[]
@@ -1073,7 +1105,7 @@ function memoLinesNote(body: NoteBackupBody, markers: MemoMarkers): string {
 }
 
 /** 案内は読んだときの台帳で保存する。ここで書くと、案内の保存が「外部で変更」で止まる */
-function stopWhilePostingKitOpen(work: WorkEntry): void {
+export function stopWhilePostingKitOpen(work: WorkEntry): void {
   if (!isPostingKitActive(work.id)) return;
   throw new ImportStopped(
     `「${work.title}」の投稿キットの案内が開いているため、取り込んでいません。案内を終えてから、もう一度アイコンを押してください。`
@@ -1081,24 +1113,27 @@ function stopWhilePostingKitOpen(work: WorkEntry): void {
 }
 
 /** まだ手元に無い記事を置き、番号を投稿の記録へ足す */
-async function placeArticle(
+export async function placeArticle(
   envelope: NoteBackupArticle,
   body: NoteBackupBody,
   work: WorkEntry,
   note: string,
-  deps: NoteBackupImportDeps
+  deps: NoteBackupImportDeps,
+  /** まだ公開していない下書き。投稿の記録には書かず（投稿済みに見える）、控えにだけ場所を残す */
+  draft = false
 ): Promise<void> {
   useLogFile(work.folderPath);
   stopWhilePostingKitOpen(work);
   // **読むのは台帳を読む前。** 待つ間に、ほかの機械の取り込みが同期で届くことがある
-  const folder = await articleFolder(work);
+  const articles = await articleFolder(work);
+  const folder = draft ? path.join(articles, NOTE_DRAFT_DIR) : articles;
+  if (draft) await vscode.workspace.fs.createDirectory(path.toUri(folder));
   const known = await presentSources(work, path.join(folder, "記事.md"), await articleImages(work, envelope.id));
   const wholeText = noteArticleText(envelope.title, body.text);
-  const read = await readArrivedImages({
+  const read = await readArrivedImages(deps, {
     work,
     addresses: noteImageAddresses(wholeText).filter((address) => !known.has(address)),
     cover: envelope.cover,
-    resolveHost: deps.resolveHost,
   });
   useLogFile(work.folderPath);
   stopWhilePostingKitOpen(work);
@@ -1117,6 +1152,11 @@ async function placeArticle(
 
   const filePath = path.join(folder, fileName);
   const images = await placeArrivedImages({ work, articlePath: filePath, text: wholeText, known, read });
+  if (hasNoteExportAddress(images.text)) {
+    // ZIP の画像を置けなかった。仮のアドレスのまま入れると、note のどの画像だったかが分からなくなる
+    await images.undo();
+    throw new ImportStopped(`「${envelope.title || fileName}」の画像を「画像」フォルダーに置けなかったため、取り込んでいません。`);
+  }
   try {
     await atomicWriteFile(filePath, utf8(images.text), { mode: "create" });
   } catch (error) {
@@ -1129,7 +1169,11 @@ async function placeArticle(
   // 番号より先に控える。番号を書けずに終わっても、次の取り込みが画像の組で「同じ中身」と分かる
   const kept = await keepArticleDetails(work, envelope, images.pairs);
   try {
-    await store.save(withArticleNumber(ledger, episodePathFor(work.folderPath, filePath), envelope, true));
+    if (draft) {
+      await updateNoteArticles(work, (current) =>
+        withNoteDraft(withNoteAccount(current, undefined), envelope.id, episodePathFor(work.folderPath, filePath), envelope.readAt)
+      );
+    } else await store.save(withArticleNumber(ledger, episodePathFor(work.folderPath, filePath), envelope, true));
   } catch (error) {
     await changed(deps, work, { manuscripts: true });
     throw new ImportStopped(
@@ -1242,7 +1286,7 @@ async function namesIn(folder: string): Promise<string[]> {
 }
 
 /** 手元の原稿。**無いと分かったときだけ undefined** */
-async function readManuscript(filePath: string, name: string): Promise<Uint8Array | undefined> {
+export async function readManuscript(filePath: string, name: string): Promise<Uint8Array | undefined> {
   try {
     return await readBytesIfExists(filePath);
   } catch (error) {
@@ -1342,11 +1386,10 @@ async function imagesForHeld(
   deps: NoteBackupImportDeps
 ): Promise<{ body: PlacedImages; read: Awaited<ReturnType<typeof readArrivedImages>> }> {
   const known = await presentSources(work, filePath, incoming.sources);
-  const read = await readArrivedImages({
+  const read = await readArrivedImages(deps, {
     work,
     addresses: noteImageAddresses(incoming.text).filter((address) => !known.has(address)),
     cover,
-    resolveHost: deps.resolveHost,
   });
   useLogFile(work.folderPath);
   const body = await placeArrivedImages({
@@ -1358,6 +1401,10 @@ async function imagesForHeld(
     current,
     ...(writable ? { writable } : {}),
   });
+  if (hasNoteExportAddress(body.text)) {
+    await body.undo();
+    throw new ImportStopped(`「${path.basename(filePath)}」の画像を「画像」フォルダーに置けなかったため、手元の記事は変えていません。`);
+  }
   return { body, read };
 }
 
@@ -1430,7 +1477,7 @@ async function replaceArticle(
   });
 }
 
-const REPLACE_FAILURE: Readonly<Record<WriteTextFailureReason, string>> = {
+export const REPLACE_FAILURE: Readonly<Record<WriteTextFailureReason, string>> = {
   editor_locked: "編集部が校閲中の記事です。校閲が終わってから、もう一度お試しください。",
   modified_externally: "違いを見ている間に、手元の記事が変わりました。もう一度アイコンを押すと、今の中身と比べます。",
   path_conflict: "ほかのアプリがファイルを開いているか、書き込めない場所にあります。少し待ってから、もう一度お試しください。",
@@ -1545,7 +1592,11 @@ async function finishRecords(work: WorkEntry, deps: NoteBackupImportDeps, senten
 /* ── 知らせ ───────────────────────────────────── */
 
 /** 書いたあとの始末。ここが失敗しても取り込みは済んでいるので、「取り込めませんでした」とは言わない */
-async function changed(deps: NoteBackupImportDeps, work: WorkEntry, change: { manuscripts: boolean }): Promise<void> {
+export async function changed(deps: NoteBackupImportDeps, work: WorkEntry, change: { manuscripts: boolean }): Promise<void> {
+  if (deps.batch) {
+    deps.batch.changed(work, change.manuscripts);
+    return;
+  }
   try {
     await deps.afterChange(work, change);
   } catch (error) {
@@ -1565,6 +1616,10 @@ function notify(
 ): void {
   const problems = text.problems.filter((problem) => problem !== "");
   const message = [...problems, text.done].join("");
+  if (deps.batch) {
+    deps.batch.told(message, problems.length > 0);
+    return;
+  }
   const { action } = text;
   const buttons = [...(action ? [action.label] : []), OPEN];
   whenNoticePicked(
@@ -1577,6 +1632,11 @@ function notify(
     },
     { label: "note記事取込", workFolder: work.folderPath }
   );
+}
+
+function tell(deps: NoteBackupImportDeps, message: string): void {
+  if (deps.batch) deps.batch.told(message, false);
+  else void vscode.window.showInformationMessage(message);
 }
 
 function utf8(text: string): Uint8Array {

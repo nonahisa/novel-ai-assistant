@@ -12,6 +12,8 @@ import { memoryFs } from "../support/memoryDisk";
 import { fsPathOf } from "../support/osPath";
 import { noteBackupSample, noteBackupVariant } from "../support/noteBackupSamples";
 import { ESSAYS, REPORTS } from "../support/noteArticleSamples";
+import { NOTE_EXPORT_NAME, noteExportZip, samplePng, type SampleArticle } from "../support/noteExportSample";
+import { importNoteExportFile, importNoteFromMenu } from "../../../src/features/importNoteExport";
 
 /**
  * note の記事のバックアップの取り込み（`/import-note`・「note記事取込」。設計書6.121）。
@@ -72,7 +74,7 @@ const dec = (fsPath: string): string => {
 const json = <T = Record<string, unknown>>(fsPath: string): T => JSON.parse(dec(fsPath)) as T;
 /** 動作の記録（ログ）のほかの全部のファイル */
 const snapshot = () =>
-  new Map([...disk].filter(([key]) => !key.endsWith(".log")).map(([key, bytes]) => [key, new TextDecoder().decode(bytes)]));
+  new Map([...disk].filter(([key]) => !/\.(?:log|zip)$/u.test(key)).map(([key, bytes]) => [key, new TextDecoder().decode(bytes)]));
 const manuscripts = () => [...disk.keys()].filter((key) => /\.(?:md|txt)$/u.test(key) && !key.includes("plot.md"));
 
 const IMAGE_URL = "https://assets.st-note.com/production/uploads/images/1/sample_a.png?width=800";
@@ -1590,3 +1592,193 @@ async function settled(done: () => boolean): Promise<void> {
   for (let tries = 0; tries < 200 && !done(); tries++) await new Promise((resolve) => setTimeout(resolve, 5));
   expect(done(), JSON.stringify({ informed, warned, failed })).toBe(true);
 }
+
+describe("note のエクスポート（ZIP）", () => {
+  const ZIP = fsPathOf(`downloads/${NOTE_EXPORT_NAME}`);
+  const NOTE_LINK = "https://note.com/sample_writer/n/n9f8e7d6c5b4a";
+  const NEW: SampleArticle = {
+    id: "n2b3c4d5e6f7a",
+    title: "夏の駅",
+    date: "2026-07-01 21:00:00",
+    html: `<p>駅の<b>朝</b>。</p><figure name="f"><img src="/assets/n2b3c4d5e6f7a_a.png" alt="" width="1" height="1"></figure><p><a href="${NOTE_LINK}">${NOTE_LINK}</a></p>`,
+  };
+  const NEXT: SampleArticle = { id: "n3c4d5e6f7a8b", title: "秋の駅", html: "<p>秋の話。</p>" };
+  const DRAFT: SampleArticle = { id: "n4d5e6f7a8b9c", title: "", html: "<p>書きかけの話。</p>", draft: true };
+  type Row = { label: string; description?: string; detail?: string; picked?: boolean; kind?: number };
+  let lists: Row[][] = [];
+  /** 一覧で印を付ける物。省けば、初めから付いている物のまま */
+  let choose: ((row: Row) => boolean) | undefined;
+
+  beforeEach(() => {
+    lists = [];
+    choose = undefined;
+    const single = window.showQuickPick as unknown as (items: Row[], options: object) => Promise<unknown>;
+    window.showQuickPick = (async (items: Row[], options: { canPickMany?: boolean }) => {
+      if (!options.canPickMany) return single(items, options);
+      lists.push(items);
+      return items.filter((row) => row.kind === undefined && (choose ? choose(row) : row.picked === true));
+    }) as unknown as typeof window.showQuickPick;
+  });
+
+  const bring = async (articles: readonly SampleArticle[], images: readonly string[] = ["n2b3c4d5e6f7a_a.png"]) => {
+    const zip = noteExportZip(articles, images);
+    disk.set(ZIP, zip);
+    await importNoteExportFile(ZIP, deps);
+    expect(disk.get(ZIP), "ZIP が変わった").toBe(zip);
+    expect(visited, "note へ読みに行った").toEqual([]);
+  };
+  const article = (name: string) => path.join(NOTE_FOLDER, "記事", name);
+  const labels = () => lists.at(-1)!.map((row) => row.label);
+
+  test("手元に無い公開の記事をまとめて入れる。置き場は1度だけ訊き、下書きは初めは選ばれていない", async () => {
+    answers = ["新規作成"];
+    await bring([NEW, NEXT, DRAFT]);
+
+    expect(picks).toHaveLength(1);
+    expect(labels()).toEqual(["まだ手元に無い記事（2本）", "秋の駅", "夏の駅", "下書き（1本）", "（題なし）書きかけの話。"]);
+    expect(dec(article("2026-07-01_夏の駅.md"))).toBe(`# 夏の駅\n\n駅の**朝**。\n\n![](画像/2026-07-01_夏の駅-1.png)\n\n${NOTE_LINK}\n`);
+    expect(disk.get(article(path.join("画像", "2026-07-01_夏の駅-1.png")))).toEqual(samplePng("n2b3c4d5e6f7a_a.png"));
+    expect(dec(article("2026-11-28_秋の駅.md"))).toBe("# 秋の駅\n\n秋の話。\n");
+    expect(json<{ posts: Array<{ siteEpisodeId: string; postedAt: string }> }>(LEDGER).posts.map((post) => [post.siteEpisodeId, post.postedAt]).sort()).toEqual([
+      ["n2b3c4d5e6f7a", "2026-07-01T12:00:00.000Z"],
+      ["n3c4d5e6f7a8b", "2026-11-27T22:16:35.000Z"],
+    ]);
+    expect(manuscripts()).toHaveLength(2);
+    expect(warned).toEqual([]);
+    expect(informed).toEqual(["記事2本を取り込みました。"]);
+    // 執筆量の基準の置き直しは、作品ごとに1回
+    expect(changes).toEqual([{ id: "work_note_sample_writer", manuscripts: true }]);
+  });
+
+  test("2度目は、同じ記事を出さず、1バイトも変わらない", async () => {
+    answers = ["新規作成"];
+    choose = () => true;
+    await bring([NEW, NEXT, DRAFT]);
+    const before = snapshot();
+    informed.length = 0;
+    await bring([NEW, NEXT, DRAFT]);
+    expect(snapshot()).toEqual(before);
+    expect(lists).toHaveLength(1);
+    expect(informed).toEqual(["note のエクスポートの記事は、どれも手元にあり、中身も同じでした（3本）。"]);
+  });
+
+  test("下書きは「記事／下書き」へ入り、投稿の記録には書かない", async () => {
+    answers = ["新規作成"];
+    choose = (row) => row.label.startsWith("（題なし）");
+    await bring([NEW, DRAFT]);
+    const [placed] = manuscripts();
+    expect(path.dirname(placed)).toBe(path.join(NOTE_FOLDER, "記事", "下書き"));
+    expect(dec(placed)).toContain("書きかけの話。");
+    expect(disk.has(LEDGER) ? json<{ posts: unknown[] }>(LEDGER).posts : []).toEqual([]);
+    expect(json<{ drafts: unknown[] }>(RECORDS).drafts).toEqual([
+      { id: "n4d5e6f7a8b9c", path: `記事/下書き/${path.basename(placed)}`, readAt: expect.any(String) },
+    ]);
+  });
+
+  test("入れた下書きが note で公開されても、記事は2本にならない。番号はその原稿に付く", async () => {
+    answers = ["新規作成"];
+    choose = () => true;
+    await bring([DRAFT]);
+    const [placed] = manuscripts();
+    await bring([{ ...DRAFT, draft: false }]);
+    expect(manuscripts()).toEqual([placed]);
+    expect(json<{ posts: unknown[] }>(LEDGER).posts).toEqual([
+      expect.objectContaining({ siteEpisodeId: DRAFT.id, episodePath: `記事/下書き/${path.basename(placed)}` }),
+    ]);
+  });
+
+  describe("手元に在る記事", () => {
+    const name = "2026-11-28_秋の駅.md";
+    const place = async (text: string) => {
+      answers = ["新規作成"];
+      await bring([NEXT]);
+      disk.set(article(name), enc(text));
+      informed.length = 0;
+      changes = [];
+      picks = [];
+    };
+    const linked = { ...NEXT, html: `<p>秋の話。</p><p><a href="${NOTE_LINK}">${NOTE_LINK}</a></p>` };
+
+    test("抜けたリンクだけを足し、手元で直した文は残る。前の文は控えに残る", async () => {
+      const mine = "# 秋の駅\r\n\r\n秋の話。\r\n\r\n手元で足した文。\r\n";
+      await place(mine);
+      await bring([linked]);
+      expect(lists.at(-1)![1]).toMatchObject({ label: "秋の駅", description: "抜けたリンク1件を追加", detail: NOTE_LINK, picked: true });
+      expect(dec(article(name))).toBe(`# 秋の駅\r\n\r\n秋の話。\r\n\r\n${NOTE_LINK}\r\n\r\n手元で足した文。\r\n`);
+      expect([...disk].filter(([key]) => key.includes(".novelai-recovery")).map(([, bytes]) => new TextDecoder().decode(bytes))).toContain(mine);
+      expect(informed).toEqual(["1本の埋め込みリンク1件を直しました。"]);
+      expect(changes).toEqual([{ id: "work_note_sample_writer", manuscripts: false }]);
+    });
+
+    test("印を外せば、手元は変わらない", async () => {
+      await place("# 秋の駅\n\n秋の話。\n");
+      const before = snapshot();
+      choose = () => false;
+      await bring([linked]);
+      expect(snapshot()).toEqual(before);
+    });
+
+    test("中身の違う記事は、初めは選ばれていない。選べば違いを見せ、「手元のまま」なら変わらない", async () => {
+      await place("# 秋の駅\n\n手元で書き直した話。\n");
+      const before = snapshot();
+      await bring([NEXT]);
+      expect(labels()).toEqual(["手元と中身が違う記事（1本ずつ見比べる）（1本）", "秋の駅"]);
+      expect(snapshot()).toEqual(before);
+      choose = () => true;
+      answers = ["手元のまま"];
+      await bring([NEXT]);
+      expect(diffs).toHaveLength(1);
+      // 控えの読んだ時刻は進む（前からの動き）。原稿と投稿の記録は変わらない
+      expect(dec(article(name))).toBe(before.get(article(name)));
+      expect(dec(LEDGER)).toBe(before.get(LEDGER));
+      expect(manuscripts()).toHaveLength(1);
+    });
+
+    test("エクスポートの側にリンクが無い記事は、手元のリンクを残す（D0189）", async () => {
+      await place(`# 秋の駅\n\n秋の話。\n\n${NOTE_LINK}\n`);
+      const before = snapshot();
+      await bring([NEXT]);
+      expect(snapshot()).toEqual(before);
+    });
+
+    test("同期の食い違いの印がある記事には、リンクを足さない", async () => {
+      await place("# 秋の駅\n\n秋の話。\n<<<<<<< HEAD\nあ\n=======\nい\n>>>>>>> x\n");
+      const before = snapshot();
+      await bring([linked]);
+      expect(snapshot()).toEqual(before);
+    });
+  });
+
+  test("画像が ZIP に無ければ、仮のアドレスを原稿に残さず、その記事だけを入れない", async () => {
+    answers = ["新規作成"];
+    await bring([NEW, NEXT], []);
+    expect(manuscripts()).toEqual([article("2026-11-28_秋の駅.md")]);
+    expect(warned.join("")).toContain("画像を「画像」フォルダーに置けなかった");
+    expect(warned.join("")).toContain("記事1本を取り込みました。");
+  });
+
+  test("投稿の記録が読めないときは、「無い」とみなさず止まる", async () => {
+    answers = ["新規作成"];
+    await bring([NEXT]);
+    locked.add(LEDGER);
+    const before = snapshot();
+    await bring([NEW, NEXT]);
+    expect(snapshot()).toEqual(before);
+    expect(lists).toHaveLength(1);
+    expect(warned.join("")).toContain("取り込んでいません");
+  });
+
+  test("メニューからは、ダウンロードフォルダーの note の ZIP だけを新しい順に出す", async () => {
+    disk.set(ZIP, noteExportZip([NEXT]));
+    answers = ["のエクスポート", "新規作成"];
+    await importNoteFromMenu(deps, {
+      list: async () => [
+        { filePath: fsPathOf("downloads/ほか.zip"), size: 1, mtime: 9 },
+        { filePath: ZIP.replace("_1.zip", "_2.zip"), size: 1, mtime: 1 },
+        { filePath: ZIP, size: 28_500_000, mtime: 5 },
+      ],
+    });
+    expect(picks[0].items.map((item) => item.detail).filter(Boolean)).toEqual([ZIP, ZIP.replace("_1.zip", "_2.zip")]);
+    expect(manuscripts()).toEqual([article("2026-11-28_秋の駅.md")]);
+  });
+});

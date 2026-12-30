@@ -1,0 +1,429 @@
+import * as vscode from "vscode";
+import { isEditorMode } from "../core/actorContext";
+import { logLine, useLogFile } from "../core/logger";
+import { noteBackupBody } from "../core/noteBackupHtml";
+import { parseNoteBackupClipboard } from "../core/noteBackupEnvelope";
+import {
+  isNoteExportFileName,
+  NOTE_EXPORT_MAX_BYTES,
+  NoteExportError,
+  readNoteExport,
+  readNoteExportImages,
+  type NoteExportArticle,
+} from "../core/noteExport";
+import { noteImageAddresses, withNoteImageSources } from "../core/noteImageLinks";
+import { noteLinkGaps, withEmbedLinks, withoutNoteToc, type NoteLinkGaps } from "../core/noteLinkGaps";
+import { noteArticleText, noteDraftPaths, noteLocalTitle, sameNoteText } from "../core/noteLibrary";
+import { sameAsSentToNote } from "../core/noteArticleMatch";
+import { resolveMemoMarkers } from "../core/memoMarkers";
+import * as path from "../core/paths";
+import { canRunProcesses } from "../core/runtime";
+import { decodeBytes, writeTextFilePreservingFormat } from "../core/textFile";
+import { readWorkConfig } from "../core/workRegistry";
+import type { PostingRecord } from "../models/posting";
+import type { WorkEntry } from "../models/types";
+import { cancelItem, isCancelItem } from "../views/dialogs";
+import { withCancellableProgress } from "../views/progress";
+import { showQuickPickKeepingFocus } from "../views/pickerFocus";
+import {
+  accountWorks,
+  canReplace,
+  changed,
+  exclusively,
+  findLocalArticles,
+  importArticle,
+  importNoteBackup,
+  ImportStopped,
+  loadWork,
+  loadWorks,
+  placeArticle,
+  readManuscript,
+  recordOf,
+  REPLACE_FAILURE,
+  resolveAccountWork,
+  stopWhilePostingKitOpen,
+  type LoadedWork,
+  type NoteBackupImportDeps,
+} from "./importNoteBackup";
+
+/**
+ * note 本家のエクスポート（全記事の ZIP）からの取り込み（作者の決定 D0180・D0188・D0189。設計書6.121）。
+ *
+ * メニューの［note記事取込］から入る。ダウンロードフォルダーの ZIP を新しい順に見せ、選んだ1つを読む。
+ * **ZIP は動かさず、消さない。** 記事を置く・手元と照らす道は、ヘルパーから1本ずつ届くとき（`importNoteBackup.ts`）と同じ。
+ *
+ * 手元に在る記事は、既定では触らない。例外は、エクスポートに在る埋め込みリンクが手元で抜けている・字に化けている記事で、
+ * リンクの行だけを直す（D0189）。直すアドレスを一覧に出し、作者が印を付けた物だけを直す。
+ */
+
+/** ダウンロードフォルダーを見る口（Node 専用なので、呼ぶ側が動的に渡す） */
+export interface NoteExportDownloads {
+  /** 名前・大きさ・更新の時刻。フォルダーが無ければ空 */
+  list(): Promise<ReadonlyArray<{ readonly filePath: string; readonly size: number; readonly mtime: number }>>;
+}
+
+type SourceItem = vscode.QuickPickItem & { source: { kind: "file"; filePath: string } | { kind: "clipboard" } | { kind: "browse" } };
+
+/** メニューから押したとき。エクスポートの ZIP と、ヘルパーが置いた封筒の、在るほうを使う */
+export async function importNoteFromMenu(deps: NoteBackupImportDeps, downloads: NoteExportDownloads): Promise<void> {
+  // ブラウザ版からはダウンロードフォルダーが見えない。編集者モードの断りは、今までの入口が言う
+  if (isEditorMode() || !canRunProcesses()) return importNoteBackup(deps);
+  const clipboard = await vscode.env.clipboard.readText().then(
+    (text) => parseNoteBackupClipboard(text),
+    () => undefined
+  );
+  const arrived = clipboard !== undefined && (clipboard.ok || clipboard.kind === "invalid");
+  const files = [...(await downloads.list())].filter((file) => isNoteExportFileName(path.basename(file.filePath))).sort((a, b) => b.mtime - a.mtime);
+  if (files.length === 0 && arrived) return importNoteBackup(deps);
+
+  const items: SourceItem[] = [
+    ...(arrived ? [{ label: "$(clippy) ヘルパーで読んだ記事", source: { kind: "clipboard" as const } }] : []),
+    ...files.slice(0, 10).map((file) => ({
+      label: `$(archive) ${new Date(file.mtime).toLocaleString("ja-JP", { dateStyle: "medium", timeStyle: "short" })}のエクスポート`,
+      description: `${Math.max(1, Math.round(file.size / 1_000_000))}MB`,
+      detail: file.filePath,
+      source: { kind: "file" as const, filePath: file.filePath },
+    })),
+    { label: "$(folder-opened) ファイルの選択", source: { kind: "browse" } },
+  ];
+  const picked = await showQuickPickKeepingFocus([...items, cancelItem()], {
+    title: "note記事取込",
+    placeHolder:
+      files.length > 0
+        ? "取り込むものを選んでください"
+        : "ダウンロードフォルダーに、note のエクスポート（ZIP）が見つかりません",
+    ignoreFocusOut: true,
+  });
+  if (!picked || isCancelItem(picked) || !("source" in picked)) return;
+  if (picked.source.kind === "clipboard") return importNoteBackup(deps);
+  const filePath = picked.source.kind === "file" ? picked.source.filePath : await browse();
+  if (filePath) await importNoteExportFile(filePath, deps);
+}
+
+async function browse(): Promise<string | undefined> {
+  const picked = await vscode.window.showOpenDialog({
+    canSelectMany: false,
+    filters: { "note のエクスポート": ["zip"] },
+    openLabel: "読む",
+  });
+  return picked?.[0]?.fsPath;
+}
+
+export function importNoteExportFile(filePath: string, deps: NoteBackupImportDeps): Promise<void> {
+  return exclusively(() => run(filePath, deps));
+}
+
+/** 手元の記事と照らした結果 */
+type Held =
+  | { readonly kind: "same" }
+  | { readonly kind: "different" }
+  | { readonly kind: "gaps"; readonly gaps: NoteLinkGaps };
+
+type Task =
+  | { readonly kind: "new" | "draft"; readonly article: NoteExportArticle }
+  | { readonly kind: "gaps" | "different"; readonly article: NoteExportArticle; readonly holder: LoadedWork; readonly record: PostingRecord };
+
+type TaskItem = vscode.QuickPickItem & { task?: Task };
+
+async function run(filePath: string, deps: NoteBackupImportDeps): Promise<void> {
+  const works = deps.listWorks();
+  if (works.length === 0) {
+    throw new ImportStopped("作品が1つも登録されていないため、取り込めませんでした。「新規作品」か「フォルダー登録」で作品を1つ登録してください。");
+  }
+  const bytes = await readZip(filePath);
+  let read: ReturnType<typeof readNoteExport>;
+  try {
+    read = readNoteExport(bytes, new Date().toISOString());
+  } catch (error) {
+    if (error instanceof NoteExportError) throw new ImportStopped(error.message);
+    throw error;
+  }
+  const drafts = read.articles.filter((one) => one.draft).length;
+  logLine(`note のエクスポートを読みました：公開${read.articles.length - drafts}本・下書き${drafts}本・読めない記事${read.unreadable}本。`);
+
+  if (read.account === undefined) throw new ImportStopped("ZIP の記事から note のアカウント名を読めなかったため、取り込んでいません。");
+  const { account } = read;
+  const loaded = await loadWorks(works);
+  const own = accountWorks(account, loaded);
+  // 投稿の記録を読めない作品が混ざっていると、「まだ無い」と言い切れない。入れてから2本になるより、先に止める
+  const broken = own.find((entry) => entry.problem);
+  if (broken) throw new ImportStopped(`「${broken.work.title}」の記録を読めないため、取り込んでいません。${broken.problem ?? ""}`);
+
+  const { items, same, empty } = await sortArticles(read.articles, loaded, own);
+  if (items.length === 0) {
+    void vscode.window.showInformationMessage(`note のエクスポートの記事は、どれも手元にあり、中身も同じでした（${same}本）。`);
+    return;
+  }
+  const picked = await vscode.window.showQuickPick(items, {
+    canPickMany: true,
+    title: `note のエクスポート：公開${read.articles.length - drafts}本・下書き${drafts}本`,
+    placeHolder:
+      "取り込む記事を選んでください" +
+      (same > 0 ? `（手元と同じ${same}本は出していません）` : "") +
+      (empty > 0 ? `（本文の無い${empty}本は入れられません）` : ""),
+    matchOnDescription: true,
+    ignoreFocusOut: true,
+  });
+  const tasks = (picked ?? []).flatMap((item) => (item.task ? [item.task] : []));
+  if (tasks.length === 0) return;
+
+  // 入れる先は、新しい記事があるときだけ決める（リンクを足すだけなら要らない）
+  let target: LoadedWork | undefined;
+  if (tasks.some((task) => task.kind === "new" || task.kind === "draft")) {
+    target = await resolveAccountWork(account, loaded, deps);
+    if (!target) return;
+  }
+  // 選んだ入れ先を、このアカウントの作品として渡す（控えに書くのは1本目を置いたあとなので、渡さないと2度訊く）
+  await carryOut(tasks, target && { ...target, account }, loaded, bytes, deps);
+}
+
+async function readZip(filePath: string): Promise<Uint8Array> {
+  const uri = path.toUri(filePath);
+  const name = path.basename(filePath);
+  try {
+    const { size } = await vscode.workspace.fs.stat(uri);
+    if (size > NOTE_EXPORT_MAX_BYTES) throw new ImportStopped(`「${name}」が大きすぎるため、読みませんでした。`);
+    return await vscode.workspace.fs.readFile(uri);
+  } catch (error) {
+    if (error instanceof ImportStopped) throw error;
+    throw new ImportStopped(`「${name}」を読めませんでした（${error instanceof Error ? error.message : String(error)}）。`);
+  }
+}
+
+/* ── 選ぶ一覧 ─────────────────────────────────── */
+
+async function sortArticles(
+  articles: readonly NoteExportArticle[],
+  loaded: readonly LoadedWork[],
+  own: readonly LoadedWork[]
+): Promise<{ items: TaskItem[]; same: number; empty: number }> {
+  const groups: Record<"new" | "gaps" | "different" | "draft", TaskItem[]> = { new: [], gaps: [], different: [], draft: [] };
+  let same = 0;
+  let empty = 0;
+  // 新しい記事を上に
+  for (const article of [...articles].reverse()) {
+    const { envelope, draft } = article;
+    const body = noteBackupBody(envelope.html, envelope.images);
+    if (body.broken || body.text.trim() === "") {
+      empty += 1;
+      continue;
+    }
+    const label = envelope.title || `（題なし）${body.text.replace(/\s+/gu, " ").slice(0, 24)}`;
+    const holder = loaded.find((entry) => recordOf(entry, envelope.id) !== undefined);
+    if (holder) {
+      const record = recordOf(holder, envelope.id)!;
+      const held = await compareHeld(holder.work, record, article, body.text);
+      if (held.kind === "same") same += 1;
+      else if (held.kind === "gaps") {
+        groups.gaps.push({
+          label,
+          description: linkCounts(held.gaps),
+          detail: [...held.gaps.restored, ...held.gaps.added].join("  "),
+          picked: true,
+          task: { kind: "gaps", article, holder, record },
+        });
+      } else groups.different.push({ label, task: { kind: "different", article, holder, record } });
+      continue;
+    }
+    if (draft) {
+      if (await draftIsHere(envelope.id, own)) same += 1;
+      else groups.draft.push({ label, task: { kind: "draft", article } });
+      continue;
+    }
+    groups.new.push({
+      label,
+      ...(envelope.date ? { description: envelope.date.slice(0, 10) } : {}),
+      picked: true,
+      task: { kind: "new", article },
+    });
+  }
+  const section = (title: string, items: TaskItem[]): TaskItem[] =>
+    items.length === 0 ? [] : [{ label: `${title}（${items.length}本）`, kind: vscode.QuickPickItemKind.Separator }, ...items];
+  return {
+    items: [
+      ...section("まだ手元に無い記事", groups.new),
+      ...section("手元で、埋め込みリンクが抜けている・字になっている記事", groups.gaps),
+      ...section("手元と中身が違う記事（1本ずつ見比べる）", groups.different),
+      ...section("下書き", groups.draft),
+    ],
+    same,
+    empty,
+  };
+}
+
+async function draftIsHere(id: string, own: readonly LoadedWork[]): Promise<boolean> {
+  for (const entry of own) {
+    const held = noteDraftPaths(entry.articles).get(id);
+    if (held === undefined) continue;
+    const target = path.join(entry.work.folderPath, held);
+    if (path.isPathInside(entry.work.folderPath, target) && (await readManuscript(target, path.basename(target)))) return true;
+  }
+  return false;
+}
+
+async function compareHeld(work: WorkEntry, record: PostingRecord, article: NoteExportArticle, body: string): Promise<Held> {
+  const filePath = path.join(work.folderPath, record.episodePath);
+  const name = path.basename(filePath);
+  if (!path.isPathInside(work.folderPath, filePath)) return { kind: "different" };
+  const bytes = await readManuscript(filePath, name);
+  // 無くなったファイルは「違う」に入れる。選べば、入れ直すかを今までの窓が訊く
+  if (!bytes) return { kind: "different" };
+  const local = decodeBytes(bytes);
+  if (local.hasConflictMarkers) return { kind: "different" };
+  if (canReplace(record, name)) {
+    const gaps = noteLinkGaps(local.text, body);
+    if (gaps.added.length + gaps.restored.length > 0) return { kind: "gaps", gaps };
+  }
+  const memoMarkers = resolveMemoMarkers((await readWorkConfig(work))?.memoMarkers);
+  const title = article.envelope.title || noteLocalTitle(local.text);
+  const arrived = withNoteImageSources(noteArticleText(title, body), pairByOrder(local.text, body));
+  const same =
+    sameNoteText(withEmbedLinks(withoutNoteToc(local.text)), arrived) ||
+    sameAsSentToNote({ text: local.text, fileName: name, memoMarkers }, { title: article.envelope.title, body });
+  return { kind: same ? "same" : "different" };
+}
+
+/**
+ * ZIP の画像と、手元の本文の画像の組。ZIP の名前は note のアドレスと合わないので、枚数が同じときだけ順に組む
+ * （違えば組まない。「別のファイルで追加」で、ZIP の画像を新しく置く）
+ */
+function pairByOrder(local: string, arrived: string): Map<string, string> {
+  const here = imageSources(local);
+  const there = noteImageAddresses(arrived);
+  return here.length === there.length ? new Map(there.map((address, index) => [address, here[index]])) : new Map();
+}
+
+function imageSources(text: string): string[] {
+  return text.split(/\r\n|\r|\n/u).flatMap((line) => {
+    const src = /^!\[[^\]]*\]\(([^()\s]+)\)\s*$/u.exec(line)?.[1];
+    return src === undefined ? [] : [src];
+  });
+}
+
+function linkCounts(gaps: NoteLinkGaps): string {
+  return [
+    ...(gaps.restored.length > 0 ? [`字になったリンク${gaps.restored.length}件を戻す`] : []),
+    ...(gaps.added.length > 0 ? [`抜けたリンク${gaps.added.length}件を追加`] : []),
+  ].join("・");
+}
+
+/* ── 書く ────────────────────────────────────── */
+
+async function carryOut(
+  tasks: readonly Task[],
+  target: LoadedWork | undefined,
+  loaded: readonly LoadedWork[],
+  zip: Uint8Array,
+  deps: NoteBackupImportDeps
+): Promise<void> {
+  const touched = new Map<string, { work: WorkEntry; manuscripts: boolean }>();
+  const problems: string[] = [];
+  let current: NoteExportArticle | undefined;
+  const batch: NoteBackupImportDeps = {
+    ...deps,
+    batch: {
+      images: (addresses) => {
+        const read = readNoteExportImages(zip, addresses);
+        return {
+          body: new Map(addresses.map((address) => {
+            const bytes = read.get(address);
+            return [address, bytes ? { bytes: new Uint8Array(bytes) } : { again: false }] as const;
+          })),
+        };
+      },
+      sources: (id, local) =>
+        current?.envelope.id === id ? pairByOrder(local, noteBackupBody(current.envelope.html, current.envelope.images).text) : new Map(),
+      told: (message, problem) => {
+        logLine(message);
+        if (problem) problems.push(message);
+      },
+      changed: (work, manuscripts) => {
+        touched.set(work.id, { work, manuscripts: manuscripts || (touched.get(work.id)?.manuscripts ?? false) });
+      },
+    },
+  };
+
+  const done = { new: 0, draft: 0, gaps: 0, different: 0 };
+  let links = 0;
+  let stopped = false;
+  let entry = target;
+  await withCancellableProgress("note の記事を取り込んでいます", async (progress, token) => {
+    for (const [index, task] of tasks.entries()) {
+      if (token.isCancellationRequested) {
+        stopped = true;
+        return;
+      }
+      const { envelope } = task.article;
+      progress.report({ message: `${index + 1}/${tasks.length}：${envelope.title || envelope.id}` });
+      current = task.article;
+      try {
+        if (task.kind === "gaps") links += await fillLinks(task, batch);
+        else if (task.kind === "different") await importArticle(envelope, [task.holder], batch);
+        else if (entry) {
+          if (task.kind === "draft") await placeDraft(task.article, entry, batch);
+          else {
+            // 前の1本で台帳が替わっているので、読み直してから渡す
+            const next: LoadedWork = { ...(await loadWork(entry.work)), ...(entry.account ? { account: entry.account } : {}) };
+            entry = next;
+            await importArticle(envelope, [next, ...loaded.filter((one) => one.work.id !== next.work.id)], batch);
+          }
+        }
+        done[task.kind] += 1;
+      } catch (error) {
+        if (!(error instanceof ImportStopped)) throw error;
+        logLine(`記事 ${envelope.id}：${error.message}`);
+        problems.push(`「${envelope.title || envelope.id}」：${error.message}`);
+      }
+    }
+  });
+  for (const { work, manuscripts } of touched.values()) await changed(deps, work, { manuscripts });
+
+  useLogFile(undefined);
+  const parts = [
+    ...(done.new > 0 ? [`記事${done.new}本を取り込みました`] : []),
+    ...(done.gaps > 0 ? [`${done.gaps}本の埋め込みリンク${links}件を直しました`] : []),
+    ...(done.different > 0 ? [`${done.different}本を見比べました`] : []),
+    ...(done.draft > 0 ? [`下書き${done.draft}本を「記事／下書き」に入れました`] : []),
+  ];
+  const summary = `${stopped ? "途中で止めました。" : ""}${parts.length > 0 ? `${parts.join("。")}。` : ""}`;
+  logLine(`note のエクスポートの取り込み：${summary}${problems.length > 0 ? `知らせ${problems.length}件。` : ""}`);
+  if (problems.length > 0) {
+    // 入らなかったものを先に言う。全部は並べず、残りはログに在る
+    void vscode.window.showWarningMessage(
+      `${problems[0]}${problems.length > 1 ? `ほか${problems.length - 1}件（ログにあります）。` : ""}${summary}`
+    );
+  } else if (summary) void vscode.window.showInformationMessage(summary);
+}
+
+async function placeDraft(article: NoteExportArticle, entry: LoadedWork, deps: NoteBackupImportDeps): Promise<void> {
+  const body = noteBackupBody(article.envelope.html, article.envelope.images);
+  // 手元で書いて note の下書きへ送った記事。1字も違わなければ、もう1つ作らない
+  if ((await findLocalArticles(article.envelope, body, [entry])).some((one) => one.identical)) return;
+  await placeArticle(article.envelope, body, entry.work, "", deps, true);
+}
+
+/** 埋め込みリンクの行だけを直す。一覧を出したあとに原稿が変わっていれば、いまの本文で場所を決め直す */
+async function fillLinks(task: Task & { kind: "gaps" | "different" }, deps: NoteBackupImportDeps): Promise<number> {
+  const { work } = task.holder;
+  const filePath = path.join(work.folderPath, task.record.episodePath);
+  const name = path.basename(filePath);
+  useLogFile(work.folderPath);
+  stopWhilePostingKitOpen(work);
+  const bytes = await readManuscript(filePath, name);
+  if (!bytes) throw new ImportStopped(`手元の「${name}」が見つからないため、リンクを足していません。`);
+  const local = decodeBytes(bytes);
+  if (local.hasConflictMarkers) throw new ImportStopped(`手元の「${name}」に、同期の食い違いの印が残っているため、リンクを足していません。`);
+  const gaps = noteLinkGaps(local.text, noteBackupBody(task.article.envelope.html, task.article.envelope.images).text);
+  if (gaps.added.length + gaps.restored.length === 0) return 0;
+  const result = await writeTextFilePreservingFormat(filePath, gaps.text, local, local.hash);
+  if (!result.ok) throw new ImportStopped(`「${name}」にリンクを足していません。${REPLACE_FAILURE[result.reason]}`);
+  // 作者が書いた字は変わらない。執筆量の基準は置き直さない（置き直すと、今日書いた字が消える）
+  await changed(deps, work, { manuscripts: false });
+  deps.batch?.told(
+    `「${name}」の埋め込みリンクを直しました（${linkCounts(gaps)}）。` +
+      (gaps.unplaced.length > 0 ? `場所を決められず、足していないリンク：${gaps.unplaced.join("、")}。` : ""),
+    gaps.unplaced.length > 0
+  );
+  return gaps.added.length + gaps.restored.length;
+}
+

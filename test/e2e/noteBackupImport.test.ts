@@ -25,23 +25,25 @@
  * 画像は在りえないサイトのアドレスに替え、扉絵は外して渡す（`offline`）。製品は note の置き場のほかへは問い合わせないので、
  * 画像はアドレスのまま入る。画像と扉絵の保存は単体テスト（`importNoteBackup.test.ts`）が見る
  */
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Page } from "playwright-core";
 import { expect, test } from "vitest";
 import { NOTE_IMPORT_URI_PATH } from "../../src/core/readerStatsHelperLink";
 import { EXTENSION_URI_AUTHORITY } from "../../src/core/setupRequest";
 import { noteBackupSample, noteBackupVariant } from "../unit/support/noteBackupSamples";
+import { NOTE_EXPORT_NAME, noteExportZip, type SampleArticle } from "../unit/support/noteExportSample";
 import { readFileWhenPresent, readJsonWhenPresent } from "./support/fileSettle";
 import { HELPER_LINK_LAUNCH, keepClipboard, writeClipboard } from "./support/helperRankingFixture";
 import { lookEnabled, setPane, setRow, shootNow, shootPage } from "./look/lookSupport";
-import { hasMenuRow, revealMenuRow } from "./support/menuRows";
+import { hasMenuRow, pressMenuRow, revealMenuRow } from "./support/menuRows";
 import { closeWorkFromMenu } from "./support/selectedWork";
 import { describeNotices, waitForNotice } from "./support/noticeRecord";
 import { showSidebar, SIDEBAR_LAUNCH, treeRowLabels } from "./support/sidebar";
 import { E2E_WORK_TITLE, withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
 import { holdsFor, waitUntil } from "./support/wait";
-import { closeQuickPick, pickQuickPickRow, quickPickTitle, readTabState, waitForQuickPick } from "./support/workbenchDom";
+import { acceptQuickPick, closeQuickPick, pickQuickPickRow, quickPickTitle, readTabState, waitForQuickPick } from "./support/workbenchDom";
 
 const NOTE_URI = `vscode://${EXTENSION_URI_AUTHORITY}${NOTE_IMPORT_URI_PATH}`;
 const NOTE_WORK = "note_sample_writer";
@@ -226,4 +228,91 @@ test("note の記事のバックアップが届くと、置き場を1度だけ�
     },
     LAUNCH
   );
+}, 300_000);
+
+/**
+ * note 本家のエクスポート（ZIP）の取り込み（D0180・D0188・D0189）。ダウンロードフォルダーは、設定
+ * `novelai.ownWorks.downloadFolder` で使い捨てのフォルダーへ向ける（**作者のダウンロードフォルダーは見ない**）。
+ *
+ * 1. メニューの［note記事取込］から ZIP を選ぶと、公開の記事だけに印が付いた一覧が出て、決めると記事と画像が入る
+ * 2. 手元で文を足したあと、リンクの増えた ZIP を読むと、リンクだけが足され、足した文は残る。ZIP は変わらない
+ */
+test("note のエクスポートの ZIP をメニューから選ぶと、記事と画像が入り、2度目は抜けたリンクだけが足される", async () => {
+  const downloads = await mkdtemp(path.join(tmpdir(), "novelai-note-export-"));
+  const zipPath = path.join(downloads, NOTE_EXPORT_NAME);
+  const link = "https://note.com/sample_writer/n/n9f8e7d6c5b4a";
+  const story: SampleArticle = {
+    id: "n2b3c4d5e6f7a",
+    title: "夏の駅",
+    html: '<p>駅の<b>朝</b>。</p><figure name="f"><img src="/assets/n2b3c4d5e6f7a_a.png" alt="" width="1" height="1"></figure>',
+  };
+  const draft: SampleArticle = { id: "n4d5e6f7a8b9c", title: "書きかけの駅", html: "<p>途中。</p>", draft: true };
+  try {
+    await writeFile(zipPath, noteExportZip([story, draft], ["n2b3c4d5e6f7a_a.png"]));
+    await withVsCode(
+      "noteのエクスポートの取り込み",
+      [{ name: "第1話_はじまり.txt", text: "　朝の駅は静かだった。\n" }],
+      async (session) => {
+        const { page } = session;
+        await keepClipboard(session, async () => {
+          await writeClipboard(session, "封筒ではない字");
+          const open = async (): Promise<void> => {
+            await showSidebar(page, E2E_WORK_TITLE);
+            await setPane(page, "作品一覧", false);
+            await setPane(page, "AIに相談", false);
+            await closeWorkFromMenu(page);
+            await setRow(page, "作品管理", true);
+            await setRow(page, "既存原稿登録", true);
+            await pressMenuRow(page, "detail", "note記事取込");
+            await waitForQuickPick(page, "note記事取込", 30_000);
+          };
+          const file = path.join(noteWorkOf(session), "記事", "2026-11-28_夏の駅.md");
+
+          /* ── 1. はじめて ── */
+          await open();
+          const first = Date.now();
+          await pickQuickPickRow(page, "のエクスポート");
+          const rows = await waitForQuickPick(page, "note のエクスポート：公開1本・下書き1本", 30_000);
+          expect(rows.map((row) => row.label).join("／")).toContain("夏の駅");
+          if (lookEnabled) await shootNow(page, "noteエクスポート-1-選ぶ一覧");
+          await acceptQuickPick(page);
+          await waitForQuickPick(page, PLACE_TITLE, 30_000);
+          await pickQuickPickRow(page, `「${NOTE_WORK}」の新規作成`);
+          await waitForNotice(session, (message) => message.includes("記事1本を取り込みました"), "取り込んだと知らせる", {
+            since: first,
+            timeoutMs: 30_000,
+          });
+          const placed = await readFileWhenPresent(file, 10_000);
+          expect(placed).toBe("# 夏の駅\n\n駅の**朝**。\n\n![](画像/2026-11-28_夏の駅-1.png)\n");
+          expect(await readdir(path.join(path.dirname(file), "画像"))).toEqual(["2026-11-28_夏の駅-1.png"]);
+          expect(await manuscriptsIn(path.dirname(file)), "印の無い下書きが入りました").toHaveLength(1);
+
+          /* ── 2. リンクの増えた ZIP ── */
+          await writeFile(file, `${placed}\n手元で足した文。\n`, "utf8");
+          const next = noteExportZip(
+            [{ ...story, html: story.html.replace("</p>", `</p><p><a href="${link}">${link}</a></p>`) }, draft],
+            ["n2b3c4d5e6f7a_a.png"]
+          );
+          await writeFile(zipPath, next);
+          await open();
+          const second = Date.now();
+          await pickQuickPickRow(page, "のエクスポート");
+          await waitForQuickPick(page, "note のエクスポート：公開1本・下書き1本", 30_000);
+          if (lookEnabled) await shootNow(page, "noteエクスポート-2-抜けたリンク");
+          await acceptQuickPick(page);
+          await waitForNotice(session, (message) => message.includes("埋め込みリンク1件を直しました"), "リンクを直したと知らせる", {
+            since: second,
+            timeoutMs: 30_000,
+          });
+          expect(await readFileWhenPresent(file, 10_000)).toBe(
+            `# 夏の駅\n\n駅の**朝**。\n\n${link}\n\n![](画像/2026-11-28_夏の駅-1.png)\n\n手元で足した文。\n`
+          );
+          expect(new Uint8Array(await readFile(zipPath)), "ZIP が変わりました").toEqual(new Uint8Array(next));
+        });
+      },
+      { ...LAUNCH, settings: { ...LAUNCH.settings, "novelai.ownWorks.downloadFolder": downloads } }
+    );
+  } finally {
+    await rm(downloads, { recursive: true, force: true });
+  }
 }, 300_000);

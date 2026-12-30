@@ -16,9 +16,9 @@ import type { NoteBackupImage } from "./noteBackupEnvelope";
  * DOM を使わず、字を頭から1回だけ読む（モバイル版・MCP でも使えるように、VS Code にも依存しない）。
  */
 
-/** ヘルパーが渡すと決めたタグ（投稿ヘルパーの `common/richText.js` の一覧と、画像） */
+/** ヘルパーが渡すと決めたタグ（投稿ヘルパーの `common/richText.js` の一覧と、画像）と、note のエクスポートの太字の `b` */
 const KEEP: ReadonlySet<string> = new Set([
-  "h2", "h3", "p", "br", "strong", "s", "blockquote", "hr", "ul", "ol", "li", "pre", "code", "figure", "figcaption", "a",
+  "h2", "h3", "p", "br", "strong", "b", "s", "blockquote", "hr", "ul", "ol", "li", "pre", "code", "figure", "figcaption", "a",
 ]);
 
 /** 中身ごと捨てるタグ（中の字は記事の本文ではない） */

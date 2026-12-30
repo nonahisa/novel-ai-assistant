@@ -738,6 +738,7 @@ import {
   registerReaderStatsHelperLink,
 } from "./features/readerStatsHelperLink";
 import {
+  defaultDownloadFolder as downloadFolderOfAuthor,
   ownWorkDropController,
   UnregisteredOwnWorks,
 } from "./features/unregisteredOwnWorks";
@@ -752,7 +753,8 @@ import {
   importChaptersFromHelper,
 } from "./features/importChaptersFromBackup";
 import { importPostedFromHelper } from "./features/importPosted";
-import { importNoteBackup } from "./features/importNoteBackup";
+import { importNoteBackup, type NoteBackupImportDeps } from "./features/importNoteBackup";
+import { importNoteFromMenu } from "./features/importNoteExport";
 import { usePostingPendingMemory } from "./features/postingKitSession";
 import { usePostingHelperMemory } from "./features/postingHelperPreference";
 import { usePostingPublishMemory } from "./features/postingPublishMemory";
@@ -10422,13 +10424,13 @@ export async function activate(
     note の記事のバックアップの取り込み（設計書6.121）。ヘルパーの合図（下の受け口）と、合図を切っている
     作者がメニューから押す道の2つ。どちらもクリップボードの封筒を読む
   */
-  const runNoteBackupImport = (onAdded?: (entry: WorkEntry) => void) => {
+  const noteImportDeps = (onAdded?: (entry: WorkEntry) => void): NoteBackupImportDeps => {
     const told = async (adding: Promise<WorkEntry | undefined>): Promise<WorkEntry | undefined> => {
       const entry = await adding;
       if (entry) onAdded?.(entry);
       return entry;
     };
-    return importNoteBackup({
+    return {
       listWorks: () => registry.list(),
       registerNewWork: (folderPath, title) => told(registry.add(folderPath, title)),
       registerExistingWork: (folderPath, title) => told(registry.addExisting(folderPath, title)),
@@ -10443,12 +10445,19 @@ export async function activate(
           // 原稿（note）は .md だけを受ける。.txt の話に付いた番号のときは、ふだんの入口で開く
           /\.md$/iu.test(filePath) ? MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE : manuscriptViewTypeFor(undefined)
         ),
-    });
+    };
   };
+  const runNoteBackupImport = () => importNoteBackup(noteImportDeps());
   context.subscriptions.push(
     registerCommand("novelai.importNoteBackup", async () => {
       const added: WorkEntry[] = [];
-      await runNoteBackupImport((entry) => added.push(entry));
+      // メニューからは、ダウンロードフォルダーに在る note のエクスポート（ZIP）も選べる（D0188）
+      await importNoteFromMenu(noteImportDeps((entry) => added.push(entry)), {
+        list: async () => {
+          const { listDownloadedZips } = await import("./core/downloadFolderNode.js");
+          return listDownloadedZips(await downloadFolderOfAuthor());
+        },
+      });
       // 作者が押した回だけ、作った作品へ移る。ヘルパーの合図は、書いている途中に届く
       selectAddedWork(added);
     })

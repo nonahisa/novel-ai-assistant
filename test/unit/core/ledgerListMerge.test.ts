@@ -305,6 +305,18 @@ describe("note の記事の一覧", () => {
     ]);
   });
 
+  test("エクスポートから入れた下書きの場所は、両方の分が残り、同じ番号は新しく読んだ側", () => {
+    const draft = (id: string, day: number, name: string): Json => ({ id, path: `記事/下書き/${name}.md`, readAt: AT(day) });
+    const merged = bothWays(
+      ARTICLES,
+      list([]),
+      list([], { drafts: [draft(N[1], 1, "a"), draft(N[2], 1, "b")] }),
+      list([], { drafts: [draft(N[1], 2, "c"), draft(N[3], 2, "d")] })
+    );
+    expect(ids(merged, "drafts").sort()).toEqual([N[1], N[2], N[3]]);
+    expect(merged.drafts).toContainEqual(draft(N[1], 2, "c"));
+  });
+
   test("保存した画像の組は、両方の分が残る。同じアドレスの道は新しく読んだ側", () => {
     const pair = (url: string, src: string): Json => ({ url: `https://${url}`, src: `画像/${src}` });
     const merged = bothWays(

@@ -36,6 +36,8 @@ import {
 
 export const NOTE_ARTICLE_DIR = "記事";
 export const NOTE_MAGAZINE_DIR = "マガジン";
+/** エクスポートから入れた、まだ公開していない記事の置き場（「記事」の下） */
+export const NOTE_DRAFT_DIR = "下書き";
 /** `設定/` の直下に置く（Git で同期する） */
 export const NOTE_ARTICLES_FILE = "note記事一覧.json";
 export const NOTE_LIBRARY_SCHEMA_VERSION = "1";
@@ -247,6 +249,29 @@ export function withNoteArticle(current: JsonObject | undefined, envelope: NoteB
   return withArticles(withNoteAccount(current, envelope.account), envelope.readAt, [
     { id: envelope.id, title: envelope.title, publishedAt: envelope.date, cover: envelope.cover, readAt: envelope.readAt },
   ], false);
+}
+
+/**
+ * エクスポートから入れた下書きの場所（番号 → 作品からの道）。投稿の記録には書けない（投稿済みに見える）ので、
+ * もう一度取り込んだときに重ねないための控えとしてここに持つ
+ */
+export function noteDraftPaths(articles: JsonObject | undefined): Map<string, string> {
+  const list: unknown[] = Array.isArray(articles?.drafts) ? articles.drafts : [];
+  return new Map(
+    list.flatMap((item) => {
+      const { id, path } = (typeof item === "object" && item !== null ? item : {}) as { id?: unknown; path?: unknown };
+      return typeof id === "string" && NOTE_ARTICLE_ID.test(id) && typeof path === "string" ? [[id, path] as const] : [];
+    })
+  );
+}
+
+export function withNoteDraft(current: JsonObject, id: string, episodePath: string, readAt: string): JsonObject {
+  // 並びでない `drafts`（知らない形）には触らない
+  if (current.drafts !== undefined && !Array.isArray(current.drafts)) return current;
+  const others = ((current.drafts as unknown[] | undefined) ?? []).filter(
+    (item) => typeof item !== "object" || item === null || (item as JsonObject).id !== id
+  );
+  return { ...current, drafts: [...others, { id, path: episodePath, readAt }] };
 }
 
 /** その記事の、保存した画像の組（アドレス → 本文に書いた道） */

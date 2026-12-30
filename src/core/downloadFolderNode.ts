@@ -46,6 +46,23 @@ export function downloadFolderLister(folder: string): DownloadFolderLister {
   };
 }
 
+/** フォルダーの中の ZIP を、大きさと更新の時刻つきで並べる。フォルダーが無い・読めないときは空 */
+export async function listDownloadedZips(folder: string): Promise<Array<{ filePath: string; size: number; mtime: number }>> {
+  const names = await readdir(folder, { withFileTypes: true }).then(
+    (entries) => entries.filter((entry) => entry.isFile() && /\.zip$/iu.test(entry.name)).map((entry) => entry.name),
+    () => []
+  );
+  const read = await Promise.all(
+    names.map(async (name) => {
+      const filePath = join(folder, name);
+      // 並べているあいだに消えた・改名された
+      const info = await stat(filePath).catch(() => undefined);
+      return info ? [{ filePath, size: info.size, mtime: info.mtimeMs }] : [];
+    })
+  );
+  return read.flat();
+}
+
 /** そのファイルの場所（取り込みへ渡す） */
 export function downloadFilePath(folder: string, name: string): string {
   return join(folder, name);

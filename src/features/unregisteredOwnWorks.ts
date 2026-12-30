@@ -930,7 +930,8 @@ async function defaultOpenLink(url: string): Promise<void> {
   await openSiteLink(url);
 }
 
-async function defaultDownloadFolder(): Promise<string> {
+/** ダウンロードのフォルダー（設定で替えていれば、その場所） */
+export async function defaultDownloadFolder(): Promise<string> {
   const configured = vscode.workspace
     .getConfiguration("novelai")
     .get<string>(DOWNLOAD_FOLDER_SETTING, "")

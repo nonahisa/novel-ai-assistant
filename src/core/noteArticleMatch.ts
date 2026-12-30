@@ -3,6 +3,7 @@ import { extractEpisodeParts } from "./episodeCopy";
 import { noteBackupBody } from "./noteBackupHtml";
 import { buildNoteHtml, noteImageCandidates } from "./noteEnvelope";
 import type { MemoMarkers } from "./memoMarkers";
+import { withEmbedLinks, withoutNoteToc } from "./noteLinkGaps";
 
 /**
  * note から届いた記事が、手元で書いた（まだ記事の番号の付いていない）記事と同じかの見当を付ける
@@ -103,6 +104,8 @@ export function sameAsSentToNote(
     ...(local.memoMarkers ? { memoMarkers: local.memoMarkers } : {}),
   });
   const back = comparable(arrived.body);
+  // 取り込んだままの記事は、書いてある字どうしで合う（下の「note へ出した形」へ直すと、かえって外れる記法がある）
+  if (comparable(body.replace(/^\s*#[ \t\u3000]+\S.*(?:\r\n|\r|\n|$)/u, "").replace(/\r\n?/gu, "\n")) === back) return true;
   // 番号つきの始まりは、ヘルパーか note が1に戻して返すことがある（全部1に戻した形とも比べる）
   return [html, html.replace(/<ol start="\d+">/gu, "<ol>")].some((one) =>
     sameAsSent(comparable(noteBackupBody(one, images).text), back)
@@ -123,7 +126,8 @@ function flat(markdown: string): string {
 }
 
 function comparable(markdown: string): string {
-  return markdown
+  // note の目次と、埋め込みの書き方は、画面から取り込んだものとエクスポートとで違う
+  return withEmbedLinks(withoutNoteToc(markdown))
     .split("\n")
     .map((line) => line.trimEnd().replace(/^!\[[^\]]*\]\([^)]*\)$/u, "![]()"))
     .filter((line) => line !== "" && !/^https?:\/\/\S+$/iu.test(line))
