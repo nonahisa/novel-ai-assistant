@@ -43,7 +43,7 @@ import { describeNotices, waitForNotice } from "./support/noticeRecord";
 import { showSidebar, SIDEBAR_LAUNCH, treeRowLabels } from "./support/sidebar";
 import { E2E_WORK_TITLE, withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
 import { holdsFor, waitUntil } from "./support/wait";
-import { acceptQuickPick, closeQuickPick, pickQuickPickRow, quickPickTitle, readTabState, waitForQuickPick } from "./support/workbenchDom";
+import { acceptQuickPick, closeQuickPick, pickQuickPickRow, quickPickTitle, readTabState, toggleQuickPickRow, waitForQuickPick } from "./support/workbenchDom";
 
 const NOTE_URI = `vscode://${EXTENSION_URI_AUTHORITY}${NOTE_IMPORT_URI_PATH}`;
 const NOTE_WORK = "note_sample_writer";
@@ -298,6 +298,7 @@ test("note のエクスポートの ZIP をメニューから選ぶと、記事�
           const second = Date.now();
           await pickQuickPickRow(page, "のエクスポート");
           await waitForQuickPick(page, "note のエクスポート：公開1本・下書き1本", 30_000);
+          await toggleQuickPickRow(page, "夏の駅");
           if (lookEnabled) await shootNow(page, "noteエクスポート-2-抜けたリンク");
           await acceptQuickPick(page);
           await waitForNotice(session, (message) => message.includes("埋め込みリンク1件を直しました"), "リンクを直したと知らせる", {

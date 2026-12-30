@@ -1704,6 +1704,21 @@ describe("note のエクスポート（ZIP）", () => {
     expect(lists).toHaveLength(2);
   });
 
+  test("note で書き足した下書きは「同じ」に数えず、選べば別のファイルで足す", async () => {
+    answers = ["新規作成"];
+    choose = () => true;
+    await bring([DRAFT]);
+    const [first] = manuscripts();
+    const before = dec(first);
+    const more = { ...DRAFT, html: "<p>書きかけの話。</p><p>note で書き足した。</p>" };
+    await bring([more]);
+    expect(lists.at(-1)![1].description).toContain("中身が違う");
+    expect(manuscripts()).toHaveLength(2);
+    expect(dec(first)).toBe(before);
+    await bring([more]);
+    expect(lists).toHaveLength(2);
+  });
+
   test("入れた下書きが note で公開されても、記事は2本にならない。番号はその原稿に付く", async () => {
     answers = ["新規作成"];
     choose = () => true;
@@ -1731,8 +1746,10 @@ describe("note のエクスポート（ZIP）", () => {
     test("抜けたリンクだけを足し、手元で直した文は残る。前の文は控えに残る", async () => {
       const mine = "# 秋の駅\r\n\r\n秋の話。\r\n\r\n手元で足した文。\r\n";
       await place(mine);
+      choose = () => true;
       await bring([linked]);
-      expect(lists.at(-1)![1]).toMatchObject({ label: "秋の駅", description: "抜けたリンク1件を追加", detail: NOTE_LINK, picked: true });
+      expect(lists.at(-1)![1]).toMatchObject({ label: "秋の駅", description: "抜けたリンク1件を追加", detail: `追加：${NOTE_LINK}` });
+      expect(lists.at(-1)![1].picked, "原稿を直す行には、初めから印を付けない").toBeUndefined();
       expect(dec(article(name))).toBe(`# 秋の駅\r\n\r\n秋の話。\r\n\r\n${NOTE_LINK}\r\n\r\n手元で足した文。\r\n`);
       expect([...disk].filter(([key]) => key.includes(".novelai-recovery")).map(([, bytes]) => new TextDecoder().decode(bytes))).toContain(mine);
       expect(informed).toEqual(["1本の埋め込みリンク1件を直しました。"]);
@@ -1743,7 +1760,7 @@ describe("note のエクスポート（ZIP）", () => {
       await place("# 秋の駅\n\n秋の話。\n\n秋の話。\n");
       const before = snapshot();
       await bring([linked]);
-      expect(lists.at(-1)![1]).toMatchObject({ description: "場所の分からないリンク1件（足さない）", detail: NOTE_LINK, picked: false });
+      expect(lists.at(-1)![1]).toMatchObject({ description: "場所の分からないリンク1件（足さない）", detail: `足さない：${NOTE_LINK}` });
       choose = () => true;
       await bring([linked]);
       expect(snapshot()).toEqual(before);
@@ -1766,10 +1783,9 @@ describe("note のエクスポート（ZIP）", () => {
       expect(manuscripts()).toEqual([story]);
     });
 
-    test("印を外せば、手元は変わらない", async () => {
+    test("印を付けなければ、手元は変わらない", async () => {
       await place("# 秋の駅\n\n秋の話。\n");
       const before = snapshot();
-      choose = () => false;
       await bring([linked]);
       expect(snapshot()).toEqual(before);
     });
@@ -1802,6 +1818,17 @@ describe("note のエクスポート（ZIP）", () => {
       const before = snapshot();
       await bring([linked]);
       expect(snapshot()).toEqual(before);
+    });
+
+    test("途中で投稿の記録が壊れても、済んだ分の知らせと更新は出る", async () => {
+      await place("# 秋の駅\n\n秋の話。\n");
+      choose = (row) => {
+        if (row.label === "夏の駅") disk.set(LEDGER, enc("{ 壊れた"));
+        return true;
+      };
+      await bring([NEW, linked]);
+      expect(dec(LEDGER)).toBe("{ 壊れた");
+      expect(warned.join("")).not.toBe("");
     });
   });
 

@@ -139,8 +139,6 @@ export interface NoteBackupImportDeps {
 export interface NoteImportBatch {
   /** 本文の画像を ZIP から読む（note へは読みに行かない） */
   images(addresses: readonly string[]): ArrivedImages;
-  /** 手元の記事の画像と、ZIP の画像の組（比べる前に両側をそろえる） */
-  sources(id: string, local: string): ReadonlyMap<string, string>;
   told(message: string, problem: boolean): void;
   changed(work: WorkEntry, manuscripts: boolean): void;
 }
@@ -243,7 +241,7 @@ async function readArrivedImages(
   deps: NoteBackupImportDeps,
   input: Parameters<typeof readFromNote>[0]
 ): Promise<ArrivedImages> {
-  return deps.batch ? deps.batch.images(input.addresses) : readFromNote({ ...input });
+  return deps.batch ? deps.batch.images(input.addresses) : readFromNote({ ...input, resolveHost: deps.resolveHost });
 }
 
 /* ── 作品の記録を読む ────────────────────────────── */
@@ -630,7 +628,7 @@ export async function reconcileHeld(
   const arrived = noteArticleText(title, body.text);
   const kept = await keepArticleDetails(work, envelope);
   // 手元は道・届いた本文はアドレスなので、控えの組でそろえてから比べる
-  const sources = new Map([...(await articleImages(work, envelope.id)), ...(deps.batch?.sources(envelope.id, local.text) ?? [])]);
+  const sources = await articleImages(work, envelope.id);
   const inSources = (text: string) => withNoteImageSources(text, sources);
   const lead = bound ? `手元の「${name}」と結びました。` : "";
   const memoMarkers = resolveMemoMarkers((await readWorkConfig(work))?.memoMarkers);

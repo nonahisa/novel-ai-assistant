@@ -28,7 +28,8 @@ function plain(line: string): string {
  */
 export function withoutNoteToc(text: string): string {
   const lines = text.split("\n");
-  const start = lines.findIndex((line) => HEADING.exec(line)?.[1].replace(/\*/gu, "") === "目次");
+  const fenced = fencedLines(lines);
+  const start = lines.findIndex((line, index) => !fenced[index] && HEADING.exec(line)?.[1].replace(/\*/gu, "") === "目次");
   if (start < 0) return text;
   let end = start + 1;
   const items: string[] = [];
@@ -36,6 +37,8 @@ export function withoutNoteToc(text: string): string {
     if (lines[end].trim() === "") continue;
     const item = ITEM.exec(lines[end])?.[1];
     if (item === undefined) break;
+    // note が作る目次の項目は字だけ。リンクが在れば、作者が書いた目次
+    if (/\]\(|https?:/iu.test(item)) return text;
     items.push(plain(item));
   }
   const headings = new Set(lines.slice(end).flatMap((line) => (HEADING.test(line) ? [plain(line)] : [])));
@@ -46,7 +49,7 @@ export function withoutNoteToc(text: string): string {
 /** URL だけの行（埋め込みはエクスポートで、この形になる） */
 const LINK_LINE = /^\s*<?(https?:\/\/[^\s<>]+)>?\s*$/iu;
 /** 画面から写した埋め込みカード（`[**題** 説明 サイト名](アドレス)` の1行） */
-const CARD_LINE = /^\s*\[(\*\*.+\*\*.*)\]\((https?:\/\/[^\s()]+)\)\s*$/iu;
+const CARD_LINE = /^\s*\[(\*\*(?:(?!\]\().)+\*\*(?:(?!\]\().)*)\]\((https?:\/\/[^\s()]+)\)\s*$/iu;
 /** 画面から写した X の投稿の、引用の終わりの行（`> — 名前 (@…) [日付](投稿のアドレス)`） */
 const POST_LAST_LINE = /^>\s*—\s.*\(@[A-Za-z0-9_]+\)\s*\[[^\]]*\]\((https?:\/\/(?:www\.)?(?:twitter|x)\.com\/[^\s()]+\/status\/\d+[^\s()]*)\)\s*$/iu;
 const ADDRESS = /https?:\/\/[^\s<>()"]+/giu;
@@ -72,22 +75,43 @@ interface EmbedText {
 
 function embedTexts(lines: readonly string[]): EmbedText[] {
   const found: EmbedText[] = [];
-  let fence = false;
+  const fenced = fencedLines(lines);
   let quote = -1;
   lines.forEach((line, index) => {
-    if (FENCE.test(line)) fence = !fence;
-    if (fence) return;
-    if (!line.startsWith(">")) quote = -1;
+    if (fenced[index] || !line.startsWith(">")) quote = -1;
     else if (quote < 0) quote = index;
+    if (fenced[index]) return;
     const card = CARD_LINE.exec(line);
     if (card && card[1].toLowerCase().includes(hostOf(card[2]))) found.push({ from: index, to: index, url: card[2] });
     const post = POST_LAST_LINE.exec(line)?.[1];
-    if (post) {
-      found.push({ from: quote, to: index, url: post });
-      quote = -1;
-    }
+    if (!post) return;
+    if (isPostQuote(lines.slice(quote, index))) found.push({ from: quote, to: index, url: post });
+    quote = -1;
   });
   return found;
+}
+
+/**
+ * 署名の前が、画面から写した X の投稿の形か：空の引用の行は署名のすぐ前に1つだけで、入れ子が無い。
+ * 作者の引用に投稿の引用が続いた形は、これに合わない
+ */
+function isPostQuote(lines: readonly string[]): boolean {
+  const blank = lines.flatMap((line, index) => (/^>\s*$/u.test(line) ? [index] : []));
+  return lines.length >= 2 && blank.length === 1 && blank[0] === lines.length - 1 && !lines.some((line) => /^>\s*>/u.test(line));
+}
+
+/** コードの囲みの中（囲みの行も含む）か。開いたのと同じ記号で、同じ長さ以上の行だけが閉じる */
+function fencedLines(lines: readonly string[]): boolean[] {
+  let open = "";
+  return lines.map((line) => {
+    const mark = FENCE.exec(line)?.[1];
+    if (open === "") {
+      open = mark ?? "";
+      return mark !== undefined;
+    }
+    if (mark && mark[0] === open[0] && mark.length >= open.length) open = "";
+    return true;
+  });
 }
 
 /** カードに出るサイト名は、アドレスのホストと同じ字。作者が書いた太字のリンクとは、これで見分ける */
@@ -109,11 +133,19 @@ function replaceTexts(lines: readonly string[], embeds: readonly EmbedText[]): s
   return [...out, ...lines.slice(at)];
 }
 
-/** 画面から写した本文の、字に化けた埋め込みを、アドレスだけの行へ戻す */
+/**
+ * 画面から写した本文の、字に化けた埋め込みのカードを、アドレスだけの行へ戻す。
+ *
+ * **照らす相手が無いので、字がサイト名で終わる、形のはっきりしたカードだけ。** X の投稿の引用は、作者が自分で
+ * 引いたものと見分けられないので変えない（エクスポートと照らせる `noteLinkGaps` が直す）
+ */
 export function withEmbedLinks(text: string): string {
   const lines = text.split("\n");
-  const embeds = embedTexts(lines);
-  return embeds.length === 0 ? text : replaceTexts(lines, embeds).join("\n");
+  const cards = embedTexts(lines).filter(({ from, to, url }) => {
+    const label = from === to ? CARD_LINE.exec(lines[from])?.[1] : undefined;
+    return label !== undefined && label.toLowerCase().endsWith(` ${hostOf(url)}`);
+  });
+  return cards.length === 0 ? text : replaceTexts(lines, cards).join("\n");
 }
 
 export interface NoteLinkGaps {
@@ -123,6 +155,8 @@ export interface NoteLinkGaps {
   readonly added: readonly string[];
   /** 手元で字に化けていて、アドレスの行へ戻したもの */
   readonly restored: readonly string[];
+  /** `restored` に替わって消える、カードや引用の字（同じ順。作者に見せる） */
+  readonly replaced: readonly string[];
   /** 手元に無いが、どこに在ったかを決められず、足していないアドレス */
   readonly unplaced: readonly string[];
 }
@@ -130,32 +164,42 @@ export interface NoteLinkGaps {
 /**
  * エクスポートの本文に在る埋め込みリンクを、手元の本文へ戻す。**ほかの字は1字も変えない。**
  *
- * 1. 手元で字に化けた埋め込みは、同じ物を指すリンクがエクスポートに在るときだけ、その行に替える
+ * 1. 手元で字に化けた埋め込みは、同じ物を指すリンクの行が手元で足りないときだけ、その行に替える
  * 2. 手元のどこにも無いリンクは足す。場所は、エクスポートですぐ前の行（無ければすぐ後ろの行）と同じ字の行が、
  *    手元に1つだけ在るときに決まる。決められなければ足さない——離れた所へ入れると、作者が気づけない
  */
 export function noteLinkGaps(local: string, arrived: string): NoteLinkGaps {
   const blocks = arrived.split("\n").filter((line) => line.trim() !== "");
   const links = new Map<number, string>();
-  let fence = false;
+  const arrivedFenced = fencedLines(blocks);
   blocks.forEach((line, index) => {
-    if (FENCE.test(line)) fence = !fence;
-    const url = fence ? undefined : LINK_LINE.exec(line)?.[1];
+    const url = arrivedFenced[index] ? undefined : LINK_LINE.exec(line)?.[1];
     if (url) links.set(index, url);
   });
-  const official = new Map([...links.values()].map((url) => [linkKey(url), url]));
   const original = local.split("\n");
+  // アドレスだけの行が、手元で足りない分だけを替える（足りているなら、手元のカードや引用は作者が別に書いたもの）
+  const waiting = new Map<string, string[]>();
+  for (const url of links.values()) waiting.set(linkKey(url), [...(waiting.get(linkKey(url)) ?? []), url]);
+  for (const line of original) {
+    const url = LINK_LINE.exec(line)?.[1];
+    if (url) waiting.get(linkKey(url))?.shift();
+  }
+  const official = new Set(blocks.map(plain));
   const embeds = embedTexts(original).flatMap((one) => {
-    const url = official.get(linkKey(one.url));
+    // 同じ字の行がエクスポートにも在るなら、埋め込みではなく作者が書いた字
+    const own = original.slice(one.from, one.to + 1).some((line) => plain(line) !== "" && official.has(plain(line)));
+    const url = own ? undefined : waiting.get(linkKey(one.url))?.shift();
     return url === undefined ? [] : [{ ...one, url }];
   });
   const lines = replaceTexts(original, embeds);
   const restored = embeds.map((one) => one.url);
+  const replaced = embeds.map((one) => original.slice(one.from, one.to + 1).map(plain).filter((line) => line !== "").join(" "));
 
   // 同じアドレスが2か所に在る記事もあるので、数で足りないかを見る
   const lack = countLinks(arrived);
   for (const [key, count] of countLinks(lines.join("\n"))) lack.set(key, (lack.get(key) ?? 0) - count);
 
+  const fenced = fencedLines(lines);
   const places = new Map<string, number>();
   lines.forEach((line, index) => {
     const key = placeKey(line);
@@ -163,7 +207,7 @@ export function noteLinkGaps(local: string, arrived: string): NoteLinkGaps {
   });
   const placeOf = (line: string | undefined): number | undefined => {
     const index = line === undefined ? undefined : places.get(placeKey(line));
-    return index === undefined || index < 0 || insideFence(lines, index) ? undefined : index;
+    return index === undefined || index < 0 || fenced[index] ? undefined : index;
   };
   const added: string[] = [];
   const unplaced: string[] = [];
@@ -189,7 +233,7 @@ export function noteLinkGaps(local: string, arrived: string): NoteLinkGaps {
     }
     i = end - 1;
   }
-  if (inserts.length === 0 && embeds.length === 0) return { text: local, added, restored, unplaced };
+  if (inserts.length === 0 && embeds.length === 0) return { text: local, added, restored, replaced, unplaced };
 
   const out: string[] = [];
   lines.forEach((line, index) => {
@@ -205,7 +249,7 @@ export function noteLinkGaps(local: string, arrived: string): NoteLinkGaps {
       if ((lines[index + 1] ?? "").trim() !== "") out.push("");
     }
   });
-  return { text: out.join("\n"), added, restored, unplaced };
+  return { text: out.join("\n"), added, restored, replaced, unplaced };
 }
 
 function countLinks(text: string): Map<string, number> {
@@ -224,8 +268,4 @@ function nextKey(lines: readonly string[], at: number): string | undefined {
   const next = lines.slice(at + 1).find((line) => line.trim() !== "");
   const url = next === undefined ? undefined : LINK_LINE.exec(next)?.[1];
   return url === undefined ? undefined : linkKey(url);
-}
-
-function insideFence(lines: readonly string[], at: number): boolean {
-  return lines.slice(0, at + 1).filter((line) => FENCE.test(line)).length % 2 === 1;
 }

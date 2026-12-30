@@ -11,7 +11,6 @@ import {
   readNoteExportImages,
   type NoteExportArticle,
 } from "../core/noteExport";
-import { noteImageAddresses, withNoteImageSources } from "../core/noteImageLinks";
 import { noteLinkGaps, withEmbedLinks, withoutNoteToc, type NoteLinkGaps } from "../core/noteLinkGaps";
 import { noteArticleText, noteDraftPaths, noteLocalTitle, sameNoteText } from "../core/noteLibrary";
 import { sameAsSentToNote } from "../core/noteArticleMatch";
@@ -54,7 +53,7 @@ import {
  * **ZIP は動かさず、消さない。** 記事を置く・手元と照らす道は、ヘルパーから1本ずつ届くとき（`importNoteBackup.ts`）と同じ。
  *
  * 手元に在る記事は、既定では触らない。例外は、エクスポートに在る埋め込みリンクが手元で抜けている・字に化けている記事で、
- * リンクの行だけを直す（D0189）。直すアドレスを一覧に出し、作者が印を付けた物だけを直す。
+ * リンクの行だけを直す（D0189）。直すアドレスと消える字を一覧に出し、作者が印を付けた物だけを直す。
  */
 
 /** ダウンロードフォルダーを見る口（Node 専用なので、呼ぶ側が動的に渡す） */
@@ -219,16 +218,22 @@ async function sortArticles(
         groups.gaps.push({
           label,
           description: linkCounts(held.gaps),
-          detail: [...held.gaps.restored, ...held.gaps.added, ...held.gaps.unplaced].join("  "),
-          picked: held.gaps.restored.length + held.gaps.added.length > 0,
+          detail: linkChanges(held.gaps),
           task: { kind: "gaps", article, holder, record },
         });
       } else groups.different.push({ label, description: holder.work.title, task: { kind: "different", article, holder, record } });
       continue;
     }
     if (draft) {
-      if (await draftIsHere(envelope.id, own)) same += 1;
-      else groups.draft.push({ label, task: { kind: "draft", article } });
+      const held = await heldDraft(article, body.text, own);
+      if (held === "same") same += 1;
+      else {
+        groups.draft.push({
+          label,
+          ...(held === "different" ? { description: "前に入れたものと中身が違う（別のファイルで追加）" } : {}),
+          task: { kind: "draft", article },
+        });
+      }
       continue;
     }
     groups.new.push({
@@ -252,14 +257,40 @@ async function sortArticles(
   };
 }
 
-async function draftIsHere(id: string, own: readonly LoadedWork[]): Promise<boolean> {
-  for (const entry of own) {
-    const held = noteDraftPaths(entry.articles).get(id);
+/** 前に入れた下書き。手元で消していれば undefined */
+async function heldDraft(article: NoteExportArticle, body: string, own: readonly LoadedWork[]): Promise<"same" | "different" | undefined> {
+  for (const { work, articles } of own) {
+    const held = noteDraftPaths(articles).get(article.envelope.id);
     if (held === undefined) continue;
-    const target = path.join(entry.work.folderPath, held);
-    if (path.isPathInside(entry.work.folderPath, target) && (await readManuscript(target, path.basename(target)))) return true;
+    const filePath = path.join(work.folderPath, held);
+    if (!path.isPathInside(work.folderPath, filePath)) continue;
+    const name = path.basename(filePath);
+    const bytes = await readManuscript(filePath, name);
+    if (bytes) return (await sameArticle(work, name, decodeBytes(bytes).text, article, body)) ? "same" : "different";
   }
-  return false;
+  return undefined;
+}
+
+/** 画像のアドレスと、アドレスだけの行を見ずに比べる（行のほうは `linkGaps` が見る） */
+async function sameArticle(work: WorkEntry, name: string, local: string, article: NoteExportArticle, body: string): Promise<boolean> {
+  const { title } = article.envelope;
+  const memoMarkers = resolveMemoMarkers((await readWorkConfig(work))?.memoMarkers);
+  return (
+    sameNoteText(withEmbedLinks(withoutNoteToc(local)), noteArticleText(title || noteLocalTitle(local), body)) ||
+    sameAsSentToNote({ text: local, fileName: name, memoMarkers }, { title, body })
+  );
+}
+
+/** 直す所を1件ずつ。字が消えるものは、その字を見せる */
+function linkChanges(gaps: NoteLinkGaps): string {
+  return [
+    ...gaps.restored.map((url, at) => {
+      const text = Array.from(gaps.replaced[at]);
+      return `「${text.slice(0, 40).join("")}${text.length > 40 ? "…" : ""}」→ ${url}`;
+    }),
+    ...gaps.added.map((url) => `追加：${url}`),
+    ...gaps.unplaced.map((url) => `足さない：${url}`),
+  ].join("　");
 }
 
 async function compareHeld(work: WorkEntry, record: PostingRecord, article: NoteExportArticle, body: string, noteWork: boolean): Promise<Held> {
@@ -277,37 +308,14 @@ async function compareHeld(work: WorkEntry, record: PostingRecord, article: Note
     const gaps = linkGaps(record, name, local.text, body);
     if (gaps.added.length + gaps.restored.length + gaps.unplaced.length > 0) return { kind: "gaps", gaps };
   }
-  const memoMarkers = resolveMemoMarkers((await readWorkConfig(work))?.memoMarkers);
-  const title = article.envelope.title || noteLocalTitle(local.text);
-  const arrived = withNoteImageSources(noteArticleText(title, body), pairByOrder(local.text, body));
-  const same =
-    sameNoteText(withEmbedLinks(withoutNoteToc(local.text)), arrived) ||
-    sameAsSentToNote({ text: local.text, fileName: name, memoMarkers }, { title: article.envelope.title, body });
-  return { kind: same ? "same" : "different" };
+  return { kind: (await sameArticle(work, name, local.text, article, body)) ? "same" : "different" };
 }
 
 /** 書き換えてよい形の記事（.md）でなければ、どのリンクも「足せない」に入れる */
 function linkGaps(record: PostingRecord, name: string, local: string, body: string): NoteLinkGaps {
   const gaps = noteLinkGaps(local, body);
   if (canReplace(record, name)) return gaps;
-  return { text: local, added: [], restored: [], unplaced: [...gaps.restored, ...gaps.added, ...gaps.unplaced] };
-}
-
-/**
- * ZIP の画像と、手元の本文の画像の組。ZIP の名前は note のアドレスと合わないので、枚数が同じときだけ順に組む
- * （違えば組まない。「別のファイルで追加」で、ZIP の画像を新しく置く）
- */
-function pairByOrder(local: string, arrived: string): Map<string, string> {
-  const here = imageSources(local);
-  const there = noteImageAddresses(arrived);
-  return here.length === there.length ? new Map(there.map((address, index) => [address, here[index]])) : new Map();
-}
-
-function imageSources(text: string): string[] {
-  return text.split(/\r\n|\r|\n/u).flatMap((line) => {
-    const src = /^!\[[^\]]*\]\(([^()\s]+)\)\s*$/u.exec(line)?.[1];
-    return src === undefined ? [] : [src];
-  });
+  return { text: local, added: [], restored: [], replaced: [], unplaced: [...gaps.restored, ...gaps.added, ...gaps.unplaced] };
 }
 
 function linkCounts(gaps: NoteLinkGaps): string {
@@ -329,7 +337,6 @@ async function carryOut(
 ): Promise<void> {
   const touched = new Map<string, { work: WorkEntry; manuscripts: boolean }>();
   const problems: string[] = [];
-  let current: NoteExportArticle | undefined;
   const batch: NoteBackupImportDeps = {
     ...deps,
     batch: {
@@ -342,8 +349,6 @@ async function carryOut(
           })),
         };
       },
-      sources: (id, local) =>
-        current?.envelope.id === id ? pairByOrder(local, noteExportBody(current.envelope).text) : new Map(),
       told: (message, problem) => {
         logLine(message);
         if (problem) problems.push(message);
@@ -368,7 +373,6 @@ async function carryOut(
       }
       const { envelope } = task.article;
       progress.report({ message: `${index + 1}/${tasks.length}：${envelope.title || envelope.id}` });
-      current = task.article;
       try {
         if (task.kind === "gaps") links += await fillLinks(task, batch);
         else if (task.kind === "different") await importArticle(envelope, [task.holder], batch);
@@ -388,9 +392,14 @@ async function carryOut(
         }
         done[task.kind] += 1;
       } catch (error) {
-        if (!(error instanceof ImportStopped)) throw error;
-        logLine(`記事 ${envelope.id}：${error.message}`);
-        problems.push(`「${envelope.title || envelope.id}」：${error.message}`);
+        const message = error instanceof Error ? error.message : String(error);
+        logLine(`記事 ${envelope.id}：${message}`);
+        problems.push(`「${envelope.title || envelope.id}」：${message}`);
+        // 投稿の記録が途中で読めなくなったなど。残りも同じになるので止め、済んだ分の始末と知らせは下でする
+        if (!(error instanceof ImportStopped)) {
+          stopped = true;
+          return;
+        }
       }
     }
   });
@@ -448,6 +457,7 @@ async function fillLinks(task: Task & { kind: "gaps" | "different" }, deps: Note
     return 0;
   }
   const result = await writeTextFilePreservingFormat(filePath, gaps.text, local, local.hash);
+  if (!result.ok) logLine(`${name} のリンクを直せませんでした：${result.reason}${result.detail ? `／${result.detail}` : ""}`);
   if (!result.ok) throw new ImportStopped(`「${name}」にリンクを足していません。${REPLACE_FAILURE[result.reason]}`);
   // 引用やカードの字がアドレスに替わると字数が大きく減る。その分を「今日書いた字」から引かない
   await changed(deps, work, { manuscripts: true });
