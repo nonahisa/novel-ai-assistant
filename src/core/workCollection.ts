@@ -104,13 +104,7 @@ export async function looksLikeWork(
   );
   if (hasConfig) return { isWork: true, hasConfig: true };
 
-  const hasManuscript = await isDirectory(
-    path.join(folderPath, DEFAULT_MANUSCRIPT_DIR)
-  );
-  const hasSettings = await isDirectory(
-    path.join(folderPath, DEFAULT_SETTINGS_DIR)
-  );
-  if (hasManuscript || hasSettings) return { isWork: true, hasConfig: false };
+  if (await hasWorkFolders(folderPath)) return { isWork: true, hasConfig: false };
 
   // **話数ファイルが直下に並んでいる形もある**（2026-08-22、作者の環境で判明）。
   //
@@ -119,6 +113,14 @@ export async function looksLikeWork(
   // 書庫まるごとが1作品として登録された（328ファイル・996,040字という、
   // 複数作品の話が混ざった一覧になった）。
   return { isWork: await hasEpisodeFiles(folderPath), hasConfig: false };
+}
+
+/** 「本文」か「設定」のフォルダーがあるか */
+async function hasWorkFolders(folderPath: string): Promise<boolean> {
+  return (
+    (await isDirectory(path.join(folderPath, DEFAULT_MANUSCRIPT_DIR))) ||
+    (await isDirectory(path.join(folderPath, DEFAULT_SETTINGS_DIR)))
+  );
 }
 
 /**
@@ -246,6 +248,8 @@ export async function scanCollection(
     : new Set<string>();
 
   const works: WorkCandidate[] = [];
+  /** 設定ファイルか「本文」「設定」のフォルダーを持つ子があったか */
+  let certainChild = false;
   for (const name of entries) {
     if (SKIPPED_DIRS.has(name) || name.startsWith(".")) continue;
     // 作品の直下の、変換前の写し（設計書6.70.4）。話数の読める名前が並ぶので、外さないと子の作品に見える
@@ -256,6 +260,7 @@ export async function scanCollection(
 
     const judged = await looksLikeWork(folderPath);
     if (!judged.isWork) continue;
+    certainChild ||= judged.hasConfig || (await hasWorkFolders(folderPath));
 
     works.push({
       folderPath: path.normalize(folderPath),
@@ -263,6 +268,12 @@ export async function scanCollection(
       hasConfig: judged.hasConfig,
       alreadyRegistered: isRegistered(path.normalize(folderPath)),
     });
+  }
+
+  // **本文のある作品の中の、番号つきのファイルだけのフォルダー（`プロット/01_あらすじ.md` など）は、別の作品ではない**
+  // （2027-01-01）。設定ファイルだけが残った書庫の、話を直に並べた作品と同じ形なので、親に本文が在るかで見分ける
+  if (self.isWork && !certainChild && works.length > 0 && (await hasOwnManuscript(root))) {
+    return { kind: "single_work" };
   }
 
   if (works.length === 0) {
@@ -279,6 +290,23 @@ export async function scanCollection(
   return self.isWork
     ? { kind: "work_with_children", works }
     : { kind: "collection", works };
+}
+
+/**
+ * その作品に、自分の本文のファイルがあるか。
+ *
+ * **本文フォルダーがあるだけでは数えない。** 書庫の全体を1作品として登録した名残には、空の「本文」も残りうる。
+ * 本文の置き場が作品の根そのものなら、直下の話だけを見る（中の章フォルダーと、並んだ作品とを見分けられない）
+ */
+async function hasOwnManuscript(root: string): Promise<boolean> {
+  if (await hasEpisodeFiles(root)) return true;
+  for (const dir of [await configuredManuscriptDir(root), DEFAULT_MANUSCRIPT_DIR]) {
+    if (!dir || path.isAbsolute(dir)) continue;
+    const relative = path.relative(root, path.resolve(root, dir));
+    if (!relative || path.goesOutside(root, relative)) continue;
+    if ((await countIn(path.join(root, relative), true)) > 0) return true;
+  }
+  return false;
 }
 
 /**
@@ -326,6 +354,15 @@ async function structureFolderKeys(root: string): Promise<Set<string>> {
  * 既定の名前だけで外す。
  */
 async function configuredDirs(root: string): Promise<string[]> {
+  const { manuscriptDir, settingsDir } = await configuredPlaces(root);
+  return [manuscriptDir, settingsDir].filter((dir): dir is string => dir !== undefined);
+}
+
+async function configuredManuscriptDir(root: string): Promise<string | undefined> {
+  return (await configuredPlaces(root)).manuscriptDir;
+}
+
+async function configuredPlaces(root: string): Promise<{ manuscriptDir?: string; settingsDir?: string }> {
   let raw: unknown;
   try {
     const bytes = await vscode.workspace.fs.readFile(
@@ -333,14 +370,13 @@ async function configuredDirs(root: string): Promise<string[]> {
     );
     raw = JSON.parse(new TextDecoder().decode(bytes));
   } catch {
-    return [];
+    return {};
   }
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return [];
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return {};
   const value = raw as Record<string, unknown>;
-  return [value.manuscriptDir, value.settingsDir]
-    .filter((dir): dir is string => typeof dir === "string")
-    .map((dir) => dir.trim())
-    .filter((dir) => dir.length > 0);
+  const dirOf = (dir: unknown): string | undefined =>
+    typeof dir === "string" && dir.trim() ? dir.trim() : undefined;
+  return { manuscriptDir: dirOf(value.manuscriptDir), settingsDir: dirOf(value.settingsDir) };
 }
 
 /**
