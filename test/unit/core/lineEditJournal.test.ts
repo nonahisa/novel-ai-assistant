@@ -256,6 +256,54 @@ describe("時刻の余裕・元の形への戻り・読めない時刻（2回目
   });
 });
 
+describe("同じ所を2つの検知が挙げたとき（動画の撮影で見つけた。2026-12-31）", () => {
+  // 誤字脱字と推敲が同じ重なりを挙げ、片方を［直す］で直した
+  const before = "「残念ですが、もしそれがもしそれができたとしたら」";
+  const after = "「残念ですが、もしそれができたとしたら」";
+  const row = (suggestion: string): Finding =>
+    ({
+      id: "f1",
+      time: new Date(Date.now() - 1000).toISOString(),
+      file: "本文/003.txt",
+      category: "proofread",
+      label: "推敲",
+      original: before,
+      target: "もしそれがもしそれができたとしたら",
+      suggestion,
+      message: "冗長",
+      hintLine: 1,
+      before: "",
+      after: "",
+    }) as unknown as Finding;
+  const fixed = () => {
+    const journal = new LineEditJournal();
+    journal.record(FILE, 1, before, { at: before.indexOf("もし"), removed: "もしそれがもしそれが", inserted: "もしそれが" });
+    return journal;
+  };
+  const list = (finding: Finding, text: string, journal: LineEditJournal) =>
+    locateFindingsCarrying([finding], new Map([["本文/003.txt", text]]), journal, () => FILE);
+
+  it("残りの指摘も同じ直しなら、もう済んでいるので並べない", () => {
+    expect(list(row("もしそれができたとしたら"), after, fixed())).toEqual([]);
+  });
+
+  it("直し方が違うなら、今までどおり残す", () => {
+    expect(list(row("もしも、それができたとしたら"), after, fixed())).toHaveLength(1);
+  });
+
+  it("［戻す］で元の文に戻れば、また並ぶ", () => {
+    const journal = fixed();
+    journal.record(FILE, 1, after, { at: before.indexOf("もし"), removed: "もしそれが", inserted: "もしそれがもしそれが" });
+    expect(list(row("もしそれができたとしたら"), before, journal)).toHaveLength(1);
+  });
+
+  it("直したあとに同じ行の別の所も直していたら、残す（決めつけない）", () => {
+    const journal = fixed();
+    journal.record(FILE, 1, after, { at: after.indexOf("残念"), removed: "残念", inserted: "無念" });
+    expect(list(row("もしそれができたとしたら"), after.replace("残念", "無念"), journal)).toHaveLength(1);
+  });
+});
+
 describe("locateFindingsCarrying", () => {
   const finding = (id: string, target: string): Finding => ({
     id,

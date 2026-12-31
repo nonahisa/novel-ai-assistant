@@ -583,6 +583,37 @@ describe("buildImeTsv：よく使う語（frequent）", () => {
     expect(text).toBe(`${IME_TSV_HEADER}\n`);
   });
 
+  test("読みの無い語は #noreading の行で最後に出す。印・表記・種類・本体の名前・回数の5列", () => {
+    const text = buildImeTsv(
+      base,
+      [{ surface: "ゲーム", reading: "げーむ", count: 3 }],
+      [{ surface: "霧笛", reading: "むてき" }],
+      [
+        { surface: "白樺", kind: "character", count: 12 },
+        { surface: "灯台守", kind: "term", baseName: "番人", count: 0 },
+        { surface: "身分の制度", kind: "world", count: 4 },
+        // 読みの分かっている語・決めごとの語と同じ表記、壊れる語、長すぎる語、1字は出さない
+        { surface: "月島灯", kind: "location", count: 9 },
+        { surface: "霧笛", kind: "term", count: 9 },
+        { surface: "割れ\tた", kind: "term", count: 9 },
+        { surface: "別名", kind: "term", baseName: "本\n体", count: 9 },
+        { surface: "長".repeat(65), kind: "term", count: 9 },
+        { surface: "姫", kind: "character", count: 9 },
+      ]
+    );
+    expect(text.split("\n").slice(4)).toEqual([
+      "#noreading\t白樺\tcharacter\t\t12",
+      "#noreading\t灯台守\tterm\t番人\t0",
+      "#noreading\t身分の制度\tworld\t\t4",
+      "",
+    ]);
+    // 前のエンジンが読む行（# で始まらない行）は、足す前と1字も変わらない
+    const plain = (value: string) => value.split("\n").filter((line) => !line.startsWith("#noreading"));
+    expect(plain(text)).toEqual(
+      plain(buildImeTsv(base, [{ surface: "ゲーム", reading: "げーむ", count: 3 }], [{ surface: "霧笛", reading: "むてき" }]))
+    );
+  });
+
   test("種類の一覧に frequent は入らない", () => {
     expect(IME_TSV_KINDS).not.toContain("frequent" as never);
   });

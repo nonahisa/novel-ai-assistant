@@ -3,7 +3,7 @@ import { extractEpisodeParts } from "./episodeCopy";
 import { isCollectedFile } from "./episodeLabel";
 import { hashText } from "./hash";
 import { toLf } from "./eolSpace";
-import { fromSiteNotation, toSiteNotation } from "./ruby";
+import { siteNotationForPostingHash, toSiteNotation } from "./ruby";
 import { stripMemoLines, type MemoMarkers } from "./sceneMemo";
 import {
   NOTATION_TEXT_HASH_PREFIX,
@@ -38,9 +38,9 @@ import {
  * `postingNotationTextHash`）。本文の .md 化（設計書6.12.4）は `｜漢字《かんじ》` を `{漢字|かんじ}` へ
  * 直すので本文のバイトが変わるが、読者が読む本文は変わらない。印を取る前に、どの書き方も
  * この拡張機能の書き方（`{漢字|かんじ}`・`{{強調}}`）へ寄せる——投稿用の変換と逆向きに、
- * 1つの形へ集める。**寄せ方は .md 化の取り込み（`ruby.ts` の `fromSiteNotation`）と同じ規則を
- * 使う。** 別の規則で寄せると、.md 化で変わった所を印が拾い損ねる。**`fromSiteNotation` の
- * 規則を変えたら、印の版（頭の `v3:`）も上げる**——上げないと、直していない話まで「直した」になる。
+ * 1つの形へ集める。**寄せ方は `ruby.ts` の `siteNotationForPostingHash`**（.md 化の取り込み
+ * `fromSiteNotation` の、1.37 までの規則を固定したもの）。**この規則を変えるなら、印の版
+ * （頭の `v3:`）も上げる**——上げないと、直していない話まで「直した」になる。
  *
  * **話の題（サブタイトル）も印に入れる**（0.124.1。`postingTextHash`）。題も投稿欄へ貼るので、
  * 題だけ直した話も出し直しを促す。0.124.0 の印は本文だけ（`postingBodyHash`）。
@@ -106,7 +106,7 @@ const NOTATION_ROUNDS = 4;
 /**
  * ルビ・傍点の書き方を、この拡張機能の書き方へ寄せる（`v3:` の印のため。0.127.0）。
  *
- * **変わらなくなるまで繰り返す。** .md 化は本文に1度だけ `fromSiteNotation` をかけるので、
+ * **変わらなくなるまで繰り返す。** .md 化は本文に1度だけ記法を寄せるので、
  * 「変換前の本文を寄せたもの」と「変換後の本文を寄せたもの」が同じになるには、寄せた結果を
  * もう1度寄せても変わらない必要がある。ふつうの本文は1回で変わらなくなるが、崩れた記法
  * （閉じていない《》の並びなど）は1回目の置き換えで新しい記法の形が現れうる。
@@ -114,7 +114,7 @@ const NOTATION_ROUNDS = 4;
 export function canonicalPostingNotation(text: string): string {
   let current = text;
   for (let round = 0; round < NOTATION_ROUNDS; round++) {
-    const next = fromSiteNotation(current);
+    const next = siteNotationForPostingHash(current);
     if (next === current) return current;
     current = next;
   }

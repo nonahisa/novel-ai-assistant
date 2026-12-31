@@ -60,6 +60,7 @@ import {
 } from "../core/imeAppLink";
 import {
   countFrequentWords,
+  countSurfaces,
   frequentSkipSurfaces,
   isEpisodeFilePath,
   type FrequentWord,
@@ -84,14 +85,11 @@ export function frequentWordsEnabled(): boolean {
 }
 
 /**
- * 作品の話の本文から、よく使う語を数える。**読めない話があっても止めず、読めた分で作る。**
+ * 作品の話の本文を読む。**読めない話があっても止めず、読めた分を返す。**
  * 話の一覧は走査（`scanWork`）の結果——ゴミ箱・回復先・書き出しの写しは入らない。
  * シーンメモは `loadEpisodeBodies` が消す。
  */
-export async function loadFrequentWords(
-  work: WorkEntry,
-  excludedSurfaces: ReadonlySet<string>
-): Promise<FrequentWord[]> {
+async function loadBodiesForDictionary(work: WorkEntry): Promise<string[]> {
   try {
     const scan = await scanWork(work);
     const memoMarkers = await readMemoMarkers(work);
@@ -102,18 +100,26 @@ export async function loadFrequentWords(
         for (const one of loaded.bodies) bodies.push(one.body);
       } catch (error) {
         logLine(
-          `よく使う語を数えるとき、読めない話を飛ばしました：${episode.fileName}（${error instanceof Error ? error.message : String(error)}）`
+          `IME の辞書の語を数えるとき、読めない話を飛ばしました：${episode.fileName}（${error instanceof Error ? error.message : String(error)}）`
         );
       }
     }
-    return countFrequentWords(bodies, excludedSurfaces);
+    return bodies;
   } catch (error) {
     // 数えられなくても、設定資料の辞書は書く
     logLine(
-      `よく使う語を数えられませんでした：${work.title}（${error instanceof Error ? error.message : String(error)}）`
+      `IME の辞書の語を本文で数えられませんでした：${work.title}（${error instanceof Error ? error.message : String(error)}）`
     );
     return [];
   }
+}
+
+/** 作品の話の本文から、よく使う語を数える */
+export async function loadFrequentWords(
+  work: WorkEntry,
+  excludedSurfaces: ReadonlySet<string>
+): Promise<FrequentWord[]> {
+  return countFrequentWords(await loadBodiesForDictionary(work), excludedSurfaces);
 }
 
 /**
@@ -385,17 +391,32 @@ export async function rebuildImeTsv(
   const entries = withoutExcluded(loaded.built.entries, excluded);
   // 設定資料の語（外した語も含む）と同じ表記は、よく使う語へ出さない
   // 「よく使う語」から外した語は別の鍵で覚えている（3つの IME の書き出しの覚えと混ぜない）
-  const frequent = frequentEnabled
-    ? await loadFrequentWords(
-        work,
-        frequentSkipSurfaces(
-          loaded.built.entries.map((entry) => entry.surface),
-          excluded,
-          state?.get<string[]>(imeFrequentExcludedKey(work.id)) ?? []
-        )
-      )
+  const frequentExcluded = state?.get<string[]>(imeFrequentExcludedKey(work.id)) ?? [];
+  // 本文を読むのは1回だけ（よく使う語と、読みの無い語の回数の両方に使う）
+  const bodies = frequentEnabled ? await loadBodiesForDictionary(work) : [];
+  const frequent = countFrequentWords(
+    bodies,
+    frequentSkipSurfaces(
+      loaded.built.entries.map((entry) => entry.surface),
+      excluded,
+      frequentExcluded
+    )
+  );
+  // 読みの無い語（D0246）。**本文を読めなかったときは書かない**（回数がみな0になり、
+  // IME が「本文に出ない語」として扱う）
+  const unread = bodies.length > 0
+    ? withoutExcluded(loaded.built.noReading, [...excluded, ...frequentExcluded])
     : [];
-  return writeImeTsv(work, buildImeTsv(entries, frequent, await loadNotationWords(work)));
+  const counts = countSurfaces(bodies, unread.map((word) => word.surface));
+  return writeImeTsv(
+    work,
+    buildImeTsv(
+      entries,
+      frequent,
+      await loadNotationWords(work),
+      unread.map((word) => ({ ...word, count: counts.get(word.surface) ?? 0 }))
+    )
+  );
 }
 
 /**

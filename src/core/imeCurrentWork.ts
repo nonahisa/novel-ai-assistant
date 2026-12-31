@@ -1,4 +1,4 @@
-import type { DictionaryEntry, DictionaryKind } from "./imeDictionary";
+import type { DictionaryEntry, DictionaryKind, NoReadingWord } from "./imeDictionary";
 import { localIsoString } from "./contestInbox";
 import { sha256Text } from "./hash";
 import { compareFrequent, type FrequentWord } from "./imeFrequent";
@@ -427,6 +427,17 @@ export interface ImeNotationWord {
 }
 
 /**
+ * 読みの無い語の行の頭（Rittoku IME と取り決め 2026-12-31。D0246）。
+ * `#` で始まるので、この行を知らない前のエンジンは読み飛ばす
+ */
+export const IME_NO_READING_MARK = "#noreading";
+
+/** 読みの無い語と、本文に出る回数 */
+export interface CountedNoReadingWord extends NoReadingWord {
+  count: number;
+}
+
+/**
  * 核向けの辞書（計画書 3.5）。UTF-8・BOM 無し・LF・タブ区切り。
  *
  * 列は `表記 TAB 読み TAB 種類 TAB 本体の名前`（本体の名前は別名の行にだけ）。設定資料の説明があれば5列目を空にして6列目に置く。
@@ -437,7 +448,8 @@ export interface ImeNotationWord {
 export function buildImeTsv(
   entries: readonly DictionaryEntry[],
   frequent: readonly FrequentWord[] = [],
-  notation: readonly ImeNotationWord[] = []
+  notation: readonly ImeNotationWord[] = [],
+  noReading: readonly CountedNoReadingWord[] = []
 ): string {
   const lines = [IME_TSV_HEADER];
   const written = new Set<string>();
@@ -495,6 +507,17 @@ export function buildImeTsv(
     }
     lines.push([word.surface, word.reading, "frequent", "", String(word.count)].join("\t"));
   }
+  // 読みの無い語。列は 印・表記・種類・本体の名前・回数。読みを推すのも、語でない見出しを
+  // 外すのも IME の側（0回の語も書く）。読みの分かっている語と同じ表記は書かない
+  for (const word of noReading) {
+    const base = word.baseName ?? "";
+    if (written.has(word.surface)) continue;
+    if (TSV_BREAKING.test(word.surface) || TSV_BREAKING.test(base)) continue;
+    const length = [...word.surface].length;
+    if (length < 2 || length > IME_TSV_MAX_FIELD_CHARS) continue;
+    lines.push([IME_NO_READING_MARK, word.surface, word.kind, base, String(word.count)].join("\t"));
+    written.add(word.surface);
+  }
   return `${lines.join("\n")}\n`;
 }
 
@@ -510,10 +533,10 @@ function imeNoteOf(note: string | undefined): string {
 }
 
 /** 作者が外した語を除く（IME 辞書出力で外した語。作品ごとに globalState に覚えている） */
-export function withoutExcluded(
-  entries: readonly DictionaryEntry[],
+export function withoutExcluded<T extends { surface: string }>(
+  entries: readonly T[],
   excluded: readonly string[]
-): DictionaryEntry[] {
+): T[] {
   if (excluded.length === 0) return [...entries];
   const set = new Set(excluded);
   return entries.filter((entry) => !set.has(entry.surface));

@@ -91,6 +91,33 @@ describe("IME辞書の組み立て", () => {
     }
   });
 
+  test("読みの無い語を、種類と本体の名前つきで分けて返す", () => {
+    const result = buildDictionary({
+      characters: [
+        character("char_001", "月島灯", { aliases: ["姫君", "リン", "姫"] }),
+        character("char_002", "通行人", { isMob: true }),
+        character("char_003", "白瀬澪", { reading: "しらせみお" }),
+      ],
+      locations: [{ ...emptyLocation("loc_001", "白瀬澪") }],
+      abilities: [{ ...emptyAbility("abil_001", "月島灯") }],
+      worldItems: [
+        { ...emptyWorldItem("world_001", "神術", "term") },
+        { ...emptyWorldItem("world_002", "身分制度", "society"), aliases: ["四民"] },
+        { ...emptyWorldItem("world_003", "詠唱の制約", "rule"), reading: "えいしょうのせいやく" },
+      ],
+    });
+    expect(result.noReading).toEqual([
+      { surface: "月島灯", kind: "character" },
+      { surface: "姫君", kind: "character", baseName: "月島灯" },
+      { surface: "神術", kind: "term" },
+      { surface: "身分制度", kind: "world" },
+      { surface: "四民", kind: "world", baseName: "身分制度" },
+    ]);
+    // 作者への知らせには、辞書の語にしない見出しを混ぜない
+    expect(result.missingReading).not.toContain("身分制度");
+    expect(result.entries.map((entry) => entry.surface).sort()).toEqual(["リン", "白瀬澪"]);
+  });
+
   test("カタカナの別名は、欄の読みを先に使い、無ければ表記から作る", () => {
     const result = build({
       characters: [

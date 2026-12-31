@@ -605,6 +605,25 @@ export function hasPostingEmphasis(text: string): boolean {
   return [EMPHASIS_INTERNAL, EMPHASIS_KAKUYOMU, EMPHASIS_AS_RUBY].some((one) => text.search(one) >= 0);
 }
 
+/** 拡張機能のルビか、縦線ありのサイトの記法。どちらに当たったかは1つ目の捕獲で見分ける */
+const INTERNAL_OR_DOTS = new RegExp(`${INTERNAL.source}|${EMPHASIS_AS_RUBY.source}`, "g");
+const INTERNAL_OR_BAR = new RegExp(`${INTERNAL.source}|${SITE_BAR.source}`, "g");
+
+/**
+ * 縦線ありのサイトの記法を置き換える。
+ *
+ * **拡張機能のルビは先に読み飛ばす。** `{剣|つるぎ}の名は《グラム》だ` の縦線をルビの始まりと
+ * 読むと、`{剣{つるぎ}の名は|グラム}だ` になって原稿が崩れる。
+ * 縦線のすぐ後ろが空白のもの（表の `| 港《みなと》`）も、ルビの始まりではない。
+ */
+function replaceBar(text: string, pattern: RegExp, to: (base: string, reading: string) => string): string {
+  return text.replace(
+    pattern,
+    (whole: string, internal: string | undefined, _reading: string | undefined, base: string, reading: string) =>
+      internal !== undefined || /^\s/.test(base) ? whole : to(base, reading)
+  );
+}
+
 /**
  * 投稿サイトの記法を `{漢字|かんじ}` へ戻す。
  *
@@ -612,6 +631,25 @@ export function hasPostingEmphasis(text: string): boolean {
  * 先に縦線なしを当てると、`｜漢字《かんじ》` の縦線が置いてけぼりになる。
  */
 export function fromSiteNotation(text: string): string {
+  // **傍点を先に読む。** 中黒だけの読み仮名をルビとして取り込むと、
+  // 傍点だったものが「・・」というルビになって残る
+  const dotted = replaceBar(
+    text.replace(EMPHASIS_KAKUYOMU, (_, base: string) => `{{${base}}}`),
+    INTERNAL_OR_DOTS,
+    (base) => `{{${base}}}`
+  );
+  return replaceBar(dotted, INTERNAL_OR_BAR, (base, reading) => `{${base}|${reading}}`)
+    .replace(SITE_HASH, (_, base, reading) => `{${base}|${reading}}`)
+    .replace(SITE_BARE, (_, base, reading) => `{${base}|${reading}}`);
+}
+
+/**
+ * 投稿の印（`postingBodyHash.ts` の `v3:`）のための、1.37 までの寄せ方。**直さない。**
+ *
+ * 印は記録に残っているので、寄せ方を変えると、直していない話まで「投稿のあとに直した」になる。
+ * 原稿を書き換える所では使わない（`fromSiteNotation` を使う）。
+ */
+export function siteNotationForPostingHash(text: string): string {
   return (
     text
       // **傍点を先に読む。** 中黒だけの読み仮名をルビとして取り込むと、
@@ -635,17 +673,19 @@ export function countSiteNotation(text: string): {
   ruby: number;
   emphasis: number;
 } {
-  const emphasis =
-    [...text.matchAll(EMPHASIS_KAKUYOMU)].length +
-    [...text.matchAll(EMPHASIS_AS_RUBY)].length;
-  // 傍点として読むぶんを、ルビから差し引く（同じ並びを二重に数えない）
-  const withoutEmphasis = text
-    .replace(EMPHASIS_KAKUYOMU, "")
-    .replace(EMPHASIS_AS_RUBY, "");
-  const ruby =
-    [...withoutEmphasis.matchAll(SITE_BAR)].length +
-    [...withoutEmphasis.matchAll(SITE_HASH)].length +
-    [...withoutEmphasis.replace(SITE_BAR, "").matchAll(SITE_BARE)].length;
+  // 数えた分は消す（傍点をルビとして、縦線ありを縦線なしとして二重に数えない）。
+  // 読み方は `fromSiteNotation` と同じ部品
+  let emphasis = [...text.matchAll(EMPHASIS_KAKUYOMU)].length;
+  const withoutEmphasis = replaceBar(text.replace(EMPHASIS_KAKUYOMU, ""), INTERNAL_OR_DOTS, () => {
+    emphasis++;
+    return "";
+  });
+  let ruby = [...withoutEmphasis.matchAll(SITE_HASH)].length;
+  const withoutBar = replaceBar(withoutEmphasis, INTERNAL_OR_BAR, () => {
+    ruby++;
+    return "";
+  });
+  ruby += [...withoutBar.matchAll(SITE_BARE)].length;
   return { ruby, emphasis };
 }
 

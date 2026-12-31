@@ -12,6 +12,7 @@ import {
   rubyNotationFor,
   rubyToHtml,
   RUBY_STYLES,
+  siteNotationForPostingHash,
   stripRuby,
   toSiteNotation,
   validateEmphasis,
@@ -610,4 +611,37 @@ describe("行をまたいだ選択", () => {
     expect(validateRuby("漢字", "かんじ")).toBeNull();
     expect(validateEmphasis("強調")).toBeNull();
   });
+});
+
+describe("拡張機能のルビと、《》が同じ行にあるとき", () => {
+  test.each([
+    // 前は {剣|つるぎ} の縦線をサイトのルビの始まりと読み、{剣{つるぎ}の名は|グラム}だ になっていた
+    ["{剣|つるぎ}の名は《グラム》だ", "{剣|つるぎ}の名は《グラム》だ", 0, 0],
+    ["{月島|つきしま}と姫君《ひめぎみ》", "{月島|つきしま}と{姫君|ひめぎみ}", 1, 0],
+    ["{月島|つきしま}と｜強く《・・》", "{月島|つきしま}と{{強く}}", 0, 1],
+    ["{月島|つきしま}は《・・》と書いた", "{月島|つきしま}は《・・》と書いた", 0, 0],
+    // 表の縦線は残す
+    ["| 名前 | 港《みなと》 |", "| 名前 | {港|みなと} |", 1, 0],
+  ])("%s", (before, after, ruby, emphasis) => {
+    expect(fromSiteNotation(before)).toBe(after);
+    expect(countSiteNotation(before)).toEqual({ ruby, emphasis });
+    // 2度かけても変わらない
+    expect(fromSiteNotation(after)).toBe(after);
+  });
+
+  test("拡張機能のルビが混ざらない文は、前の規則と同じ答え", () => {
+    const parts = ["漢字", "｜", "|", "《", "》", "かな", "《《", "》》", "・・", "#", "__", "。", "\n", "々"];
+    let seed = 7;
+    const next = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+    let changed = 0;
+    for (let round = 0; round < 40_000; round++) {
+      const text = Array.from({ length: 3 + Math.floor(next() * 10) }, () => parts[Math.floor(next() * parts.length)]).join("");
+      const before = siteNotationForPostingHash(text);
+      // 1回目の置き換えが {…|…} を作ったあと、同じ行の《》を読み違えるのは前の規則の誤り。それは比べない
+      if (/[|｜#]/.test(text) && (text.match(/《/g) ?? []).length > 1) continue;
+      if (before !== text) changed++;
+      expect(fromSiteNotation(text), text).toBe(before);
+    }
+    expect(changed).toBeGreaterThan(500);
+  }, 60_000);
 });

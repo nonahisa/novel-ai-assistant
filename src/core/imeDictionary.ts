@@ -97,6 +97,21 @@ export interface DictionaryBuildResult {
   entries: DictionaryEntry[];
   /** 読みが無くて出せなかった表記。作者に伝えて入力してもらう */
   missingReading: string[];
+  /** 読みの無い語（Rittoku IME の辞書にだけ書く。設計書6.13.7） */
+  noReading: NoReadingWord[];
+}
+
+/**
+ * 読みの無い語。Rittoku IME は、これに本文の回数を付けた行から読みを推す（D0246）。
+ *
+ * `world` は、世界観のうち分類が「固有の用語」でない項目。辞書の語にはしないが、本文で
+ * 打つ語も混ざっているので渡す（語でない見出しを外すのは IME の側）。
+ */
+export interface NoReadingWord {
+  surface: string;
+  kind: DictionaryKind | "world";
+  /** 別名のときだけ入る、本体の名前 */
+  baseName?: string;
 }
 
 /**
@@ -142,6 +157,15 @@ export function buildDictionary(
   const entries: DictionaryEntry[] = [];
   const missing = new Set<string>();
   const seen = new Set<string>();
+  /** 表記 → 読みの無い語。同じ表記は先の種類を残す */
+  const noReading = new Map<string, NoReadingWord>();
+
+  const addNoReading = (surface: string, kind: NoReadingWord["kind"], baseName?: string) => {
+    const text = surface.trim();
+    if (text.length < MIN_SURFACE_LENGTH || noReading.has(text)) return;
+    const base = baseName?.trim();
+    noReading.set(text, { surface: text, kind, ...(base && base !== text ? { baseName: base } : {}) });
+  };
 
   const add = (
     surface: string,
@@ -163,6 +187,7 @@ export function buildDictionary(
     const resolved = raw ? toDictionaryReading(raw) : undefined;
     if (!resolved) {
       missing.add(text);
+      addNoReading(text, kind, baseName);
       return;
     }
 
@@ -237,7 +262,14 @@ export function buildDictionary(
   // **漢字の造語はどうやっても辞書に入らなかった**（カタカナしか作れなかった）。
   // 作品の造語こそ変換に出てこないので、そこが抜けているのは痛かった。
   for (const item of input.worldItems ?? []) {
-    if (item.category !== "term") continue;
+    if (item.category !== "term") {
+      // 読みが入っている項目は渡さない（推した読みで、入っている読みと違う打ち方を覚えさせない）
+      if (!item.reading?.trim()) addNoReading(item.name, "world");
+      for (const alias of item.aliases) {
+        if (!aliasReadingOf(item, alias)) addNoReading(alias, "world", item.name);
+      }
+      continue;
+    }
     // 世界観には紹介の項目が無く、`description` がその項目の中身そのもの
     const note = summarizeForComment(item.description);
     add(item.name, item.reading, "名詞", "term", note);
@@ -277,7 +309,9 @@ export function buildDictionary(
       a.surface.localeCompare(b.surface, "ja")
   );
 
-  return { entries, missingReading: [...missing].sort() };
+  // 別の資料で読みが分かっている表記は、推してもらう必要が無い
+  for (const entry of entries) noReading.delete(entry.surface);
+  return { entries, missingReading: [...missing].sort(), noReading: [...noReading.values()] };
 }
 
 export interface DictionaryFormat {
