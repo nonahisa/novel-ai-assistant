@@ -11,6 +11,7 @@ import {
   applyNoteFormat,
   isNoteFormatPair,
   isNoteFormatRequest,
+  noteFormatRefusal,
   type NoteFormatPair,
   type NoteFormatRequest,
 } from "../core/noteSurface";
@@ -88,6 +89,11 @@ export function answerNoteFormat(
     !hasUsablePairs(message)
   ) {
     log("原稿（note）：記法の頼みの形が合わないので答えませんでした");
+    return;
+  }
+  const refusal = noteFormatRefusal(message.text, message.start, message.end, message.action);
+  if (refusal !== undefined) {
+    post({ type: "noteFormatted", seq: message.seq, note: refusal });
     return;
   }
   const done = applyNoteFormat(message.text, message.start, message.end, message.action, message.pairs);
