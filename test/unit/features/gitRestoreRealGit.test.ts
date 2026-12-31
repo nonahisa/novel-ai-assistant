@@ -479,6 +479,69 @@ describe.each(PLACE_SHAPES)("復元（%s）", { timeout: 90_000 }, (shape) => {
     expect(one.here.read("本文/第9話.txt")).toBe("いま打った字。\n");
   });
 
+  describe("執筆量の記録（作者の答え 2026-12-31「統計は戻さない」）", () => {
+    const MINE = ".aiwriter/stats/この端末.json";
+    const LATER = ".aiwriter/stats/あとで足した端末.json";
+    const GONE = ".aiwriter/stats/いまは無い端末.json";
+
+    test("書いた日と字数は、戻しても消えず、古くもならない。数え始めは、戻したあとの原稿で置き直して記録に入れる", async () => {
+      one.here.write(MINE, "はじめの記録\n");
+      one.here.write(GONE, "むかしの記録\n");
+      save("はじめ");
+      one.here.write(EPISODE, episode("書き直した二行目"));
+      one.here.write(MINE, "あとの記録\n");
+      one.here.write(LATER, "あとの端末の記録\n");
+      one.here.remove(GONE);
+      save("あと");
+      const commits = await listCommits(one.here.work);
+      expect(await planRestore(one.here.work, commits[1].id)).toEqual({ changed: [EPISODE], addedSince: [], removedSince: [] });
+
+      screen.picks.push(commits[1].shortId);
+      screen.answers.push("戻す");
+      const seen: string[] = [];
+      await restoreFromHistory(one.work, {
+        works: one.works,
+        rebaseline: async () => {
+          seen.push(one.here.read(EPISODE), one.here.read(MINE));
+          one.here.write(MINE, "あとの記録・数え始めを置き直した\n");
+        },
+      });
+
+      expect(screen.text()).toContain("の状態に戻しました。");
+      expect(seen).toEqual([episode("二行目"), "あとの記録\n"]);
+      expect(one.here.read(MINE)).toBe("あとの記録・数え始めを置き直した\n");
+      expect(one.here.read(LATER)).toBe("あとの端末の記録\n");
+      expect(one.here.exists(GONE)).toBe(false);
+      expect(one.here.git("status", "--porcelain")).toBe("");
+    });
+
+    test("記録だけが違う時点は「同じ」と答え、数え始めも置き直さない", async () => {
+      one.here.write(MINE, "はじめの記録\n");
+      save("はじめ");
+      one.here.write(MINE, "あとの記録\n");
+      save("あと");
+      const commits = await listCommits(one.here.work);
+      screen.picks.push(commits[1].shortId);
+      let called = 0;
+      await restoreFromHistory(one.work, { works: one.works, rebaseline: async () => void called++ });
+      expect(screen.text()).toContain("今の内容は同じです");
+      expect(called).toBe(0);
+      expect(one.here.read(MINE)).toBe("あとの記録\n");
+    });
+
+    test("途中で失敗して元へ返したときは、数え始めを置き直さない", async () => {
+      one.here.write(EPISODE, episode("書き直した二行目"));
+      save("あと");
+      const commits = await listCommits(one.here.work);
+      screen.picks.push(commits[1].shortId);
+      screen.answers.push("戻す");
+      let called = 0;
+      await restoreFromHistory(one.work, { works: one.works, run: failMidway([EPISODE]), rebaseline: async () => void called++ });
+      expect(screen.text()).toContain("原稿は、戻す前のままです。");
+      expect(called).toBe(0);
+    });
+  });
+
   test("同期から外す設定を足す前へ戻しても、外してあるファイルは記録に入らない", async () => {
     one.here.write("本文/第9話.txt", "九のはじめ。\n");
     save("はじめ");

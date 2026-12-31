@@ -1,3 +1,4 @@
+import { AUTO_WRITTEN_PATHS } from "./autoWrittenPaths";
 import { runGit, runGitForPaths, WORKTREE_WRITE_TIMEOUT_MS, type GitCommandRunner } from "./git";
 import { IGNORED_CHECK_FAILED, isSameFile, readIgnoredCollisions } from "./ignoredCollisions";
 
@@ -80,6 +81,9 @@ const KEEP_IGNORE_RULES = ":(exclude,glob)**/.gitignore";
  * 昔は記録されていて、あとで記録から外した作品では、書き戻すと、この機械の登録や控えが古い中身になり（在れば止めるしか
  * なく、毎回「名前を変えるか移して」と断っていた）、無ければ「戻した」記録に入って外へ出る。いまも記録しているものは、
  * ほかのファイルと同じに戻す
+ *
+ * **執筆量の記録（`AUTO_WRITTEN_PATHS`）は、いつも書き戻さない**（作者の答え 2026-12-31「統計は戻さない」）。原稿を前へ戻しても、
+ * その日に書いた事実は変わらない。戻すと、選んだ時点より後の日ごとの字数が消えていた
  */
 async function readMachineRules(
   cwd: string,
@@ -87,14 +91,14 @@ async function readMachineRules(
   rules: readonly string[],
   run: GitCommandRunner
 ): Promise<string[] | undefined> {
-  if (rules.length === 0) return [];
+  if (rules.length === 0) return [...AUTO_WRITTEN_PATHS];
   const namesIn = async (ref: string): Promise<string[] | undefined> => {
     const listed = await run(["ls-tree", "-r", "-z", "--name-only", ref], cwd, LOCAL_TIMEOUT_MS);
     return listed.code === 0 ? listed.stdout.split("\0").filter((name) => name !== "") : undefined;
   };
   const [then, now] = [await namesIn(commit), await namesIn("HEAD")];
   if (!then || !now) return undefined;
-  const found: string[] = [];
+  const found: string[] = [...AUTO_WRITTEN_PATHS];
   for (const rule of rules) {
     const sample = then.find((name) => underRule(rule, name));
     if (sample === undefined || now.some((name) => underRule(rule, name))) continue;
@@ -150,7 +154,7 @@ export function isEmptyPlan(plan: RestorePlan): boolean {
  * 書庫（1つの置き場に作品が複数）では全部の作品ぶんが置き場の根からの道で返り、窓の件数が違ううえ、
  * `restoreToCommit` が消す所で止まる（2026-12-24 に再現）。改名は「消える」と「復活する」に分けて数える
  *
- * **同期から外す設定（`.gitignore`）は戻さないので、数えない**（`KEEP_IGNORE_RULES`）
+ * **同期から外す設定（`.gitignore`）と執筆量の記録は戻さないので、数えない**（`KEEP_IGNORE_RULES`・`readMachineRules`）
  *
  * @throws 調べられなかったとき。空を返すと「今と同じ」と読まれる
  */

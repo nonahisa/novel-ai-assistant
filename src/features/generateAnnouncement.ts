@@ -28,6 +28,7 @@ import {
   buildAnnouncementMarkdown,
   composeXPost,
   describeConflictedEpisodes,
+  findAnnounceTarget,
   orderAnnounceEpisodes,
   parseAnnounceResponse,
   remainingCopyChoices,
@@ -36,6 +37,7 @@ import {
   xPostWithUrl,
   xWeightedLength,
   type AnnouncementCopyKind,
+  type AnnounceTarget,
 } from "../core/announcement";
 import { workListUrl, X_SHARE_LABEL, xIntentUrl } from "../core/snsShare";
 import { isOpenableWorkUrl } from "../core/postingSiteRecords";
@@ -91,7 +93,9 @@ import { localAiDestinationNotice } from "./localAiDestination";
 
 export async function generateAnnouncement(
   work: WorkEntry,
-  registry: AIRegistry
+  registry: AIRegistry,
+  /** もう決まっている話（投稿の案内から来たとき）。無ければ選ばせる */
+  target?: AnnounceTarget
 ): Promise<void> {
   useLogFile(work.folderPath);
   const resolved = await ensureConfigured(registry, "generate");
@@ -103,7 +107,7 @@ export async function generateAnnouncement(
   const announce = await ensureAnnounceConfig(work);
   if (!announce) return;
 
-  const picked = await pickEpisode(work);
+  const picked = await pickEpisode(work, target);
   if (!picked) return;
 
   const material = await collectMaterial(work, picked.episode, picked.format);
@@ -588,9 +592,10 @@ interface PickedEpisode {
   format: WorkFormatKey | undefined;
 }
 
-/** どの話の告知を作るかを選ばせる */
+/** どの話の告知を作るか。渡された話が見つかればそれに決め、無ければ選ばせる */
 async function pickEpisode(
-  work: WorkEntry
+  work: WorkEntry,
+  target?: AnnounceTarget
 ): Promise<PickedEpisode | undefined> {
   const scan = await scanWork(work, { announce: true });
   if (scan.episodes.length === 0) {
@@ -610,11 +615,15 @@ async function pickEpisode(
     return undefined;
   }
 
+  const format = await readWorkFormat(work);
+  // 投稿したばかりの話は訊き直さない。一覧を出さないので、一覧に出ない話の断りも要らない
+  const known = target ? findAnnounceTarget(loaded.bodies, target) : undefined;
+  if (known) return { episode: known, format };
+
   // **黙って消さない**（文言と並びは `core/announcement.ts`）
   const conflictNote = describeConflictedEpisodes(loaded.conflicted);
   if (conflictNote) vscode.window.showWarningMessage(conflictNote);
 
-  const format = await readWorkFormat(work);
   const ordered = orderAnnounceEpisodes(loaded.bodies);
 
   const answer = await showQuickPickKeepingFocus(

@@ -5871,7 +5871,10 @@ export async function activate(
         const { restoreFromHistory } = await import(
           "./features/gitRestore.js"
         );
-        await restoreFromHistory(work, { works: registry.list() });
+        await restoreFromHistory(work, {
+          works: registry.list(),
+          rebaseline: (target) => progress.rebaseline(target),
+        });
         // 原稿が入れ替わったので、文字数もハイライトも作り直す
         treeProvider.refresh(work.id);
         highlighter.invalidate();

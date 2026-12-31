@@ -46,8 +46,16 @@ function setup(): {
   monitor: GitSyncMonitor;
   refresh: ReturnType<typeof vi.fn>;
   watcher: (typeof fileSystemWatchers)[number];
+  registry: WorkRegistry;
+  /** 登録簿に作品を足し、変わったと知らせる（フォルダーの作成などは通さない） */
+  register: (...works: WorkEntry[]) => Promise<void>;
 } {
-  const registry = new WorkRegistry(fakeContext([WORK]) as never);
+  const works = [WORK];
+  const registry = new WorkRegistry(fakeContext(works) as never);
+  const register = async (...added: WorkEntry[]) => {
+    works.push(...added);
+    await registry.rename(WORK.id, WORK.title + works.length);
+  };
   const monitor = new GitSyncMonitor(registry);
   // **実際にgitを走らせない。** ここで確かめたいのは契機であって、
   // どんな状態が読めるかではない
@@ -55,7 +63,7 @@ function setup(): {
   monitor.refresh = refresh as unknown as GitSyncMonitor["refresh"];
   const watcher = fileSystemWatchers[0];
   if (!watcher) throw new Error("作品フォルダーの見張りが張られていない");
-  return { monitor, refresh, watcher };
+  return { monitor, refresh, watcher, registry, register };
 }
 
 describe("作品フォルダーの見張り（未送信の常時表示の契機）", () => {
@@ -104,6 +112,38 @@ describe("作品フォルダーの見張り（未送信の常時表示の契機�
     vi.advanceTimersByTime(5000);
 
     expect(refresh).not.toHaveBeenCalled();
+    monitor.dispose();
+  });
+
+  test("あとから登録した作品は、ファイルが変わらなくても1度読む（［保存・同期］と一覧の印が出ないまま残らない）", async () => {
+    const { monitor, refresh, registry, register } = setup();
+    const added = { ...WORK, id: "w2", title: "あとの作品", folderPath: absPath("novels", "w2") };
+    await register(added);
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect(refresh.mock.calls.map(([work]) => (work as WorkEntry).id)).toEqual(["w2"]);
+    expect(refresh.mock.calls[0][1]).toEqual({ fetch: false, notify: false });
+    // 登録簿がまた変わっても、読み直さない
+    await registry.rename("w2", "名前を変えた作品");
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    monitor.dispose();
+  });
+
+  test("続けて登録した作品は、1つずつ順に読む（git を並べない）", async () => {
+    const { monitor, refresh, register } = setup();
+    let running = 0;
+    let most = 0;
+    refresh.mockImplementation(async () => {
+      most = Math.max(most, (running += 1));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      running -= 1;
+      return { kind: "not_a_repo" } as never;
+    });
+    await register(...["w2", "w3", "w4"].map((id) => ({ ...WORK, id, title: id, folderPath: absPath("novels", id) })));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(refresh).toHaveBeenCalledTimes(3);
+    expect(most).toBe(1);
     monitor.dispose();
   });
 

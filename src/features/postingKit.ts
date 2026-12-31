@@ -126,6 +126,7 @@ import { pickCollectedEpisode } from "./pickCollectedEpisode";
 import { askText, cancelItem, isCancelItem } from "../views/dialogs";
 import { logFailure, logLine, useLogFile } from "../core/logger";
 import type { AIRegistry } from "../ai/registry";
+import type { AnnounceTarget } from "../core/announcement";
 import { generateAnnouncement } from "./generateAnnouncement";
 import { notifyDone } from "../views/notify";
 
@@ -524,7 +525,10 @@ async function postNewEpisodeInSession(
   // **最後に更新告知（任意）**（6.68.3の4）。中止したときは誘わない。
   // 先の公開日時を渡した回も誘わない（まだ読めない話を告知しないため。6.79.10）
   if (!aborted && posted.length > 0 && waiting.length === 0) {
-    await offerAnnouncement(work, registry);
+    await offerAnnouncement(work, registry, {
+      filePath: target.filePath,
+      ...(parts.collected ? { collected: parts.collected } : {}),
+    });
   }
 
   return { changed, postedNew: posted.length > 0 };
@@ -2520,7 +2524,9 @@ async function reportResult(input: {
  */
 async function offerAnnouncement(
   work: WorkEntry,
-  registry: AIRegistry
+  registry: AIRegistry,
+  /** いま投稿した話。告知はこの話について作る（どの話かを訊き直さない） */
+  posted: AnnounceTarget
 ): Promise<void> {
   const picked = await showQuickPickKeepingFocus(
     [
@@ -2539,7 +2545,7 @@ async function offerAnnouncement(
     }
   );
   if (!picked || isCancelItem(picked) || !("announce" in picked)) return;
-  await generateAnnouncement(work, registry);
+  await generateAnnouncement(work, registry, posted);
 }
 
 /**

@@ -452,6 +452,10 @@ export class GitSyncMonitor implements vscode.Disposable {
    */
   private readonly refreshing = new Set<string>();
 
+  /** 登録されたばかりで、まだ状態を読んでいない作品（`readNewWorks`） */
+  private readonly newWorks = new Set<string>();
+  private newWorksTimer: ReturnType<typeof setTimeout> | undefined;
+
   /**
    * 数え直しの通し番号と、受け取った読みの番号（設計書6.15.1。2026-10-05）。
    *
@@ -546,7 +550,7 @@ export class GitSyncMonitor implements vscode.Disposable {
     // 「送っていないものがあれば出しっぱなし」という約束が守れていなかった。
     this.syncFolderWatchers();
     this.disposables.push(
-      this.registry.onDidChange(() => this.syncFolderWatchers())
+      this.registry.onDidChange(() => this.readNewWorks(this.syncFolderWatchers()))
     );
   }
 
@@ -557,6 +561,7 @@ export class GitSyncMonitor implements vscode.Disposable {
     if (this.ownsFolderWatchHub) this.folderWatchHub.dispose();
     for (const timer of this.folderRefreshTimers.values()) clearTimeout(timer);
     this.folderRefreshTimers.clear();
+    if (this.newWorksTimer) clearTimeout(this.newWorksTimer);
     if (this.checkingTimer) clearTimeout(this.checkingTimer);
     this.changed.dispose();
     this.filesChanged.dispose();
@@ -570,8 +575,11 @@ export class GitSyncMonitor implements vscode.Disposable {
    * 見張りは `FolderWatchHub` が張る（`workFolderWatch.ts` と同じ1本を
    * 分け合う）。以前の glob は `**` と `/` と `*` を続けた「下のすべて」で、
    * ハブは根の下のものしか配らないので、条件は「すべて受け取る」でよい。
+   *
+   * @returns 新しく見張り始めた作品の ID
    */
-  private syncFolderWatchers(): void {
+  private syncFolderWatchers(): string[] {
+    const added: string[] = [];
     const wanted = new Map(
       this.registry
         .list()
@@ -600,7 +608,42 @@ export class GitSyncMonitor implements vscode.Disposable {
         },
       });
       this.folderWatchers.set(key, subscription);
+      added.push(work.id);
     }
+    return added;
+  }
+
+  /**
+   * あとから登録した作品の状態を、1度だけ読む（1.37.1）。
+   *
+   * 起動の点検（`refreshAll`・`runStartupHandoff`）は、そのとき登録済みの作品しか見ない。
+   * 読まないと、次にファイルが変わるまで控えが空のまま残り、原稿エディターの右端が
+   * ［保存・同期］にならず、一覧の印も出ない（2026-12-30、ノートPCの画面テストで毎回）。
+   *
+   * まとめて登録したときに git が並ばないよう、1本の待ちにためて順に読む。手元だけで読む
+   */
+  private readNewWorks(workIds: readonly string[]): void {
+    if (workIds.length === 0) return;
+    for (const id of workIds) this.newWorks.add(id);
+    if (this.newWorksTimer) clearTimeout(this.newWorksTimer);
+    this.newWorksTimer = setTimeout(() => {
+      this.newWorksTimer = undefined;
+      const ids = [...this.newWorks];
+      this.newWorks.clear();
+      void (async () => {
+        const batch = this.startRefreshBatch();
+        for (const id of ids) {
+          // 待つ間に登録を外した・もう読めている作品は読まない
+          const work = this.registry.get(id);
+          if (!work || this.statuses.has(id)) continue;
+          await this.refresh(work, { fetch: false, notify: false }, batch);
+        }
+      })().catch((error: unknown) =>
+        logFailure("登録した作品の同期の状態の読み込み", {
+          詳細: error instanceof Error ? error.message : String(error),
+        })
+      );
+    }, FOLDER_REFRESH_DEBOUNCE_MS);
   }
 
   /**

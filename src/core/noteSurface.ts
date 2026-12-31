@@ -1,5 +1,6 @@
 // `./paths` ではなく `./pathText`（vscode を持ち込まない。noteMarkdown.ts と同じ理由）
 import * as path from "./pathText";
+import { isImageLine } from "./imageLine";
 import type { NoteCardInfo } from "./noteCardInfo";
 import { NOTE_LINE_PATTERNS, noteIndentWidth, noteListStep } from "./noteLines";
 import { memoLineMask } from "./sceneMemo";
@@ -268,6 +269,7 @@ export function applyNoteFormat(
 ): NoteFormatResult {
   const from = clampIndex(Math.min(start, end), text);
   const to = clampIndex(Math.max(start, end), text);
+  if (noteFormatRefusal(text, from, to, action) !== undefined) return { text, start: from, end: to };
   switch (action) {
     case "heading2":
       return headingLines(text, from, to, "## ");
@@ -303,6 +305,41 @@ export function applyNoteFormat(
     case "toc":
       return standaloneLine(text, from, NOTE_TOC_MARKER);
   }
+}
+
+/** 選んだ字を囲む書式 */
+const INLINE_ACTIONS: readonly NoteFormatRequest[] = ["link", "bold", "strike"];
+/** 画像の行にも使える書式（行を足す・囲むだけで、画像の行の字は変えない） */
+const IMAGE_SAFE_ACTIONS: readonly NoteFormatRequest[] = ["code", "rule", "toc", "headingOff"];
+
+/**
+ * 画像の行のために付けられない書式なら、画面に出す理由。付けられるなら undefined。
+ *
+ * 画像だけの行に字を足すと、画像の行でなくなって絵が記法の字に戻る（作者の実機 2026-12-30）。
+ * 字を囲む書式は画像の行に少しでもかかれば断り、行の書式は、選んだ所が画像の行だけのときに断る
+ * （字の行も選んでいれば、そちらにだけ付ける。`isUnformattedLine`）
+ */
+export function noteFormatRefusal(
+  text: string,
+  start: number,
+  end: number,
+  action: NoteFormatRequest
+): string | undefined {
+  if (IMAGE_SAFE_ACTIONS.includes(action)) return undefined;
+  const from = clampIndex(Math.min(start, end), text);
+  const to = clampIndex(Math.max(start, end), text);
+  const { head, tail } = lineSpan(text, from, to);
+  const lines = text.slice(head, tail).split("\n");
+  if (!lines.some(isImageLine)) return undefined;
+  const inline = INLINE_ACTIONS.includes(action);
+  if (!inline && !lines.every(isUnformattedLine)) return undefined;
+  if (action === "link") return "画像にはリンクを付けられません";
+  return inline ? "画像の行には書式を付けられません。文字だけを選んでください" : "画像の行には書式を付けられません";
+}
+
+/** 行の書式を付けない行（空の行と、画像だけの行） */
+function isUnformattedLine(line: string): boolean {
+  return line.trim() === "" || isImageLine(line);
 }
 
 function clampIndex(value: number, text: string): number {
@@ -365,11 +402,11 @@ function replaceLines(
 function headingLines(text: string, from: number, to: number, prefix: string): NoteFormatResult {
   return replaceLines(text, from, to, (lines) => {
     // 全部の行が同じ段なら外す。そうでなければ、その段へそろえる
-    const same = lines.every((line) => line.startsWith(prefix) && !line.startsWith(prefix + "#"));
+    const same = lines.every((line) => isImageLine(line) || line.startsWith(prefix) && !line.startsWith(prefix + "#"));
     return lines.map((line) => {
       const bare = line.replace(HEADING_PREFIX, "");
       if (same) return bare;
-      return line.trim() === "" ? line : prefix + bare;
+      return isUnformattedLine(line) ? line : prefix + bare;
     });
   });
 }
@@ -382,13 +419,13 @@ function prefixLines(
   prefix: (index: number) => string
 ): NoteFormatResult {
   return replaceLines(text, from, to, (lines) => {
-    const filled = lines.filter((line) => line.trim() !== "");
+    const filled = lines.filter((line) => !isUnformattedLine(line));
     const all = filled.length > 0 && filled.every((line) => pattern.test(line));
     let count = 0;
     return lines.map((line) => {
       if (all) return line.replace(pattern, "");
       // 空の行には付けない（引用や箇条書きの行が、空の行で切れるのは note と同じ）
-      if (line.trim() === "" && lines.length > 1) return line;
+      if (isUnformattedLine(line) && lines.length > 1) return line;
       const bare = line.replace(pattern, "");
       return prefix(count++) + bare;
     });
@@ -444,7 +481,7 @@ function listLines(
   const isCont = (row: number): boolean => (conts.get(row) ?? -1) >= first;
   const own = all.slice(first, last + 1).filter((_, k) => !isCont(first + k));
   if (own.length === 0) return prefixLines(text, from, to, pattern, prefix);
-  const filled = own.filter((line) => line.trim() !== "");
+  const filled = own.filter((line) => !isUnformattedLine(line));
   const off = filled.length > 0 && filled.every((line) => pattern.test(line));
   let end = tail;
   // 最後の項目の続きは、選んだ範囲の下にあっても一緒に外す
@@ -468,7 +505,7 @@ function listLines(
         }
         if (off) return line.replace(pattern, "");
         // 空の行には付けない（引用や箇条書きの行が、空の行で切れるのは note と同じ）
-        if (line.trim() === "" && lines.length > 1) return line;
+        if (isUnformattedLine(line) && lines.length > 1) return line;
         // もう一方の印が付いた項目は、印を付け替える（足すと「1. - 字」になる）
         const mark = pattern.test(line) ? pattern : pattern === BULLET_PREFIX ? NUMBER_PREFIX : BULLET_PREFIX;
         const indent = mark.test(line) ? (/^\s*/.exec(line)?.[0] ?? "") : "";
