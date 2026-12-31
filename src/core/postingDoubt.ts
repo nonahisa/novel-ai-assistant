@@ -6,6 +6,7 @@ import {
   type PostingLedger,
   type PostingRecord,
   type PostingSiteId,
+  type ReaderStatsRecord,
 } from "../models/posting";
 import { parseEpisodeFileName } from "./episodeParser";
 import { episodePathFor } from "./episodePath";
@@ -24,6 +25,7 @@ import { episodePathFor } from "./episodePath";
  *   （`answeredAlone`）は、その話のことしか言っていないので、次の話の根拠にしない
  * - 最後の記録より手前の抜けは見ない（わざと出していない話が1つあるだけで、毎話訊くことになる）
  * - 話数の読めない話（登場人物紹介・エピローグ）は一覧の最後に来るので、話数のある話の前後には入れない
+ * - 読者の反応がこの話まで届いていれば、記録がどうでも言えない（`publishedByReaderStats`）
  */
 export type PostingDoubt =
   /** 言える（記録済みの話の次）。もう記録がある話も同じ */
@@ -79,8 +81,61 @@ export function postingDoubt(
   const isPart = typeof target.chapter === "number" || typeof target.order === "number";
   const known = isPart
     ? partIsNext(target, posts, proven, places)
-    : fileIsNext(at, posts, proven, places);
+    : fileIsNext(at, posts, proven, places) && !publishedByReaderStats(ledger, target, site, places);
   return known ? "none" : "unsure";
+}
+
+/**
+ * 読者の反応の話数からみて、この話はもう公開されていそうか。反応は公開した話にしか付かないので、記録の抜けに気づける。
+ *
+ * **サイトの話数は、手元の話数と同じとは限らない**（題に話数が無い作品では、プロローグも1話と数える）。
+ * そこで、題の話数どうしでなく、手元の並びで何番目かと、サイトに何話あるかを比べる。
+ *
+ * 取った日が古い反応は少なく出るだけなので、訊かない側（今までどおり）になる。
+ */
+export function publishedByReaderStats(
+  ledger: PostingLedger,
+  target: PostingEpisodeTarget,
+  site: PostingSiteId,
+  places: readonly PostingPlace[]
+): boolean {
+  const at = places.findIndex((place) => place.path === target.episodePath);
+  // 1ファイルに何話も入っていると、何番目かを数えられない
+  if (at < 0 || places.some((place) => place.collected)) return false;
+  const numbered = places[at].chapter !== null;
+  const same = places.filter((place) => (place.chapter !== null) === numbered);
+  const index = same.indexOf(places[at]);
+  const stats = ledger.readerStats.filter((entry) => entry.site === site && showsPublished(entry));
+
+  const extra = extraOnSite(same, index, stats);
+  if (extra <= 0) return false;
+  // 前の話も同じずれで訊かれ、作者が「まだ」と答えて出していれば、そのずれは話数の数え方の違い。毎話訊かない
+  const before = same[index - 1];
+  const real = ledger.posts.find(
+    (post) => post.site === site && post.episodePath === before?.path && !hasPart(post) && !post.importedBaseline
+  );
+  if (!real || extra > MAX_USUAL_EXTRA) return true;
+  const postedAt = Date.parse(real.postedAt);
+  return extra > extraOnSite(same, index - 1, stats.filter((entry) => Date.parse(entry.readAt) <= postedAt));
+}
+
+/** 数え方の違いとみなす上限（プロローグ・登場人物紹介・お知らせ）。これより多いずれは記録の抜けとみる */
+const MAX_USUAL_EXTRA = 3;
+
+/** 公開した話だと言える反応か。バックアップには下書きの話も入るので、0の数は証拠にしない */
+function showsPublished(entry: ReaderStatsRecord): boolean {
+  if (entry.scope !== "episode" || entry.episode === undefined) return false;
+  return entry.source !== "backup" || Object.values(entry.metrics).some((value) => (value ?? 0) > 0);
+}
+
+/** この話を次に出すとして、サイトにもう何話多くあるか（0以下なら食い違わない） */
+function extraOnSite(places: readonly PostingPlace[], index: number, stats: readonly ReaderStatsRecord[]): number {
+  const numbers = new Set(stats.flatMap((entry) => entry.episode ?? []));
+  const last = numbers.size === 0 ? 0 : Math.max(...numbers);
+  // アクセス数の途中のページだけを取った回は、件数が少なく出る。この話の話数まで届いていれば、最後の話数で数える
+  const chapter = places[index].chapter;
+  const count = chapter !== null && chapter <= last ? last : numbers.size;
+  return count - index;
 }
 
 /** 話ごとのファイル（か、話を特定できない合本）が、確かに出した話の次か */

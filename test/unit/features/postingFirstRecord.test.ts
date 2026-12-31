@@ -45,6 +45,7 @@ vi.mock("../../../src/core/scanner", async (original) => ({
 }));
 
 const { postNewEpisode } = await import("../../../src/features/postingKit");
+const { copiedEpisodeDoubt } = await import("../../../src/features/postingCopyRegistered");
 const { planReaderStatsPostingSite } = await import("../../../src/core/readerStatsHelperLink");
 const { emptyPostingLedger, saidNothingPosted, withNothingPosted, withSites } = await import("../../../src/models/posting");
 
@@ -349,6 +350,36 @@ describe("投稿先はあるのに、投稿の記録が1件も無い作品", () 
     expect(saidNothingPosted(base, "alphapolis")).toBe(true);
     expect(saidNothingPosted(withSites(withSites(base, []), [ALPHA as never]), "alphapolis")).toBe(false);
     expect(saidNothingPosted({ ...base, readerStats: [{ site: "alphapolis" } as never] }, "alphapolis")).toBe(false);
+  });
+
+  describe("記録は第1話だけで、読者の反応は第3話まである（作者の記録 2027-01-01）", () => {
+    beforeEach(() => {
+      const saved = JSON.parse(new TextDecoder().decode(disk.get(ledgerPath)));
+      saved.posts = [{ episodePath: "本文/001.txt", site: "kakuyomu", postedAt: "2026-12-27T00:00:00.000Z", importedBaseline: true }];
+      saved.readerStats = [1, 2, 3].map((episode) => ({
+        site: "kakuyomu", readAt: "2026-12-26T00:00:00.000Z", scope: "episode", episode, metrics: { pv: 1 }, source: "helper",
+      }));
+      disk.set(ledgerPath, utf8(JSON.stringify(saved)));
+    });
+
+    test("作品から始めても、訊く前に第2話を新しい話のページで開かない", async () => {
+      await run();
+      expect(env.opened).toEqual([]);
+      expect(picks.at(-1)?.placeHolder).toContain("もう公開されているようです");
+      expect(postsOf()).toHaveLength(1);
+    });
+
+    test("「まだ出していない」と答えれば、新しい話として進み、記録は変えない", async () => {
+      answerOne = "notYet";
+      await run();
+      expect(env.opened).toEqual([NEW_PAGE]);
+      expect(postsOf()).toHaveLength(1);
+    });
+
+    test("コピーのあとのボタンも、開く前に訊く", async () => {
+      const copied = { sourcePath: episodes[1].filePath } as Parameters<typeof copiedEpisodeDoubt>[2];
+      expect(await copiedEpisodeDoubt(work, "kakuyomu", copied)).toBe(true);
+    });
   });
 
   test("選ぶと、いま出そうとしている話がどう扱われるかが、行に出る", async () => {

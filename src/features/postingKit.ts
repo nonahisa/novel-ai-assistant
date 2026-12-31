@@ -55,7 +55,7 @@ import {
   type PostingUnknownValues,
 } from "../core/postingStore";
 import { episodePathFor } from "../core/bookStore";
-import { postingDoubt, postingGaps, postingPlacesOf } from "../core/postingDoubt";
+import { postingDoubt, postingGaps, postingPlacesOf, publishedByReaderStats } from "../core/postingDoubt";
 // 章の題は作品一覧と同じ源（章立ての台帳を話の並びで束ねたもの）から引く
 import { ChapterStore, ChapterStoreError } from "../core/chapterStore";
 import { chapterNameOfEpisode } from "../core/chapterGrouping";
@@ -664,7 +664,13 @@ async function settleDoubts(input: {
     const gapNames = scan.episodes
       .filter((episode) => gaps.includes(episodePathFor(work.folderPath, episode.filePath)))
       .map((episode) => episodeLabelOf(episode, format));
-    const answer = await askPostedOnSite(label, site, gapNames, inList);
+    const answer = await askPostedOnSite(
+      label,
+      site,
+      gapNames,
+      inList,
+      publishedByReaderStats(ledger, postTarget, site, places)
+    );
     if (answer === undefined) return stop(`${undecided}もう一度投稿を始めて、選んでください。`);
     if (answer === "notYet") {
       confirmed.add(key);
@@ -708,7 +714,9 @@ async function askPostedOnSite(
   /** まとめて投稿済みにできる話の名前 */
   gaps: readonly string[],
   /** 「どの話まで」の一覧へ行けるか（1ファイルに全話が入った原稿では、線を引けない） */
-  canDrawRange: boolean
+  canDrawRange: boolean,
+  /** 読者の反応が、この話まで届いているか */
+  seenByReaders: boolean
 ): Promise<"posted" | "allGaps" | "range" | "notYet" | undefined> {
   const siteLabel = postingSiteInfo(site).label;
   const items = [
@@ -743,7 +751,9 @@ async function askPostedOnSite(
   ];
   const picked = await showQuickPickKeepingFocus([...items, cancelItem()], {
     title: `${label} を、${siteLabel}へもう出していますか`,
-    placeHolder: "投稿の記録からは分かりませんでした",
+    placeHolder: seenByReaders
+      ? "投稿の記録はありませんが、読者の反応の話数では、もう公開されているようです"
+      : "投稿の記録からは分かりませんでした",
     ignoreFocusOut: true,
   });
   if (!picked || isCancelItem(picked) || !("answer" in picked)) return undefined;
