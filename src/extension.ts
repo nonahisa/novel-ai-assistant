@@ -2560,8 +2560,10 @@ export async function activate(
         review: async () => {
           // まだ開いていなければ `openSettingsPanel` が読み込む。
           // **開いていれば reveal するだけ**なので、読み直しはこの後で行う
-          await openSettingsPanel(context, work, aiRegistry);
+          const panel = await openSettingsPanel(context, work, aiRegistry);
           await reloadAfterExternalChange(work);
+          // 直すか残すかを決めるための確認なので、欄の並ぶ編集の画面で見せる
+          await panel.showEditing();
         },
         // **編集部の直しをAIから守る**（設計書5.5）。
         // GitHub経由の編集は拡張機能の画面を通らないので、
@@ -2776,7 +2778,7 @@ export async function activate(
       if (from) panel.setChapterContext(chapterOfPath(from.filePath));
       // **用語から開くときは、一覧を畳んで出す**（作者の依頼、2026-08-28）。
       // 本文の隣に並ぶ狭い幅を一覧に取られると、肝心の資料が読めない
-      await panel.showRecord(kind, id, { collapseList: true });
+      await panel.showRecord(kind, id, { collapseList: true, view: "read" });
     },
     // 右クリックの時点で、**開いているパネルだけ**を追従させる
     // （作者の指示、2026-08-28）。開いていなければ何もしない——
@@ -3537,6 +3539,7 @@ export async function activate(
         panel.setChapterContext(chapterOfPath(fromUri(editor.document.uri)));
         await panel.showRecord(found.entry.kind, found.entry.id, {
           collapseList: true,
+          view: "read",
         });
       }
     )
@@ -4045,7 +4048,7 @@ export async function activate(
       {
         openSettingsRecord: async (target, id) => {
           const panel = await openSettingsPanel(context, target, aiRegistry);
-          await panel.showRecord("character", id);
+          await panel.showRecord("character", id, { view: "read" });
         },
         print: (target) => exportSettingsForAudience(target, "graph"),
       },
@@ -4070,7 +4073,7 @@ export async function activate(
       {
         openSettingsRecord: async (target, id) => {
           const panel = await openSettingsPanel(context, target, aiRegistry);
-          await panel.showRecord("location", id);
+          await panel.showRecord("location", id, { view: "read" });
         },
         /*
           赤い線を押したとき：照合を走らせ直して「矛盾」へ並べ（AI の指摘は
@@ -4115,7 +4118,7 @@ export async function activate(
     await openChronicle(context, work, {
       openSettingsRecord: async (target, id) => {
         const panel = await openSettingsPanel(context, target, aiRegistry);
-        await panel.showRecord("character", id);
+        await panel.showRecord("character", id, { view: "read" });
       },
       // 本文へ飛ぶ道は1本だけ（`revealLocation.ts`）。原稿エディタで
       // 書いていればその画面のまま示し、素のエディタなら素のまま開く
@@ -7288,7 +7291,7 @@ export async function activate(
         // **戻り値（画面そのもの）は結果ではない。** 開けたかどうかしか
         // 分からないので、済んだこととして返す
         const panel = await openSettingsPanel(context, work, aiRegistry);
-        if (record?.kind && record.id) await panel.showRecord(record.kind, record.id);
+        if (record?.kind && record.id) await panel.showRecord(record.kind, record.id, { view: "read" });
         return CHECK_COMPLETED;
       }
     )

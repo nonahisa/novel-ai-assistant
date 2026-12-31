@@ -44,8 +44,29 @@ export async function writeCharactersTo(folder: string, characters: readonly Cha
   return written;
 }
 
-/** 設定資料パネルの面（「ルビを追加」のボタン `#apply-ruby` を持つ） */
+/**
+ * 設定資料パネルの面（「ルビを追加」のボタン `#apply-ruby` を持つ）。**編集の画面にして返す。**
+ * 開いたときに見えるのは読む画面なので（設計書6.125）、作者と同じく［編集］を押す。
+ * まだ資料が届いておらず押せないときは undefined（呼ぶ側は待って探し直す）
+ */
 export async function settingsPanelFrame(session: E2ESession): Promise<Frame | undefined> {
+  const frame = await settingsReaderFrame(session);
+  if (!frame) return undefined;
+  const editing = await frame
+    .evaluate(() => {
+      if (!document.body.classList.contains("reading")) return true;
+      const edit = Array.from(document.querySelectorAll<HTMLButtonElement>("#reader-main .reader-nav button")).find(
+        (button) => button.textContent === "編集"
+      );
+      edit?.click();
+      return edit !== undefined;
+    })
+    .catch(() => false);
+  return editing ? frame : undefined;
+}
+
+/** 設定資料パネルの面を、見えている画面のまま返す */
+export async function settingsReaderFrame(session: E2ESession): Promise<Frame | undefined> {
   for (const frame of session.page.frames()) {
     const has = await frame.evaluate(() => document.querySelector("#apply-ruby") !== null).catch(() => false);
     if (has) return frame;

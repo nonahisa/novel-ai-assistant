@@ -442,6 +442,7 @@ export const COMMAND_FEATURES: Readonly<Record<string, WorkFeature>> = {
   "novelai.copyForPosting": "posting",
   "novelai.copyBodyForPosting": "posting",
   "novelai.importRuby": "posting",
+  "novelai.openParenRuby": "posting",
   "novelai.postNewEpisode": "allTypes",
   "novelai.postThisEpisode": "allTypes",
   // 全話を1つの txt にまとめて投稿サイトへ渡す。投稿キットと同じく全タイプ

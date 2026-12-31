@@ -158,6 +158,12 @@ import {
   type SettingsListItem,
 } from "../core/settingsList";
 import {
+  buildReadingList,
+  buildReadingPage,
+  type ReadingPage,
+  type ReadingRecords,
+} from "../core/settingsReading";
+import {
   collectMentionExcerpts,
   EXCERPT_MAX_CHARS,
   type ExcerptSource,
@@ -371,6 +377,9 @@ const WRITES_SETTINGS: ReadonlySet<PanelMessage["type"]> = new Set<PanelMessage[
 
 /** 番号の重なりを直した1件（画面へ送る形） */
 type RenumberedItem = { kind: SettingsKind; name: string; oldId: string; newId: string };
+
+/** 読む画面と編集の画面（設計書6.125）。同じタブの中で行き来する */
+export type SettingsView = "read" | "edit";
 
 /** 作品ごとに1枚だけ開く。同じ作品で何枚も開いても混乱するだけ */
 const openPanels = new Map<string, SettingsPanel>();
@@ -967,11 +976,14 @@ export class SettingsPanel {
    * @param options.collapseList 一覧を畳んで出す。**本文の用語から開いた
    *   ときだけ**（作者の依頼、2026-08-28）。本文の隣へ並べる資料なので、
    *   狭い幅を一覧に取られると肝心の中身が読めない
+   * @param options.view どちらの画面で見せるか。作者が開くよう頼んだときは `read`。
+   *   **省くと、いま見えている画面のまま**中身だけを替える（本文のカーソルを追うとき。
+   *   編集の画面で書いている途中に、画面ごと替えない。設計書6.125）
    */
   async showRecord(
     kind: SettingsKind,
     id: string,
-    options: { collapseList?: boolean } = {}
+    options: { collapseList?: boolean; view?: SettingsView } = {}
   ): Promise<void> {
     let detail = this.detailOf(kind, id);
     if (!detail) {
@@ -1007,6 +1019,7 @@ export class SettingsPanel {
       id,
       detail,
       ...(options.collapseList ? { collapseList: true } : {}),
+      ...(options.view ? { view: options.view } : {}),
     });
   }
 
@@ -1043,7 +1056,8 @@ export class SettingsPanel {
     await this.whenReady();
     // 留意点も一緒に送って、画面の入力欄へ映す。何を添えて読み直したのかが
     // 見えないと、出てきた提案の理由を作者が確かめられない
-    this.post({ type: "focus", kind, id, detail, notes });
+    // 提案は編集の画面に出る
+    this.post({ type: "focus", kind, id, detail, notes, view: "edit" });
 
     try {
       await this.handleEnrich(kind, id, notes);
@@ -1431,6 +1445,17 @@ export class SettingsPanel {
       ),
       location: buildLocationListItems(this.locations),
       world: buildWorldListItems(this.worldItems),
+    };
+  }
+
+  private readingRecords(): ReadingRecords {
+    return {
+      characters: this.characters,
+      abilities: this.abilities,
+      organizations: this.organizations,
+      locations: this.locations,
+      worldItems: this.worldItems,
+      customFields: this.customFieldSet,
     };
   }
 
@@ -1881,6 +1906,14 @@ export class SettingsPanel {
           return;
         case "select":
           this.postDetail(message.kind, message.id);
+          return;
+        case "read":
+          this.post({
+            type: "reading",
+            kind: message.kind,
+            id: message.id,
+            page: buildReadingPage(this.readingRecords(), message.kind, message.id, this.addressScope()),
+          });
           return;
         case "save":
           await this.handleSave(message);
@@ -3933,6 +3966,12 @@ export class SettingsPanel {
     this.post({ type: "showMergeCandidates" });
   }
 
+  /** 編集の画面を見せる。外で書き換わった資料を確かめるときに使う */
+  async showEditing(): Promise<void> {
+    await this.whenReady();
+    this.post({ type: "showEditing" });
+  }
+
   /** 「世界観まとめ」の知らせの［案を見る］から来たとき。開きっぱなしの画面は案を知らないので、読み直してから送る */
   async showWorldGroups(): Promise<void> {
     this.reveal();
@@ -4899,6 +4938,7 @@ export class SettingsPanel {
         // 番号の重なり（設計書5.5.5.1）。読み込みの失敗と同じ時に増減する
         duplicateIds: canRepairDuplicateIds(this.loadErrors),
         repairStopped: this.repairStopped,
+        readingItems: buildReadingList(this.readingRecords()),
       });
       return;
     }
@@ -5644,6 +5684,8 @@ type PanelMessage =
   | AddressScopeMessage
   | AddressRangeMessage
   | { type: "select"; kind: SettingsKind; id: string }
+  /** 読む画面に出す中身を頼む（設計書6.125） */
+  | { type: "read"; kind: SettingsKind; id: string }
   | SaveMessage
   | ApproveNoteMessage
   | { type: "deleteNote"; kind: SettingsKind; id: string; noteId: string }
@@ -5804,6 +5846,9 @@ type OutgoingMessage =
       notice: string;
     }
   | { type: "detail"; detail: DetailView }
+  /** 読む画面の1件。資料に無ければ page が無い */
+  | { type: "reading"; kind: SettingsKind; id: string; page?: ReadingPage }
+  | { type: "showEditing" }
   /** 押した操作を断った。画面は知らせだけを出し、詳細を描き直さない（書きかけを消さない） */
   | { type: "refused"; message: string }
   /** ［保存］か提案の反映が書けた。画面は欄の字に触らず、「見ていた値」と名前だけを新しくする */
@@ -5854,6 +5899,8 @@ type OutgoingMessage =
        * 相談から開いたときだけ入る。無ければ空にする
        */
       notes?: string;
+      /** どちらの画面で見せるか。無ければ、いま見えている画面のまま */
+      view?: SettingsView;
       /**
        * 一覧を畳んで出す（作者の依頼、2026-08-28）。
        *

@@ -1,5 +1,11 @@
 import { TERM_COLORS } from "../core/termColors";
 import { reportFocusWithoutPointerScript } from "./focusReportScript";
+import {
+  settingsEditBarMarkup,
+  settingsReaderMarkup,
+  settingsReaderScript,
+  settingsReaderStyles,
+} from "./settingsReader";
 
 /**
  * 設定資料パネルの中身（HTML / CSS / スクリプト）。
@@ -569,9 +575,11 @@ button.danger:hover {
   color: var(--vscode-badge-foreground);
   margin-left: 6px;
 }
+${settingsReaderStyles}
 </style>
 </head>
-<body>
+<body class="reading">
+${settingsEditBarMarkup}
 <div id="layout">
   <div id="sidebar">
     <button id="sidebar-toggle" type="button" title="一覧を畳む">◀ 一覧を畳む</button>
@@ -609,6 +617,7 @@ button.danger:hover {
     <div class="empty">左の一覧から選んでください。</div>
   </div>
 </div>
+${settingsReaderMarkup}
 <div id="status"></div>
 <script nonce="${nonce}">
 (function () {
@@ -828,12 +837,12 @@ button.danger:hover {
   /**
    * 拡張側へ送る。開いている1件への操作には、**開いたときの名前**を添える
    * （設計書5.5.5.1。番号の持ち主が入れ替わっていたら、拡張側が断る）。
-   * 選び直し（select）は、いまの持ち主を開く操作なので添えない。提案と下書きは、
+   * 選び直し（select）と読む画面の読み込み（read）は、いまの持ち主を開く操作なので添えない。提案と下書きは、
    * 作ったあとに別の資料を開いていることがあるので、作ったときの名前を自分で添えて来る
    */
   function post(type, payload) {
     const message = Object.assign({ type: type }, payload || {});
-    if (type !== "select" && message.openedName === undefined) {
+    if (type !== "select" && type !== "read" && message.openedName === undefined) {
       // 描き直しを待つあいだに押されたら、detail はもう次に描く物になっている。押した1件（shown）を先に見る
       const open = [shown && shown.detail, detail].find(function (one) {
         return one && message.kind === one.kind && message.id === one.id;
@@ -1811,7 +1820,7 @@ button.danger:hover {
    * 抽出が壊れていることに気づく機会まで消える。
    */
   let addressChecksOpen = false;
-  function addressChecks(view, box) {
+  function addressChecks(view, box, redraw) {
     if (!view.needsCheckLabel) return;
     const head = document.createElement("div");
     head.className = "address-fold";
@@ -1819,7 +1828,7 @@ button.danger:hover {
       (addressChecksOpen ? "▼ " : "▶ ") + view.needsCheckLabel;
     head.addEventListener("click", function () {
       addressChecksOpen = !addressChecksOpen;
-      renderDetail();
+      redraw();
     });
     box.appendChild(head);
     if (!addressChecksOpen) return;
@@ -1865,7 +1874,7 @@ button.danger:hover {
         body.appendChild(empty);
       }
       for (const line of view.usable) body.appendChild(addressRow(line));
-      addressChecks(view, body);
+      addressChecks(view, body, renderDetail);
       el.detail.appendChild(body);
       return;
     }
@@ -3531,10 +3540,19 @@ button.danger:hover {
   }
 
   el.search.addEventListener("input", renderList);
-
+${settingsReaderScript}
   window.addEventListener("message", function (event) {
     const message = event.data;
+    // 資料の一覧を替える知らせには、読む画面の一覧も添えてある
+    receiveMessage(message);
+    receiveReaderItems(message.readingItems);
+  });
+
+  function receiveMessage(message) {
     switch (message.type) {
+      case "reading":
+        receiveReaderPage(message);
+        break;
       case "init":
         groups = message.groups;
         receiveMergeCandidates(message);
@@ -3564,6 +3582,7 @@ button.danger:hover {
         直す前に保存してもらうことはできない（重なっている間は保存も断られる）
       */
       case "renumbered": {
+        renumberReader(message.records);
         for (const one of kept) {
           const nextId = one.id && renumberedId(message.records, one);
           if (one.proposal) one.proposal.id = renumberedId(message.records, one.proposal);
@@ -3675,6 +3694,7 @@ button.danger:hover {
         renderTabs();
         renderList();
         renderDetail();
+        askReader();
         break;
       case "narratorFields": {
         // 一人称の作品と分かった（2026-12-06）。開いている人物に語り手の欄がまだ無ければ足す
@@ -3712,6 +3732,9 @@ button.danger:hover {
         renderList();
         renderDetail();
         el.detail.scrollTop = 0;
+        // 行き先の指定が無いのは、本文のカーソルを追っているだけのとき。見えている画面のまま中身を替える
+        if (message.view) setReading(message.view === "read");
+        if (reading) openReader({ kind: message.kind, id: message.id, name: message.detail.name });
         break;
       case "draft":
         draft = {
@@ -3900,7 +3923,11 @@ button.danger:hover {
         if (message.band) setStatus(message.band);
         break;
       }
+      case "showEditing":
+        setReading(false);
+        break;
       case "showWorldGroups":
+        setReading(false);
         activeKind = "world";
         worldBlockOpen = true;
         setCollapsed(false);
@@ -3910,6 +3937,7 @@ button.danger:hover {
         break;
       // 校正・メモパネルの［設定資料パネルで見る］から来た。登場人物タブの候補の欄を見せる
       case "showMergeCandidates":
+        setReading(false);
         activeKind = "character";
         setCollapsed(false);
         renderTabs();
@@ -3943,7 +3971,7 @@ button.danger:hover {
         renderDetail();
         break;
     }
-  });
+  }
 
   post("ready");
 }());

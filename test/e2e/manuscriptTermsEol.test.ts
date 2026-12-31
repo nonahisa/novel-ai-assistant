@@ -23,7 +23,7 @@ import { expect, test } from "vitest";
 import { emptyCharacter } from "../../src/models/character";
 import { clickToolButton, composeText, footText, frontFrameAgain, openEpisode, placeCaretAfter, selectText } from "./support/manuscriptFrame";
 import { answerInput, runCommand, waitForQuickInput } from "./support/quickInput";
-import { charactersFolder, settingsPanelFrame, writeCharactersTo } from "./support/settingsFixture";
+import { charactersFolder, settingsReaderFrame, writeCharactersTo } from "./support/settingsFixture";
 import { E2E_WORK_TITLE, withVsCode, type E2ESession } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
 import { dismissWorkbenchHover, pickQuickPickRow, quickPickTitle, readTabState, tabIsDirty } from "./support/workbenchDom";
@@ -96,10 +96,11 @@ async function rightClickWord(frame: Frame, word: string, nth: number, item: str
   await entry.click();
 }
 
+/** 設定資料の読む画面（設計書6.125）の様子。`detail` は開いている資料の名前 */
 async function panelState(frame: Frame): Promise<{ collapsed: boolean; detail: string }> {
   return frame.evaluate(() => ({
     collapsed: document.body.classList.contains("collapsed"),
-    detail: document.getElementById("detail")?.innerText ?? "",
+    detail: document.querySelector<HTMLElement>("#reader-main h1")?.innerText ?? "",
   }));
 }
 
@@ -214,7 +215,7 @@ test("CRLF と LF の原稿で、人物の色が名前そのものに載り、�
       await rightClickWord(frame, "密倉文佳", 0, "設定資料を見る");
       let settings: Frame | undefined;
       await waitUntil(async () => {
-        settings = await settingsPanelFrame(session);
+        settings = await settingsReaderFrame(session);
         return settings !== undefined && (await panelState(settings)).detail.includes("密倉文佳");
       }, "設定資料パネルに「密倉文佳」が出る", 30_000);
       if (!settings) throw new Error("設定資料パネルが見つかりません");
@@ -284,15 +285,15 @@ test("CRLF と LF の原稿で、人物の色が名前そのものに載り、�
       expect(await rawFile(session, LF_EPISODE), "LF の原稿に CRLF が混ざりました").not.toContain("\r");
 
       /* ── 設定資料パネルを、ふつうの道でも開く（最後に回す。開いたあとは焦点がパネルへ移る） ── */
-      // 作者が［一覧を出す］で一覧を開いたあと、ふつうの道（設定資料集閲覧）で開くと一覧が出ている
+      // 作者が［一覧］で一覧を開いたあと、ふつうの道（設定資料集閲覧）で開くと一覧が出ている
       // 狭い窓では、タブの吹き出しがパネルの上に重なって押せない（dismissWorkbenchHover）
       await dismissWorkbenchHover(page);
-      await panel.locator("#reopen").click();
-      await waitUntil(async () => !(await panelState(panel)).collapsed, "［一覧を出す］で一覧が開く");
+      await panel.locator("#reader-main .reader-nav button", { hasText: "一覧" }).click();
+      await waitUntil(async () => !(await panelState(panel)).collapsed, "［一覧］で一覧が開く");
       await runCommand(page, "設定資料集閲覧");
       if ((await quickPickTitle(page)) !== undefined) await pickQuickPickRow(page, E2E_WORK_TITLE);
       await waitUntil(
-        async () => (await panel.locator("#list .item", { hasText: "密倉文佳" }).count()) > 0,
+        async () => (await panel.locator("#reader-list button", { hasText: "密倉文佳" }).count()) > 0,
         "ふつうの道で開いた設定資料パネルに人物の一覧が出る"
       );
       expect((await panelState(panel)).collapsed, "ふつうの道で開いたのに一覧が畳まれています").toBe(false);
