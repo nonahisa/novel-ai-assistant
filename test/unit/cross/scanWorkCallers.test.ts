@@ -70,6 +70,7 @@ const ANNOUNCES = [
   "src/features/runRequestRunners.ts",
   "src/features/runRequestSettings.ts",
   "src/features/titleFit.ts",
+  "src/features/voiceCastSpeakers.ts",
 ];
 const QUIET = [
   "src/core/manuscriptSources.ts",

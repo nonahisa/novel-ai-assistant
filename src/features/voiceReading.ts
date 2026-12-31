@@ -29,6 +29,7 @@ import {
   castChunkSpeakerSequence,
   castChunksOf,
   castDialogues,
+  castEntryKey,
   castFlowNames,
   castGuessesForStages,
   castSpeakersFromText,
@@ -48,6 +49,7 @@ import {
   type VoicePlanUnit,
   type VoiceRef,
 } from "../core/voiceCast";
+import { authorHeldDialogues } from "../core/voiceCastSpeakers";
 import {
   loadVoiceAssignment,
   loadVoiceCast,
@@ -834,7 +836,7 @@ function describeEngineFailure(error: unknown, work: WorkEntry | undefined): str
   return `人物の声で読めませんでした（${message}）。詳しくはログにあります。`;
 }
 
-async function loadPeople(work: WorkEntry): Promise<Character[]> {
+export async function loadPeople(work: WorkEntry): Promise<Character[]> {
   const { characters } = await new CharacterStore(work).loadAll();
   return characters;
 }
@@ -845,7 +847,7 @@ async function characterNames(work: WorkEntry): Promise<Map<string, string>> {
   return names;
 }
 
-function toCastPerson(character: Character): CastPerson {
+export function toCastPerson(character: Character): CastPerson {
   return {
     id: character.id,
     name: character.name,
@@ -885,7 +887,7 @@ interface CachedCastChunk {
   items: unknown[];
 }
 
-function isCachedCastChunk(value: unknown): value is CachedCastChunk {
+export function isCachedCastChunk(value: unknown): value is CachedCastChunk {
   return (
     typeof value === "object" &&
     value !== null &&
@@ -904,7 +906,7 @@ function isCachedCastChunk(value: unknown): value is CachedCastChunk {
  *   訊き直す（同じ流れになれば、その先は当たる）
  * - 2段目（感情）：本文だけ。人物の一覧も1段目の答えも渡さないので、人物を足しても当たる
  */
-function stageCacheHash(
+export function stageCacheHash(
   stage: VoiceCastStage,
   chunk: CastChunk,
   people: readonly CastPerson[],
@@ -935,14 +937,14 @@ function cachedSpeakers(
 }
 
 /** 1段で送る本文の字数（確認の窓に出す。1段目は前後の参考の本文も送る） */
-function sentChars(stage: VoiceCastStage, chunk: CastChunk): number {
+export function sentChars(stage: VoiceCastStage, chunk: CastChunk): number {
   return stage === "speaker"
     ? chunk.text.length + chunk.before.length + chunk.after.length
     : chunk.text.length;
 }
 
 /** 検算で捨てた答えの理由ごとの件数を「理由 n件・理由 m件」にする */
-function dropSummary(dropped: ReadonlyArray<{ reason: string; item: unknown }>): string {
+export function dropSummary(dropped: ReadonlyArray<{ reason: string; item: unknown }>): string {
   return Object.entries(countDropReasons(dropped))
     .map(([reason, count]) => `${reason} ${count}件`)
     .join("・");
@@ -1311,7 +1313,17 @@ export async function runVoiceCast(
     );
   }
 
-  const entries = mergeCastEntries(loaded.file.entries, fresh);
+  // 同じ字の台詞が増減して番目がずれても、作者が直した台詞にAIの行を並べない
+  const held = authorHeldDialogues(loaded.file.entries, castDialogues(target.text, memoMarkers));
+  const heldElsewhere = new Set(
+    castDialogues(target.text, memoMarkers)
+      .filter((dialogue) => held.has(dialogue.index) && held.get(dialogue.index)?.nth !== dialogue.nth)
+      .map(castEntryKey)
+  );
+  const entries = mergeCastEntries(
+    loaded.file.entries,
+    fresh.filter((entry) => !heldElsewhere.has(castEntryKey(entry)))
+  );
   try {
     await saveVoiceCast(
       work,
@@ -1354,7 +1366,8 @@ export async function voiceCastStatus(target: VoiceCastTarget): Promise<string> 
     const dialogues = castDialogues(target.text, await readMemoMarkers(target.work));
     const cast = (await loadVoiceCast(target.work, target.episodePath)).file.entries;
     const assignment = (await loadVoiceAssignment(target.work)).file;
-    const found = castLookup(cast, dialogues).size;
+    // 話者だけを付けた行は、気持ちの推定がまだなので数えない
+    const found = [...castLookup(cast, dialogues).values()].filter((entry) => !entry.emotionPending).length;
     const voices = Object.keys(assignment.characters).length;
     return (
       `台詞の推定：${found}/${dialogues.length}個` +
@@ -1368,6 +1381,8 @@ export async function voiceCastStatus(target: VoiceCastTarget): Promise<string> 
 /** 推定の一覧を見て直す（直した行は作者のもの。再推定で上書きしない） */
 export async function manageVoiceCast(target: VoiceCastTarget): Promise<void> {
   const { work } = target;
+  // 番号は推定・読み上げと同じ数え方にする（メモの行の台詞を数えると、直した行が別の台詞に付く）
+  const memoMarkers = await readMemoMarkers(work);
   let people: CastPerson[];
   try {
     people = (await loadPeople(work)).map(toCastPerson);
@@ -1383,7 +1398,7 @@ export async function manageVoiceCast(target: VoiceCastTarget): Promise<void> {
       void warnWithLog(error instanceof Error ? error.message : String(error));
       return;
     }
-    const dialogues = castDialogues(target.text);
+    const dialogues = castDialogues(target.text, memoMarkers);
     if (dialogues.length === 0) {
       notifyDone("この話には台詞（「」）がありません。");
       return;
@@ -1395,7 +1410,7 @@ export async function manageVoiceCast(target: VoiceCastTarget): Promise<void> {
       return {
         label: `${dialogue.index + 1}. ${dialogue.quote.slice(0, 40)}`,
         description: entry
-          ? `${who}・${entry.emotion}・${entry.intensity}${entry.source === "author" ? "（直した）" : "（AI）"}`
+          ? `${who}・${entry.emotionPending ? "気持ちは未推定" : `${entry.emotion}・${entry.intensity}`}${entry.source === "author" ? "（直した）" : "（AI）"}`
           : "未推定（台詞の既定の声・平静で読みます）",
         dialogue,
         entry,

@@ -45,6 +45,8 @@ const HOLDS_TURN: Array<[file: string, label: string]> = [
   ["summarizeIntroductions.ts", "人物紹介まとめ"],
   // 人物1人に1回と、読みの分（設計書6.126）
   ["fillCharacterDetails.ts", "読み・容姿の補完"],
+  // 全部の話の区切りごとに送る（設計書6.42.6）
+  ["voiceCastSpeakers.ts", "台詞の話者の推定"],
   // 分類ごとに、80件ずつ送る（設計書6.5.14）
   ["groupWorldItems.ts", "世界観まとめ"],
   ["checkFactContradictions.ts", "矛盾の検知（事実の照合）"],
