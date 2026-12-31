@@ -39,6 +39,21 @@ import {
  */
 export const DRIVE_SYNC_RECORD_FORMAT = 2;
 
+/**
+ * 話を受け取り始める前の並び。**投稿の記録が、どの並びの名前で書かれているか**を残す（設計書5.5.18）。
+ *
+ * 話は書けたのに記録だけ書けない・そこで落ちると、記録の名前は前の並びのまま、話だけが進む。次の回には
+ * 差し込みの跡が見えず、「投稿済み」が別の話に付いたまま広がるので、ここから続きを合わせる
+ */
+export interface PendingPosting {
+  /** そのときの記録。無ければ、まだ何も記録していなかった */
+  text?: string;
+  /** そのときの手元（話と投稿の記録だけ。道 → ハッシュ） */
+  local: Map<string, string>;
+  /** そのときの系譜の頭（話と投稿の記録だけ） */
+  lineage: Map<string, DriveLineage>;
+}
+
 export interface DriveSyncRecord {
   formatVersion: typeof DRIVE_SYNC_RECORD_FORMAT;
   /** この控えを持つ端末（`core/device.ts`）。ファイル名と同じ */
@@ -59,6 +74,8 @@ export interface DriveSyncRecord {
    * 消されても番号を戻さないため（画面に「何回目」を見せる）
    */
   lastRound: number;
+  /** 投稿の記録の道 → まだ合わせ終えていない並び。無ければ省く。在る間は送らない */
+  pendingPostings?: Map<string, PendingPosting>;
 }
 
 export type DriveSyncRecordRead =
@@ -157,6 +174,9 @@ export function parseDriveSyncRecord(
     typeof item === "string" ? item : undefined
   );
   if (typeof settingsBases === "string") return { ok: false, reason: settingsBases };
+  const pending =
+    value.pendingPostings === undefined ? undefined : readPathMap(value.pendingPostings, "投稿の記録の続き", readPending);
+  if (typeof pending === "string") return { ok: false, reason: pending };
 
   return {
     ok: true,
@@ -166,6 +186,7 @@ export function parseDriveSyncRecord(
       lineage,
       settingsBases,
       lastRound,
+      ...(pending === undefined ? {} : { pendingPostings: pending }),
     },
   };
 }
@@ -185,6 +206,15 @@ export function serializeDriveSyncRecord(record: DriveSyncRecord): string {
         lastRound: record.lastRound,
         lineage: sorted(record.lineage, lineageToJson),
         settingsBases: sorted(record.settingsBases, (text) => text),
+        ...(record.pendingPostings?.size
+          ? {
+              pendingPostings: sorted(record.pendingPostings, (one) => ({
+                ...(one.text === undefined ? {} : { text: one.text }),
+                local: sorted(one.local, (hash) => hash),
+                lineage: sorted(one.lineage, lineageToJson),
+              })),
+            }
+          : {}),
       },
       null,
       2
@@ -200,7 +230,20 @@ export function cloneDriveSyncRecord(record: DriveSyncRecord): DriveSyncRecord {
     lineage: new Map([...record.lineage].map(([key, item]) => [key, lineageToJson(item)])),
     settingsBases: new Map(record.settingsBases),
     lastRound: record.lastRound,
+    // 中の並びは作ったあと書き換えないので、入れ物だけ写す
+    ...(record.pendingPostings?.size ? { pendingPostings: new Map(record.pendingPostings) } : {}),
   };
+}
+
+function readPending(value: unknown): PendingPosting | undefined {
+  if (!isPlainObject(value) || (value.text !== undefined && typeof value.text !== "string")) return undefined;
+  const local = readPathMap(value.local, "", (item) => (typeof item === "string" ? item : undefined));
+  const lineage = readPathMap(value.lineage, "", (item) => {
+    const read = readDriveLineage(item);
+    return typeof read === "string" ? undefined : read;
+  });
+  if (typeof local === "string" || typeof lineage === "string") return undefined;
+  return { ...(value.text === undefined ? {} : { text: value.text }), local, lineage };
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

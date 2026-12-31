@@ -6,9 +6,9 @@ import type { GitCommandRunner } from "../core/git";
 import { detectJsonFileFormat } from "../core/jsonFileFormat";
 import { logFailure, logStep } from "../core/logger";
 import { planPostings, settlePostings, type PostingJob, type PostingSettlement } from "../core/postingLedgerGit";
+import { POSTINGS_MERGED } from "../core/postingLedgerMerge";
 
 /** 規則で合わせた設定資料と投稿の記録を、合流の途中の置き場へ置く（設計書5.5.18） */
-export const POSTINGS_MERGED = "2台の投稿の記録を、話の並びに合わせて両方とも残しました";
 
 async function readBytes(filePath: string): Promise<Uint8Array | undefined> {
   try {

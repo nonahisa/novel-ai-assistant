@@ -39,6 +39,19 @@ describe("端末別の控え（系譜。0.133.0）", () => {
     expect(serializeDriveSyncRecord(read.record)).toBe(text);
   });
 
+  test("投稿の記録の続きも、文字にして読み直すと同じ。無ければ書かない。形が違えば読めないとする", () => {
+    const record = emptyDriveSyncRecord("desk-a1b2");
+    expect(serializeDriveSyncRecord(record)).not.toContain("pendingPostings");
+    const story = { hash: "a".repeat(64), gen: 1, ancestors: ["b".repeat(64)] };
+    record.pendingPostings = new Map([
+      ["設定/投稿状態.json", { text: "{}", local: new Map([["本文/第1話.txt", story.hash]]), lineage: new Map([["本文/第1話.txt", story]]) }],
+    ]);
+    const text = serializeDriveSyncRecord(cloneDriveSyncRecord(record));
+    const read = parseDriveSyncRecord(text, "desk-a1b2");
+    expect(read).toEqual({ ok: true, record });
+    expect(parseDriveSyncRecord(text.replace('"gen": 1', '"gen": "x"'), "desk-a1b2").ok).toBe(false);
+  });
+
   test("写しを変えても元の控えは変わらない", () => {
     const record = filled();
     const copy = cloneDriveSyncRecord(record);
