@@ -136,3 +136,30 @@ describe("製品の手元の口で2台を往復する", () => {
     expect(names).not.toContain("本文/第1話.bak");
   });
 });
+
+/**
+ * 分かっている不具合（2026-12-31 に再現。docs/実装の残り.md）。直したら `test.fails` を `test` にする。
+ * 片方で投稿の記録を付け、もう片方で話を差し込むと、印が差し込んだ話を指したまま、訊かれずに受け取る
+ */
+test.fails("片方で2話を投稿済みにし、もう片方で1話を差し込んだら、印は元の話に付いていくか、作者に訊く", async () => {
+  const put = (side: typeof DESK, file: string, text: string) => disk.set(nodePath.join(side.root, ...file.split("/")), enc(text));
+  const post = (name: string) => ({ episodePath: `本文/${name}`, site: "narou", postedAt: "2026-10-01T00:00:00.000Z" });
+  const ledger = (...names: string[]) => `${JSON.stringify({ schemaVersion: "1", sites: [{ site: "narou" }], posts: names.map(post) }, null, 2)}\n`;
+  put(DESK, "本文/第2話.txt", "　昼の駅は混んでいた。\n");
+  put(DESK, "設定/投稿状態.json", ledger("第1話.txt"));
+  await sync(DESK);
+  await sync(NOTE);
+  await sync(DESK);
+
+  put(DESK, "設定/投稿状態.json", ledger("第1話.txt", "第2話.txt"));
+  // ノートで1話と2話の間へ差し込む。元の2話は3話になる
+  put(NOTE, "本文/第2話.txt", "　駅前で犬に会った。\n");
+  put(NOTE, "本文/第3話.txt", "　昼の駅は混んでいた。\n");
+  await sync(DESK);
+  const result = await sync(NOTE);
+
+  const asked = result.kind === "done" && result.receive.kind === "received" && result.receive.conflicts.length > 0;
+  const text = new TextDecoder().decode(disk.get(nodePath.join(NOTE.root, "設定", "投稿状態.json")));
+  const marked = (JSON.parse(text) as { posts: { episodePath: string }[] }).posts.map((one) => one.episodePath);
+  expect(asked || !marked.includes("本文/第2話.txt")).toBe(true);
+});
