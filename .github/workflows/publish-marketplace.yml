@@ -12,6 +12,8 @@ name: Marketplace へ公開
 #   「バグ対応はマーケットプレースにも出しましょう」。決まりはスキル `release` の冒頭の表）。
 #   代わりに理由（reason）を必須にして、ログの最初に出す
 # - **Open VSX へも同じ VSIX を上げる**（2026-10-31。最後の段）。トークン OVSX_PAT が無ければその段だけ飛ばす
+# - **Open VSX だけが落ちた回は、`only_openvsx` を入れて動かし直す**（2027-01-01）。Marketplace は同じ版を2度
+#   受け付けないので、そのまま動かし直すと Marketplace の段で止まる。SHA-256 と版の照合は、どちらでも通す
 on:
   workflow_dispatch:
     inputs:
@@ -23,6 +25,11 @@ on:
         description: "出す理由（例: バグの直し／機能）"
         required: true
         type: string
+      only_openvsx:
+        description: "Open VSX だけを上げ直す（Marketplace には出し終えていて、Open VSX だけが落ちた回）"
+        required: false
+        default: false
+        type: boolean
 permissions:
   contents: read
 concurrency:
@@ -39,6 +46,7 @@ jobs:
     env:
       VERSION: ${{ inputs.version }}
       REASON: ${{ inputs.reason }}
+      ONLY_OPENVSX: ${{ inputs.only_openvsx }}
       GH_TOKEN: ${{ github.token }}
     steps:
       # vsce・ovsx はその場で取り寄せず、ロックファイルの devDependencies から動かす。
@@ -59,7 +67,11 @@ jobs:
           if [ -z "${REASON// /}" ]; then
             echo "::error::出す理由（reason）を入れてください（例: バグの直し／機能）"; exit 1
           fi
-          echo "::notice::v$VERSION を出します。理由: $REASON"
+          if [ "$ONLY_OPENVSX" = "true" ]; then
+            echo "::notice::v$VERSION を Open VSX にだけ出します（Marketplace の段は飛ばします）。理由: $REASON"
+          else
+            echo "::notice::v$VERSION を出します。理由: $REASON"
+          fi
       - name: GitHub Release から VSIX を取り寄せる
         run: |
           gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" \
@@ -83,6 +95,7 @@ jobs:
             echo "::error::VSIX の中の版（$inner）が $VERSION と違います"; exit 1
           fi
       - name: Marketplace へ公開する（OIDC）
+        if: ${{ !inputs.only_openvsx }}
         # vsce の版は package.json の devDependencies（ロックファイル）で決まる（4.0.2 以降が要る）
         run: npx --no-install vsce publish --packagePath "release/novel-ai-assistant-$VERSION.vsix" --oidc
       - name: Open VSX へ公開する（VS Code 以外のエディター向け）
@@ -98,6 +111,10 @@ jobs:
         env:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
         run: |
+          if [ -z "$OVSX_PAT" ] && [ "$ONLY_OPENVSX" = "true" ]; then
+            # Open VSX だけを頼まれた回に黙って飛ばすと、上がったように見える
+            echo "::error::シークレット OVSX_PAT が無いので、Open VSX へ上げられません"; exit 1
+          fi
           if [ -z "$OVSX_PAT" ]; then
             echo "::notice::シークレット OVSX_PAT が無いので、Open VSX へは上げません（Marketplace の公開は済んでいます）"
             exit 0
