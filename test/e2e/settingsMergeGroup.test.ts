@@ -22,7 +22,7 @@ import { chunksOfEpisodeFile } from "../../src/core/episodeChunks";
 import { characterExtractCacheKey } from "../../src/core/knownCharacterNames";
 import { emptyCharacter, type Character } from "../../src/models/character";
 import { FAKE_OLLAMA_MODEL, fakeOllamaLaunch, startFakeOllama, type FakeOllama } from "./support/fakeOllama";
-import { charactersFolder, defaultCharactersFolder, settingsPanelFrame, writeCharactersTo } from "./support/settingsFixture";
+import { charactersFolder, defaultCharactersFolder, openSettingsTidy, settingsPanelFrame, writeCharactersTo } from "./support/settingsFixture";
 import { withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
 import { clearNotifications, notificationTexts, pressWorkbenchKey } from "./support/workbenchDom";
@@ -73,6 +73,7 @@ async function files(session: E2ESession): Promise<string[]> {
 async function mergeFive(session: E2ESession): Promise<void> {
   await pressWorkbenchKey(session.page, SETTINGS.press);
   const panel = await openSettings(session);
+  await openSettingsTidy(panel);
   const card = panel.locator("#merge-candidates .merge-card", { hasText: "この5人は同じ人ですか" });
   await waitUntil(async () => (await card.count()) === 1, "「この5人は同じ人ですか」が1つ出る", 20_000);
   const before = await files(session);

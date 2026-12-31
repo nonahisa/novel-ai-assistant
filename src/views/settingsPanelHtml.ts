@@ -183,6 +183,21 @@ textarea { resize: vertical; min-height: 32px; }
  * 一覧の下に置く操作。**いま選んでいる1件ではなく、資料ぜんぶに効く**ので、
  * 一覧の中へ混ぜず、区切って下に据える
  */
+#tidy { display: none; }
+body.tidying #tidy { display: block; }
+body.tidying #tabs, body.tidying #search, body.tidying #tidy-open { display: none; }
+#tidy h3 { margin: 4px 10px 8px; border: none; }
+#tidy-open, #tidy-close {
+  border: none;
+  background: none;
+  color: var(--vscode-foreground);
+  padding: 7px 10px;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+#tidy-open { border-top: 1px solid var(--vscode-panel-border); }
+#tidy-open:hover, #tidy-close:hover { background: var(--vscode-list-hoverBackground); }
 #apply-ruby {
   margin: 6px 8px 8px;
   padding: 4px 8px;
@@ -622,16 +637,6 @@ ${settingsEditBarMarkup}
   <div id="sidebar">
     <button id="sidebar-toggle" type="button" title="一覧を畳む">◀ 一覧を畳む</button>
     <!--
-      **反映待ちの更新の入口**（作者の依頼、2026-09-23 ⑥）。タブの上に置くのは、
-      これが選んでいる1件ではなく資料ぜんぶに効く知らせだからである。
-      件数は拡張側が数えて文ごと送る。0件なら隠す（出しっぱなしの「0件」は読まれない）
-    -->
-    <div id="pending-updates" hidden>
-      <span id="pending-updates-text"></span>
-      <button id="pending-updates-open" type="button"
-        title="提案パネルで1件ずつ確かめて反映します">確かめて反映</button>
-    </div>
-    <!--
       同じ番号の資料が2つあるときと、その直しが途中で止まったままのときに出す
       （設計書5.5.5.1）。どのタブの資料でも出すのでタブの上
     -->
@@ -639,16 +644,28 @@ ${settingsEditBarMarkup}
       <span id="duplicate-ids-text"></span>
       <button id="duplicate-ids-open" type="button">番号の重なりの修正</button>
     </div>
+    <!--
+      資料の整理（設計書6.125）。選んでいる1件ではなく、作品の資料ぜんぶに効く物を集めた列。
+      一覧と入れ替えて出し、右の1件はそのまま残す（候補の名前を押して、中身を見比べるため）。
+      重複の候補と、世界観のまとまりの案は、下の一覧の場所に並ぶ
+    -->
+    <div id="tidy">
+      <button id="tidy-close" type="button">← 一覧</button>
+      <h3>資料の整理</h3>
+      <!-- 件数は拡張側が数えて文ごと送る。0件なら隠す（出しっぱなしの「0件」は読まれない） -->
+      <div id="pending-updates" hidden>
+        <span id="pending-updates-text"></span>
+        <button id="pending-updates-open" type="button"
+          title="提案パネルで1件ずつ確かめて反映します">確かめて反映</button>
+      </div>
+      <!-- 資料の読み仮名を、本文のルビにする（設計書6.12.5） -->
+      <button id="apply-ruby" type="button"
+        title="資料の読み仮名を、本文にルビとして振ります（対象の話は次の画面で選べます）">ルビを追加</button>
+    </div>
     <div id="tabs"></div>
     <input id="search" type="text" placeholder="名前で絞り込む">
     <div id="list"></div>
-    <!--
-      **資料の読み仮名を、本文のルビにする**（設計書6.12.5）。
-      一覧の下に置くのは、これが「いま選んでいる1件」ではなく
-      **資料ぜんぶ**に効く操作だからである
-    -->
-    <button id="apply-ruby" type="button"
-      title="資料の読み仮名を、本文にルビとして振ります（対象の話は次の画面で選べます）">ルビを追加</button>
+    <button id="tidy-open" type="button">資料の整理</button>
   </div>
   <div id="detail">
     <button id="reopen" class="action secondary" type="button" title="一覧を出す">▶ 一覧を出す</button>
@@ -800,6 +817,8 @@ ${settingsReaderMarkup}
   let worldUndoable = false;
   /** 押して返事を待っている間は、続けて押せなくする */
   let worldPending = false;
+  /** 左の列に、一覧の代わりに「資料の整理」を出しているか */
+  let tidying = false;
 
   const el = {
     tabs: document.getElementById("tabs"),
@@ -817,6 +836,8 @@ ${settingsReaderMarkup}
     pendingUpdates: document.getElementById("pending-updates"),
     pendingUpdatesText: document.getElementById("pending-updates-text"),
     pendingUpdatesOpen: document.getElementById("pending-updates-open"),
+    tidyOpen: document.getElementById("tidy-open"),
+    tidyClose: document.getElementById("tidy-close"),
     duplicateIds: document.getElementById("duplicate-ids"),
     duplicateIdsText: document.getElementById("duplicate-ids-text"),
     duplicateIdsOpen: document.getElementById("duplicate-ids-open"),
@@ -830,7 +851,32 @@ ${settingsReaderMarkup}
     if (typeof text !== "string") return;
     el.pendingUpdatesText.textContent = text;
     el.pendingUpdates.hidden = text === "";
+    describeTidy();
   }
+
+  /** 「資料の整理」の入口に、何が待っているかを出す */
+  function describeTidy() {
+    const waiting = [
+      el.pendingUpdates.hidden ? "" : "反映待ち",
+      mergeCandidates.length > 0 ? "重複の候補" + mergeCandidates.length : "",
+      worldGroups.length > 0 ? "まとまりの案" + worldGroups.length : "",
+    ].filter(Boolean);
+    el.tidyOpen.textContent = "資料の整理" + (waiting.length > 0 ? "（" + waiting.join("・") + "）" : "");
+  }
+
+  function scrollToBlock(id) {
+    const block = document.getElementById(id);
+    if (block && block.scrollIntoView) block.scrollIntoView({ block: "start" });
+  }
+
+  function setTidying(value) {
+    tidying = value;
+    document.body.classList.toggle("tidying", value);
+    renderList();
+    el.list.scrollTop = 0;
+  }
+  el.tidyOpen.addEventListener("click", function () { setTidying(true); });
+  el.tidyClose.addEventListener("click", function () { setTidying(false); });
 
   el.pendingUpdatesOpen.addEventListener("click", function () {
     vscode.postMessage({ type: "openPendingUpdates" });
@@ -978,7 +1024,29 @@ ${settingsReaderMarkup}
     }
   }
 
+  /** 資料の整理の列。帯は、直前に何をしたかと戻す道 */
+  function renderTidy() {
+    el.list.replaceChildren();
+    // まとめて無くなった人物に打ってあった字は、ここで見せないと気づけない
+    for (const one of strayOnes()) el.list.appendChild(strayBlock(one));
+    if (mergeBand) el.list.appendChild(mergeBandRow());
+    if (mergeCandidates.length > 0) el.list.appendChild(mergeBlock());
+    else if (mergeBlocked) {
+      const blockedRow = document.createElement("div");
+      blockedRow.className = "merge-block";
+      blockedRow.textContent = mergeBlocked;
+      el.list.appendChild(blockedRow);
+    }
+    if (worldBand) el.list.appendChild(worldBandRow());
+    if (worldGroups.length > 0) el.list.appendChild(worldBlock());
+  }
+
   function renderList() {
+    describeTidy();
+    if (tidying) {
+      renderTidy();
+      return;
+    }
     if (activeKind === "work") {
       renderWorkList();
       return;
@@ -993,23 +1061,8 @@ ${settingsReaderMarkup}
 
     el.list.replaceChildren();
     for (const one of strayOnes()) el.list.appendChild(strayBlock(one));
-    // 重複の候補は登場人物の一覧の上（設計書6.5.4）。帯は候補が0組になっても残す
-    // ——最後の1組を片づけた直後に、何をしたかと戻す道が消えると読めない
-    if (activeKind === "character") {
-      if (mergeBand) el.list.appendChild(mergeBandRow());
-      if (activeKind === "character" && mergeCandidates.length > 0) {
-        el.list.appendChild(mergeBlock());
-      } else if (mergeBlocked) {
-        const blockedRow = document.createElement("div");
-        blockedRow.className = "merge-block";
-        blockedRow.textContent = mergeBlocked;
-        el.list.appendChild(blockedRow);
-      }
-    }
-    if (activeKind === "world") {
-      if (worldBand) el.list.appendChild(worldBandRow());
-      if (worldGroups.length > 0) el.list.appendChild(worldBlock());
-    }
+    // まとまりは一覧の見出しからも外せる。戻す道は、押した所に出す
+    if (activeKind === "world" && worldBand) el.list.appendChild(worldBandRow());
     if (items.length === 0) {
       const empty = document.createElement("div");
       empty.className = "empty";
@@ -1221,7 +1274,9 @@ ${settingsReaderMarkup}
       link.textContent = item.name;
       link.title = item.description;
       link.addEventListener("click", function () {
+        activeKind = "world";
         selected = { kind: "world", id: item.id };
+        renderTabs();
         renderList();
         post("select", { kind: "world", id: item.id });
       });
@@ -1521,7 +1576,10 @@ ${settingsReaderMarkup}
 
   /** 人物を1人選んで右に開く（一覧の行を押したときと同じ） */
   function selectCharacter(id) {
+    // 整理の列は、どの種類のタブからでも開ける。戻ったときの一覧も、選んだ1件に合わせる
+    activeKind = "character";
     selected = { kind: "character", id: id };
+    renderTabs();
     renderList();
     post("select", { kind: "character", id: id });
   }
@@ -4073,8 +4131,8 @@ ${settingsReaderScript}
         worldBlockOpen = true;
         setCollapsed(false);
         renderTabs();
-        renderList();
-        el.list.scrollTop = 0;
+        setTidying(true);
+        scrollToBlock("world-groups");
         break;
       // 校正・メモパネルの［設定資料パネルで見る］から来た。登場人物タブの候補の欄を見せる
       case "showMergeCandidates":
@@ -4082,12 +4140,8 @@ ${settingsReaderScript}
         activeKind = "character";
         setCollapsed(false);
         renderTabs();
-        renderList();
-        el.list.scrollTop = 0;
-        {
-          const block = document.getElementById("merge-candidates");
-          if (block && block.scrollIntoView) block.scrollIntoView({ block: "start" });
-        }
+        setTidying(true);
+        scrollToBlock("merge-candidates");
         break;
       case "busy":
         busy = message.busy;

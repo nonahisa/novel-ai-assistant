@@ -132,6 +132,7 @@ test("世界観まとめ：案を見て選んだ項目にだけ見出しが付�
       expect(await groupsOf(session)).toEqual({ 塩不足: "塩の話", 塩の値段: "塩の話", 宿の鍵: "塩の話", 爵位の順: "爵位", 爵位の継承: "爵位" });
 
       // 一覧は見出し2つに畳まれ、押すと開く
+      await frame.locator("#tidy-close").click();
       const headings = frame.locator("#list .world-heading");
       expect(await headings.allInnerTexts()).toEqual(["▶ 塩の話（3件・社会構造）", "▶ 爵位（2件・社会構造）"]);
       expect(await settingsListRows(frame)).toEqual([]);

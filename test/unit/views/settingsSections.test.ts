@@ -195,3 +195,49 @@ describe("確認", () => {
     expect(view.root().querySelector("div.pane.check")!.textContent).toContain("確認することはありません。");
   });
 });
+
+describe("資料の整理", () => {
+  const init = (more: object = {}) => ({
+    type: "init",
+    groups: { character: [{ id: "char_001", name: "透子", sub: "" }], world: [{ id: "world_001", name: "塩不足", sub: "" }] },
+    readingItems: {},
+    pendingUpdates: "",
+    mergeCandidates: [],
+    worldGroups: [],
+    ...more,
+  });
+  const GROUP = { category: "society", categoryLabel: "社会構造", heading: "塩の話", joins: false, items: [{ id: "world_001", name: "塩不足", description: "" }] };
+  const list = (view: ReturnType<typeof open>): TypingElement => view.page.getElementById("list");
+  const press = (view: ReturnType<typeof open>, id: string): void => view.page.getElementById(id).fire("click");
+
+  test("一覧には候補を混ぜず、入口に何が待っているかを出す", () => {
+    const view = open();
+    view.deliver(init());
+    expect(view.page.getElementById("tidy-open").textContent).toBe("資料の整理");
+    view.deliver(init({ worldGroups: [GROUP], pendingUpdates: "反映待ちの更新が 1 件あります（人物 1）" }));
+    expect(view.page.getElementById("tidy-open").textContent).toBe("資料の整理（反映待ち・まとまりの案1）");
+    expect(list(view).textContent).toBe("透子");
+  });
+
+  test("整理の列へ替えても、右の1件と打ちかけの字はそのまま。項目を押すと右に開き、戻ると一覧になる", () => {
+    const view = open();
+    view.deliver(init({ worldGroups: [GROUP] }));
+    view.show("char_001", "透子");
+    view.type("role", "時計師");
+    press(view, "tidy-open");
+    expect(list(view).textContent).toContain("まとまりの案 1組");
+    expect(view.control("role").value).toBe("時計師");
+    list(view).all().find((one) => one.tag === "button" && one.textContent === "塩不足")!.fire("click");
+    expect(list(view).textContent, "見比べているあいだ、整理の列は閉じない").toContain("まとまりの案 1組");
+    press(view, "tidy-close");
+    expect(list(view).textContent).toBe("塩不足");
+  });
+
+  test("「まとまりの案を見る」から来たら、整理の列を開いて見せる", () => {
+    const view = open();
+    view.deliver(init({ worldGroups: [GROUP] }));
+    view.deliver({ type: "showWorldGroups" });
+    expect(view.page.body.classList.contains("tidying")).toBe(true);
+    expect(list(view).textContent).toContain("まとまりの案 1組");
+  });
+});

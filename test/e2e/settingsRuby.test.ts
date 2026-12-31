@@ -18,7 +18,7 @@ import path from "node:path";
 import type { Frame } from "playwright-core";
 import { expect, test } from "vitest";
 import { emptyCharacter, type Character } from "../../src/models/character";
-import { defaultCharactersFolder, settingsPanelFrame, writeCharactersTo } from "./support/settingsFixture";
+import { defaultCharactersFolder, openSettingsTidy, settingsPanelFrame, writeCharactersTo } from "./support/settingsFixture";
 import { withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
 import { holdsFor, waitUntil } from "./support/wait";
 import {
@@ -83,6 +83,7 @@ async function startRuby(session: E2ESession, scope: "all" | { episode: string }
     "設定資料パネルに人物が3人並ぶ",
     15_000
   );
+  await openSettingsTidy(frame);
   await frame.locator("#apply-ruby").click();
 
   // 資料の種類：人物だけが既定で選ばれている

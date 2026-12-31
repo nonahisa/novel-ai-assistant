@@ -86,6 +86,13 @@ export async function waitSettingsRecord(frame: Frame, name: string): Promise<vo
   );
 }
 
+/** 左の列を「資料の整理」（重複の候補・まとまりの案・反映待ち・ルビの追加）にする。もう出ていればそのまま */
+export async function openSettingsTidy(frame: Frame): Promise<void> {
+  if (await frame.evaluate(() => document.body.classList.contains("tidying"))) return;
+  await frame.locator("#tidy-open").click();
+  await frame.locator("#apply-ruby").waitFor({ state: "visible", timeout: 10_000 });
+}
+
 /** 畳んである見出し（「名前と読み」「人物の印」「メモ」、確認の行）を開く。開いていればそのまま */
 export async function openSettingsFold(frame: Frame, title: string): Promise<void> {
   const fold = frame.locator("#detail details", { has: frame.locator("summary .k", { hasText: title }) }).first();

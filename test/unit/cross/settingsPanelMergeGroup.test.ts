@@ -80,6 +80,7 @@ async function open() {
     panel: { webview: { postMessage: async (message: { type: string }) => view.deliver(message) } },
   });
   await panel.refreshFromDisk();
+  view.page.getElementById("tidy-open").fire("click");
   const list = () => view.page.getElementById("list").all();
   const button = (label: string): TypingElement => {
     const found = list().find((one) => one.tag === "button" && one.textContent === label);
