@@ -14,6 +14,7 @@ import { createAbilityStore } from "../../../src/core/abilityStore";
 import { createForeshadowStore } from "../../../src/core/foreshadowStore";
 import { SynopsisStore } from "../../../src/core/synopsisStore";
 import { PostingStore } from "../../../src/core/postingStore";
+import { readNarouNotes, usePostingPublishMemory, writeNarouNotes } from "../../../src/features/postingPublishMemory";
 import { emptyCharacter } from "../../../src/models/character";
 import { emptyAbility } from "../../../src/models/ability";
 import { emptyForeshadow } from "../../../src/models/foreshadow";
@@ -133,6 +134,14 @@ describe("話数を指している台帳の追従", () => {
     const after = await new ChapterStore(work).load();
     expect(after.chapters[0].startEpisodePath).toBe("本文/001.txt");
     expect(after.chapters[1].startEpisodePath).toBe("本文/004.txt");
+  });
+
+  test("なろうの前書きの下書きが付いてくる（パスで指すもの）", async () => {
+    usePostingPublishMemory();
+    await writeNarouNotes(work.id, { episodePath: "本文/003.txt" }, { preface: "三話の前書き", postscript: "" });
+    expect((await followEpisodeLedgers(work, [rename("003.txt", "004.txt")])).failures).toEqual([]);
+    expect(readNarouNotes(work.id, { episodePath: "本文/003.txt" }).preface).toBe("");
+    expect(readNarouNotes(work.id, { episodePath: "本文/004.txt" }).preface).toBe("三話の前書き");
   });
 
   test("book.json の挿絵・ページ位置が付いてくる（パスで指すもの）", async () => {

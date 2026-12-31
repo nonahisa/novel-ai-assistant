@@ -1,4 +1,5 @@
 import type { WorkEntry } from "../models/types";
+import { followPublishMemory } from "./postingPublishMemory";
 import { ChapterStore, ChapterStoreError } from "../core/chapterStore";
 import { BookStore, BookStoreError, episodePathFor } from "../core/bookStore";
 import { CharacterStore, CharacterStoreError } from "../core/characterStore";
@@ -215,6 +216,7 @@ export async function followEpisodeLedgers(
   await followTimeline(work, moves, summary);
   await followPendingCharacterUpdates(work, shift, summary);
   await followPosting(work, moves, removedPaths?.path, summary);
+  await followPublishNotes(work, moves, removedPaths?.path, summary);
   await followRenumberedReadingDictionaries(work, done, removed, summary);
   await new TypoDismissedHistory(work).followRenames(done);
   await statsFollower?.(work, done, removed?.filePath);
@@ -578,6 +580,20 @@ async function followPosting(
   }
 }
 
+/** なろうの前書き・後書きの下書きと、ヘルパーへ渡した公開日時を付け替える（設計書6.79.10） */
+async function followPublishNotes(
+  work: WorkEntry,
+  moves: ReadonlyMap<string, string>,
+  removedRelPath: string | undefined,
+  summary: LedgerFollowSummary
+): Promise<void> {
+  try {
+    await followPublishMemory(work.id, moves, removedRelPath);
+  } catch (error) {
+    summary.failures.push(`前書き・後書きの下書き：${messageOf(error, "前書き・後書きの下書きの追従")}`);
+  }
+}
+
 /** 話の名前だけを変えた1件（絶対パス）。話数は変わらない */
 export interface EpisodeFileRename {
   fromPath: string;
@@ -619,6 +635,7 @@ export async function followEpisodeFileRenames(
   await followBook(work, moves, undefined, summary);
   await followTimeline(work, moves, summary);
   await followPosting(work, moves, undefined, summary);
+  await followPublishNotes(work, moves, undefined, summary);
   /*
     **名前で引く記録も3つある**（0.126.3 まで付いてこなかった）。話数の読めない話の
     各話あらすじ（ファイル名で引く）と、読みの辞書・台詞の話者と感情（話の相対パスを
