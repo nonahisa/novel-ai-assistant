@@ -68,6 +68,15 @@ async function memoWith(page: Page, text: string): Promise<Frame> {
   return memo;
 }
 
+/** カーソルを置き、その行を原稿の面の中ほどへ送る（置くだけでは面が動かず、直す所が画面に入らない） */
+async function showLine(frame: Frame, needle: string): Promise<void> {
+  await placeCaretAfter(frame, needle);
+  await frame.evaluate(() => {
+    const at = window.getSelection()?.anchorNode;
+    (at instanceof Element ? at : at?.parentElement)?.scrollIntoView({ block: "center" });
+  });
+}
+
 async function bodyText(page: Page): Promise<string> {
   const texts: string[] = [];
   for (const frame of await manuscriptFrames(page)) texts.push(await composeText(frame).catch(() => ""));
@@ -108,7 +117,7 @@ for (const scene of scenes.filter((candidate) => !ONLY || candidate.name === ONL
           await resizeWindows(session.app, SIZE);
           await page.keyboard.press(CLOSE_SIDEBAR.press);
           const frame = await openEpisode(page, scene.episode, scene.caretAfter);
-          await placeCaretAfter(frame, scene.caretAfter);
+          await showLine(frame, scene.caretAfter);
           if (scene.findings) {
             await writeSampleFindings(
               session.workFolder,
@@ -117,7 +126,7 @@ for (const scene of scenes.filter((candidate) => !ONLY || candidate.name === ONL
             await page.keyboard.press(OPEN_SCENE_MEMOS_PRESS);
             await memoWith(page, scene.press?.row ?? scene.findings[0].original);
             await page.keyboard.press(STACK.press);
-            await placeCaretAfter(frame, scene.caretAfter);
+            await showLine(frame, scene.caretAfter);
           }
           await clearNotifications(page);
           await showCursor(page, 300, 700);
@@ -160,7 +169,7 @@ for (const scene of scenes.filter((candidate) => !ONLY || candidate.name === ONL
             if (!(await memoPanelFrame(page))) await page.keyboard.press(OPEN_SCENE_MEMOS_PRESS);
             await waitUntil(async () => (await memoPanelFrame(page)) !== undefined, "校正・メモパネルが開く", 30_000);
             await page.keyboard.press(STACK.press);
-            await placeCaretAfter(frame, scene.caretAfter);
+            await showLine(frame, scene.caretAfter);
             await page.waitForTimeout(1_500);
             mark("一覧が並んだ");
           }
@@ -177,11 +186,10 @@ for (const scene of scenes.filter((candidate) => !ONLY || candidate.name === ONL
             mark("押したあとの本文");
           }
           await page.waitForTimeout(3_500);
-          await page.screenshot({ path: path.join(out, `${scene.name}.png`) });
           endedAt = Date.now();
         },
         fakeOllamaLaunch(fake, {
-          settings: { ...PROMO_SETTINGS, "window.zoomLevel": 4 },
+          settings: { ...PROMO_SETTINGS, "window.zoomLevel": 4, "workbench.hover.delay": 600_000 },
           keybindings: [CLOSE_SIDEBAR, STACK].map(({ key, command }) => ({ key, command })),
           recordVideo: { dir: videoDir, size: SIZE },
           windowSize: SIZE,
