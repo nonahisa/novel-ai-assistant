@@ -60,7 +60,7 @@ details .fields { padding: 4px 14px 10px; }
 .note:empty { display: none; }
 .narou input { width: auto; } .narou .note { white-space: pre-line; }
 .act { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 0 14px 12px; }
-.add { display: flex; gap: 12px; align-items: center; padding: 4px 0; } .add b { min-width: 104px; font-weight: 400; }
+.add { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 4px 0; } .add b { min-width: 104px; font-weight: 400; }
 .pick { display: grid; grid-template-columns: 92px minmax(0,1fr) 300px; gap: 4px 14px; align-items: center; padding: 10px 6px; border-bottom: 1px solid var(--line); }
 .pick > * { min-width: 0; overflow-wrap: anywhere; } .pick .dim { font-size: 0.92em; }
 #import-note { white-space: pre-line; margin-top: 14px; } #import-apply { margin-top: 14px; }
@@ -425,7 +425,12 @@ details .fields { padding: 4px 14px 10px; }
         var line = el("div", "add"); line.appendChild(el("b", "", site.label));
         var add = button("投稿先に追加", "sub", function () { post({ type: "configureSites", workId: row.workId }); });
         add.setAttribute("aria-label", site.label + "を投稿先に追加");
-        line.appendChild(add); view.appendChild(line);
+        line.appendChild(add);
+        if (site.site === "neopage") {
+          var copy = button("作品登録用にコピー ↗", "sub", function () { post({ type: "copyNewWork", workId: row.workId }); });
+          copy.id = "copy-new-work"; line.appendChild(copy);
+        }
+        view.appendChild(line);
       });
     }
   }

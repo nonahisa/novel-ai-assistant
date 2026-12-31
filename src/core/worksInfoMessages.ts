@@ -19,6 +19,8 @@ export type WorksInfoMessage =
   | { type: "saveCompletion"; workId: string; from: WorkCompletion | null; to: WorkCompletion | null }
   | { type: "openBlurb"; workId: string }
   | { type: "configureSites"; workId: string }
+  /** ネオページの作品の登録に使う情報を、ヘルパーへ渡す形でコピーする */
+  | { type: "copyNewWork"; workId: string }
   /** なろうAPI（押した作品の1つだけ）。使い方の取り決めの確かめは `features/narouApiFetch.ts` */
   | { type: "narouGuideline" }
   | { type: "narouAgree"; checked: boolean }
@@ -54,6 +56,7 @@ export function parseWorksInfoMessage(raw: unknown): WorksInfoMessage | null {
   switch (value.type) {
     case "openBlurb":
     case "configureSites":
+    case "copyNewWork":
     case "narouFetch":
       return { type: value.type, workId };
     case "saveCompletion": {

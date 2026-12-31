@@ -25,6 +25,7 @@ import { applyOwnWork, buildOwnWorkRows, OWN_WORK_TO_FRAME, type OwnWorksTarget 
 import { NAROU_API_ATTRIBUTION } from "../core/narouApi";
 import { NAROU_API_CONSENT_KEY, readNarouApiConsent } from "../core/narouApiGate";
 import { fetchNarouApi, openNarouGuideline, setNarouApiAgreement, type NarouApiMemento, type NarouApiOutcome } from "./narouApiFetch";
+import { copyNewWorkForHelper } from "./copyNewWorkForHelper";
 import { wideViewColumn } from "./editorColumn";
 import { readSynopsisDoc } from "./generateBlurb";
 import { isPostingKitActive } from "./postingKitSession";
@@ -425,6 +426,12 @@ async function handleMessage(
       const has = (await readSynopsisDoc(work)).blurb.trim() !== "";
       await vscode.commands.executeCommand(has ? "novelai.openSynopsisDocs" : "novelai.generateWorkBlurb", { type: "work", work });
       await postRow(target, work);
+      return;
+    }
+    case "copyNewWork": {
+      const work = workOf(deps, message.workId);
+      await assertFolder(work);
+      await copyNewWorkForHelper(work);
       return;
     }
     case "configureSites": {

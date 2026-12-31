@@ -302,6 +302,8 @@ const PASTE_HELPER_SITES: readonly PostingSiteId[] = [
   "kakuyomu",
   "alphapolis",
   "note",
+  // 1.38.0 から（作者の決定 D0195）。受けるのは 1.5.0 より後のヘルパーで、それまでの版は「知らないサイト」と断る
+  "neopage",
 ];
 
 /** 貼り込み係へ渡せるサイトを、`POSTING_SITES` の並びで返す */

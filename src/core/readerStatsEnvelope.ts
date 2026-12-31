@@ -256,7 +256,8 @@ export function supportsReaderStatsHelper(
     受けるが、読者の反応は今までどおり読まない（ヘルパーの設計書4.10の8。なろう本体の画面を
     読まないのは作者の判断 2026-11-02）。一覧を写さず、貼り込みの一覧からこの2つだけを外す
   */
-  return site !== "note" && site !== "narou" && supportsPasteHelper(site);
+  // ネオページも同じ（規約のため、機械で画面を読まない）
+  return site !== "note" && site !== "narou" && site !== "neopage" && supportsPasteHelper(site);
 }
 
 /**

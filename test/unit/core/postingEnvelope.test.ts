@@ -212,19 +212,19 @@ describe("封筒を読む", () => {
  * ここが唯一の判断の置き場で、画面はこれを引く。
  */
 describe("貼り込み係に渡せるサイト", () => {
-  test("なろう・カクヨム・アルファポリス・note", () => {
+  test("なろう・カクヨム・アルファポリス・note・ネオページ", () => {
     expect(supportsPasteHelper("kakuyomu")).toBe(true);
     expect(supportsPasteHelper("alphapolis")).toBe(true);
     expect(supportsPasteHelper("note")).toBe(true);
     expect(supportsPasteHelper("narou")).toBe(true);
-    expect([...pasteHelperSites()]).toEqual(["narou", "kakuyomu", "alphapolis", "note"]);
+    expect([...pasteHelperSites()]).toEqual(["narou", "kakuyomu", "alphapolis", "note", "neopage"]);
   });
 
   test("出し直しの貼り込みは、カクヨムとアルファポリスのまま", () => {
     expect(pasteHelperSites().filter(supportsPasteHelperRevision)).toEqual(["kakuyomu", "alphapolis"]);
   });
 
-  test("読者の反応は、note もなろうも今までどおり受けない（Narou.fun から読んだ数は受ける）", () => {
+  test("読者の反応は、note・なろう・ネオページでは受けない（Narou.fun から読んだ数は受ける）", () => {
     expect(pasteHelperSites().filter((site) => supportsReaderStatsHelper(site))).toEqual(["kakuyomu", "alphapolis"]);
     expect(supportsReaderStatsHelper("narou", "narou.fun")).toBe(true);
   });

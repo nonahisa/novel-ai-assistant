@@ -221,3 +221,30 @@ describe("ヘルパーからまとめて登録", () => {
     expect(done()).toMatchObject({ ok: false, message: expect.stringContaining("別の番号") });
   });
 });
+
+describe("ネオページの作品の登録用にコピー", () => {
+  const tagged = (tags: string[]) => ({ schemaVersion: "1", sites: [], siteProfiles: [{ site: "kakuyomu", workId: "111", tags }], posts: [], siteFacts: [{ site: "narou", tags: ["届いた"], tagsAt: "2026-12-01T00:00:00Z" }] });
+
+  test("作品名・あらすじ・ほかのサイトのタグをコピーし、登録画面を開く。台帳は変えない", async () => {
+    put("a", tagged(["海", "船"]));
+    disk.set(fileOf("a", "synopsis.md"), new TextEncoder().encode("# a\n\n紹介文。\n"));
+    const before = read("a");
+    await open(["a"]);
+    await send({ type: "copyNewWork", workId: "a" });
+    expect(JSON.parse(env.clipboard.text)).toEqual({ "novelai-work": 1, site: "neopage", title: "a", synopsis: "紹介文。", tags: ["届いた", "海", "船"] });
+    expect(opened).toEqual(["https://www.neopage.com/author/author-new-book"]);
+    expect(read("a")).toEqual(before);
+  });
+
+  test("タグが8つを超えたら選んでもらい、取りやめたら何もコピーしない", async () => {
+    put("a", tagged([..."12345678"]));
+    await open(["a"]);
+    let shown: { label: string; picked: boolean }[] = [];
+    Object.assign(window, { showQuickPick: async (items: typeof shown) => void (shown = items) });
+    await send({ type: "copyNewWork", workId: "a" });
+    expect(shown.filter((item) => item.picked)).toHaveLength(8);
+    expect(shown).toHaveLength(9);
+    expect(env.clipboard.text).toBe("");
+    expect(opened).toEqual([]);
+  });
+});
