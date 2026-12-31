@@ -16,6 +16,7 @@ import {
   type PostingLedger,
   type SkippedSiteCompletion,
 } from "../models/posting";
+import { unfoldAddedSites } from "../models/postingAddedSites";
 import { readWorkConfig, workPaths } from "./workRegistry";
 import { hashBytes } from "./textFile";
 import { atomicWriteFile } from "./atomicWrite";
@@ -317,7 +318,8 @@ export class PostingStore {
     }
 
     const body = JSON.stringify(
-      {
+      // あとから足した投稿先の分を、古い版が読める形へ分ける
+      unfoldAddedSites({
         schemaVersion: ledger.schemaVersion || POSTING_SCHEMA_VERSION,
         // **項目を並べて書き直さない**——並べると、欄が増えたときに
         // ここだけ古くなって作者が入れた値が保存で落ちる
@@ -368,7 +370,7 @@ export class PostingStore {
             ? { completion: this.skippedCompletion }
             : {}),
         ...ledger.unknownFields,
-      },
+      }),
       null,
       2
     );

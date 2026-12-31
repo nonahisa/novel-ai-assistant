@@ -1,3 +1,4 @@
+import { escapeNeopageParenRuby } from "./neopageParenRuby";
 import { toNoteMarkdown, type NoteMarkdownResult } from "./noteMarkdown";
 import type { PostingCopyTarget } from "./postingCopyTargets";
 import { toSiteNotation } from "./ruby";
@@ -73,11 +74,12 @@ export function convertForPosting(
     return { text: note.body, note };
   }
 
-  const text = toSiteNotation(
+  const notated = toSiteNotation(
     stripMemoLines(source, options.memoMarkers),
     target.style,
     target.emphasis
   );
+  const text = target.site === "neopage" ? escapeNeopageParenRuby(notated) : notated;
   return {
     text: options.trimEdges
       ? text.replace(/^\n+/, "").replace(/\n+$/, "")

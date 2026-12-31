@@ -43,12 +43,13 @@ const url = {
 };
 
 describe("サイトの一覧", () => {
-  test("4つのサイトを、表示名つきで持つ", () => {
+  test("5つのサイトを、表示名つきで持つ", () => {
     expect(POSTING_SITES.map((site) => site.id)).toEqual([
       "narou",
       "kakuyomu",
       "alphapolis",
       "note",
+      "neopage",
     ]);
     expect(postingSiteInfo("kakuyomu").label).toBe("カクヨム");
     expect(postingSiteLabels(["note", "narou"])).toBe(

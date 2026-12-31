@@ -6,7 +6,8 @@ import { parseCollectedFile } from "./collectedFile";
 import { compareFolders, isGrownFrom, partStayer, storyFollower, storyLeaver, storyStayer, type ReadStory, type StoryPlace, type StoryTree } from "./postingStoryFollow";
 import { isPostingLedgerPath } from "./postingStoryShift";
 import { decideSettingsConflict } from "./settingsConflictRule";
-import { parsePostingLedger, POSTING_SCHEMA_VERSION, postingEpisodeKey } from "../models/posting";
+import { foldAddedSites, parsePostingLedger, POSTING_SCHEMA_VERSION, postingEpisodeKey } from "../models/posting";
+import { unfoldAddedSites } from "../models/postingAddedSites";
 
 /**
  * **話数で呼ぶ作品の投稿の記録を、2台の話の並びが違っても合わせる**（設計書5.5.18）。**純粋関数だけ。**
@@ -53,9 +54,11 @@ export const EMPTY_POSTING_TEXT = JSON.stringify(EMPTY);
 const listOf = (value: unknown): Json[] => (Array.isArray(value) ? value.filter(isRecord) : []);
 
 function readLedger(text: string): Json | undefined {
-  const raw = parseRecord(text.replace(/^\ufeff/u, ""));
-  if (!raw || raw.schemaVersion !== POSTING_SCHEMA_VERSION) return undefined;
+  const written = parseRecord(text.replace(/^\ufeff/u, ""));
+  if (!written) return undefined;
   try {
+    const raw = foldAddedSites(written);
+    if (raw.schemaVersion !== POSTING_SCHEMA_VERSION) return undefined;
     parsePostingLedger(raw);
     return raw;
   } catch {
@@ -148,7 +151,8 @@ function mergeRest(path: string, base: Json | undefined, ours: Json, theirs: Jso
     theirs: bare(theirs),
   });
   if (decision.side === "conflict") return undefined;
-  return parseRecord(decision.side === "merged" ? decision.text : bare(decision.side === "ours" ? ours : theirs));
+  const picked = parseRecord(decision.side === "merged" ? decision.text : bare(decision.side === "ours" ? ours : theirs));
+  return picked && foldAddedSites(picked);
 }
 
 /** 印を除いた所まで合わせられるか。合わせられなければ、今までどおり作者が選ぶ */
@@ -445,7 +449,7 @@ export async function mergePostingLedgers(texts: PostingTexts, trees: PostingTre
     ...(revisions.length > 0 || Array.isArray(ours.revisions) || Array.isArray(theirs.revisions) ? { revisions } : {}),
     ...(quiet.length > 0 ? { nothingPostedYet: { ...answerOf(theirs), sites: quiet } } : {}),
   };
-  const text = formatJsonForFile(value, detectJsonFileFormat(new TextEncoder().encode(texts.ours)));
+  const text = formatJsonForFile(unfoldAddedSites(value), detectJsonFileFormat(new TextEncoder().encode(texts.ours)));
   return readLedger(text) ? text : undefined;
 }
 

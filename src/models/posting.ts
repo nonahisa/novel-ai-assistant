@@ -32,6 +32,7 @@ import {
   withUnknownFieldsRestored,
   type WithUnknownFields,
 } from "./unknownFields";
+import { foldAddedSitesWith, unknownAddedSites } from "./postingAddedSites";
 
 /*
   この台帳は**サイトごとの作品情報とランキングも持つ**（設計書6.68.5）。
@@ -42,9 +43,13 @@ import {
 /** 保存先のファイル名。`設定/` の直下に置く（Gitで同期する） */
 export const POSTING_FILE = "投稿状態.json";
 
+/**
+ * 台帳の形式。**あとから足した投稿先（`addedSites`）のある台帳だけは "2"** で書く（`postingAddedSites.ts`）。
+ * 読むときに "1" の形へ畳むので、間のコードはこの番号だけを見ればよい
+ */
 export const POSTING_SCHEMA_VERSION = "1";
 
-export type PostingSiteId = "narou" | "kakuyomu" | "alphapolis" | "note";
+export type PostingSiteId = "narou" | "kakuyomu" | "alphapolis" | "note" | "neopage";
 
 export interface PostingSiteInfo {
   id: PostingSiteId;
@@ -93,7 +98,7 @@ export interface PostingSiteInfo {
 /**
  * 対象にできるサイト（作者の依頼、2026-09-04）。
  *
- * **並びは作者が投稿する順**（なろう→カクヨム→アルファポリス→note）に
+ * **並びは作者が投稿する順**（なろう→カクヨム→アルファポリス→note→ネオページ）に
  * してある。キットはこの順にサイトを回る。
  */
 export const POSTING_SITES: readonly PostingSiteInfo[] = [
@@ -142,6 +147,18 @@ export const POSTING_SITES: readonly PostingSiteInfo[] = [
     workIdExample: "空のままで構いません（noteでは使いません）",
     // **noteにはルビの記法が無い**ので括弧書きへ落とす（6.68.3）
     notation: "paren",
+    emphasis: "kakuyomu",
+  },
+  {
+    // 作者の決定 2026-12-31（D0215「ネオページだけ足す」）。**台帳では `addedSites` に分けて書く**
+    id: "neopage",
+    label: "ネオページ",
+    domain: "neopage.com",
+    // 話を書く画面（作者が保存した写し、2026-12-30）。`bid` が作品の番号
+    urlExample: "https://www.neopage.com/author/editor-book?bid=00000000000000000&cid=",
+    workIdExample: "00000000000000000（話を書く画面のURLの bid= の後ろの数字）",
+    notation: "site",
+    // 記法はカクヨムと同じ（2026-08-23 作者の確認。6.12.4）
     emphasis: "kakuyomu",
   },
 ];
@@ -465,6 +482,8 @@ export const SITE_READER_STATS_METRICS: Readonly<
     { key: "alphapolis_typoReports", label: "誤字報告", unit: "回", example: "1" },
   ],
   note: [],
+  // 数字を受ける口が無い（ヘルパーも画面を読まない。規約のため）
+  neopage: [],
 };
 
 /**
@@ -1363,13 +1382,18 @@ export function parsePostingLedger(raw: unknown): PostingLedger {
   return readPostingLedger(raw).ledger;
 }
 
+/** あとから足した投稿先の分を、ほかの投稿先と同じ一覧へ畳む（`postingAddedSites.ts`）。生の JSON を読む口は必ず通す */
+export function foldAddedSites(raw: Record<string, unknown>): Record<string, unknown> {
+  return foldAddedSitesWith(raw, POSTING_SITES.map((site) => site.id));
+}
+
 /**
  * 台帳を読み、**読み飛ばした行の件数も返す**（設計書6.79.7）。
  *
  * 件数まで要らない呼び出し側は `parsePostingLedger` を使う。
  */
 export function readPostingLedger(raw: unknown): PostingLedgerReadResult {
-  const value = objectValue(raw, `設定/${POSTING_FILE}`);
+  const value = foldAddedSites(objectValue(raw, `設定/${POSTING_FILE}`));
   optionalString(value.schemaVersion, "schemaVersion");
 
   /*
@@ -1693,6 +1717,9 @@ export function readPostingLedger(raw: unknown): PostingLedgerReadResult {
       if (seen.has(entry.site)) invalid(`siteFacts[${index}].site`);
       seen.add(entry.site);
     });
+  }
+  if (value.addedSites !== undefined) {
+    unknownValues.push(`このバージョンの知らない投稿先（${unknownAddedSites(value.addedSites).join("、") || "名前が読めないもの"}）の記録`);
   }
   const nothingPostedYet = parseNothingPosted(value.nothingPostedYet);
   const tagChanges = optionalObjectArray(value.tagChanges, "tagChanges", (entry, entryPath) => {

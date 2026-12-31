@@ -97,6 +97,13 @@ export function deriveSiteProfile(
       const workId = alphapolisWorkId(candidate);
       return workId ? { workId } : {};
     }
+    case "neopage": {
+      // 話を書く画面（`/author/editor-book?bid={作品の番号}&cid=`。作者が保存した写し、2026-12-30）。
+      // 読者向けの作品ページの形は分かっていないので、組み立てない
+      const [author, page] = pathParts(url);
+      const workId = author === "author" && page === "editor-book" ? neopageWorkId(url.searchParams.get("bid")) : undefined;
+      return workId ? { workId } : {};
+    }
     case "note":
       // 上の説明のとおり、導かない
       return {};
@@ -114,6 +121,12 @@ export function deriveSiteProfile(
 export function alphapolisWorkId(value: string | null | undefined): string | undefined {
   const trimmed = (value ?? "").trim();
   return /^\d{9}$/.test(trimmed) ? trimmed : undefined;
+}
+
+/** ネオページの作品の番号（17桁の数字）。桁は決め打ちしない。**数にしない**（桁が落ちる） */
+function neopageWorkId(value: string | null | undefined): string | undefined {
+  const trimmed = (value ?? "").trim();
+  return /^\d{1,20}$/.test(trimmed) ? trimmed : undefined;
 }
 
 /**
@@ -402,6 +415,10 @@ function publishedEpisodeEdit(site: PostingSiteId, url: URL): { workId?: string 
     const at = parts.indexOf("save_episode");
     return at >= 0 && /^\d+$/.test(parts[at + 2] ?? "") ? { workId: parts[at + 1] } : undefined;
   }
+  if (site === "neopage") {
+    // 新しい話は `cid=` が空。入っていれば、前に書いた話の画面
+    return url.searchParams.get("cid") ? { workId: neopageWorkId(url.searchParams.get("bid")) } : undefined;
+  }
   return parts[0] === "usernoveldatamanage" && parts.includes("noveldataid") ? {} : undefined;
 }
 
@@ -438,6 +455,10 @@ export function newEpisodeUrlFromWorkId(
     // 新しい話の投稿画面（2026-11-01 作者の Chrome で確かめた形。ヘルパー 0.14.2 が貼り込む画面）
     const id = alphapolisWorkId(workId);
     return id ? `https://www.alphapolis.co.jp/mypage/novel/save_episode/${id}` : undefined;
+  }
+  if (site === "neopage") {
+    const id = neopageWorkId(workId);
+    return id ? `https://www.neopage.com/author/editor-book?bid=${id}&cid=` : undefined;
   }
   if (site !== "kakuyomu") return undefined;
   const trimmed = (workId ?? "").trim();
@@ -583,6 +604,10 @@ export function authorOnlyPage(value: string | null | undefined): AuthorOnlyPage
     return { site: "alphapolis" };
   }
   if (host === "editor.note.com") return { site: "note" };
+  // 作者が保存した写し4枚が、どれも `/author/` の下（2026-12-30）
+  if ((host === "neopage.com" || host.endsWith(".neopage.com")) && parts[0] === "author") {
+    return { site: "neopage" };
+  }
   return undefined;
 }
 

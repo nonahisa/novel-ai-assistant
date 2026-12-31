@@ -386,6 +386,11 @@ export function backupEntryFor(
         kind: "unsupported",
         reason: `${postingSiteInfo(site).label}には作品のバックアップがありません。`,
       };
+    case "neopage":
+      return {
+        kind: "unsupported",
+        reason: `${postingSiteInfo(site).label}のバックアップには対応していません。`,
+      };
   }
 }
 

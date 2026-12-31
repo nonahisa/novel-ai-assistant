@@ -23,6 +23,7 @@ const SHORT_NAMES: Record<PostingSiteId, string> = {
   narou: "なろう",
   // note は名前がもともと短いので、そのまま
   note: "note",
+  neopage: "ネオページ",
 };
 
 /** サイトのタブの名前（「カクヨムの反応」など） */

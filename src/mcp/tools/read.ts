@@ -143,7 +143,7 @@ export const READ_KINDS = [
 export type ReadKind = (typeof READ_KINDS)[number];
 
 /** 投稿サイト（`models/posting.ts` の `POSTING_SITES` の id と同じ並び） */
-export const POSTING_READ_SITES = ["narou", "kakuyomu", "alphapolis", "note"] as const;
+export const POSTING_READ_SITES = ["narou", "kakuyomu", "alphapolis", "note", "neopage"] as const;
 
 export const SETTINGS_RECORD_KINDS = [
   "character",
@@ -178,7 +178,7 @@ export const NOVEL_READ_INPUT = {
     .enum(POSTING_READ_SITES)
     .optional()
     .describe(
-      "kind: posting のとき（必須）。narou＝小説家になろう、kakuyomu＝カクヨム、alphapolis＝アルファポリス、note＝note。" +
+      "kind: posting のとき（必須）。narou＝小説家になろう、kakuyomu＝カクヨム、alphapolis＝アルファポリス、note＝note、neopage＝ネオページ。" +
         "ルビと傍点をそのサイトの書き方にする（note は Markdown を note の形に整える）"
     ),
   file: z
