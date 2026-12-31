@@ -19,6 +19,23 @@ const doubt = (held: PostingLedger, path: string, places = PLACES) =>
   postingDoubt(held, { episodePath: `本文/${path}` }, "kakuyomu", places);
 
 describe("話ごとのファイル", () => {
+  test("まとめて付けた「投稿済み」の最後の話を、付けてすぐ出し直していれば、次の話の根拠にしない", () => {
+    const at = (time: string) => `2026-12-01T${time}:00.000Z`;
+    const held = (revisedAt: string, path = "第2話.txt"): PostingLedger => ({
+      ...ledger(
+        { episodePath: "本文/第1話.txt", importedBaseline: true, postedAt: at("10:00") },
+        { episodePath: "本文/第2話.txt", importedBaseline: true, postedAt: at("10:00") }
+      ),
+      revisions: [{ episodePath: `本文/${path}`, site: "kakuyomu", revisedAt }],
+    });
+    expect(doubt(held(at("10:01")), "第3話.txt")).toBe("unsure");
+    // 日を置いた出し直し・手前の話の出し直し・ほかのサイトの出し直しでは、今までどおり
+    expect(doubt(held("2026-12-05T10:00:00.000Z"), "第3話.txt")).toBe("none");
+    expect(doubt(held(at("10:01"), "第1話.txt"), "第3話.txt")).toBe("none");
+    const other = held(at("10:01"));
+    expect(doubt({ ...other, revisions: other.revisions?.map((one) => ({ ...one, site: "narou" as const })) }, "第3話.txt")).toBe("none");
+  });
+
   test("「もう出している」と答えて付けた記録は、次の話が未公開だという根拠にしない", () => {
     const held = ledger("第1話.txt", { episodePath: "本文/第2話.txt", answeredAlone: true });
     expect(doubt(held, "第3話.txt")).toBe("unsure");

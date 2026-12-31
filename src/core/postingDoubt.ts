@@ -77,12 +77,25 @@ export function postingDoubt(
 
   const at = places.findIndex((place) => place.path === target.episodePath);
   if (at < 0) return "unsure";
-  const proven = posts.filter((post) => !post.answeredAlone);
+  const proven = posts.filter((post) => !post.answeredAlone && !markedToRevise(ledger, post));
   const isPart = typeof target.chapter === "number" || typeof target.order === "number";
   const known = isPart
     ? partIsNext(target, posts, proven, places)
     : fileIsNext(at, posts, proven, places) && !publishedByReaderStats(ledger, target, site, places);
   return known ? "none" : "unsure";
+}
+
+/**
+ * 直しに来た話を選んで付けた「投稿済み」か。1.37.2 まで、「どの話まで投稿済みですか」に最後の話でなく直しに来た話を
+ * 選んでも、「ここまで出した」の印になった。印を付けて間もなく同じ話を出し直していれば、その形とみる
+ */
+function markedToRevise(ledger: PostingLedger, post: PostingRecord): boolean {
+  if (!post.importedBaseline) return false;
+  return (ledger.revisions ?? []).some((revision) => {
+    if (revision.site !== post.site || revision.episodePath !== post.episodePath) return false;
+    const after = Date.parse(revision.revisedAt) - Date.parse(post.postedAt);
+    return after >= 0 && after < 24 * 60 * 60 * 1000;
+  });
 }
 
 /**

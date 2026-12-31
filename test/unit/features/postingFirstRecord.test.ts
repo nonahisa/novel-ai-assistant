@@ -146,6 +146,22 @@ describe("投稿先はあるのに、投稿の記録が1件も無い作品", () 
     expect(env.opened).toEqual([MANAGE_PAGE]);
   });
 
+  test("直しに来た第1話だけを「まで投稿済み」にしたあと、作品から始めても、第2話を訊かずに新しい話として出さない", async () => {
+    choose = (items) => items.find((item) => item.upto === 1);
+    await run(episodes[0]);
+    expect(env.opened).toEqual([MANAGE_PAGE]);
+    await run();
+    expect(env.opened).toEqual([MANAGE_PAGE]);
+    expect(picks.at(-1)?.title).toContain("もう出していますか");
+  });
+
+  test("直しに来た話より先まで「投稿済み」にしたら、次の話では訊かない", async () => {
+    choose = (items) => items.find((item) => item.upto === 2);
+    await run(episodes[0]);
+    await run();
+    expect(env.opened).toEqual([MANAGE_PAGE, NEW_PAGE]);
+  });
+
   test("手前の話までと答えたら、名指しした話は新しい話として進む", async () => {
     choose = (items) => items.find((item) => item.upto === 1);
     await run(episodes[1]);

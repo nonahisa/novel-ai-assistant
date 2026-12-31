@@ -2438,7 +2438,7 @@ async function applyBaseline(
       placeHolder:
         "一覧から選んでください（数字を打つと絞り込めます）。" +
         (start
-          ? `選んだ話までを、${postingSiteInfo(start.site).label}へ投稿済みとして記録します`
+          ? `公開済みのいちばん新しい話を選びます。その話までを、${postingSiteInfo(start.site).label}へ投稿済みとして記録します`
           : "選んだ話までを、登録したサイトすべてへ投稿済みとして記録します"),
       ignoreFocusOut: true,
     }
@@ -2451,14 +2451,16 @@ async function applyBaseline(
     return { kind: "saved", ledger: answered };
   }
 
-  const next = withBaselinePosts(
-    ledger,
-    episodes
-      .slice(0, picked.upto)
-      .map((episode) => episodePathFor(work.folderPath, episode.filePath)),
-    sites,
-    new Date().toISOString()
-  );
+  const paths = episodes
+    .slice(0, picked.upto)
+    .map((episode) => episodePathFor(work.folderPath, episode.filePath));
+  const now = new Date().toISOString();
+  /*
+    **直しに来た話そのものを選んだ回は、「ここまでしか出していない」とは読まない**（2027-01-01）。行に「出し直しとして
+    進みます」と出るので、公開済みの最後の話でなく直したい話が選ばれる。次の話で、もう一度訊く
+  */
+  const alone = postingAt >= 0 && picked.upto === postingAt + 1 ? paths.splice(-1) : [];
+  const next = withBaselinePosts(withBaselinePosts(ledger, paths, sites, now), alone, sites, now, true);
   const added = next.posts.length - ledger.posts.length;
   if (added === 0) return { kind: "none" };
   if (!(await save(store, work, next, "投稿済みの基準線"))) return { kind: "failed" };
