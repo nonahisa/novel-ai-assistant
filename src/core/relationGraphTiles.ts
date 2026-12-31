@@ -349,7 +349,6 @@ interface Rect {
  */
 function routeEdges(graph: RelationGraph, frames: readonly TileFrame[], cards: readonly TileCard[]): TileEdge[] {
   const cardOf = new Map(cards.map((card) => [card.id, card]));
-  const rectOf = new Map(cards.map((card) => [card.id, rectAround(card, CLEARANCE - 1)]));
   const names: Rect[] = frames.map((frame) => ({
     left: frame.x,
     top: frame.y,
@@ -358,23 +357,21 @@ function routeEdges(graph: RelationGraph, frames: readonly TileFrame[], cards: r
       Math.min(frame.width, estimateTextWidth(frame.affiliation ?? NO_AFFILIATION_TITLE, frameTitleFont(frame)) + 12),
     bottom: frame.y + frame.titleHeight - 4,
   }));
-  const blocks = [...rectOf.values(), ...names];
+  const blocks = [...cards.map((card) => rectAround(card, CLEARANCE - 1)), ...names];
   const corners: TilePoint[] = [];
   for (const card of cards) {
     const r = rectAround(card, CLEARANCE);
     corners.push({ x: r.left, y: r.top }, { x: r.right, y: r.top }, { x: r.left, y: r.bottom }, { x: r.right, y: r.bottom });
   }
-  // 角どうしが見通せるかは、線ごとに同じ答えになる。2度計算しない
-  const seen = new Map<number, boolean>();
+  const isClear = sightOver(blocks);
+  // 角どうしが見通せるかは、線ごとに同じ答えになる。2度計算しない（0＝まだ・1＝見通せる・2＝遮られる）
+  const seen = new Uint8Array(corners.length * corners.length);
   const cornersSee = (i: number, j: number): boolean => {
     const key = i < j ? i * corners.length + j : j * corners.length + i;
-    let clear = seen.get(key);
-    if (clear === undefined) {
-      clear = isClear(corners[i], corners[j], blocks);
-      seen.set(key, clear);
-    }
-    return clear;
+    if (seen[key] === 0) seen[key] = isClear(corners[i], corners[j], -1, -1) ? 1 : 2;
+    return seen[key] === 1;
   };
+  const indexOf = new Map(cards.map((card, index) => [card.id, index]));
 
   const edges: TileEdge[] = [];
   for (const edge of graph.edges) {
@@ -383,10 +380,11 @@ function routeEdges(graph: RelationGraph, frames: readonly TileFrame[], cards: r
     if (!a || !b) continue;
     const start = centerOf(a);
     const goal = centerOf(b);
-    const rectA = rectOf.get(edge.a);
-    const rectB = rectOf.get(edge.b);
-    const others = blocks.filter((rect) => rect !== rectA && rect !== rectB);
-    const middle = isClear(start, goal, others) ? [] : pathAround(start, goal, corners, cornersSee, others);
+    // 両端の人の名札は、避ける物に数えない（blocks の先頭は cards と同じ並び）
+    const skipA = indexOf.get(edge.a) ?? -1;
+    const skipB = indexOf.get(edge.b) ?? -1;
+    const sees = (from: TilePoint, to: TilePoint): boolean => isClear(from, to, skipA, skipB);
+    const middle = sees(start, goal) ? [] : pathAround(start, goal, corners, cornersSee, sees);
     const points = [start, ...middle, goal];
     points[0] = borderPoint(a, points[1]);
     points[points.length - 1] = borderPoint(b, points[points.length - 2]);
@@ -420,9 +418,30 @@ function borderPoint(card: TileCard, to: TilePoint): TilePoint {
   return Number.isFinite(scale) ? { x: from.x + dx * scale, y: from.y + dy * scale } : from;
 }
 
-/** 2点を結ぶ線が、どの四角の中も通らないか */
-function isClear(from: TilePoint, to: TilePoint, rects: readonly Rect[]): boolean {
-  return rects.every((rect) => !crosses(from, to, rect));
+/**
+ * 2点を結ぶ線が、どの四角の中も通らないかを答える関数を作る（skipA・skipB 番の四角は見ない）。
+ *
+ * 200人の図では1枚につき数百万回訊かれるので、割り算の前に「線の囲みと重ならない四角」を落とし、
+ * 前に線を遮った四角から先に見る。順番を替えても答えは同じ
+ */
+function sightOver(rects: readonly Rect[]): (from: TilePoint, to: TilePoint, skipA: number, skipB: number) => boolean {
+  let last = 0;
+  const blocks = (from: TilePoint, to: TilePoint, rect: Rect): boolean => {
+    if (from.x <= rect.left ? to.x <= rect.left : from.x >= rect.right && to.x >= rect.right) return false;
+    if (from.y <= rect.top ? to.y <= rect.top : from.y >= rect.bottom && to.y >= rect.bottom) return false;
+    return crosses(from, to, rect);
+  };
+  return (from, to, skipA, skipB) => {
+    if (last < rects.length && last !== skipA && last !== skipB && blocks(from, to, rects[last])) return false;
+    for (let i = 0; i < rects.length; i++) {
+      if (i === last || i === skipA || i === skipB) continue;
+      if (blocks(from, to, rects[i])) {
+        last = i;
+        return false;
+      }
+    }
+    return true;
+  };
 }
 
 export function crosses(from: TilePoint, to: TilePoint, rect: Rect): boolean {
@@ -452,13 +471,13 @@ function pathAround(
   goal: TilePoint,
   corners: readonly TilePoint[],
   cornersSee: (i: number, j: number) => boolean,
-  others: readonly Rect[]
+  sees: (from: TilePoint, to: TilePoint) => boolean
 ): TilePoint[] {
   const cost = new Array<number>(corners.length).fill(Infinity);
   const from = new Array<number>(corners.length).fill(-1);
   const done = new Array<boolean>(corners.length).fill(false);
   corners.forEach((corner, i) => {
-    if (isClear(start, corner, others)) cost[i] = distance(start, corner);
+    if (sees(start, corner)) cost[i] = distance(start, corner);
   });
   for (;;) {
     let at = -1;
@@ -472,7 +491,7 @@ function pathAround(
       }
     }
     if (at < 0) return [];
-    if (isClear(corners[at], goal, others)) {
+    if (sees(corners[at], goal)) {
       const path: TilePoint[] = [];
       for (let i = at; i >= 0; i = from[i]) path.unshift(corners[i]);
       return path;
