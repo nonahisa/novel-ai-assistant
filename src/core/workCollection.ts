@@ -271,8 +271,15 @@ export async function scanCollection(
   }
 
   // **本文のある作品の中の、番号つきのファイルだけのフォルダー（`プロット/01_あらすじ.md` など）は、別の作品ではない**
-  // （2027-01-01）。設定ファイルだけが残った書庫の、話を直に並べた作品と同じ形なので、親に本文が在るかで見分ける
-  if (self.isWork && !certainChild && works.length > 0 && (await hasOwnManuscript(root))) {
+  // （2027-01-01）。設定ファイルだけが残った書庫の、話を直に並べた作品と同じ形なので、親に本文が在るかで見分ける。
+  // 親の本文が直下のファイルだけなら、書庫に置いた番号つきのメモ（`00_覚え書き.md`）かもしれない。番号つきの
+  // ファイルを持つ子が2つ以上並んでいたら、決めずに訊く
+  if (
+    self.isWork &&
+    !certainChild &&
+    works.length > 0 &&
+    ((await hasManuscriptInFolder(root)) || (works.length === 1 && (await hasEpisodeFiles(root))))
+  ) {
     return { kind: "single_work" };
   }
 
@@ -293,13 +300,12 @@ export async function scanCollection(
 }
 
 /**
- * その作品に、自分の本文のファイルがあるか。
+ * その作品の本文の置き場（既定か、設定ファイルの指すフォルダー）に、本文のファイルがあるか。
  *
  * **本文フォルダーがあるだけでは数えない。** 書庫の全体を1作品として登録した名残には、空の「本文」も残りうる。
- * 本文の置き場が作品の根そのものなら、直下の話だけを見る（中の章フォルダーと、並んだ作品とを見分けられない）
+ * 本文の置き場が作品の根そのものなら見ない（中の章フォルダーと、並んだ作品とを見分けられない）
  */
-async function hasOwnManuscript(root: string): Promise<boolean> {
-  if (await hasEpisodeFiles(root)) return true;
+async function hasManuscriptInFolder(root: string): Promise<boolean> {
   for (const dir of [await configuredManuscriptDir(root), DEFAULT_MANUSCRIPT_DIR]) {
     if (!dir || path.isAbsolute(dir)) continue;
     const relative = path.relative(root, path.resolve(root, dir));

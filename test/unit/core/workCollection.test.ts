@@ -384,6 +384,16 @@ describe("scanCollection", () => {
       expect((await scanCollection(renamed, none)).kind).toBe("single_work");
     });
 
+    it("直下に番号つきのメモがある書庫で、話を直に並べた作品が2つ以上あれば、決めずに訊く", async () => {
+      // Windows版からの指摘。書庫まるごとを1作品として登録してしまう形（2026-08-22）に戻さない
+      const shelf = path.join(root, "メモのある書庫");
+      await addNumbered(shelf, "甲");
+      await addNumbered(shelf, "乙");
+      await writeFile(path.join(shelf, "00_覚え書き.md"), "メモ", "utf-8");
+      const scan = await scanCollection(shelf, none);
+      expect(scan.kind === "work_with_children" && scan.works.map((w) => w.title).sort()).toEqual(["乙", "甲"].sort());
+    });
+
     it("設定ファイルと空の「本文」だけが残った書庫では、話を直に並べた作品を見落とさない", async () => {
       const shelf = path.join(root, "名残の書庫");
       await mkdir(path.join(shelf, "本文"), { recursive: true });
