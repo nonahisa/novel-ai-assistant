@@ -349,6 +349,7 @@ describe("AIの印", () => {
         "novelai.generateSynopses",
         "novelai.generateWorkBlurb",
         "novelai.summarizeIntroductions",
+        "novelai.fillCharacterDetails",
         "novelai.groupWorldItems",
         // 相談のメニューの入口は「大きく開く」だけ（横の細いパネルは
         // 本文の右クリックのみ。0.29.23で項目を消した——作者の指定）

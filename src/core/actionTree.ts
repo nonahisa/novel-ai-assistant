@@ -2508,6 +2508,18 @@ export const ACTION_TREE: readonly ActionGroup[] = [
           },
           {
             kind: "action",
+            command: "novelai.fillCharacterDetails",
+            label: "読み・容姿の補完",
+            icon: "symbol-color",
+            requiresWork: true,
+            usesAI: true,
+            detail:
+              "空いている読みと、髪・目・服装などの細目の案を本文から作る\n\n" +
+              "・AIへ送るのは、外見が書いてありそうな所だけ\n\n" +
+              "・根拠の文を見て、入れる物を選ぶ",
+          },
+          {
+            kind: "action",
             command: "novelai.groupWorldItems",
             label: "世界観まとめ",
             icon: "list-tree",

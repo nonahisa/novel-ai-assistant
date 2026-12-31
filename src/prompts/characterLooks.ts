@@ -1,11 +1,12 @@
-import { LOOK_FIELDS, LOOK_VALUE_MAX_CHARS, type LookKey } from "../core/characterLooks";
+import { LOOK_FIELDS, LOOK_VALUE_MAX_CHARS } from "../core/characterLooks";
 import type { MentionExcerpt } from "../core/mentionExcerpts";
 import { schemaMaxLength } from "../core/summaryLimit";
 
 /**
  * P-17 人物の外見の細目（設計書6.126。作者の答え 2026-12-06「要る」）。
  *
- * 1人に1回、その人物の名前が出てくる所の抜粋だけを渡し、空いている項目の値と、根拠の引用を書かせる。
+ * 1人に1回、外見の語がある所の抜粋だけを渡し、項目ごとの値と、根拠の引用を書かせる。値のある項目も訊く
+ * （項目で頼みを変えると、1つ選ぶたびに訊き直しになる）。
  * 値は `checkLooks` が引用と照らし、作者が選んだ物だけを入れる。
  *
  * プロンプトを変更したら version を上げること。
@@ -21,36 +22,37 @@ export const CHARACTER_LOOKS_SYSTEM_PROMPT =
   "あなたは、小説の作画資料を整える編集者です。本文に書かれていることだけを使います。" +
   "出力は指定されたJSON形式のみとし、前置き・後書きを含めません。";
 
-export function characterLooksSchema(open: readonly LookKey[]): Record<string, unknown> {
-  const item = {
-    type: ["object", "null"],
-    properties: {
-      value: { type: "string", maxLength: schemaMaxLength(LOOK_VALUE_MAX_CHARS) },
-      evidence: { type: "string", maxLength: 200 },
-    },
-    required: ["value", "evidence"],
-  };
-  return { type: "object", properties: Object.fromEntries(open.map((key) => [key, item])), required: [...open] };
-}
+const LOOK_ITEM = {
+  type: ["object", "null"],
+  properties: {
+    value: { type: "string", maxLength: schemaMaxLength(LOOK_VALUE_MAX_CHARS) },
+    evidence: { type: "string", maxLength: 200 },
+  },
+  required: ["value", "evidence"],
+};
+
+export const CHARACTER_LOOKS_SCHEMA = {
+  type: "object",
+  properties: Object.fromEntries(LOOK_FIELDS.map((one) => [one.key, LOOK_ITEM])),
+  required: LOOK_FIELDS.map((one) => one.key),
+};
 
 export function buildCharacterLooksPrompt(input: {
   workTitle: string;
   name: string;
   aliases: readonly string[];
   excerpts: readonly MentionExcerpt[];
-  open: readonly LookKey[];
 }): string {
-  const fields = LOOK_FIELDS.filter((one) => input.open.includes(one.key));
   return `小説「${input.workTitle}」の登場人物「${input.name}」の外見を、本文から項目ごとに取り出してください。
 
 【この人物】
 名前：${input.name}
 ${input.aliases.length > 0 ? `別の呼び名：${input.aliases.join("、")}\n` : ""}
-【本文】（この人物の名前が出てくる所の抜粋）
+【本文】（この人物の名前が出てくる所の抜粋。ところどころ飛んでいます）
 ${input.excerpts.map((one) => `［${one.label}］\n${one.text}`).join("\n\n")}
 
 【取り出す項目】
-${fields.map((one) => `- ${one.key}：${one.label}（${one.hint}）`).join("\n")}
+${LOOK_FIELDS.map((one) => `- ${one.key}：${one.label}（${one.hint}）`).join("\n")}
 
 【書き方】
 - 書いてあるのが「${input.name}」の外見だと、本文から分かるものだけを書いてください。抜粋には、ほかの人物の外見も出てきます。

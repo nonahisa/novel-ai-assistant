@@ -1,7 +1,8 @@
 import type { Character, CharacterPhysical } from "../models/character";
 import { hashText } from "./hash";
-import type { MentionExcerpt } from "./mentionExcerpts";
+import { collectMentionExcerpts, trimToBudget, type ExcerptSource, type MentionExcerpt } from "./mentionExcerpts";
 import { wordsNotIn } from "./characterIntroduction";
+import { stripRuby } from "./ruby";
 
 /**
  * 人物の外見の細目（`physical`。髪・目・服装など8つ）を、本文の抜粋から取り出す（P-17。設計書6.126）。
@@ -95,6 +96,39 @@ export interface LookCheck {
   dropped: Array<{ key: string; reason: string }>;
 }
 
+/** 外見の話をしている見込みのある行の語。広めに拾い、違うものは AI と検算が落とす */
+const LOOK_WORDS =
+  /髪|金髪|白髪|坊主頭|瞳|眼|目(?:つき|元|の色|をし|が[青赤黒茶緑金細大鋭切])|まつ|眉|肌|顔立ち|背[がは丸の筋]|身長|長身|小柄|大柄|体格|体つき|身体つき|体躯|痩|太っ|華奢|筋肉|傷|痣|隻眼|片腕|義手|眼鏡|メガネ|髭|ひげ|ヒゲ|耳|角|尻尾|翼|羽|服|装束|着[てた物替]|着こ|身に[着つ]|羽織|袴|スーツ|ローブ|鎧|ドレス|マント|エプロン|前掛け|スカート|シャツ|コート|帽子|冠|指輪|歳|才[のでく、。]|年齢|[十二三四五六七八九]代|年寄り|若者|老人|老婆|老爺|少年|少女|青年|中年|幼|美人|美少|美形/u;
+
+/** 外見の語の行の、前後に添える行の数 */
+const LOOK_CONTEXT_LINES = 2;
+export const LOOK_EXCERPT_MAX_CHARS = 6000;
+
+/**
+ * 名前が出てくる所のうち、外見の語がある行の前後だけを集める。無ければ空（その人物は AI に訊かない）。
+ * ルビは外す（AI は親文字だけを引用するので、残すと根拠の照らしが外れる）
+ */
+export function lookExcerpts(sources: readonly ExcerptSource[], terms: string[], otherNames: string[]): MentionExcerpt[] {
+  const plain = sources.map((source) => ({ ...source, text: stripRuby(source.text) }));
+  const near = collectMentionExcerpts(plain, terms, {
+    otherNames,
+    windowChars: 300,
+    maxExcerpts: Number.MAX_SAFE_INTEGER,
+    maxTotalChars: Number.MAX_SAFE_INTEGER,
+  });
+  const found = near.flatMap(({ label, text }) => {
+    const lines = text.split(/\r?\n/).filter((line) => line.trim());
+    const keep = new Set<number>();
+    lines.forEach((line, at) => {
+      if (!LOOK_WORDS.test(line)) return;
+      for (let one = at - LOOK_CONTEXT_LINES; one <= at + LOOK_CONTEXT_LINES; one++) if (one in lines) keep.add(one);
+    });
+    const kept = [...keep].sort((a, b) => a - b).map((at) => lines[at].trim());
+    return kept.length > 0 ? [{ label, text: kept.join("\n") }] : [];
+  });
+  return trimToBudget(found, LOOK_EXCERPT_MAX_CHARS);
+}
+
 const packed = (text: string): string => text.replace(/[\s　]/gu, "");
 
 /**
@@ -136,6 +170,6 @@ export function withLooks(character: Character, chosen: readonly Pick<LookPropos
 }
 
 /** 同じ材料なら訊き直さないための指紋 */
-export function looksMaterialKey(name: string, excerpts: readonly MentionExcerpt[], open: readonly LookKey[]): string {
-  return hashText(JSON.stringify([name, excerpts, open]));
+export function looksMaterialKey(name: string, excerpts: readonly MentionExcerpt[]): string {
+  return hashText(JSON.stringify([name, excerpts]));
 }

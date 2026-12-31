@@ -787,6 +787,12 @@
         "icon": "$(person)"
       },
       {
+        "command": "novelai.fillCharacterDetails",
+        "title": "読み・容姿の補完",
+        "category": "統合小説執筆環境",
+        "icon": "$(symbol-color)"
+      },
+      {
         "command": "novelai.groupWorldItems",
         "title": "世界観まとめ",
         "category": "統合小説執筆環境",

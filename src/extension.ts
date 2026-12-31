@@ -139,6 +139,7 @@ import {
 } from "./features/sceneMemoPanel";
 import { editTimeline } from "./features/chronicleEdit";
 import { unifyCharacterRecords } from "./features/unifyCharacters";
+import { fillCharacterDetails } from "./features/fillCharacterDetails";
 import { offerIntroductionReview, summarizeIntroductions } from "./features/summarizeIntroductions";
 import { groupWorldItems } from "./features/groupWorldItems";
 import { findDuplicateGroups } from "./core/characterDuplicateGroups";
@@ -7160,6 +7161,30 @@ export async function activate(
           `${work.title}：${result.made}人の紹介をまとめました。使う人を選ぶと、設定資料に出ます。`,
           refresh
         );
+      }
+      return result.cancelled ? CHECK_CANCELLED : CHECK_COMPLETED;
+    })
+  );
+
+  // 空いている読みと容姿の細目を、本文から埋める案を作る（設計書6.126。作者の答え 2026-12-06）
+  context.subscriptions.push(
+    registerCommand("novelai.fillCharacterDetails", async (node?: WorkNode) => {
+      const work = await resolveWork(node, registry, { title: "読み・容姿を補う作品を選択" });
+      if (!work) return CHECK_CANCELLED;
+      const result = await fillCharacterDetails(work, aiRegistry, async () => {
+        highlighter.invalidate();
+        await findOpenSettingsPanel(work.id)?.refreshFromDisk();
+      });
+      if (!result) return CHECK_CANCELLED;
+      if (result.failed > 0 || result.proposals === 0) {
+        const parts = [`案 ${result.proposals}件`];
+        if (result.failed > 0) parts.push(`できなかった ${result.failed}回（ログ参照）`);
+        notifyRunCompletion({
+          headline: result.cancelled ? "読み・容姿の補完（途中で中止）" : "読み・容姿の補完",
+          parts,
+          failedCount: result.failed,
+          aiFailures: result.aiFailures,
+        });
       }
       return result.cancelled ? CHECK_CANCELLED : CHECK_COMPLETED;
     })

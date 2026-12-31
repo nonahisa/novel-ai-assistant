@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
-import { checkLooks, emptyPhysical, formatLooksForEdit, looksAsText, openLookKeys, parseLooksEdit, unifyPhysical, withLooks } from "../../../src/core/characterLooks";
+import { checkLooks, emptyPhysical, formatLooksForEdit, lookExcerpts, looksAsText, openLookKeys, parseLooksEdit, unifyPhysical, withLooks } from "../../../src/core/characterLooks";
 import { applyCharacterEdits } from "../../../src/core/settingsEdit";
 import { emptyCharacter } from "../../../src/models/character";
-import { buildCharacterLooksPrompt, characterLooksSchema } from "../../../src/prompts/characterLooks";
+import { buildCharacterLooksPrompt, CHARACTER_LOOKS_SCHEMA } from "../../../src/prompts/characterLooks";
 
 /** 人物の外見の細目（設計書6.126、P-17） */
 
@@ -88,10 +88,23 @@ test("2人をまとめるとき、残す側の値を優先し、空きはもう�
   expect(unifyPhysical(keep, null)).toBe(keep);
 });
 
-test("頼むのは空いている項目だけ", () => {
-  const prompt = buildCharacterLooksPrompt({ workTitle: "見本の作品", name: "見本花子", aliases: ["花子"], excerpts, open: ["hair", "eyes"] });
+test("外見の語がある行の前後だけを送る。無い人物には何も送らない", () => {
+  const filler = Array.from({ length: 30 }, (_, at) => `　${at}行目は天気の話。`).join("\n");
+  const sources = [
+    { label: "第1話", text: `　{花子|はなこ}は席に着いた。\n${filler}\n　花子は長い黒髪を結んだ。\n${filler}` },
+    { label: "第2話", text: "　次郎は笑った。\n　空が青い。" },
+  ];
+  const got = lookExcerpts(sources, ["花子"], ["次郎"]);
+  expect(got).toHaveLength(1);
+  expect(got[0].text).toContain("花子は長い黒髪");
+  expect(got[0].text.split("\n").length).toBeLessThanOrEqual(5);
+  expect(got[0].text).not.toContain("{");
+  expect(lookExcerpts(sources, ["次郎"], ["花子"])).toEqual([]);
+});
+
+test("頼みに、項目と話の名前が入る", () => {
+  const prompt = buildCharacterLooksPrompt({ workTitle: "見本の作品", name: "見本花子", aliases: ["花子"], excerpts });
   expect(prompt).toContain("- hair：髪");
-  expect(prompt).not.toContain("clothing");
   expect(prompt).toContain("［第5話］");
-  expect(characterLooksSchema(["hair"])).toMatchObject({ required: ["hair"] });
+  expect(CHARACTER_LOOKS_SCHEMA.required).toHaveLength(8);
 });
