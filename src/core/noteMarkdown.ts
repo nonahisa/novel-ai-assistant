@@ -2,7 +2,7 @@
 // MCP の読む口（novel.read kind: posting）がここを通れなくなる。使うのは basename だけで、
 // `paths` が再輸出しているものと同じ関数である
 import * as path from "./pathText";
-import { hasEmphasis, toSiteNotation } from "./ruby";
+import { hasPostingEmphasis, toPostingNotation } from "./ruby";
 import { memoLineMask, type MemoMarkers } from "./sceneMemo";
 // 行の種類の見分け方は見たまま編集（noteLines.ts）と1か所で持つ
 import { isNoteBlankLine, NOTE_LINE_PATTERNS, noteIndentWidth, noteListStep } from "./noteLines";
@@ -785,10 +785,10 @@ export function convertInline(
   raw: string,
   warn: Set<string>
 ): { text: string; images: Array<{ alt: string; src: string }> } {
-  if (hasEmphasis(raw)) warn.add(NOTE_UNSUPPORTED.emphasis);
+  if (hasPostingEmphasis(raw)) warn.add(NOTE_UNSUPPORTED.emphasis);
 
   // ルビは括弧書き、傍点は印だけが外れる（規則の出どころは core/ruby.ts）
-  let text = toSiteNotation(raw, "paren");
+  let text = toPostingNotation(raw, "paren");
 
   const images: Array<{ alt: string; src: string }> = [];
   text = text.replace(INLINE_IMAGE, (_, alt: string, src: string) => {
@@ -811,7 +811,7 @@ export function convertInline(
  * 記事の題として出る。
  */
 function plainInline(raw: string): string {
-  return toSiteNotation(raw, "paren")
+  return toPostingNotation(raw, "paren")
     .replace(INLINE_IMAGE, (_, alt: string) => alt)
     .replace(INLINE_LINK, "$1")
     .replace(/\*\*([^*]+)\*\*/g, "$1")

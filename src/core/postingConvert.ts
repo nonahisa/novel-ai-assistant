@@ -1,7 +1,7 @@
 import { escapeNeopageParenRuby } from "./neopageParenRuby";
 import { toNoteMarkdown, type NoteMarkdownResult } from "./noteMarkdown";
 import type { PostingCopyTarget } from "./postingCopyTargets";
-import { toSiteNotation } from "./ruby";
+import { toPostingNotation } from "./ruby";
 import { stripMemoLines, type MemoMarkers } from "./sceneMemo";
 
 /**
@@ -74,7 +74,7 @@ export function convertForPosting(
     return { text: note.body, note };
   }
 
-  const notated = toSiteNotation(
+  const notated = toPostingNotation(
     stripMemoLines(source, options.memoMarkers),
     target.style,
     target.emphasis
