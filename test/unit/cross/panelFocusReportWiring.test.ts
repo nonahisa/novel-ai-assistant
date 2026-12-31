@@ -28,6 +28,7 @@ import { buildPlotModePanelHtml } from "../../../src/views/plotModePanelHtml";
 import { buildProposalPanelHtml } from "../../../src/views/proposalPanelHtml";
 import { buildRelationGraphPanelHtml } from "../../../src/views/relationGraphPanelHtml";
 import { buildSchedulePanelHtml } from "../../../src/views/schedulePanelHtml";
+import { buildWorksInfoPanelHtml } from "../../../src/views/worksInfoPanelHtml";
 import { buildSettingsPanelHtml } from "../../../src/views/settingsPanelHtml";
 import { buildSceneMemoPanelHtml } from "../../../src/views/sceneMemoPanelHtml";
 import { buildWorkChatPanelHtml } from "../../../src/views/workChatPanelHtml";
@@ -99,6 +100,7 @@ describe("パネルの台本が構文として通る（部品を埋めたあと�
     ["提案パネル", () => buildProposalPanelHtml(NONCE, "vscode-resource:")],
     ["人物相関図", () => buildRelationGraphPanelHtml(NONCE, "vscode-resource:")],
     ["スケジュール", () => buildSchedulePanelHtml(NONCE, "vscode-resource:")],
+    ["作品情報一覧", () => buildWorksInfoPanelHtml(NONCE, "vscode-resource:")],
     ["設定資料", () => buildSettingsPanelHtml(NONCE, "vscode-resource:")],
     ["校正・メモパネル", () => buildSceneMemoPanelHtml(NONCE, "vscode-resource:")],
     ["相談", () => buildWorkChatPanelHtml(NONCE, "vscode-resource:")],

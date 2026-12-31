@@ -331,6 +331,7 @@ export const COMMAND_FEATURES: Readonly<Record<string, WorkFeature>> = {
   "novelai.showAllWorksWritingStats": "allTypes",
   // スケジュール（設計書6.111）。締切や発売日は作品の種類を問わない
   "novelai.openSchedule": "allTypes",
+  "novelai.openWorksInfo": "allTypes",
   "novelai.importHolidays": "allTypes",
   "novelai.exportScheduleIcs": "allTypes",
   "novelai.showEditHistory": "allTypes",

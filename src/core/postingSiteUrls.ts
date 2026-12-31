@@ -1,12 +1,14 @@
 import {
+  POSTING_SITES,
   postingSiteInfo,
   validateNewEpisodeUrl,
+  validateWorkPageUrl,
   type PostingSiteEntry,
   type PostingSiteId,
   type PostingSiteProfile,
 } from "../models/posting";
 import { NOTE_ARTICLE_ID } from "./noteBackupEnvelope";
-import { narouNcode } from "./postingSiteRecords";
+import { narouNcode, workPageUrlFromWorkId } from "./postingSiteRecords";
 
 /**
  * 投稿ページのURLから、作品IDと作品ページを導く（設計書6.68.5）。
@@ -626,6 +628,68 @@ export function authorOnlyPageNotice(value: string | null | undefined): string |
   return page.readerUrl
     ? `${head}読者向けの作品ページは ${page.readerUrl} です。`
     : `${head}読者が開ける作品ページのURLを貼ってください。`;
+}
+
+/** 作品ページの欄に入ったURLの、困る所（設計書6.68.10） */
+export interface WorkPageUrlCheck {
+  /** 作者用のページは注意だけで保存できる。残りの2つは保存できない */
+  kind: "authorOnly" | "otherSite" | "invalid";
+  message: string;
+  /** 読者が開ける、同じ作品のページ。分かるときだけ */
+  readerUrl?: string;
+}
+
+/**
+ * 作品ページの欄のURLを見分ける。**困る所が無ければ undefined**（空も困らない）。
+ *
+ * 直す先は、URL の中の番号か、登録済みの番号から組めるときだけ出す。なろうの作者用のURLの番号の
+ * 多くは N コードではなく、そこから組むと別の作品のページになる
+ */
+export function checkWorkPageUrl(
+  site: PostingSiteId,
+  value: string,
+  registeredWorkId?: string | null
+): WorkPageUrlCheck | undefined {
+  const trimmed = value.trim();
+  const info = postingSiteInfo(site);
+  const problem = validateWorkPageUrl(site, trimmed);
+  if (problem) {
+    const owner = POSTING_SITES.find((one) => one.id !== site && siteUrl(one.id, trimmed) !== undefined);
+    return owner
+      ? { kind: "otherSite", message: `${owner.label}のURLです。${info.label}の作品ページのURLを貼ってください。` }
+      : { kind: "invalid", message: problem };
+  }
+  const page = authorOnlyPage(trimmed);
+  if (!page) return undefined;
+  const readerUrl = page.readerUrl ?? workPageUrlFromWorkId(site, registeredWorkId);
+  return {
+    kind: "authorOnly",
+    message:
+      `${info.label}の作者だけが開けるページで、読者は開けません。` +
+      (readerUrl ? "" : "読者が開ける作品ページのURLを貼ってください。"),
+    ...(readerUrl ? { readerUrl } : {}),
+  };
+}
+
+/** 作品ページ・投稿ページのURLから、作品の番号を読む。形を確かめたサイトだけ */
+export function workIdFromAnyPage(site: PostingSiteId, value: string): string | undefined {
+  const posting = deriveSiteProfile(site, value).workId;
+  if (posting) return posting;
+  const url = siteUrl(site, value);
+  if (!url) return undefined;
+  const parts = pathParts(url);
+  switch (site) {
+    case "narou":
+      return url.hostname.toLowerCase() === "ncode.syosetu.com" ? narouNcode(parts[0]) : undefined;
+    case "kakuyomu":
+      return parts[0] === "works" && /^\d+$/.test(parts[1] ?? "") ? parts[1] : undefined;
+    case "alphapolis":
+      // 読者の見る作品ページは `/novel/{作者ID}/{作品ID}`
+      return parts[0] === "novel" ? alphapolisWorkId(parts[2]) : undefined;
+    case "note":
+    case "neopage":
+      return undefined;
+  }
 }
 
 /**

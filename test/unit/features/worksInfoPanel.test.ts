@@ -1,0 +1,127 @@
+import * as path from "path";
+import { beforeEach, expect, test, vi } from "vitest";
+import { openWorksInfoPanel, type WorksInfoPanelDeps } from "../../../src/features/worksInfoPanel";
+import type { WorkEntry } from "../../../src/models/types";
+import { commands, env, Uri, window, workspace } from "../support/vscodeStub";
+import { memoryFs } from "../support/memoryDisk";
+import { absPath } from "../support/osPath";
+
+/** 作品情報一覧の受け口（設計書6.68.10）：台帳へ書く所と、書いてはいけない所 */
+const NEW_URL = "https://kakuyomu.jp/my/works/111/episodes/new";
+const disk = new Map<string, Uint8Array>();
+let posted: Record<string, any>[] = [];
+let send: (message: unknown) => Promise<void>;
+let close: () => void;
+let answer: string | undefined;
+const opened: string[] = [];
+const ran: unknown[][] = [];
+const changed = vi.fn(async () => undefined);
+
+const workAt = (id: string): WorkEntry => ({ id, title: id, folderPath: absPath("novels", id), registeredAt: "2026-12-31T00:00:00.000Z" });
+const fileOf = (id: string, name = "投稿状態.json") => Uri.file(path.join(workAt(id).folderPath, "設定", name)).fsPath;
+const put = (id: string, value: unknown) => disk.set(fileOf(id), new TextEncoder().encode(typeof value === "string" ? value : JSON.stringify(value)));
+const read = (id: string) => JSON.parse(new TextDecoder().decode(disk.get(fileOf(id))));
+const ledger = { schemaVersion: "1", sites: [{ site: "kakuyomu", newEpisodeUrl: NEW_URL }], siteProfiles: [{ site: "kakuyomu", workId: "111", note: "メモ", later: 1 }], posts: [] };
+const rowOf = (id: string) => posted.filter((one) => one.type === "row" && one.row.workId === id).at(-1)?.row;
+
+async function open(ids: string[], order: string[] = []): Promise<void> {
+  const works = ids.map(workAt);
+  const deps = { registry: { list: () => works, get: (id: string) => works.find((work) => work.id === id) }, shownOrder: () => order, onChanged: changed } as unknown as WorksInfoPanelDeps;
+  await openWorksInfoPanel({ subscriptions: [] } as never, deps);
+  await send({ type: "ready" });
+}
+
+beforeEach(() => {
+  close?.();
+  disk.clear();
+  posted = [];
+  opened.length = 0;
+  ran.length = 0;
+  answer = undefined;
+  changed.mockClear();
+  workspace.fs = memoryFs(disk, { deleteRefusesMissing: true, fileStat: { mtime: 1, size: 1 }, folderStat: { mtime: 0, size: 0 }, readDirectory: "nested" });
+  const listeners: ((message: unknown) => unknown)[] = [];
+  send = async (message) => void (await Promise.all(listeners.map((listener) => listener(message))));
+  Object.assign(window, {
+    createWebviewPanel: () => ({
+      visible: true,
+      webview: {
+        html: "", cspSource: "x:",
+        postMessage: (message: Record<string, unknown>) => void posted.push(message),
+        onDidReceiveMessage: (listener: (message: unknown) => unknown) => (listeners.push(listener), { dispose: () => undefined }),
+      },
+      reveal: () => undefined,
+      onDidChangeViewState: () => ({ dispose: () => undefined }),
+      onDidDispose: (listener: () => void) => ((close = listener), { dispose: () => undefined }),
+      dispose: () => undefined,
+    }),
+    showInformationMessage: async () => answer,
+    showErrorMessage: async () => undefined,
+  });
+  Object.assign(env, { openExternal: async (uri: { toString(): string }) => (opened.push(uri.toString()), true) });
+  Object.assign(commands, { executeCommand: async (...args: unknown[]) => void ran.push(args) });
+});
+
+test("左の一覧の順に並べ、並びに無い作品は後ろへ置く", async () => {
+  for (const id of ["a", "b", "c"]) put(id, ledger);
+  await open(["a", "b", "c"], ["c", "a"]);
+  expect(posted.find((one) => one.type === "works")?.works.map((one: { workId: string }) => one.workId)).toEqual(["c", "a", "b"]);
+});
+
+test("変えた欄だけを書き、メモと知らない欄を残す。書けたら一覧へ知らせる", async () => {
+  put("a", ledger);
+  await open(["a"]);
+  await send({ type: "saveSite", workId: "a", site: "kakuyomu", patch: { tags: { from: "", to: "海 船" } } });
+  expect(read("a").siteProfiles).toEqual([{ site: "kakuyomu", workId: "111", note: "メモ", tags: ["海", "船"], later: 1 }]);
+  expect(posted.find((one) => one.type === "saved")).toMatchObject({ ok: true, part: "kakuyomu" });
+  expect(changed).toHaveBeenCalledTimes(1);
+});
+
+test("フォルダーの無い作品：読めないと出し、保存しても台帳を作らない", async () => {
+  await open(["gone"]);
+  expect(rowOf("gone")).toMatchObject({ state: "error", message: "作品のフォルダーが見つかりません。" });
+  await send({ type: "saveSite", workId: "gone", site: "kakuyomu", patch: { genre: { from: "", to: "SF" } } });
+  await send({ type: "saveCompletion", workId: "gone", from: null, to: "ongoing" });
+  expect(disk.size).toBe(0);
+});
+
+test("読めない台帳は書き換えず、［保存］へ断りを返す", async () => {
+  put("a", "{こわれた");
+  await open(["a"]);
+  expect(rowOf("a").state).toBe("error");
+  await send({ type: "saveSite", workId: "a", site: "kakuyomu", patch: { genre: { from: "", to: "SF" } } });
+  expect(new TextDecoder().decode(disk.get(fileOf("a")))).toBe("{こわれた");
+  expect(posted.find((one) => one.type === "saved")).toMatchObject({ ok: false });
+});
+
+test.each([["合わせる", "https://kakuyomu.jp/my/works/222/episodes/new"], [undefined, NEW_URL]])("番号を替えたら、投稿ページのURLを合わせるか訊く（答え：%s）", async (said, url) => {
+  put("a", ledger);
+  answer = said;
+  await open(["a"]);
+  await send({ type: "saveSite", workId: "a", site: "kakuyomu", patch: { workId: { from: "111", to: "222" } } });
+  expect(read("a")).toMatchObject({ sites: [{ newEpisodeUrl: url }], siteProfiles: [{ workId: "222" }] });
+});
+
+test("続けて頼んだ保存は、どちらも入る", async () => {
+  put("a", ledger);
+  await open(["a"]);
+  await Promise.all([
+    send({ type: "saveSite", workId: "a", site: "kakuyomu", patch: { genre: { from: "", to: "SF" } } }),
+    send({ type: "saveCompletion", workId: "a", from: null, to: "ongoing" }),
+  ]);
+  expect(read("a")).toMatchObject({ siteProfiles: [{ genre: "SF" }], completion: { value: "ongoing" } });
+});
+
+test("外で開くのは台帳から引いたURL。投稿先の追加は投稿サイト設定へ、あらすじは有る無しで分ける", async () => {
+  put("a", ledger);
+  await open(["a"]);
+  await send({ type: "openPage", workId: "a", site: "kakuyomu", url: "https://example.com/" });
+  await send({ type: "openPage", workId: "a", site: "note" });
+  expect(opened).toEqual(["https://kakuyomu.jp/works/111"]);
+  await send({ type: "configureSites", workId: "a" });
+  await send({ type: "openBlurb", workId: "a" });
+  disk.set(fileOf("a", "synopsis.md"), new TextEncoder().encode("# a\n\n紹介文。\n"));
+  await send({ type: "openBlurb", workId: "a" });
+  expect(ran.map((args) => args[0])).toEqual(["novelai.configurePostingSites", "novelai.generateWorkBlurb", "novelai.openSynopsisDocs"]);
+  expect(ran[0][1]).toMatchObject({ type: "work", work: { id: "a" } });
+});

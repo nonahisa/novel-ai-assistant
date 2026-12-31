@@ -2211,6 +2211,18 @@ export const ACTION_TREE: readonly ActionGroup[] = [
           },
           {
             kind: "action",
+            command: "novelai.openWorksInfo",
+            label: "作品情報一覧",
+            icon: "list-flat",
+            requiresWork: true,
+            detail:
+              "全作品の投稿先・状態・最後の投稿日・未入力の数を1行ずつ\n\n" +
+              "・作品名を押すと、作品ページのURL・番号・ジャンル・タグを直せる\n\n" +
+              "・投稿先の印を押すと、作品ページをブラウザで開く\n\n" +
+              "投稿サイトは読みに行かない。",
+          },
+          {
+            kind: "action",
             command: "novelai.importRuby",
             // 開いているファイルに対して働くので、作品の登録は要らない
             requiresWork: false,

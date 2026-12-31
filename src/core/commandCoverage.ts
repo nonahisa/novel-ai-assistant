@@ -120,6 +120,7 @@ export const COMMAND_COVERAGE: Readonly<Record<string, CommandCoverage>> = {
     label: "スケジュール",
     via: "novel.read kind: schedule（段の id を読み、novel.propose kind: schedule で段の案を置く）",
   },
+  "novelai.openWorksInfo": { class: "C2", label: "作品情報一覧" },
   "novelai.importHolidays": { class: "C1", label: "祝日取込" },
   "novelai.exportScheduleIcs": { class: "A", label: "カレンダー書き出し" },
   "novelai.suggestContests": { class: "C1", label: "応募先のAI提案" },

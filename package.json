@@ -616,6 +616,12 @@
         "icon": "$(calendar)"
       },
       {
+        "command": "novelai.openWorksInfo",
+        "title": "作品情報一覧",
+        "category": "統合小説執筆環境",
+        "icon": "$(list-flat)"
+      },
+      {
         "command": "novelai.importHolidays",
         "title": "祝日取込",
         "category": "統合小説執筆環境",

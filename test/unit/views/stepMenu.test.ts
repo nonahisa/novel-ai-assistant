@@ -206,7 +206,7 @@ test("コピー（投稿サイト用）の吹き出しに、貼り付け先を1�
   const [button] = buildMenuFound("コピー", items, { ...menuInput(), works: [] }).items;
   expect(button.label).toBe("コピー（投稿サイト用）");
   expect(button.tip).toContain(
-    "貼り付け先（なろう・カクヨム・アルファポリス・note）を1度だけ訊く"
+    "貼り付け先（なろう・カクヨム・アルファポリス・note・ネオページ）を1度だけ訊く"
   );
   expect(button.tip).not.toContain("使えます");
 });

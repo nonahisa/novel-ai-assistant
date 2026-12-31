@@ -506,6 +506,7 @@ import {
   refreshAllWorksWritingStatsPanel,
 } from "./features/allWorksWritingStatsPanel";
 import { openSchedulePanel, refreshSchedulePanel, watchWorkloadSettings } from "./features/schedulePanel";
+import { openWorksInfoPanel } from "./features/worksInfoPanel";
 import { importHolidays } from "./features/holidayImport";
 import { exportScheduleIcs } from "./features/scheduleCalendarExport";
 import { startScheduleNotices } from "./features/scheduleNotify";
@@ -10325,6 +10326,17 @@ export async function activate(
       行に小さな印が付くので、順位の記録と違って一覧の見た目が変わる。
       執筆統計の「概要」にも出るので、開いていれば作り直す
     */
+    // 作品情報一覧（設計書6.68.10）。作品を選ばずに、全作品を1行ずつ並べる。AI は使わない
+    registerCommand("novelai.openWorksInfo", async () => {
+      await openWorksInfoPanel(context, {
+        registry,
+        shownOrder: () => treeProvider.shownWorkIds(),
+        onChanged: async (work) => {
+          treeProvider.refresh(work.id);
+          await refreshWritingStatsPanel(work, deviceId);
+        },
+      });
+    }),
     registerCommand("novelai.setWorkCompletion", async (node?: WorkNode) => {
       const work = await resolveWork(node, registry);
       if (!work) return;

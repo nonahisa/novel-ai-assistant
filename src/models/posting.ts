@@ -195,6 +195,11 @@ export interface PostingSiteProfile {
   genre?: string;
   /** 作者のメモ。こちらからは書き換えない */
   note?: string;
+  /**
+   * 作者が打ったタグ（1.38.0。設計書6.68.10）。サイトから届いたタグ（`siteFacts.tags`）とは分ける——
+   * 届いた値で、作者の値を書き換えない
+   */
+  tags?: string[];
 }
 
 /**
@@ -2001,13 +2006,15 @@ function parseSiteProfile(
   const workUrl = ((value.workUrl as string | undefined) ?? "").trim();
   // **別のサイトのURLは直さずに止める**（投稿ページのURLと同じ扱い）
   if (workUrl && validateWorkPageUrl(site, workUrl)) invalid(`${path}.workUrl`);
+  if (value.tags !== undefined && !(Array.isArray(value.tags) && value.tags.every((tag) => typeof tag === "string"))) invalid(`${path}.tags`);
   const profile = normalizeSiteProfile({
     workId: value.workId as string | undefined,
     workUrl,
     genre: value.genre as string | undefined,
     note: value.note as string | undefined,
+    tags: value.tags as string[] | undefined,
   });
-  const unknown = unknownFieldsOf(value, fieldNames<PostingSiteProfileEntry>({ site: true, workId: true, workUrl: true, genre: true, note: true }));
+  const unknown = unknownFieldsOf(value, fieldNames<PostingSiteProfileEntry>({ site: true, workId: true, workUrl: true, genre: true, note: true, tags: true }));
   return profile || unknown.unknownFields ? { ...profile, ...unknown } : undefined;
 }
 
@@ -2025,13 +2032,15 @@ export function normalizeSiteProfile(
     const value = (profile[key] ?? "").trim();
     if (value) next[key] = value;
   }
+  const tags = (profile.tags ?? []).map((tag) => tag.trim()).filter((tag) => tag !== "");
+  if (tags.length > 0) next.tags = tags;
   return Object.keys(next).length > 0 ? next : undefined;
 }
 
 /** 作品情報として中身があるか（欄が1つでも埋まっているか） */
 function hasSiteProfile(profile: PostingSiteProfile): boolean {
   return Boolean(
-    profile.workId || profile.workUrl || profile.genre || profile.note
+    profile.workId || profile.workUrl || profile.genre || profile.note || profile.tags?.length
   );
 }
 
@@ -2095,6 +2104,9 @@ export function siteProfile(
  * いないサイトの作品情報が、設定をやり直すたびに落ちる（`sites` を丸ごと
  * 置き換えて作品情報が消えていた不具合と同じ形になる）。
  *
+ * **`tags` を渡さなければ、入っているタグを残す**（消すときは空の並びを渡す）。投稿サイト設定・読者の反応の
+ * 登録・バックアップの取り込みは、ほかの4つの欄だけで組み直して渡してくる。
+ *
  * 全欄が空になったら行ごと消す（知らない欄が在れば、それだけは残す）。並びは動かさない——書き換えのたびに末尾へ
  * 移すと、1文字直しただけでGitの差分が2行になる。
  */
@@ -2103,7 +2115,8 @@ export function withSiteProfile(
   site: PostingSiteId,
   profile: PostingSiteProfile | undefined
 ): PostingLedger {
-  const normalized = normalizeSiteProfile(profile);
+  const held = ledger.siteProfiles.find((entry) => entry.site === site);
+  const normalized = normalizeSiteProfile({ ...profile, tags: profile?.tags ?? held?.tags });
   const ofSite = (entry: PostingSiteProfileEntry): boolean => entry.site === site;
   const unread = ledger.unreadSiteProfiles ?? [];
   const carried = carriedUnknownFields(ledger.siteProfiles.find(ofSite) ?? unread.find(ofSite));
