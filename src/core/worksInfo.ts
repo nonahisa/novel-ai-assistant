@@ -11,6 +11,7 @@ import {
   type PostingSiteId,
   type WorkCompletion,
 } from "../models/posting";
+import { WORK_INFO_FIELD_LABELS, WORK_INFO_FIELDS, type WorkInfoField, type WorkInfoSitePatch } from "../models/postingInfoPatch";
 import { buildWorkPostingFacts, workPageUrlFromWorkId } from "./postingSiteRecords";
 import { checkWorkPageUrl, type WorkPageUrlCheck } from "./postingSiteUrls";
 
@@ -24,16 +25,7 @@ import { checkWorkPageUrl, type WorkPageUrlCheck } from "./postingSiteUrls";
  * - 作者用のURL・別のサイトのURLは空ではないので「未入力」に入れず、⚠ で出す
  */
 
-/** サイトごとに直せる欄 */
-export const WORK_INFO_FIELDS = ["workUrl", "workId", "genre", "tags"] as const;
-export type WorkInfoField = (typeof WORK_INFO_FIELDS)[number];
-
-export const WORK_INFO_FIELD_LABELS: Readonly<Record<WorkInfoField, string>> = {
-  workUrl: "作品ページ",
-  workId: "作品の番号",
-  genre: "ジャンル",
-  tags: "タグ",
-};
+export { WORK_INFO_FIELD_LABELS };
 
 export interface WorkInfoSite {
   site: PostingSiteId;
@@ -200,13 +192,6 @@ function localDay(iso: string): string | null {
 function latestDay(days: readonly (string | null)[]): string | null {
   return days.reduce<string | null>((best, day) => (day !== null && (best === null || day > best) ? day : best), null);
 }
-
-/** 画面が出していた値と、作者が打った値 */
-export interface WorkInfoChange {
-  from: string;
-  to: string;
-}
-export type WorkInfoSitePatch = Partial<Record<WorkInfoField, WorkInfoChange>>;
 
 /** `moved` は、開いている間に台帳の値が変わっていたとき。画面は、いまの値を出発点にし直す */
 export type WorkInfoApplied = { ok: true; ledger: PostingLedger } | { ok: false; message: string; moved?: boolean };

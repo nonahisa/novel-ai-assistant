@@ -180,7 +180,7 @@ describe("並べる", () => {
     expect(panel.shown.category).toBeUndefined();
   });
 
-  test("置いた案を「章・伏線・予定の案」に、外部AIの出どころ付きで並べる", async () => {
+  test("置いた案を「章・伏線・予定・作品情報の案」に、外部AIの出どころ付きで並べる", async () => {
     ledgerPropose({ folder, kind: "chapter", ledger: { episodeFile: "本文/002_便り.txt", chapterName: "第二章　便り" }, reason: "季節が変わる" });
     const panel = fakePanel();
     expect(await primeLedgerProposals(work, panel)).toBe(1);
@@ -368,5 +368,69 @@ describe("数える（メニューの「更新分を反映 残りN」）", () =>
     expect(await primeLedgerProposals(work, panel as never, {}, { quiet: false })).toBe(1);
     expect(await primeLedgerProposals(work, panel as never)).toBe(1);
     expect(seen).toEqual([{ quiet: false }, { quiet: true }]);
+  });
+});
+
+describe("作品情報の案（kind: postingInfo。設計書6.68.10）", () => {
+  const LEDGER = "設定/投稿状態.json";
+  const held = { schemaVersion: "1", sites: [], siteProfiles: [{ site: "kakuyomu", workId: "1", genre: "SF", note: "作者のメモ", tags: ["海"] }], posts: [] };
+  const propose = (ledger: Record<string, unknown>) => ledgerPropose({ folder, kind: "postingInfo", ledger, reason: "空いているため" });
+  const idOf = (file: string) => nodePath.basename(file, ".json");
+  const profile = () => readJson<typeof held>(LEDGER).siteProfiles[0];
+
+  test("置いただけでは台帳は変わらず、採ると変えた欄だけが入る", async () => {
+    write(LEDGER, held);
+    const before = fs.readFileSync(nodePath.join(folder, LEDGER), "utf8");
+    const placed = propose({ site: "kakuyomu", tags: ["海", "船"], workUrl: "https://kakuyomu.jp/works/1" });
+    expect(placed.changes).toEqual(["作品ページ：空 → https://kakuyomu.jp/works/1", "タグ：海 → 海 船", "理由：空いているため"]);
+    expect(fs.readFileSync(nodePath.join(folder, LEDGER), "utf8")).toBe(before);
+    expect(await applyLedgerProposal(work, idOf(placed.file))).toEqual({ ok: true });
+    expect(profile()).toEqual({ site: "kakuyomu", workId: "1", workUrl: "https://kakuyomu.jp/works/1", genre: "SF", note: "作者のメモ", tags: ["海", "船"] });
+  });
+
+  test("置いたあとで作者が同じ欄を直していたら、採っても書かず、案は残る", async () => {
+    write(LEDGER, held);
+    const placed = propose({ site: "kakuyomu", genre: "恋愛" });
+    write(LEDGER, { ...held, siteProfiles: [{ ...held.siteProfiles[0], genre: "歴史" }] });
+    expect(await applyLedgerProposal(work, idOf(placed.file))).toMatchObject({ ok: false });
+    expect(profile().genre).toBe("歴史");
+    expect(pending()).toContain(nodePath.basename(placed.file));
+  });
+
+  test("状態の案", async () => {
+    const placed = propose({ completion: "completed" });
+    expect(placed.changes[0]).toBe("状態を未定から完結に変えます。");
+    let told = 0;
+    expect(await applyLedgerProposal(work, idOf(placed.file), { onPostingChanged: () => told++ })).toEqual({ ok: true });
+    expect(readJson<{ completion: { value: string } }>(LEDGER).completion.value).toBe("completed");
+    expect(told).toBe(1);
+  });
+
+  test.each<[string, Record<string, unknown>]>([
+    ["別のサイトのURL", { site: "kakuyomu", workUrl: "https://ncode.syosetu.com/n1234ab/" }],
+    ["9桁でないアルファポリスの番号", { site: "alphapolis", workId: "12" }],
+    ["知らない投稿先", { site: "pixiv", genre: "SF" }],
+    ["変わらない値", { site: "kakuyomu", genre: "SF" }],
+    ["変える欄が無い", { site: "kakuyomu" }],
+    ["知らない状態", { completion: "完結" }],
+    ["状態と欄の混ぜ書き", { site: "kakuyomu", genre: "恋愛", completion: "completed" }],
+  ])("%sは置かない", (_, ledger) => {
+    write(LEDGER, held);
+    const count = pending().length;
+    expect(() => propose(ledger)).toThrow();
+    expect(pending()).toHaveLength(count);
+  });
+
+  test("読めない台帳には置かず、直さない", () => {
+    write(LEDGER, "{こわれた");
+    expect(() => propose({ site: "kakuyomu", genre: "SF" })).toThrow(/読めませんでした/);
+    expect(fs.readFileSync(nodePath.join(folder, LEDGER), "utf8")).toBe("{こわれた");
+  });
+
+  test("同じ投稿先の案が残っていれば、重ねて置かない", () => {
+    write(LEDGER, held);
+    propose({ site: "kakuyomu", genre: "恋愛" });
+    expect(() => propose({ site: "kakuyomu", tags: ["船"] })).toThrow(/まだ判断していない/);
+    expect(() => propose({ site: "narou", genre: "恋愛" })).not.toThrow();
   });
 });

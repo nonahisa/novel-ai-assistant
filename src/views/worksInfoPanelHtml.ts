@@ -57,6 +57,7 @@ details .fields { padding: 4px 14px 10px; }
 .note.bad { border-color: var(--bad); background: var(--vscode-inputValidation-errorBackground, transparent); }
 .note.plain { border-color: var(--line); background: none; }
 .note:empty { display: none; }
+.narou input { width: auto; } .narou .note { white-space: pre-line; }
 .act { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 0 14px 12px; }
 .add { display: flex; gap: 12px; align-items: center; padding: 4px 0; } .add b { min-width: 104px; font-weight: 400; }
 @media (max-width: 720px) {
@@ -91,6 +92,8 @@ details .fields { padding: 4px 14px 10px; }
   var saving = {};
   // 次に行が届いたら、打ちかけの出発点をいまの値へ合わせる分
   var rebase = {};
+  var narou = null;
+  var narouBusy = {};
   var seq = 0;
   var composing = false;
   var renderLater = false;
@@ -431,8 +434,29 @@ details .fields { padding: 4px 14px 10px; }
     if (site.openUrl) act.appendChild(button("作品ページを開く ↗", "sub", function () { post({ type: "openPage", workId: row.workId, site: site.site }); }));
     act.appendChild(status);
     box.appendChild(act);
+    if (site.site === "narou" && narou && !narou.web) box.appendChild(renderNarou(row));
     refresh();
     return box;
+  }
+
+  function renderNarou(row) {
+    var part = el("div", "act narou");
+    var guide = button("なろうデベロッパー利用ガイドラインを開く ↗", "sub", function () { post({ type: "narouGuideline" }); }); guide.id = "narou-guide";
+    var agree = el("label"); var check = el("input"); check.type = "checkbox"; check.id = "narou-agree";
+    check.checked = narou.agreed; check.disabled = !narou.opened;
+    check.addEventListener("change", function () { post({ type: "narouAgree", checked: check.checked }); });
+    agree.appendChild(check); agree.appendChild(document.createTextNode(" 読んで同意する"));
+    var busy = !!narouBusy[row.workId];
+    var get = button(busy ? "取得しています…" : "なろうAPIで取得", "sub", function () {
+      narouBusy[row.workId] = true; delete messages[siteKey(row.workId, "narouApi")];
+      post({ type: "narouFetch", workId: row.workId }); renderDetail();
+    });
+    get.id = "narou-fetch"; get.disabled = !narou.agreed || busy;
+    if (!narou.agreed) { part.appendChild(guide); part.appendChild(agree); }
+    part.appendChild(get);
+    part.appendChild(el("span", "dim", narou.attribution));
+    part.appendChild(noteOf(messages[siteKey(row.workId, "narouApi")]));
+    return part;
   }
 
   document.addEventListener("compositionstart", function () { composing = true; });
@@ -465,6 +489,13 @@ details .fields { padding: 4px 14px 10px; }
       rows[message.row.workId] = message.row;
       settle(message.row);
       if (current === message.row.workId) renderDetail(); else if (!current) renderRows();
+    } else if (message.type === "narou") {
+      narou = message.state;
+      if (current) renderDetail();
+    } else if (message.type === "narouDone") {
+      delete narouBusy[message.workId];
+      messages[siteKey(message.workId, "narouApi")] = { ok: message.ok, text: message.message };
+      if (current === message.workId) renderDetail();
     } else if (message.type === "leave") {
       go(message.to);
     } else if (message.type === "urlChecked") {

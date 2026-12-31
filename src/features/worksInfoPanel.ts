@@ -2,7 +2,7 @@ import * as vscode from "vscode";
 import * as path from "../core/paths";
 import { isFileNotFound } from "../core/fsErrors";
 import { logFailure, useLogFile } from "../core/logger";
-import { followNewEpisodeUrl, NEW_EPISODE_URL_FOLLOW_QUESTION, planNewEpisodeUrlOnWorkIdChange, checkWorkPageUrl, workIdFromAnyPage } from "../core/postingSiteUrls";
+import { checkWorkPageUrl, workIdFromAnyPage } from "../core/postingSiteUrls";
 import { PostingStore } from "../core/postingStore";
 import { createNonce } from "../core/webviewNonce";
 import type { WorkRegistry } from "../core/workRegistry";
@@ -14,13 +14,17 @@ import {
   type WorkInfoRow,
 } from "../core/worksInfo";
 import { parseWorksInfoMessage, type WorksInfoMessage } from "../core/worksInfoMessages";
-import { siteProfile, withSites, type PostingLedger, type PostingSiteId } from "../models/posting";
+import type { PostingLedger, PostingSiteId } from "../models/posting";
 import type { WorkEntry } from "../models/types";
 import { confirmRun } from "../views/notify";
 import { listenForFocusWithoutPointer } from "../views/pickerFocus";
 import { buildWorksInfoPanelHtml } from "../views/worksInfoPanelHtml";
+import { NAROU_API_ATTRIBUTION } from "../core/narouApi";
+import { NAROU_API_CONSENT_KEY, readNarouApiConsent } from "../core/narouApiGate";
+import { fetchNarouApi, openNarouGuideline, setNarouApiAgreement, type NarouApiMemento, type NarouApiOutcome } from "./narouApiFetch";
 import { wideViewColumn } from "./editorColumn";
 import { readSynopsisDoc } from "./generateBlurb";
+import { followPostingPage } from "./postingUrlFollow";
 
 /**
  * 作品情報一覧（設計書6.68.10。作者の決定 D0215・D0217・D0220「この形で作る」）。
@@ -33,6 +37,9 @@ let panel: vscode.WebviewPanel | undefined;
 
 export interface WorksInfoPanelDeps {
   readonly registry: WorkRegistry;
+  /** なろうAPIの同意と、取りにいった時刻の控え（`verifiedState(globalState)`） */
+  readonly memento: NarouApiMemento;
+  readonly isWeb: boolean;
   /** 左の作品一覧に出ている順の作品の id。まだ並んでいなければ空 */
   readonly shownOrder: () => readonly string[];
   /** 台帳を書き換えたあと（作品一覧の印・執筆統計を作り直す） */
@@ -89,7 +96,17 @@ async function postRows(target: vscode.WebviewPanel, deps: WorksInfoPanelDeps): 
     type: "works",
     works: works.map((work) => ({ workId: work.id, title: work.title })),
   });
+  postNarou(target, deps);
   await Promise.all(works.map((work) => postRow(target, work)));
+}
+
+/** なろうAPIの同意の様子。`agreed` は、覚え終えた直後に確かめ済みの答えを渡すとき */
+function postNarou(target: vscode.WebviewPanel, deps: WorksInfoPanelDeps, agreed?: boolean): void {
+  const consent = readNarouApiConsent(deps.memento.get<unknown>(NAROU_API_CONSENT_KEY, undefined));
+  void target.webview.postMessage({
+    type: "narou",
+    state: { web: deps.isWeb, opened: consent.opened, agreed: agreed ?? consent.agreed, attribution: NAROU_API_ATTRIBUTION },
+  });
 }
 
 function inShownOrder(works: readonly WorkEntry[], order: readonly string[]): WorkEntry[] {
@@ -190,6 +207,44 @@ async function handleMessage(
         applyCompletion(before, message.from, message.to, new Date().toISOString())
       );
       return;
+    case "narouGuideline": {
+      const opened = await openNarouGuideline(deps.memento, (url) => vscode.env.openExternal(vscode.Uri.parse(url)));
+      if (!opened) void vscode.window.showWarningMessage("ガイドラインを開けませんでした。もう一度押してください。");
+      postNarou(target, deps);
+      return;
+    }
+    case "narouAgree":
+      try {
+        postNarou(target, deps, await setNarouApiAgreement(deps.memento, message.checked));
+      } catch (error) {
+        postNarou(target, deps);
+        throw error;
+      }
+      return;
+    case "narouFetch": {
+      const work = workOf(deps, message.workId);
+      await inTurn(work.id, async () => {
+        let outcome: NarouApiOutcome;
+        try {
+          await assertFolder(work);
+          outcome = await fetchNarouApi(work, {
+            memento: deps.memento,
+            store: new PostingStore(work),
+            fetch: (url) => fetch(url),
+            isWeb: deps.isWeb,
+          });
+        } catch (error) {
+          // 画面のボタンが「取得しています…」のまま戻らなくならないよう、必ず返事をする
+          logRead(work, error);
+          outcome = { kind: "failed", message: error instanceof Error ? error.message : String(error) };
+        }
+        void target.webview.postMessage({ type: "narouDone", workId: work.id, ok: outcome.kind === "done", message: outcome.message });
+        await postRow(target, work);
+        // 順位だけ取れなかった回も、作品の数は書いている
+        if (outcome.kind !== "refused") await deps.onChanged(work);
+      });
+      return;
+    }
     case "openBlurb": {
       const work = workOf(deps, message.workId);
       const has = (await readSynopsisDoc(work)).blurb.trim() !== "";
@@ -241,22 +296,6 @@ async function save(
     await postRow(target, work);
     if (applied.ok) await deps.onChanged(work);
   });
-}
-
-/**
- * 作品の番号を替えたら、投稿ページのURLを合わせるかを訊く（投稿サイト設定と同じ問い）。
- * 黙って残すと、新話投稿が前の番号の作品の投稿欄を開く
- */
-async function followPostingPage(before: PostingLedger, next: PostingLedger, site: PostingSiteId): Promise<PostingLedger> {
-  const url = next.sites.find((entry) => entry.site === site)?.newEpisodeUrl;
-  const plan = planNewEpisodeUrlOnWorkIdChange(site, url, siteProfile(before, site)?.workId, siteProfile(next, site)?.workId);
-  if (plan.kind !== "ask") return next;
-  const answer = await vscode.window.showInformationMessage(
-    NEW_EPISODE_URL_FOLLOW_QUESTION,
-    { modal: true, detail: `今の URL：${url ?? ""}\n合わせると：${plan.rebuilt}\n\n合わせなければ、今の URL のままにします。` },
-    "合わせる"
-  );
-  return withSites(next, followNewEpisodeUrl(next.sites, site, plan.rebuilt, answer === "合わせる"));
 }
 
 /** 同じ作品の保存を1つずつ流す（続けて押したとき、2つ目が「外で変わった」で止まらないように） */

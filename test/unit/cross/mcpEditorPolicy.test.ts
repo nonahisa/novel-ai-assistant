@@ -78,7 +78,7 @@ describe("編集者モードで断る道具・許す道具", () => {
 
   it("novel.propose は kind: finding だけ許す", () => {
     expect(isMcpToolAllowedForEditor("novel.propose", { ...folder, kind: "finding" })).toBe(true);
-    for (const kind of [undefined, "settings", "chapter", "foreshadow", "schedule"]) {
+    for (const kind of [undefined, "settings", "chapter", "foreshadow", "schedule", "postingInfo"]) {
       expect(isMcpToolAllowedForEditor("novel.propose", { ...folder, kind }), String(kind)).toBe(
         false
       );

@@ -14,6 +14,8 @@ let send: (message: unknown) => Promise<void>;
 let close: () => void;
 let answer: string | undefined;
 const opened: string[] = [];
+const kept = new Map<string, unknown>();
+const memento = { get: (key: string, fallback: unknown) => kept.get(key) ?? fallback, update: async (key: string, value: unknown) => void kept.set(key, value) };
 const ran: unknown[][] = [];
 const changed = vi.fn(async () => undefined);
 
@@ -26,7 +28,7 @@ const rowOf = (id: string) => posted.filter((one) => one.type === "row" && one.r
 
 async function open(ids: string[], order: string[] = []): Promise<void> {
   const works = ids.map(workAt);
-  const deps = { registry: { list: () => works, get: (id: string) => works.find((work) => work.id === id) }, shownOrder: () => order, onChanged: changed } as unknown as WorksInfoPanelDeps;
+  const deps = { memento, isWeb: false, registry: { list: () => works, get: (id: string) => works.find((work) => work.id === id) }, shownOrder: () => order, onChanged: changed } as unknown as WorksInfoPanelDeps;
   await openWorksInfoPanel({ subscriptions: [] } as never, deps);
   await send({ type: "ready" });
 }
@@ -36,6 +38,7 @@ beforeEach(() => {
   disk.clear();
   posted = [];
   opened.length = 0;
+  kept.clear();
   ran.length = 0;
   answer = undefined;
   changed.mockClear();
@@ -124,4 +127,37 @@ test("外で開くのは台帳から引いたURL。投稿先の追加は投稿�
   await send({ type: "openBlurb", workId: "a" });
   expect(ran.map((args) => args[0])).toEqual(["novelai.configurePostingSites", "novelai.generateWorkBlurb", "novelai.openSynopsisDocs"]);
   expect(ran[0][1]).toMatchObject({ type: "work", work: { id: "a" } });
+});
+
+test("なろうAPI：同意するまで通信せず、同意したら押した作品の1つだけを取る", async () => {
+  const urls: string[] = [];
+  vi.stubGlobal("fetch", async (url: string) => {
+    urls.push(url);
+    const body = url.includes("rankin") ? [] : [{ allcount: 1 }, { ncode: "N1234AB", global_point: 10, fav_novel_cnt: 3, keyword: "海 船", end: 1, novel_type: 1, general_all_no: 3 }];
+    return { ok: true, status: 200, text: async () => JSON.stringify(body) };
+  });
+  try {
+    for (const id of ["a", "b"]) put(id, { ...ledger, sites: [], siteProfiles: [{ site: "narou", workId: "n1234ab" }] });
+    await open(["a", "b"]);
+    await send({ type: "narouFetch", workId: "a" });
+    expect(urls).toEqual([]);
+    expect(posted.find((one) => one.type === "narouDone")).toMatchObject({ ok: false });
+
+    await send({ type: "narouAgree", checked: true });
+    expect(posted.filter((one) => one.type === "narou").at(-1)?.state).toMatchObject({ opened: false, agreed: false });
+    await send({ type: "narouGuideline" });
+    await send({ type: "narouAgree", checked: true });
+    expect(posted.filter((one) => one.type === "narou").at(-1)?.state).toMatchObject({ opened: true, agreed: true });
+    await send({ type: "narouFetch", workId: "a" });
+    expect(urls).toHaveLength(2);
+    expect(urls.every((url) => url.toLowerCase().includes("n1234ab"))).toBe(true);
+    expect(rowOf("a").sites[0].siteTags).toBe("海 船");
+    // 届いた値は、作者が打つ欄には入れない
+    expect(read("a").siteProfiles).toEqual([{ site: "narou", workId: "n1234ab" }]);
+    // 60分に1回
+    await send({ type: "narouFetch", workId: "a" });
+    expect(urls).toHaveLength(2);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

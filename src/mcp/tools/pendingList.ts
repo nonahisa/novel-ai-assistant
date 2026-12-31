@@ -96,7 +96,7 @@ export const PENDING_LIST_INPUT = {
     .optional()
     .describe(
       "種類で絞る（人物 character・能力 ability・組織 organization・場所 location・世界観 world・" +
-        "外部AIが置いた台帳の案の章 chapter・伏線 foreshadow・予定の段 schedule）。省略すると全部。" +
+        "外部AIが置いた台帳の案の章 chapter・伏線 foreshadow・予定の段 schedule・作品情報 postingInfo）。省略すると全部。" +
         "finding＝承認待ちの代わりに提案パネルの指摘（誤字脱字・推敲・矛盾など）を状態つきで返す（未処理・採用・却下・期限切れ・陳腐化。出どころとモデルごとの集計つき）"
     ),
   source: z
@@ -235,7 +235,7 @@ export interface PendingListResult {
   narratorMoves: NarratorMoveListResult;
   /**
    * 外部AIが置いた台帳の案（章立て・伏線・予定の段。`.aiwriter/pending-ledger/`。
-   * 設計書6.87.24）。提案パネルの分類「章・伏線・予定の案」に並ぶもの。
+   * 設計書6.87.24）。提案パネルの分類「章・伏線・予定・作品情報の案」に並ぶもの。
    * **形が設定資料の案と違う**（前→後の差分でなく、置いたときの値と入れる値）ので
    * `items` に混ぜず別に返す。件数は `total`・`counts` に入れない（移す案と同じ）。
    * 出どころは外部AIだけなので、ほかの出どころ・設定資料の種類で絞ったときは空。
@@ -347,7 +347,7 @@ function composeResult(
       "読むだけです。承認・見送り・古い案の片付けはしていません。" +
       "組み立ては提案パネルと同じ関数を通しています（差分は、いまの台帳と取り込んだあとの比較）。" +
       "移す案（narratorMoves）は、移し先を選ぶ口が提案パネルにしか無いため、ここからは反映も見送りもできません。" +
-      "台帳の案（ledgerProposals）は、作者が提案パネルの「章・伏線・予定の案」で採るか見送ると消えます" +
+      "台帳の案（ledgerProposals）は、作者が提案パネルの「章・伏線・予定・作品情報の案」で採るか見送ると消えます" +
       "（件数は total・counts に入れていません）。",
   };
 }

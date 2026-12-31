@@ -310,7 +310,7 @@ export function novelPropose(
   }
   if (input.kind !== undefined && input.kind !== "settings") {
     throw new McpToolError(
-      `kind は settings（設定資料の更新案）・finding（指摘）・chapter・foreshadow・schedule のどれかです: ${String(input.kind)}`
+      `kind は settings（設定資料の更新案）・finding（指摘）・chapter・foreshadow・schedule・postingInfo のどれかです: ${String(input.kind)}`
     );
   }
   const settings = settingsInputOf(input);

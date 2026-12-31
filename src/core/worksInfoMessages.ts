@@ -1,5 +1,11 @@
-import { POSTING_SITES, WORK_COMPLETIONS, type PostingSiteId, type WorkCompletion } from "../models/posting";
-import { WORK_INFO_FIELDS, type WorkInfoSitePatch } from "./worksInfo";
+import type { PostingSiteId, WorkCompletion } from "../models/posting";
+import {
+  isShortText,
+  readCompletionOrNull,
+  readPostingSiteId,
+  readWorkInfoSitePatch,
+  type WorkInfoSitePatch,
+} from "../models/postingInfoPatch";
 
 /**
  * 作品情報一覧の画面（WebView）から届く知らせの形（設計書6.68.10）。
@@ -13,67 +19,48 @@ export type WorksInfoMessage =
   | { type: "saveCompletion"; workId: string; from: WorkCompletion | null; to: WorkCompletion | null }
   | { type: "openBlurb"; workId: string }
   | { type: "configureSites"; workId: string }
+  /** なろうAPI（押した作品の1つだけ）。使い方の取り決めの確かめは `features/narouApiFetch.ts` */
+  | { type: "narouGuideline" }
+  | { type: "narouAgree"; checked: boolean }
+  | { type: "narouFetch"; workId: string }
   /** 保存していない字があるまま移ろうとした。`to` は画面が戻しに使うだけの札 */
   | { type: "confirmLeave"; to: string };
-
-const MAX_TEXT = 4000;
 
 export function parseWorksInfoMessage(raw: unknown): WorksInfoMessage | null {
   if (typeof raw !== "object" || raw === null) return null;
   const value = raw as Record<string, unknown>;
-  if (value.type === "ready") return { type: "ready" };
+  if (value.type === "ready" || value.type === "narouGuideline") return { type: value.type };
+  if (value.type === "narouAgree") {
+    return typeof value.checked === "boolean" ? { type: "narouAgree", checked: value.checked } : null;
+  }
   if (value.type === "confirmLeave") {
-    return isText(value.to) ? { type: "confirmLeave", to: value.to } : null;
+    return isShortText(value.to) ? { type: "confirmLeave", to: value.to } : null;
   }
   const { workId } = value;
-  if (!isText(workId) || workId === "") return null;
+  if (!isShortText(workId) || workId === "") return null;
   switch (value.type) {
     case "openBlurb":
     case "configureSites":
+    case "narouFetch":
       return { type: value.type, workId };
     case "saveCompletion": {
-      const [from, to] = [completionOf(value.from), completionOf(value.to)];
+      const [from, to] = [readCompletionOrNull(value.from), readCompletionOrNull(value.to)];
       return from === undefined || to === undefined ? null : { type: "saveCompletion", workId, from, to };
     }
   }
-  const site = POSTING_SITES.find((info) => info.id === value.site)?.id;
+  const site = readPostingSiteId(value.site);
   if (!site) return null;
   switch (value.type) {
     case "openPage":
       return { type: "openPage", workId, site };
     case "checkUrl":
-      return typeof value.seq === "number" && isText(value.url) && isText(value.siteWorkId)
+      return typeof value.seq === "number" && isShortText(value.url) && isShortText(value.siteWorkId)
         ? { type: "checkUrl", workId, site, seq: value.seq, url: value.url, siteWorkId: value.siteWorkId }
         : null;
     case "saveSite": {
-      const patch = patchOf(value.patch);
+      const patch = readWorkInfoSitePatch(value.patch);
       return patch ? { type: "saveSite", workId, site, patch } : null;
     }
   }
   return null;
-}
-
-function isText(value: unknown): value is string {
-  return typeof value === "string" && value.length <= MAX_TEXT;
-}
-
-/** undefined は「形が違う」。null は「決めない」 */
-function completionOf(value: unknown): WorkCompletion | null | undefined {
-  if (value === null) return null;
-  return WORK_COMPLETIONS.find((one) => one === value);
-}
-
-function patchOf(raw: unknown): WorkInfoSitePatch | null {
-  if (typeof raw !== "object" || raw === null) return null;
-  const value = raw as Record<string, unknown>;
-  const patch: WorkInfoSitePatch = {};
-  for (const field of WORK_INFO_FIELDS) {
-    const change = value[field];
-    if (change === undefined) continue;
-    if (typeof change !== "object" || change === null) return null;
-    const { from, to } = change as Record<string, unknown>;
-    if (!isText(from) || !isText(to)) return null;
-    patch[field] = { from, to };
-  }
-  return Object.keys(patch).length > 0 ? patch : null;
 }

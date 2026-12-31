@@ -507,6 +507,7 @@ import {
 } from "./features/allWorksWritingStatsPanel";
 import { openSchedulePanel, refreshSchedulePanel, watchWorkloadSettings } from "./features/schedulePanel";
 import { openWorksInfoPanel } from "./features/worksInfoPanel";
+import { isWebRuntime } from "./core/runtime";
 import { importHolidays } from "./features/holidayImport";
 import { exportScheduleIcs } from "./features/scheduleCalendarExport";
 import { startScheduleNotices } from "./features/scheduleNotify";
@@ -4366,6 +4367,7 @@ export async function activate(
           // 採ったら台帳へ書き、章が変われば作品一覧の折りたたみを作り直す
           await primeLedgerProposals(work, panel, {
             onChaptersChanged: (changed) => treeProvider.refresh(changed.id),
+            onPostingChanged: (changed) => treeProvider.refresh(changed.id),
           });
         } catch (error) {
           useLogFile(work.folderPath);
@@ -7097,7 +7099,10 @@ export async function activate(
             work,
             proposalPanel,
             // パネルを開いたときの読み込み（loadPending）と同じ段取り
-            { onChaptersChanged: (changed) => treeProvider.refresh(changed.id) },
+            {
+              onChaptersChanged: (changed) => treeProvider.refresh(changed.id),
+              onPostingChanged: (changed) => treeProvider.refresh(changed.id),
+            },
             options
           )
         );
@@ -10330,6 +10335,8 @@ export async function activate(
     registerCommand("novelai.openWorksInfo", async () => {
       await openWorksInfoPanel(context, {
         registry,
+        memento: verifiedState(context.globalState),
+        isWeb: isWebRuntime(),
         shownOrder: () => treeProvider.shownWorkIds(),
         onChanged: async (work) => {
           treeProvider.refresh(work.id);
