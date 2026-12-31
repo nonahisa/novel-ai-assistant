@@ -1737,7 +1737,9 @@ ${settingsReaderMarkup}
     if (!(line > 0)) line = (parseFloat(style.fontSize) || 13) * 1.5;
     const pad =
       (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
-    return Math.round(line * GROW_MAX_LINES + pad);
+    // 容姿の細目は項目が8つ並ぶ。隠れると、書ける項目が在ることに気づけない
+    const lines = area.dataset.field === "looks" ? 9 : GROW_MAX_LINES;
+    return Math.round(line * lines + pad);
   }
   function fitHeight(area) {
     area.style.height = "auto";
