@@ -77,6 +77,9 @@ async function startRuby(session: E2ESession, scope: "all" | { episode: string }
   await waitUntil(async () => (panel = await settingsPanelFrame(session)) !== undefined, "設定資料パネルが開く", 30_000);
   if (!panel) throw new Error("設定資料パネルの面が見つかりません");
   const frame = panel;
+  // 2回目は、前に開いた「資料の整理」の列が出たままで、人物の一覧が無い
+  const toList = frame.locator("#tidy-close");
+  if (await toList.isVisible()) await toList.click();
   // 人物の一覧が読み込まれてから押す（読み込み前だと、読み仮名のある語が0になる）
   await waitUntil(
     async () => (await frame.locator("#list .item").count()) >= 3,

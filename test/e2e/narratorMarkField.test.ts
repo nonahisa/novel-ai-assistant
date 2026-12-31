@@ -160,8 +160,8 @@ async function firstPersonSlot(frame: Frame): Promise<SlotView> {
     );
     const group = line?.parentElement ?? null;
     if (!group) return { found: false, checkLabel: null, checked: null, rangeLabel: null, rangeValue: null };
-    const fieldOf = (head: string) =>
-      Array.from(group.querySelectorAll(".field")).find((one) => (one.querySelector("label")?.textContent ?? "").trim().startsWith(head));
+    const fieldOf = (words: string) =>
+      Array.from(group.querySelectorAll(".field")).find((one) => (one.querySelector("label")?.textContent ?? "").includes(words));
     const check = fieldOf(labels.check);
     const range = fieldOf(labels.range);
     const box = check?.querySelector("input[type=checkbox]") as HTMLInputElement | null | undefined;
@@ -173,7 +173,7 @@ async function firstPersonSlot(frame: Frame): Promise<SlotView> {
       rangeLabel: range?.querySelector("label")?.textContent?.trim() ?? null,
       rangeValue: input ? input.value : null,
     };
-  }, { check: CHECK_LABEL, range: RANGE_LABEL_HEAD });
+  }, { check: CHECK_LABEL, range: "で語る話" });
 }
 
 /** 詳細のどこかに語り手の欄（チェックか範囲）があるか */
