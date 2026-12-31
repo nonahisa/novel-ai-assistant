@@ -31,7 +31,15 @@ export interface PostingTrees {
   /** 合わせ終わった話の並び（残す文を選び終えたあと） */
   merged: StoryTree;
   read: ReadStory;
+  /**
+   * 残す文がまだ決まっていない話（ドライブの道だけ。git は全部決まってから合わせる）。あとで別の話の文が
+   * 入りうるので、この名前の印は、どの話の物とも決めない
+   */
+  unsettled?: ReadonlySet<string>;
 }
+
+/** 合わせて書いたときに、作者へ出す知らせ */
+export const POSTINGS_MERGED = "2台の投稿の記録を、話の並びに合わせて両方とも残しました";
 
 export interface PostingTexts {
   /** 作品の中の道 */
@@ -257,12 +265,15 @@ function placerOf(side: StoryTree, other: StoryTree, trees: PostingTrees): (reco
     return (await stayed)(record[field] as number) ? path : undefined;
   };
 
-  return (record) => {
+  const waiting = (path: string): boolean => trees.unsettled?.has(path) === true;
+  return async (record) => {
     const path = pathOf(record);
+    if (waiting(path)) return undefined;
     if (isPart(record)) return findPart(record);
     const held = known.get(path) ?? find(path);
     known.set(path, held);
-    return held;
+    const place = await held;
+    return typeof place === "string" && waiting(place) ? undefined : place;
   };
 }
 

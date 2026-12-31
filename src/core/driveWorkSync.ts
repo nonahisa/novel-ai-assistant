@@ -12,6 +12,7 @@ import {
   type LocalWorkWriter,
 } from "./driveSyncEngine";
 import type { DriveSyncRecord } from "./driveSyncRecord";
+import { POSTINGS_MERGED } from "./postingLedgerMerge";
 
 /**
  * 送り先が Google ドライブの作品の［保存・同期］1回（設計書5.10.5・5.10.9。段階3）。
@@ -202,6 +203,7 @@ function describeSyncOutcome(title: string, result: DriveWorkSyncResult): DriveS
           `もう1台で消えたファイルがあります（このパソコンでは消していません）：${receive.remoteDeleted.map((d) => d.path).join("、")}。`
         );
       }
+      if (receive.settingsDecided.some((one) => one.reason === POSTINGS_MERGED)) notes.push(`${POSTINGS_MERGED}。`);
       const written = counted(receive.written);
       const merged = receive.merged.length;
       const done = [

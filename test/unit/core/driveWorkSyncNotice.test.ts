@@ -19,6 +19,7 @@ function synced(uploaded: string[], written: string[]): DriveWorkSyncResult {
       kind: "received",
       written,
       merged: [],
+      settingsDecided: [],
       conflicts: [],
       failures: [],
       remoteDeleted: [],
