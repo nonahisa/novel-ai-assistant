@@ -23,13 +23,26 @@ export type WorksInfoMessage =
   | { type: "narouGuideline" }
   | { type: "narouAgree"; checked: boolean }
   | { type: "narouFetch"; workId: string }
+  /** ヘルパーの一覧。クリップボードを読む・選んだとおりに登録する（`to` は作品の id か枠の札） */
+  | { type: "importRead" }
+  | { type: "importApply"; choices: { key: string; to: string }[] }
   /** 保存していない字があるまま移ろうとした。`to` は画面が戻しに使うだけの札 */
   | { type: "confirmLeave"; to: string };
 
 export function parseWorksInfoMessage(raw: unknown): WorksInfoMessage | null {
   if (typeof raw !== "object" || raw === null) return null;
   const value = raw as Record<string, unknown>;
-  if (value.type === "ready" || value.type === "narouGuideline") return { type: value.type };
+  if (value.type === "ready" || value.type === "narouGuideline" || value.type === "importRead") return { type: value.type };
+  if (value.type === "importApply") {
+    if (!Array.isArray(value.choices)) return null;
+    const choices: { key: string; to: string }[] = [];
+    for (const one of value.choices as unknown[]) {
+      const { key, to } = (one ?? {}) as Record<string, unknown>;
+      if (!isShortText(key) || !isShortText(to) || to === "") return null;
+      choices.push({ key, to });
+    }
+    return { type: "importApply", choices };
+  }
   if (value.type === "narouAgree") {
     return typeof value.checked === "boolean" ? { type: "narouAgree", checked: value.checked } : null;
   }

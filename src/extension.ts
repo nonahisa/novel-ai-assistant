@@ -506,7 +506,7 @@ import {
   refreshAllWorksWritingStatsPanel,
 } from "./features/allWorksWritingStatsPanel";
 import { openSchedulePanel, refreshSchedulePanel, watchWorkloadSettings } from "./features/schedulePanel";
-import { openWorksInfoPanel } from "./features/worksInfoPanel";
+import { openWorksInfoFromHelper, openWorksInfoPanel, type WorksInfoPanelDeps } from "./features/worksInfoPanel";
 import { isWebRuntime } from "./core/runtime";
 import { importHolidays } from "./features/holidayImport";
 import { exportScheduleIcs } from "./features/scheduleCalendarExport";
@@ -3589,6 +3589,19 @@ export async function activate(
     },
   });
   context.subscriptions.push(ownWorks, treeProvider.setOwnWorksSource(ownWorks));
+
+  /** 作品情報一覧（設計書6.68.10）。メニューとヘルパーの合図の両方から開く */
+  const worksInfoDeps: WorksInfoPanelDeps = {
+    registry,
+    memento: verifiedState(context.globalState),
+    isWeb: isWebRuntime(),
+    shownOrder: () => treeProvider.shownWorkIds(),
+    onChanged: async (work) => {
+      treeProvider.refresh(work.id);
+      await refreshWritingStatsPanel(work, deviceId);
+    },
+    addToFrame: (items) => ownWorks.noteListed(items),
+  };
 
   /*
     「ほかの機械の作品」（設計書5.5.11.1）。作品の名前と GitHub の URL だけを
@@ -10333,16 +10346,7 @@ export async function activate(
     */
     // 作品情報一覧（設計書6.68.10）。作品を選ばずに、全作品を1行ずつ並べる。AI は使わない
     registerCommand("novelai.openWorksInfo", async () => {
-      await openWorksInfoPanel(context, {
-        registry,
-        memento: verifiedState(context.globalState),
-        isWeb: isWebRuntime(),
-        shownOrder: () => treeProvider.shownWorkIds(),
-        onChanged: async (work) => {
-          treeProvider.refresh(work.id);
-          await refreshWritingStatsPanel(work, deviceId);
-        },
-      });
+      await openWorksInfoPanel(context, worksInfoDeps);
     }),
     registerCommand("novelai.setWorkCompletion", async (node?: WorkNode) => {
       const work = await resolveWork(node, registry);
@@ -10517,6 +10521,8 @@ export async function activate(
           }),
         // note の記事のバックアップ（ヘルパー 1.4.0。設計書6.121）。同じ受け口でパスを見分ける
         importNote: () => runNoteBackupImport(),
+        // 自分の作品の一覧（設計書6.68.10。D0215）。同じ受け口でパスを見分ける
+        importOwnWorks: () => openWorksInfoFromHelper(context, worksInfoDeps),
         // Claude Code からのセットアップの依頼（設計書6.87.18）。同じ受け口で見分ける
         handleSetupRequest: (query) =>
           handleSetupRequest(query, {

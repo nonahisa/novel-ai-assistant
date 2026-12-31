@@ -1,6 +1,6 @@
 import * as path from "path";
-import { beforeEach, expect, test, vi } from "vitest";
-import { openWorksInfoPanel, type WorksInfoPanelDeps } from "../../../src/features/worksInfoPanel";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { openWorksInfoFromHelper, openWorksInfoPanel, type WorksInfoPanelDeps } from "../../../src/features/worksInfoPanel";
 import type { WorkEntry } from "../../../src/models/types";
 import { commands, env, Uri, window, workspace } from "../support/vscodeStub";
 import { memoryFs } from "../support/memoryDisk";
@@ -26,10 +26,11 @@ const read = (id: string) => JSON.parse(new TextDecoder().decode(disk.get(fileOf
 const ledger = { schemaVersion: "1", sites: [{ site: "kakuyomu", newEpisodeUrl: NEW_URL }], siteProfiles: [{ site: "kakuyomu", workId: "111", note: "メモ", later: 1 }], posts: [] };
 const rowOf = (id: string) => posted.filter((one) => one.type === "row" && one.row.workId === id).at(-1)?.row;
 
-async function open(ids: string[], order: string[] = []): Promise<void> {
+const framed: unknown[] = [];
+async function open(ids: string[], order: string[] = [], start = openWorksInfoPanel): Promise<void> {
   const works = ids.map(workAt);
-  const deps = { memento, isWeb: false, registry: { list: () => works, get: (id: string) => works.find((work) => work.id === id) }, shownOrder: () => order, onChanged: changed } as unknown as WorksInfoPanelDeps;
-  await openWorksInfoPanel({ subscriptions: [] } as never, deps);
+  const deps = { memento, isWeb: false, registry: { list: () => works, get: (id: string) => works.find((work) => work.id === id) }, shownOrder: () => order, onChanged: changed, addToFrame: async (items: unknown[]) => void framed.push(...items) } as unknown as WorksInfoPanelDeps;
+  await start({ subscriptions: [] } as never, deps);
   await send({ type: "ready" });
 }
 
@@ -40,6 +41,8 @@ beforeEach(() => {
   opened.length = 0;
   kept.clear();
   ran.length = 0;
+  framed.length = 0;
+  env.clipboard.text = "";
   answer = undefined;
   changed.mockClear();
   workspace.fs = memoryFs(disk, { deleteRefusesMissing: true, fileStat: { mtime: 1, size: 1 }, folderStat: { mtime: 0, size: 0 }, readDirectory: "nested" });
@@ -160,4 +163,61 @@ test("なろうAPI：同意するまで通信せず、同意したら押した�
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+describe("ヘルパーからまとめて登録", () => {
+  const list = (works: object[], more: object = {}) =>
+    JSON.stringify({ "novelai-own-works": 1, site: "kakuyomu", source: "list", readAt: "2026-12-31T05:00:00Z", works, ...more });
+  const shown = () => posted.filter((one) => one.type === "import").at(-1);
+  const done = () => posted.filter((one) => one.type === "importDone").at(-1);
+
+  test("合図で開くと、届いた一覧の面を出す。閉じるまでは台帳も枠も変えない", async () => {
+    put("a", ledger);
+    const before = read("a");
+    env.clipboard.text = list([{ workId: "111", title: "あ", tags: ["海"] }, { workId: "222", title: "い" }]);
+    await open(["a"], [], openWorksInfoFromHelper);
+    expect(shown()).toMatchObject({ show: true, rows: [{ state: "registered", workId: "a" }, { state: "choose" }] });
+    expect(read("a")).toEqual(before);
+    expect(framed).toEqual([]);
+  });
+
+  test("一覧の無いクリップボードでは画面を開かない", async () => {
+    env.clipboard.text = "作者の控え";
+    await expect(open(["a"], [], openWorksInfoFromHelper)).resolves.toBeUndefined();
+    expect(posted).toEqual([]);
+  });
+
+  test("選んだとおりに登録し、同じ番号の作品は空いている欄だけを埋める", async () => {
+    put("a", ledger);
+    put("b", { schemaVersion: "1", sites: [], siteProfiles: [], posts: [] });
+    env.clipboard.text = list([{ workId: "111", title: "あ", tags: ["海"] }, { workId: "222", title: "い" }, { workId: "333", title: "ううう" }]);
+    await open(["a", "b"], [], openWorksInfoFromHelper);
+    await send({ type: "importApply", choices: [{ key: "kakuyomu:222", to: "b" }, { key: "kakuyomu:333", to: "#frame" }] });
+    expect(read("a")).toMatchObject({ siteProfiles: ledger.siteProfiles, siteFacts: [{ tags: ["海"] }] });
+    expect(read("b")).toMatchObject({ siteProfiles: [{ site: "kakuyomu", workId: "222" }], sites: [{ site: "kakuyomu" }] });
+    expect(framed).toMatchObject([{ workId: "333" }]);
+    expect(done()).toMatchObject({ ok: true });
+    expect(changed).toHaveBeenCalledTimes(2);
+  });
+
+  test("同じ作品を2行で選んだら、2つ目は入れずに言う", async () => {
+    put("b", { schemaVersion: "1", sites: [], siteProfiles: [], posts: [] });
+    env.clipboard.text = list([{ workId: "222", title: "い" }, { workId: "333", title: "う" }]);
+    await open(["b"], [], openWorksInfoFromHelper);
+    await send({ type: "importApply", choices: [{ key: "kakuyomu:222", to: "b" }, { key: "kakuyomu:333", to: "b" }] });
+    expect(read("b").siteProfiles).toMatchObject([{ workId: "222" }]);
+    expect(done()).toMatchObject({ ok: false, message: expect.stringContaining("「う」") });
+  });
+
+  test("画面から来た番号・枠の頼みは信用しない。読めない作品があれば枠にも入れない", async () => {
+    put("a", ledger);
+    env.clipboard.text = list([{ workId: "222", title: "い" }], { source: "registered" });
+    await open(["a"], [], openWorksInfoFromHelper);
+    await send({ type: "importApply", choices: [{ key: "kakuyomu:222", to: "#frame" }, { key: "kakuyomu:999", to: "a" }] });
+    expect(framed).toEqual([]);
+    expect(read("a")).toEqual(ledger);
+    await send({ type: "importApply", choices: [{ key: "kakuyomu:222", to: "a" }] });
+    expect(read("a")).toEqual(ledger);
+    expect(done()).toMatchObject({ ok: false, message: expect.stringContaining("別の番号") });
+  });
 });

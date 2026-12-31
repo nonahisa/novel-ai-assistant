@@ -51,8 +51,11 @@ export interface UnregisteredOwnWork {
   readonly narouBackupId?: string;
 }
 
-/** 覚えておく数の上限。古いもの（最後に見た日時が古い順）から忘れる（保管庫を太らせない） */
-export const MAX_UNREGISTERED_OWN_WORKS = 100;
+/**
+ * 覚えておく数の上限。古いもの（最後に見た日時が古い順）から忘れる（保管庫を太らせない）。
+ * ヘルパーの一覧は1回に200作品まで届くので、それより多く持つ
+ */
+export const MAX_UNREGISTERED_OWN_WORKS = 400;
 
 /** 同じ作品かを見分ける鍵。なろうの大文字小文字の揺れは台帳の照合と同じ基準でそろえる */
 export function ownWorkKey(site: PostingSiteId, workId: string): string {
@@ -126,10 +129,21 @@ export function noteUnregisteredOwnWorks(
   list: readonly UnregisteredOwnWork[],
   envelopes: readonly ReaderStatsEnvelope[]
 ): readonly UnregisteredOwnWork[] {
+  return noteSeenOwnWorks(
+    list,
+    ownWorkCandidates(envelopes).map((envelope) => ({ ...envelope, workId: (envelope.workId ?? "").trim() }))
+  );
+}
+
+/** 本人しか開けない画面で見た作品で、覚えを更新する。呼ぶ側が「本人の画面か」を確かめておくこと */
+export function noteSeenOwnWorks(
+  list: readonly UnregisteredOwnWork[],
+  seen: readonly { readonly site: PostingSiteId; readonly workId: string; readonly title?: string; readonly readAt: string }[]
+): readonly UnregisteredOwnWork[] {
   let next = [...list];
   let changed = false;
-  for (const envelope of ownWorkCandidates(envelopes)) {
-    const workId = (envelope.workId ?? "").trim();
+  for (const envelope of seen) {
+    const { workId } = envelope;
     const key = ownWorkKey(envelope.site, workId);
     const at = next.findIndex((entry) => ownWorkKey(entry.site, entry.workId) === key);
     if (at < 0) {
@@ -145,7 +159,8 @@ export function noteUnregisteredOwnWorks(
     }
     const known = next[at];
     // 古い封筒（束の中の溜めた順の前のほう）で、新しい覚えを巻き戻さない
-    if (envelope.readAt < known.lastSeenAt) continue;
+    // （時差つきの日時と Z の日時が混ざるので、字ではなく時刻で比べる）
+    if (Date.parse(envelope.readAt) < Date.parse(known.lastSeenAt)) continue;
     const title = envelope.title ?? known.title;
     if (known.lastSeenAt === envelope.readAt && known.title === title) continue;
     next[at] = {

@@ -1,4 +1,5 @@
 import { WORK_COMPLETIONS, workCompletionLabel } from "../models/posting";
+import { OWN_WORK_TO_FRAME } from "../core/ownWorksImport";
 import { WORK_INFO_FIELD_LABELS } from "../core/worksInfo";
 import { reportFocusWithoutPointerScript } from "./focusReportScript";
 
@@ -60,7 +61,11 @@ details .fields { padding: 4px 14px 10px; }
 .narou input { width: auto; } .narou .note { white-space: pre-line; }
 .act { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 0 14px 12px; }
 .add { display: flex; gap: 12px; align-items: center; padding: 4px 0; } .add b { min-width: 104px; font-weight: 400; }
+.pick { display: grid; grid-template-columns: 92px minmax(0,1fr) 300px; gap: 4px 14px; align-items: center; padding: 10px 6px; border-bottom: 1px solid var(--line); }
+.pick > * { min-width: 0; overflow-wrap: anywhere; } .pick .dim { font-size: 0.92em; }
+#import-note { white-space: pre-line; margin-top: 14px; } #import-apply { margin-top: 14px; }
 @media (max-width: 720px) {
+  .pick { grid-template-columns: 1fr; }
   body { padding: 12px 10px; }
   .row { grid-template-columns: auto auto 1fr; } .row .name, .row .chips, .row .wide { grid-column: 1 / -1; } .row .counts { justify-content: flex-end; }
   .fields { grid-template-columns: 1fr; gap: 3px; } .fields > :not(label) { margin-bottom: 7px; } .note { grid-column: 1; }
@@ -94,6 +99,12 @@ details .fields { padding: 4px 14px 10px; }
   var rebase = {};
   var narou = null;
   var narouBusy = {};
+  // ヘルパーから届いた一覧と、行ごとの選び（作者が触った行だけ）
+  var FRAME = ${JSON.stringify(OWN_WORK_TO_FRAME)};
+  var incoming = null;
+  var picks = {};
+  var importing = false;
+  var importNote = null;
   var seq = 0;
   var composing = false;
   var renderLater = false;
@@ -142,6 +153,8 @@ details .fields { padding: 4px 14px 10px; }
     });
     select.addEventListener("change", function () { show = select.value; keep(); renderRows(); });
     bar.appendChild(search); bar.appendChild(select);
+    var fromHelper = button("ヘルパーからまとめて登録", "sub push", function () { post({ type: "importRead" }); });
+    fromHelper.id = "import"; bar.appendChild(fromHelper);
     view.appendChild(bar);
     var list = el("div"); list.id = "list"; view.appendChild(list);
     renderRows();
@@ -210,6 +223,88 @@ details .fields { padding: 4px 14px 10px; }
     return line;
   }
 
+  /* ---- ヘルパーからまとめて登録 ---- */
+  function onImport() { return !current && !!document.getElementById("import-view"); }
+  function picked(row) { return picks[row.key] !== undefined ? picks[row.key] : row.initial; }
+  function renderImport() {
+    if (!current && !onImport()) listTop = window.scrollY;
+    var top = onImport() ? window.scrollY : 0;
+    var focusId = document.activeElement && document.activeElement.id;
+    current = null;
+    view.textContent = "";
+    var bar = el("div", "bar"); bar.id = "import-view";
+    var back = button("← 一覧へ戻る", "sub", function () { importNote = null; renderList(); }); back.id = "back";
+    var more = button("クリップボードの一覧を追加", "sub push", function () { post({ type: "importRead" }); }); more.id = "import-more";
+    bar.appendChild(back); bar.appendChild(more); view.appendChild(bar);
+    view.appendChild(el("h1", "", "ヘルパーからまとめて登録"));
+    if (incoming.hasMore) view.appendChild(el("p", "", "サイトの一覧には続きのページがあります。続きのページでもヘルパーで一覧を取り、「クリップボードの一覧を追加」を押してください。"));
+    if (incoming.dropped > 0) view.appendChild(el("p", "", "番号か作品名を読めない" + incoming.dropped + "件は、外しました。"));
+
+    var groups = { choose: [], held: [], registered: [] };
+    incoming.rows.forEach(function (row) { groups[row.state].push(row); });
+    var fills = groups.registered.filter(function (row) { return row.changes.length > 0; });
+    var apply = button(importing ? "登録しています…" : "登録", "", function () {
+      importing = true; importNote = null;
+      post({ type: "importApply", choices: groups.choose.map(function (row) { return { key: row.key, to: picked(row) }; }).filter(function (one) { return one.to; }) });
+      renderImport();
+    });
+    apply.id = "import-apply";
+    function refresh() {
+      apply.disabled = importing || (fills.length === 0 && !groups.choose.some(function (row) { return picked(row); }));
+    }
+
+    if (groups.choose.length > 0) {
+      view.appendChild(el("h2", "", "登録先を選ぶ作品（" + groups.choose.length + "）"));
+      groups.choose.forEach(function (row, index) {
+        var line = pickLine(row);
+        var select = el("select"); select.id = "pick-" + index; select.disabled = importing;
+        select.setAttribute("aria-label", row.title + "の登録先");
+        function add(parent, value, text, off) { var option = el("option", "", text); option.value = value; option.disabled = !!off; parent.appendChild(option); }
+        add(select, "", "登録しない");
+        if (row.canFrame) add(select, FRAME, "「未登録の自分の作品」に並べる");
+        [["おすすめ（作品名が近い）", true], ["作品", false]].forEach(function (pair) {
+          var some = incoming.works.filter(function (work) { return (row.suggested.indexOf(work.workId) >= 0) === pair[1]; });
+          if (some.length === 0) return;
+          var group = el("optgroup"); group.label = pair[0];
+          some.forEach(function (work) {
+            var off = row.taken.indexOf(work.workId) >= 0;
+            add(group, work.workId, work.title + (off ? "（別の番号を登録済み）" : ""), off);
+          });
+          select.appendChild(group);
+        });
+        select.value = picked(row);
+        // 選んでいた作品が選べなくなった
+        if (select.selectedIndex < 0 || select.options[select.selectedIndex].disabled) { delete picks[row.key]; select.value = row.initial; }
+        select.addEventListener("change", function () { picks[row.key] = select.value; refresh(); });
+        line.appendChild(select); view.appendChild(line);
+      });
+    }
+    if (groups.held.length > 0) {
+      view.appendChild(el("h2", "", "登録できない作品（" + groups.held.length + "）"));
+      groups.held.forEach(function (row) { var line = pickLine(row); line.appendChild(el("span", "", row.message)); view.appendChild(line); });
+    }
+    if (groups.registered.length > 0) {
+      view.appendChild(el("h2", "", "登録済みの作品（" + groups.registered.length + "）"));
+      groups.registered.forEach(function (row) {
+        var line = pickLine(row);
+        line.appendChild(el("span", row.changes.length > 0 ? "" : "dim", "「" + row.workTitle + "」" + (row.changes.length > 0 ? "に追加：" + row.changes.join("・") : "　変更なし")));
+        view.appendChild(line);
+      });
+    }
+    var note = noteOf(importNote); note.id = "import-note"; view.appendChild(note);
+    view.appendChild(apply);
+    refresh();
+    var again = focusId && document.getElementById(focusId);
+    if (again) again.focus();
+    window.scrollTo(0, top);
+  }
+  function pickLine(row) {
+    var line = el("div", "pick"); line.setAttribute("data-key", row.key);
+    line.appendChild(el("span", "", row.siteLabel));
+    var name = el("div"); name.appendChild(el("div", "", row.title)); name.appendChild(el("div", "dim", row.number)); line.appendChild(name);
+    return line;
+  }
+
   /* ---- 作品 ---- */
   function missingOf(row) {
     var out = [];
@@ -238,7 +333,7 @@ details .fields { padding: 4px 14px 10px; }
   function go(to) {
     if (current) delete drafts[current];
     messages = {}; checks = {}; opened = {};
-    if (to === "") renderList(); else openDetail(to);
+    if (to === "") renderList(); else if (to === "#import") renderImport(); else openDetail(to);
   }
   function openDetail(workId, focus) {
     if (!current) listTop = window.scrollY;
@@ -484,7 +579,17 @@ details .fields { padding: 4px 14px 10px; }
     var message = event.data || {};
     if (message.type === "works") {
       works = message.works;
-      if (current) renderDetail(); else if (document.getElementById("list")) renderRows(); else renderList();
+      if (current) renderDetail(); else if (document.getElementById("list")) renderRows(); else if (!onImport()) renderList();
+    } else if (message.type === "import") {
+      incoming = message;
+      // 作品の画面で打ちかけの字があれば、確かめてから移る
+      if (message.show) { importNote = null; if (onImport()) renderImport(); else leaveTo("#import"); }
+      else if (onImport()) renderImport();
+    } else if (message.type === "importDone") {
+      importing = false;
+      importNote = { ok: message.ok, text: message.message };
+      if (message.ok) picks = {};
+      if (onImport()) renderImport();
     } else if (message.type === "row") {
       rows[message.row.workId] = message.row;
       settle(message.row);

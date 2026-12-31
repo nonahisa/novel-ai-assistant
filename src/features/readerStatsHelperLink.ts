@@ -109,6 +109,8 @@ export interface ReaderStatsHelperLinkDeps {
    * 見分ける。無ければ知らないパスと同じ扱い
    */
   importNote?(): Promise<void>;
+  /** 自分の作品の一覧の合図を受けたとき（設計書6.68.10）。無ければ知らないパスと同じ扱い */
+  importOwnWorks?(): Promise<void>;
   /**
    * Claude Code からのセットアップの依頼を受けたとき（設計書6.87.18）。
    * クエリをそのまま渡す（確かめるのは受けた側）。無ければ知らないパスと同じ扱い
@@ -169,6 +171,10 @@ export class ReaderStatsHelperLink {
     }
     if (action === "note" && this.deps.importNote) {
       await this.deps.importNote();
+      return;
+    }
+    if (action === "ownWorks" && this.deps.importOwnWorks) {
+      await this.deps.importOwnWorks();
       return;
     }
     if (action === "setup" && this.deps.handleSetupRequest) {

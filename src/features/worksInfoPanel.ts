@@ -4,6 +4,7 @@ import { isFileNotFound } from "../core/fsErrors";
 import { logFailure, useLogFile } from "../core/logger";
 import { checkWorkPageUrl, workIdFromAnyPage } from "../core/postingSiteUrls";
 import { PostingStore } from "../core/postingStore";
+import { keysForHost } from "../core/keyLabels";
 import { createNonce } from "../core/webviewNonce";
 import type { WorkRegistry } from "../core/workRegistry";
 import {
@@ -19,11 +20,14 @@ import type { WorkEntry } from "../models/types";
 import { confirmRun } from "../views/notify";
 import { listenForFocusWithoutPointer } from "../views/pickerFocus";
 import { buildWorksInfoPanelHtml } from "../views/worksInfoPanelHtml";
+import { mergeOwnWorkItems, ownWorkItemKey, parseOwnWorksClipboard, type OwnWorkItem } from "../core/ownWorksEnvelope";
+import { applyOwnWork, buildOwnWorkRows, OWN_WORK_TO_FRAME, type OwnWorksTarget } from "../core/ownWorksImport";
 import { NAROU_API_ATTRIBUTION } from "../core/narouApi";
 import { NAROU_API_CONSENT_KEY, readNarouApiConsent } from "../core/narouApiGate";
 import { fetchNarouApi, openNarouGuideline, setNarouApiAgreement, type NarouApiMemento, type NarouApiOutcome } from "./narouApiFetch";
 import { wideViewColumn } from "./editorColumn";
 import { readSynopsisDoc } from "./generateBlurb";
+import { isPostingKitActive } from "./postingKitSession";
 import { followPostingPage } from "./postingUrlFollow";
 
 /**
@@ -35,6 +39,11 @@ import { followPostingPage } from "./postingUrlFollow";
 
 let panel: vscode.WebviewPanel | undefined;
 
+/** ヘルパーから届いた作品の一覧。画面を閉じるまで足し合わせる（1ページずつ届くため） */
+let received: { items: OwnWorkItem[]; hasMore: boolean; dropped: number } | undefined;
+/** 次に画面が整ったら、届いた一覧の面を開く（合図で開いたとき） */
+let showReceived = false;
+
 export interface WorksInfoPanelDeps {
   readonly registry: WorkRegistry;
   /** なろうAPIの同意と、取りにいった時刻の控え（`verifiedState(globalState)`） */
@@ -44,13 +53,50 @@ export interface WorksInfoPanelDeps {
   readonly shownOrder: () => readonly string[];
   /** 台帳を書き換えたあと（作品一覧の印・執筆統計を作り直す） */
   readonly onChanged: (work: WorkEntry) => Promise<void>;
+  /** 作者が選んだ作品を、作品一覧の「未登録の自分の作品」に並べる */
+  readonly addToFrame: (items: readonly OwnWorkItem[]) => Promise<void>;
+}
+
+/** ヘルパーの合図（`vscode://…/import-own-works`）。読むのはクリップボードだけ */
+export async function openWorksInfoFromHelper(context: vscode.ExtensionContext, deps: WorksInfoPanelDeps): Promise<void> {
+  if (!(await receiveOwnWorks())) return;
+  showReceived = true;
+  await openWorksInfoPanel(context, deps);
+}
+
+/** クリップボードの一覧を足し合わせる。一覧でなければ中身には触れず、渡し方を言う */
+async function receiveOwnWorks(): Promise<boolean> {
+  let text: string;
+  try {
+    text = await vscode.env.clipboard.readText();
+  } catch (error) {
+    logFailure("作品情報一覧：クリップボードを読めなかった", { error: error instanceof Error ? error.message : String(error) });
+    void vscode.window.showWarningMessage("クリップボードを読めなかったため、作品の一覧を受け取れませんでした。");
+    return false;
+  }
+  const read = parseOwnWorksClipboard(text, new Date());
+  if (!read.ok) {
+    void vscode.window.showWarningMessage(
+      read.kind === "invalid"
+        ? read.reason
+        : keysForHost("クリップボードに作品の一覧がありません。ブラウザで統合小説執筆環境ヘルパーのアイコンを右クリックし、「登録した作品の一覧を渡す」からサイトを選んでください。")
+    );
+    return false;
+  }
+  received = {
+    items: mergeOwnWorkItems(received?.items ?? [], read.items),
+    hasMore: read.hasMore,
+    dropped: read.dropped,
+  };
+  return true;
 }
 
 export async function openWorksInfoPanel(
   context: vscode.ExtensionContext,
   deps: WorksInfoPanelDeps
 ): Promise<void> {
-  if (deps.registry.list().length === 0) {
+  // ヘルパーの一覧は、作品が1つも無くても「未登録の自分の作品」に並べられる
+  if (deps.registry.list().length === 0 && !received) {
     void vscode.window.showInformationMessage("作品が登録されていません。");
     return;
   }
@@ -66,7 +112,10 @@ export async function openWorksInfoPanel(
   panel = created;
   context.subscriptions.push(created);
   created.onDidDispose(() => {
-    if (panel === created) panel = undefined;
+    if (panel !== created) return;
+    panel = undefined;
+    received = undefined;
+    showReceived = false;
   });
   created.webview.html = buildWorksInfoPanelHtml(createNonce(), created.webview.cspSource);
   // 窓が出ている間に押さずに焦点を受けたら、窓へ戻す（views/pickerFocus.ts）
@@ -97,7 +146,119 @@ async function postRows(target: vscode.WebviewPanel, deps: WorksInfoPanelDeps): 
     works: works.map((work) => ({ workId: work.id, title: work.title })),
   });
   postNarou(target, deps);
-  await Promise.all(works.map((work) => postRow(target, work)));
+  await Promise.all([postReceived(target, deps), ...works.map((work) => postRow(target, work))]);
+}
+
+/** 届いた一覧を、いまの台帳と照らして出す */
+async function postReceived(target: vscode.WebviewPanel, deps: WorksInfoPanelDeps): Promise<void> {
+  if (!received) return;
+  const show = showReceived;
+  showReceived = false;
+  const targets = await Promise.all(deps.registry.list().map(readTarget));
+  if (!received) return;
+  void target.webview.postMessage({
+    type: "import",
+    show,
+    hasMore: received.hasMore,
+    dropped: received.dropped,
+    rows: buildOwnWorkRows(received.items, targets),
+    works: inShownOrder(deps.registry.list(), deps.shownOrder()).map((work) => ({ workId: work.id, title: work.title })),
+  });
+}
+
+async function readTarget(work: WorkEntry): Promise<OwnWorksTarget> {
+  try {
+    await assertFolder(work);
+    return { workId: work.id, title: work.title, ledger: await new PostingStore(work).load() };
+  } catch (error) {
+    logRead(work, error);
+    return { workId: work.id, title: work.title, ledger: null };
+  }
+}
+
+/**
+ * 選ばれたとおりに登録する。**画面から受けるのは「どの行を、どの作品へ」だけ**で、番号や題は届いた一覧から引く。
+ * 番号が同じ作品の分は、選ばれていなくても空いている欄を埋める
+ */
+async function applyReceived(
+  target: vscode.WebviewPanel,
+  deps: WorksInfoPanelDeps,
+  choices: readonly { key: string; to: string }[]
+): Promise<void> {
+  const items = received?.items ?? [];
+  const targets = await Promise.all(deps.registry.list().map(readTarget));
+  const rows = new Map(buildOwnWorkRows(items, targets).map((row) => [row.key, row]));
+  const chosen = new Map(choices.map((one) => [one.key, one.to]));
+  const byWork = new Map<string, OwnWorkItem[]>();
+  const toFrame: OwnWorkItem[] = [];
+  for (const item of items) {
+    const key = ownWorkItemKey(item);
+    const row = rows.get(key);
+    const to = chosen.get(key);
+    if (row?.state === "registered" && row.changes.length > 0) {
+      byWork.set(row.workId, [...(byWork.get(row.workId) ?? []), item]);
+    } else if (row?.state === "choose" && to === OWN_WORK_TO_FRAME) {
+      if (row.canFrame) toFrame.push(item);
+    } else if (row?.state === "choose" && to) {
+      byWork.set(to, [...(byWork.get(to) ?? []), item]);
+    }
+  }
+
+  const problems: string[] = [];
+  let written = 0;
+  for (const [workId, mine] of byWork) {
+    const work = deps.registry.get(workId);
+    if (!work) continue;
+    await inTurn(workId, async () => {
+      try {
+        // 案内は読んだときの台帳で保存する。ここで書くと、案内の保存が「外部で変更」で止まる
+        if (isPostingKitActive(workId)) throw new Error("投稿の案内が開いています。案内を終えてから、もう一度登録してください。");
+        await assertFolder(work);
+        const store = new PostingStore(work);
+        let ledger = await store.load();
+        let count = 0;
+        for (const item of mine) {
+          const applied = applyOwnWork(ledger, item);
+          if (!applied.ok) problems.push(`「${item.title}」→「${work.title}」：${applied.message}`);
+          else if (applied.changes.length > 0) {
+            ledger = applied.ledger;
+            count++;
+          }
+        }
+        if (count === 0) return;
+        await store.save(ledger);
+        written += count;
+      } catch (error) {
+        logRead(work, error);
+        problems.push(`「${work.title}」：${error instanceof Error ? error.message : String(error)}`);
+        return;
+      }
+      await postRow(target, work);
+      await deps.onChanged(work);
+    });
+  }
+  let framed = 0;
+  if (toFrame.length > 0) {
+    try {
+      await deps.addToFrame(toFrame);
+      framed = toFrame.length;
+      const keys = new Set(toFrame.map(ownWorkItemKey));
+      if (received) received = { ...received, items: received.items.filter((item) => !keys.has(ownWorkItemKey(item))) };
+    } catch (error) {
+      logFailure("作品情報一覧：未登録の自分の作品に並べられなかった", { error: error instanceof Error ? error.message : String(error) });
+      problems.push("「未登録の自分の作品」に並べられませんでした。");
+    }
+  }
+  const done = [
+    written > 0 ? `${written}作品の情報を登録しました。` : "",
+    framed > 0 ? `${framed}作品を、作品一覧の「未登録の自分の作品」に並べました。` : "",
+  ].join("");
+  void target.webview.postMessage({
+    type: "importDone",
+    ok: problems.length === 0,
+    message: problems.length > 0 ? `登録できなかった分があります。\n${problems.join("\n")}${done ? `\n${done}` : ""}` : done || "変わったところはありません。",
+  });
+  await postReceived(target, deps);
 }
 
 /** なろうAPIの同意の様子。`agreed` は、覚え終えた直後に確かめ済みの答えを渡すとき */
@@ -171,6 +332,20 @@ async function handleMessage(
   switch (message.type) {
     case "ready":
       await postRows(target, deps);
+      return;
+    case "importRead":
+      // 読めなくても、前に届いた分があれば開く
+      if ((await receiveOwnWorks()) || received) showReceived = true;
+      await postReceived(target, deps);
+      return;
+    case "importApply":
+      try {
+        await applyReceived(target, deps, message.choices);
+      } catch (error) {
+        // 返事が無いと、画面の［登録］が押せないまま残る
+        void target.webview.postMessage({ type: "importDone", ok: false, message: error instanceof Error ? error.message : String(error) });
+        throw error;
+      }
       return;
     case "confirmLeave": {
       const leave = await confirmRun("保存していない変更があります。消して移りますか？", "消して移る", { kind: "warning" });

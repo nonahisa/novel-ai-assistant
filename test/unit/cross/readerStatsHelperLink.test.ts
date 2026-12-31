@@ -251,6 +251,19 @@ describe("URI のパスの判定", () => {
     expect(readerStatsUriAction("/import-note/extra")).toBeUndefined();
   });
 
+  test("自分の作品の一覧の合図：クエリもクリップボードも、ここでは読まずに渡す", async () => {
+    const calls: unknown[][] = [];
+    const helper = new ReaderStatsHelperLink({
+      listWorks: () => works,
+      memory,
+      afterImport: async () => undefined,
+      importOwnWorks: async (...args: unknown[]) => void calls.push(args),
+    });
+    await helper.handleUri({ path: "/import-own-works", query: "workId=1" });
+    expect(calls).toEqual([[]]);
+    expect(readerStatsUriAction("/import-own-works/x")).toBeUndefined();
+  });
+
   test("知らないパス・似た綴りは合図と読まない", () => {
     expect(readerStatsUriAction("")).toBeUndefined();
     expect(readerStatsUriAction("/")).toBeUndefined();

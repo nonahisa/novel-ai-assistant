@@ -76,10 +76,16 @@ export const POSTED_IMPORT_URI_PATH = "/import-posted";
  */
 export const NOTE_IMPORT_URI_PATH = "/import-note";
 
+/**
+ * 自分の作品の一覧の合図のパス（設計書6.68.10。作者の決定 D0215）。
+ * 中身はクリップボードの `novelai-own-works` で渡る（`ownWorksEnvelope.ts`）。
+ */
+export const OWN_WORKS_IMPORT_URI_PATH = "/import-own-works";
+
 /** URI のパスが何の合図か。知らないパスは undefined（何もしない） */
 export function readerStatsUriAction(
   uriPath: string
-): "import" | "contests" | "chapters" | "posted" | "note" | "setup" | "run" | undefined {
+): "import" | "contests" | "chapters" | "posted" | "note" | "ownWorks" | "setup" | "run" | undefined {
   // 末尾の `/` だけは許す（ブラウザやOSが付け足すことがある）。
   // 大文字小文字は区別する——約束は1つの綴りで、似た綴りを拾う理由が無い
   const trimmed = uriPath.replace(/\/+$/u, "");
@@ -88,6 +94,7 @@ export function readerStatsUriAction(
   if (trimmed === CHAPTERS_IMPORT_URI_PATH) return "chapters";
   if (trimmed === POSTED_IMPORT_URI_PATH) return "posted";
   if (trimmed === NOTE_IMPORT_URI_PATH) return "note";
+  if (trimmed === OWN_WORKS_IMPORT_URI_PATH) return "ownWorks";
   /*
     **Claude Code からのセットアップの依頼**（設計書6.87.18）。受け口は1つしか
     持てないので同じ口で見分ける。**クエリを読むのはこのパスだけ**で、
