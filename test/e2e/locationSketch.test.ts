@@ -14,7 +14,7 @@
  * 場所の記録は製品が読む形（`models/location.ts` の `emptyLocation` に中身を足したもの）で、
  * VS Code を起こす前に置く。**AI は呼ばない。**
  */
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Frame } from "playwright-core";
 import { expect, test } from "vitest";
@@ -110,6 +110,69 @@ async function openSketch(session: E2ESession, expectedPoints: number): Promise<
   return found;
 }
 
+interface Spot {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * **止まるのを待って**置き所を測る。図は面の広さに合わせて描き直すので、開いた直後に欄の幅が変わると、
+ * 測った所が図の外になることもある（遅い機械で、押したことが届かない回があった。2027-01-01）
+ */
+async function steadyBox(frame: Frame, selector: string): Promise<Spot> {
+  let last = "";
+  let same = 0;
+  await waitUntil(
+    async () => {
+      const now = JSON.stringify(await frame.locator(selector).boundingBox());
+      same = now === last ? same + 1 : 0;
+      last = now;
+      return same >= 8;
+    },
+    `${selector} が止まる`,
+    15_000
+  );
+  const box = JSON.parse(last) as Spot | null;
+  if (!box) throw new Error(`${selector} が画面にありません`);
+  return box;
+}
+
+/** 次に押された物を控える */
+async function watchPress(frame: Frame): Promise<void> {
+  await frame.evaluate(() => {
+    const target = window as unknown as { __pressed?: Element };
+    target.__pressed = undefined;
+    document.addEventListener("pointerdown", (event) => (target.__pressed = event.target as Element), { capture: true, once: true });
+  });
+}
+
+/** 押した物が `wanted` の中か。外れたら、何を押したのかを言って落とす */
+async function expectPressed(frame: Frame, wanted: string, spot: Spot): Promise<void> {
+  const hit = await frame.evaluate((want) => {
+    const pressed = (window as unknown as { __pressed?: Element }).__pressed;
+    return {
+      ok: Boolean(pressed?.closest(want)),
+      what: pressed ? pressed.outerHTML.slice(0, 120) : "（何も届いていない）",
+      size: `${window.innerWidth}×${window.innerHeight}`,
+    };
+  }, wanted);
+  if (hit.ok) return;
+  const now = JSON.stringify(await frame.locator(wanted).first().boundingBox({ timeout: 2_000 }).catch(() => null));
+  throw new Error(
+    `${wanted} を押したつもりが、${hit.what} でした（測った所 ${JSON.stringify(spot)}／いま ${now}／面 ${hit.size}）`
+  );
+}
+
+/** 図の字を、止まってから押す */
+async function pressSteady(frame: Frame, selector: string, wanted: string): Promise<void> {
+  const spot = await steadyBox(frame, selector);
+  await watchPress(frame);
+  await frame.locator(selector).click({ force: true });
+  await expectPressed(frame, wanted, spot);
+}
+
 /** 点の円の、図の上の中心（cx, cy） */
 async function dotCenter(frame: Frame, id: string): Promise<{ x: number; y: number }> {
   return frame.evaluate((target) => {
@@ -120,13 +183,15 @@ async function dotCenter(frame: Frame, id: string): Promise<{ x: number; y: numb
 }
 
 async function dragDot(session: E2ESession, frame: Frame, id: string, dx: number, dy: number): Promise<void> {
-  const box = await frame.locator(`.s-point[data-id="${id}"] .s-dot`).boundingBox();
-  if (!box) throw new Error(`${id} の点が画面にありません`);
+  const point = `.s-point[data-id="${id}"]`;
+  const box = await steadyBox(frame, `${point} .s-dot`);
   const x = box.x + box.width / 2;
   const y = box.y + box.height / 2;
   const { mouse } = session.page;
+  await watchPress(frame);
   await mouse.move(x, y);
   await mouse.down();
+  await expectPressed(frame, point, box);
   await mouse.move(x + dx / 2, y + dy / 2, { steps: 5 });
   await mouse.move(x + dx, y + dy, { steps: 5 });
   await mouse.up();
@@ -250,7 +315,7 @@ test("食い違いの赤い線を押すと、提案パネルの「矛盾」に�
       expect(await frame.locator(".s-line.s-conflict").count()).toBe(1);
       expect(await frame.locator(".s-conflict-label").textContent()).toBe("食い違い：第1話／第2話");
 
-      await frame.locator(".s-conflict-label").click({ force: true });
+      await pressSteady(frame, ".s-conflict-label", "[data-conflict]");
 
       // 提案パネルの「矛盾」に、場所の行が並ぶ
       let found = false;
@@ -395,12 +460,15 @@ async function insideRows(frame: Frame): Promise<string[]> {
 }
 
 async function dragChip(session: E2ESession, frame: Frame, id: string, target: string): Promise<void> {
-  const from = await frame.locator(`#inside .i-chip[data-id="${id}"]`).boundingBox();
+  const chip = `#inside .i-chip[data-id="${id}"]`;
+  const from = await steadyBox(frame, chip);
   const to = await frame.locator(target).first().boundingBox();
-  if (!from || !to) throw new Error(`${id} か ${target} が画面にありません`);
+  if (!to) throw new Error(`${target} が画面にありません`);
   const { mouse } = session.page;
+  await watchPress(frame);
   await mouse.move(from.x + from.width / 2, from.y + from.height / 2);
   await mouse.down();
+  await expectPressed(frame, chip, from);
   await mouse.move(to.x + to.width - 30, to.y + to.height / 2, { steps: 8 });
   await mouse.up();
 }
@@ -449,6 +517,10 @@ test("建物の中の場所は外の図に出ず、建物を押すと階の段�
       await frame.locator("#outside").click();
       await frame.locator('.s-point[data-id="loc_009"] .s-dot').click();
       await frame.locator("#place-kind").selectOption({ label: "図に出さない" });
+      // 決める前に、遅れて図が届いても（保存のあとの2回め・同期・抽出）、選んだ種類は消えない
+      const harborFile = file(0)(session);
+      await writeFile(harborFile, await readFile(harborFile));
+      await holdsFor(async () => (await frame.locator("#place-kind").inputValue()) === "none", "選んだ種類が残っている状態", 2_500);
       await frame.locator("#selected").getByRole("button", { name: "この種類に決定" }).click();
       await waitUntil(async () => (await frame.locator(".s-point").count()) === 3, "鏡が図から消える", 15_000);
       expect(await frame.locator("#unplaced").textContent()).toContain("図に出さない場所（1件）鏡");

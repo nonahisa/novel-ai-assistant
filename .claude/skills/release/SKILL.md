@@ -111,7 +111,7 @@ gh workflow run publish-marketplace.yml -f version=<版> -f reason=<理由>
 Open VSX（作者の裁定 2026-10-31「進める」。設計書5.9）：
 
 - Marketplace と同じ手順の中で、続けて上がる。反映の見かたと、段が落ちた・飛ばされた・トークンが切れたときは `手順.md` の「Open VSX の作り・トークン」を読む。
-- **Open VSX の段が落ちても、同じバージョンで手順を動かし直さない。** Marketplace は済んでいて、同じバージョンを二度上げられないため。Open VSX だけの上げ方も同じ見出しにある（トークンはこちらが持たない）。
+- **Open VSX の段だけが落ちたら、原因を直してから、上の命令に `-f only_openvsx=true` を足して上げ直す**（1.38.0 から）。足さないと、同じバージョンを二度上げられない Marketplace の段で止まる。
 
 #### B. 作者の Chrome から管理画面へ上げる（A が使えないときの代わり）
 
