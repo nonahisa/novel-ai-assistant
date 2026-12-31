@@ -28,6 +28,11 @@ export interface EpisodeBodyPart {
   hash: string;
   /** 合本の中の話か */
   insideCollected: boolean;
+  /**
+   * 合本の中の番号（区切り行の「エピソードN」）。合本でなければ入らない。
+   * 話数の読めない話を、投稿の案内が持つ番号と照らすために要る
+   */
+  order?: number;
 }
 
 /**
@@ -54,6 +59,7 @@ export function splitEpisodeBodyParts(
         // 画像の行は残して取る（ほかの端末・古いバージョンと同じ値にする）
         hash: hashText(blankOnlyMemoLines(inner.body, markers)),
         insideCollected: true,
+        order: inner.order,
       });
     }
     return parts;

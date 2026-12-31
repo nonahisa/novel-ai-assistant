@@ -154,6 +154,32 @@ export function orderAnnounceEpisodes<T extends { chapter: number | null }>(
   });
 }
 
+/** 告知する話の指し方。投稿の案内が、いま投稿した話を渡すのに使う */
+export interface AnnounceTarget {
+  filePath: string;
+  /** 合本から選んだ話。無ければファイルまるごと */
+  collected?: { chapter: number | null; order: number };
+}
+
+/**
+ * 投稿した話を、読み込んだ話の中から引く（作者の指摘 2026-12-30「再度どの話か入力させてます」）。
+ *
+ * **1つに決まらなければ undefined。** 近い話で代えると、投稿した話と告知する話が
+ * 食い違う。呼び出し側は、今までどおり話を選ばせる。
+ */
+export function findAnnounceTarget<
+  T extends { file: { filePath: string }; chapter: number | null; order?: number },
+>(episodes: readonly T[], target: AnnounceTarget): T | undefined {
+  const { collected } = target;
+  const found = episodes.filter(
+    (episode) =>
+      path.isSamePath(episode.file.filePath, target.filePath) &&
+      // 番号と話数の両方で照らす。案内のあいだに合本が書き換わると、番号だけでは別の話を指す
+      (!collected || (episode.order === collected.order && episode.chapter === collected.chapter))
+  );
+  return found.length === 1 ? found[0] : undefined;
+}
+
 /**
  * 競合中で一覧に出せない話の断り（設計書5.5.3）。
  *

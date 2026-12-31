@@ -35,6 +35,8 @@ export interface EpisodeBody {
    * サブタイトルを提案してもリネームできない。
    */
   insideCollected: boolean;
+  /** 合本の中の番号（区切り行の「エピソードN」）。合本でなければ入らない */
+  order?: number;
 }
 
 export interface EpisodeBodiesResult {
