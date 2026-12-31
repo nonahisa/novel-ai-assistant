@@ -24,7 +24,7 @@ import type { Frame } from "playwright-core";
 import { expect, test } from "vitest";
 import { characterFileName, emptyCharacter, type Character } from "../../src/models/character";
 import { readJsonWhenPresent } from "./support/fileSettle";
-import { charactersFolder, defaultCharactersFolder, settingsPanelFrame, writeCharactersTo } from "./support/settingsFixture";
+import { charactersFolder, defaultCharactersFolder, openSettingsFold, settingsPanelFrame, writeCharactersTo } from "./support/settingsFixture";
 import { withVsCode, type E2ESession, type FixtureEpisode, type LaunchOptions } from "./support/vscodeApp";
 import { holdsFor, waitUntil } from "./support/wait";
 
@@ -143,9 +143,9 @@ async function selectPerson(frame: Frame, name: string): Promise<void> {
   );
 }
 
-/** 「一人称」の行のすぐ次の要素（受け皿）に何が入っているか */
+/** 「一人称」の行と同じ畳み（人物の印）に、語り手の欄がどう入っているか */
 interface SlotView {
-  /** 一人称の行の次の要素がある */
+  /** 一人称の行がある */
   found: boolean;
   checkLabel: string | null;
   checked: boolean | null;
@@ -154,14 +154,16 @@ interface SlotView {
 }
 
 async function firstPersonSlot(frame: Frame): Promise<SlotView> {
-  return frame.evaluate(() => {
+  return frame.evaluate((labels) => {
     const line = Array.from(document.querySelectorAll("#detail .readonly")).find(
       (row) => (row.querySelector(".k")?.textContent ?? "").trim() === "一人称"
     );
-    const next = line?.nextElementSibling ?? null;
-    if (!next) return { found: false, checkLabel: null, checked: null, rangeLabel: null, rangeValue: null };
-    const check = next.querySelector(".field.check");
-    const range = next.querySelector(".field:not(.check)");
+    const group = line?.parentElement ?? null;
+    if (!group) return { found: false, checkLabel: null, checked: null, rangeLabel: null, rangeValue: null };
+    const fieldOf = (head: string) =>
+      Array.from(group.querySelectorAll(".field")).find((one) => (one.querySelector("label")?.textContent ?? "").trim().startsWith(head));
+    const check = fieldOf(labels.check);
+    const range = fieldOf(labels.range);
     const box = check?.querySelector("input[type=checkbox]") as HTMLInputElement | null | undefined;
     const input = range?.querySelector("input, textarea") as HTMLInputElement | null | undefined;
     return {
@@ -171,7 +173,7 @@ async function firstPersonSlot(frame: Frame): Promise<SlotView> {
       rangeLabel: range?.querySelector("label")?.textContent?.trim() ?? null,
       rangeValue: input ? input.value : null,
     };
-  });
+  }, { check: CHECK_LABEL, range: RANGE_LABEL_HEAD });
 }
 
 /** 詳細のどこかに語り手の欄（チェックか範囲）があるか */
@@ -191,7 +193,7 @@ async function panelStatus(frame: Frame): Promise<string> {
   return ((await frame.locator("#status").textContent().catch(() => "")) ?? "").trim();
 }
 
-test("一人称の作品では「一人称」のすぐ下に「地の文の語り手」の欄が出て、印と範囲を保存すると人物のファイルに narrates が製品の形で入る", async () => {
+test("一人称の作品では「一人称」と同じ所に「地の文の語り手」の欄が出て、印と範囲を保存すると人物のファイルに narrates が製品の形で入る", async () => {
   const [narrator, other] = people();
   await withVsCode(
     "地の文の語り手の印",
@@ -206,7 +208,7 @@ test("一人称の作品では「一人称」のすぐ下に「地の文の語�
           const slot = await firstPersonSlot(frame);
           return slot.checkLabel === CHECK_LABEL && (slot.rangeLabel ?? "").startsWith(RANGE_LABEL_HEAD);
         },
-        "「一人称」のすぐ下に「地の文の語り手」の欄が出る",
+        "「一人称」と同じ所に「地の文の語り手」の欄が出る",
         30_000
       ).catch(async (error: unknown) => {
         throw new Error(
@@ -218,6 +220,7 @@ test("一人称の作品では「一人称」のすぐ下に「地の文の語�
       expect(before.rangeValue, "範囲の欄は空欄（すべての話）で始まるはず").toBe("");
 
       // 2. 印を付け、範囲を入れて保存する
+      await openSettingsFold(frame, "人物の印");
       const check = frame.locator("#detail .field.check", { hasText: CHECK_LABEL }).first();
       await check.locator("input[type=checkbox]").check();
       const range = frame.locator("#detail .field", { hasText: RANGE_LABEL_HEAD }).first();

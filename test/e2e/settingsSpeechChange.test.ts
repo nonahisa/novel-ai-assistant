@@ -18,7 +18,7 @@ import type { Frame } from "playwright-core";
 import { expect, test } from "vitest";
 import { emptyCharacter, characterFileName, type Character } from "../../src/models/character";
 import { readJsonWhenPresent } from "./support/fileSettle";
-import { defaultCharactersFolder, settingsPanelFrame, writeCharactersTo } from "./support/settingsFixture";
+import { defaultCharactersFolder, openSettingsFold, openSettingsSection, settingsPanelFrame, writeCharactersTo } from "./support/settingsFixture";
 import { answerInput, waitForQuickInput } from "./support/quickInput";
 import { withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
@@ -63,6 +63,7 @@ async function openPanel(session: E2ESession): Promise<Frame> {
   const frame = panel as Frame;
   await waitUntil(async () => (await frame.locator("#list .item").count()) >= 1, "人物が並ぶ", 15_000);
   await frame.locator("#list .item", { hasText: "白瀬灯" }).first().click();
+  await openSettingsSection(frame, "確認", "白瀬灯");
   return frame;
 }
 
@@ -102,6 +103,7 @@ test("口調の変化を記録すると変化の行に前後が並び、人物�
         "「変化（speechStyle）」の行が出る",
         15_000
       );
+      await openSettingsFold(frame, "変化（speechStyle）");
       const changeLine = (await referenceLines(frame)).find((line) => line.startsWith("変化（speechStyle）")) ?? "";
       expect(changeLine).toContain(`${OLD_STYLE}（第7話）`);
       expect(changeLine).toContain(`${NEW_STYLE}（第8話）`);

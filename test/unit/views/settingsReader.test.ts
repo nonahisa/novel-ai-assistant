@@ -238,6 +238,27 @@ describe("設定資料の読む画面", () => {
     expect(view.has("残り2人")).toBe(true);
   });
 
+  test("「確認すること」は、編集の画面の「確認」を開く。もう開いてある資料でも、別の資料でも", () => {
+    const conflict = { field: "role", values: ["見習い", "親方"], chapters: [3], note: null };
+    const view = open({ characters: [person("char_001", "透子", { conflicts: [conflict] }), person("char_002", "律", { conflicts: [conflict] })] });
+    const section = (): string | undefined => view.page.getElementById("detail").dataset.section;
+    view.press("編集");
+    expect(section()).toBe("basic");
+    view.back();
+    view.press("確認すること 1件");
+    expect(view.reading()).toBe(false);
+    expect(section()).toBe("check");
+    view.back();
+    view.row("律");
+    view.press("確認すること 1件");
+    expect(section()).toBe("check");
+    // 1度きり。次に同じ資料を開いたときは「基本」から
+    view.back();
+    view.row("透子");
+    view.press("編集");
+    expect(section()).toBe("basic");
+  });
+
   test("作品のページは、紹介文と呼び合いを出す", () => {
     const view = open(TWO);
     view.page.getElementById("reader-tabs").all().find((one) => one.textContent === "作品")!.fire("click");

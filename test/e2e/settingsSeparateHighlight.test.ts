@@ -19,7 +19,7 @@ import type { Frame } from "playwright-core";
 import { expect, test } from "vitest";
 import { emptyCharacter, type Character } from "../../src/models/character";
 import { openEpisode } from "./support/manuscriptFrame";
-import { defaultCharactersFolder, settingsPanelFrame, writeCharactersTo } from "./support/settingsFixture";
+import { defaultCharactersFolder, openSettingsSection, settingsPanelFrame, writeCharactersTo } from "./support/settingsFixture";
 import { withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
 import { activateTab, dialogText, editorGroupTabs, pressDialogButton, tabNamesInclude } from "./support/workbenchDom";
@@ -149,6 +149,7 @@ test("別名を別の人物に分けると、開いたままの本文の「お�
       await waitUntil(async () => (await shownNames(settings)).includes("密倉文佳"), "分ける前：「お嬢様」の資料は持ち主の「密倉文佳」", 15_000);
 
       // 別の人物に分ける（確認の窓で「分ける」）
+      await openSettingsSection(settings, "その他", "密倉文佳");
       // 同じ別名は「別名から選ぶ」（名前と入れ替える札）にも並ぶので、別人にする呼び名の行から押す
       await settings
         .locator("#detail .chips", { hasText: "別人にする呼び名" })

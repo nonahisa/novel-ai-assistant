@@ -55,6 +55,8 @@ function mixedUp(): Character {
 }
 
 interface ReferenceLine {
+  group?: string;
+  brief?: string;
   label: string;
   value: string;
   action?: { kind: string };
@@ -79,7 +81,7 @@ interface PanelInnards {
   persist(kind: string, record: Character): Promise<void>;
   reloadAfterSave(kind: string, id: string, notice: string): Promise<void>;
   post(message: unknown): void;
-  detailOf(kind: string, id: string): { reference: ReferenceLine[] } | undefined;
+  detailOf(kind: string, id: string): { reference: ReferenceLine[]; checks: number } | undefined;
   handleDropConflictValue(id: string, field: string, value: string): Promise<void>;
 }
 
@@ -112,6 +114,28 @@ function panelWith(character: Character) {
 
 beforeEach(() => {
   generated.length = 0;
+});
+
+describe("「確認」の件数", () => {
+  test("判断を待つ行の数と、見出しに出す数が合う（食い違いと、根拠の無い変化のある項目）", () => {
+    const character = mixedUp();
+    const change = (field: string, value: string, chapter: number, evidence: string | null) =>
+      ({ field, value, chapters: [chapter], timepointId: null, note: null, evidence, source: "extracted" as const });
+    character.appearance = "長髪";
+    character.changes = [
+      change("appearance", "長髪", 1, "長い髪"),
+      change("appearance", "短髪", 5, null),
+      change("role", "見習い", 1, "見習いの"),
+      change("role", "親方", 4, "親方になった"),
+    ];
+    character.role = "親方";
+    const detail = panelWith(character).inner.detailOf("character", "char_002")!;
+    const waiting = detail.reference.filter((entry) => entry.group === "check").map((entry) => entry.label);
+    expect(waiting).toEqual(["要確認（appearance）", "変化かもしれない（summary）"]);
+    expect(detail.checks).toBe(waiting.length);
+    // 畳んだ1行に、根拠の無い「短髪」をいまの値として見せない
+    expect(detail.reference.find((entry) => entry.label === "変化（appearance）")?.brief).toBe("第1話　長髪　2件");
+  });
 });
 
 describe("食い違いの行に「こちらは誤り」を値ごとに置く", () => {

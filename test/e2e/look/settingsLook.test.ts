@@ -17,7 +17,7 @@ import {
 } from "../../../src/core/pendingNarratorMoves";
 import { runCommand } from "../support/quickInput";
 import { proposalPanelFrame } from "../support/sampleFinding";
-import { defaultCharactersFolder, settingsPanelFrame, writeCharactersTo } from "../support/settingsFixture";
+import { defaultCharactersFolder, openSettingsFold, openSettingsSection, settingsPanelFrame, writeCharactersTo } from "../support/settingsFixture";
 import { withVsCode, type E2ESession } from "../support/vscodeApp";
 import { waitUntil } from "../support/wait";
 import { clearNotifications } from "../support/workbenchDom";
@@ -66,6 +66,7 @@ async function openPanel(session: E2ESession): Promise<Frame> {
   const frame = panel as Frame;
   await waitUntil(async () => (await frame.locator("#list .item").count()) >= 1, "人物が並ぶ", 15_000);
   await frame.locator("#list .item", { hasText: "白瀬灯" }).first().click();
+  await openSettingsSection(frame, "確認", "白瀬灯");
   return frame;
 }
 
@@ -105,6 +106,7 @@ describe.skipIf(!lookEnabled)("見た目の写真：設定資料パネル", () =
             return { rowLeft: Math.round(rowBox.left), rowRight: Math.round(rowBox.right), scrollWidth: row.scrollWidth, clientWidth: row.clientWidth, buttons };
           });
           await lookNote(`[408] ${label}：札の寸法 ${JSON.stringify(boxes)}`);
+          await openSettingsFold(frame, "口調の面");
           await frame.evaluate(() => {
             const row = Array.from(document.querySelectorAll("#detail .readonly")).find((node) => (node as HTMLElement).innerText.startsWith("口調の面"));
             row?.scrollIntoView({ block: "center" });

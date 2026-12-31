@@ -223,8 +223,7 @@ export const settingsReaderScript = `
     reading = value;
     document.body.classList.toggle("reading", value);
     if (value) return;
-    // 隠れている間に描いた欄は高さを測れていない。見えてから合わせる
-    for (const area of el.detail.querySelectorAll("textarea[data-grow]")) fitHeight(area);
+    refitFields();
   }
 
   function sameReaderTarget(one, other) {
@@ -285,6 +284,16 @@ export const settingsReaderScript = `
     renderTabs();
     renderList();
     post("select", { kind: target.kind, id: target.id });
+  }
+
+  /** 編集の画面の「確認」を開く */
+  function readerToChecks() {
+    wantSection = { kind: readerNow.kind, id: readerNow.id, key: "check" };
+    readerToEdit();
+    // もう開いてあれば、描き直しは来ない
+    if (!sameReaderTarget(detail, wantSection) || !sameAsShown()) return;
+    setSection("check");
+    wantSection = null;
   }
 
   readerEl.fromEdit.addEventListener("click", function () {
@@ -519,7 +528,7 @@ export const settingsReaderScript = `
       page.appendChild(strip);
     }
     if (record.checks > 0) {
-      page.appendChild(readerButton("reader-checks", "確認すること " + record.checks + "件", readerToEdit));
+      page.appendChild(readerButton("reader-checks", "確認すること " + record.checks + "件", readerToChecks));
     }
     record.blocks.forEach(function (block, index) { putReaderBlock(page, block, String(index)); });
   }

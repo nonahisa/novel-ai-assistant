@@ -186,6 +186,25 @@ export function buildReadingPage(
   }
 }
 
+/** 判断を待っている物の数（食い違いと、根拠の無い変化のある項目）。編集の画面の「確認」も同じ数を出す */
+export function checksOf(records: ReadingRecords, kind: SettingsKind, id: string): number {
+  const group = {
+    character: records.characters,
+    ability: records.abilities,
+    organization: records.organizations,
+    location: records.locations,
+    world: records.worldItems,
+  }[kind] as ReadonlyArray<{ id: string; conflicts: readonly RecordConflict[] }>;
+  const record = group.find((one) => one.id === id);
+  if (!record) return 0;
+  const character = kind === "character" ? records.characters.find((one) => one.id === id) : undefined;
+  const held = new Set((character?.changes ?? []).map((change) => change.field));
+  return (
+    record.conflicts.length +
+    [...held].filter((field) => character !== undefined && heldOf(character, field).length > 0).length
+  );
+}
+
 // ---------------------------------------------------------------- 名前の引き当て
 
 type Finder = Record<"character" | "ability" | "organization" | "location", (name: string, id?: string | null) => string | null>;
@@ -255,7 +274,6 @@ function pageOf(
     lead: string | null;
     facts: ReadingRow[];
     custom: Record<string, string> | undefined;
-    checks?: number;
     blocks: ReadingBlock[];
   }
 ): ReadingPage {
@@ -276,7 +294,7 @@ function pageOf(
       row("登場", appearanceText(record.appearedChapters)),
     ]),
     strip: stripOf(record.appearedChapters, lastChapterOf(records)),
-    checks: record.conflicts.length + (parts.checks ?? 0),
+    checks: checksOf(records, kind, record.id),
     blocks: [
       ...parts.blocks,
       { type: "rows" as const, title: "そのほかの項目", rows: custom },
@@ -355,10 +373,6 @@ function characterPage(
   const split = splitDwellingChanges(character, records.characters);
   const own = split.dwellers.length > 0 ? split.own : character.changes;
   const abilities = abilitiesOf(records.abilities, character, find);
-  const held = [...new Set(character.changes.map((change) => change.field))].filter(
-    (field) => heldOf(character, field).length > 0
-  ).length;
-
   return pageOf(records, "character", character, {
     lead: introductionOf(character),
     facts: [
@@ -369,7 +383,6 @@ function characterPage(
       ...describeDwellings(character, records.characters).map((line) => row(line.label, line.value)),
     ],
     custom: character.customFields,
-    checks: held,
     blocks: [
       {
         type: "rows",

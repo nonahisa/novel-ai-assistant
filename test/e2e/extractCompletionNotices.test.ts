@@ -30,7 +30,7 @@ import { emptyCharacter, type Character } from "../../src/models/character";
 import { describeFakeRequests, fakeOllamaLaunch, passLocalAiGate, startFakeOllama, type FakeOllama } from "./support/fakeOllama";
 import { describeNotices, recordedNotices } from "./support/noticeRecord";
 import { runCommand } from "./support/quickInput";
-import { charactersFolder, defaultCharactersFolder, settingsPanelFrame, writeCharactersTo } from "./support/settingsFixture";
+import { charactersFolder, defaultCharactersFolder, openSettingsSection, settingsPanelFrame, writeCharactersTo } from "./support/settingsFixture";
 import { withVsCode, type E2ESession } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
 import { clearNotifications, pickQuickPickRow, quickInputWaitContext, quickPickRows, quickPickTitle } from "./support/workbenchDom";
@@ -332,6 +332,7 @@ test("設定資料パネルの［AIで再読込］で役割に作品に無い「
 
       const enrichButton = frame.locator("#detail button", { hasText: "AIで再読込" });
       await waitUntil(async () => (await enrichButton.count()) === 1, "［AIで再読込］が出る", 15_000);
+      await openSettingsSection(frame, "AI", GRANDMA);
       await frame.locator("#detail textarea[placeholder*='他の登場人物']").fill(ENRICH_NOTES);
       const before = fake.requests.length;
       await enrichButton.click();

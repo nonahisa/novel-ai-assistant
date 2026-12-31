@@ -343,6 +343,43 @@ textarea { resize: vertical; min-height: 32px; }
 .field.check label { margin: 0; }
 #detail { flex: 1; overflow-y: auto; padding: 16px 20px; }
 h2 { margin: 0 0 4px; font-size: 18px; }
+/* 編集の区分（設計書6.125）。隠すだけで、欄は残す */
+.record-head { display: flex; align-items: center; gap: 10px; max-width: 760px; }
+.record-head h2 { flex: 1; min-width: 0; }
+.section-tabs { display: flex; flex-wrap: wrap; margin: 6px 0 14px; max-width: 760px; border-bottom: 1px solid var(--vscode-panel-border); }
+.section-tab {
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--vscode-foreground);
+  padding: 4px 12px;
+  cursor: pointer;
+  font: inherit;
+}
+.section-tab.active { border-bottom-color: var(--vscode-focusBorder); font-weight: bold; }
+.section-tab:focus-visible, summary:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+.section-tab.news::after { content: "（答えあり）"; color: var(--vscode-editorWarning-foreground); }
+.pane { display: none; max-width: 760px; }
+#detail[data-section="basic"] .pane.basic,
+#detail[data-section="check"] .pane.check,
+#detail[data-section="ai"] .pane.ai,
+#detail[data-section="other"] .pane.other { display: block; }
+.pane > h3:first-child { margin-top: 8px; }
+/* 保存の帯は「基本」の下に置く。変更が残っているあいだは、ほかの区分でも見せる */
+#detail:not([data-section="basic"]) .row.saverow:not(.dirty) { display: none; }
+.main-fields { display: flex; flex-wrap: wrap; gap: 0 12px; }
+.main-fields .field { flex: 1 1 100%; min-width: 0; }
+.main-fields .field.short { flex: 1 1 140px; }
+summary { cursor: pointer; }
+summary .now { margin-left: 12px; opacity: 0.7; }
+.field-fold { border-top: 1px solid var(--vscode-panel-border); padding: 7px 0; }
+.field-fold > div { padding: 8px 0 0 16px; }
+.field-fold.changed > summary .now::after { content: "（変更あり）"; color: var(--vscode-focusBorder); margin-left: 4px; }
+.reference-fold { border-bottom: 1px solid var(--vscode-panel-border); padding: 5px 0; }
+.reference-fold .fold-body { padding: 6px 0 4px 16px; }
+.check-card { border: 1px solid var(--vscode-panel-border); border-radius: 4px; padding: 8px 12px; margin-bottom: 10px; }
+.check-card button, .fold-body button { margin: 4px 4px 0 0; }
+.check-card .k, .check-card .v, .fold-body .v { display: block; }
 h3 {
   margin: 24px 0 8px;
   font-size: 13px;
@@ -398,11 +435,12 @@ button.chip.on {
 */
 .row.saverow.dirty {
   position: sticky;
-  bottom: 0;
+  /* 詳細の下の余白まで覆う。0 だと、帯の下から欄の字がのぞく */
+  bottom: -16px;
   z-index: 5;
   background: var(--vscode-editor-background);
   border-top: 1px solid var(--vscode-focusBorder);
-  padding: 8px 0;
+  padding: 8px 0 14px;
   margin-top: 8px;
 }
 .readonly { font-size: 12px; opacity: 0.85; margin-bottom: 6px; }
@@ -613,7 +651,7 @@ ${settingsEditBarMarkup}
       title="資料の読み仮名を、本文にルビとして振ります（対象の話は次の画面で選べます）">ルビを追加</button>
   </div>
   <div id="detail">
-    <button id="reopen" type="button" title="一覧を出す">▶ 一覧を出す</button>
+    <button id="reopen" class="action secondary" type="button" title="一覧を出す">▶ 一覧を出す</button>
     <div class="empty">左の一覧から選んでください。</div>
   </div>
 </div>
@@ -666,6 +704,14 @@ ${settingsReaderMarkup}
   let dropping = null;
   /** 捨てた書きかけ（shown の形）。押し間違えたとき、同じ資料を開いているあいだは戻せる */
   let discarded = null;
+  /** 編集の画面で見えている区分（SECTIONS）。別の1件を開いたら「基本」に戻す */
+  let section = "basic";
+  /** 開いてある畳み（欄の見出しと、確認の行）。描き直しで閉じると、打っている欄が隠れる */
+  const openFolds = new Set();
+  /** 打っている途中にAIの答えが届いた。「AI」の見出しに印を付けてある */
+  let answerWaiting = false;
+  /** 次にこの資料を描くとき見せる区分（読む画面の「確認すること N件」から来た） */
+  let wantSection = null;
   /** 変換の途中に描き直すと、欄が作り替わって変換が切れる。終わるまで待たせる */
   let composing = false;
   /** 詳細の中を押している（離すまでの番号。0 なら押していない）。ボタンを作り替えると、離しても効かない */
@@ -1654,11 +1700,13 @@ ${settingsReaderMarkup}
     高さは広かったときのpx値で固定されている。内側のスクロールは
     切ってあるので、**はみ出した行はどこからも読めなくなる。**
   */
-  window.addEventListener("resize", function () {
+  window.addEventListener("resize", refitFields);
+  /** 隠れているあいだの欄は高さを測れない。区分や畳みを替えて見えたときにも呼ぶ */
+  function refitFields() {
     // 印の有無だけで引く（値まで見ると、検査が代入と読み違える）
     const areas = el.detail.querySelectorAll("textarea[data-grow]");
     for (const area of areas) fitHeight(area);
-  });
+  }
 
   /** 作品情報の一覧。3つ固定なので絞り込みは要らない */
   function renderWorkList() {
@@ -2152,6 +2200,7 @@ ${settingsReaderMarkup}
         kind: shown.detail.kind, id: shown.detail.id, name: shown.detail.name,
         drawing: hasTyped(shown) ? shown : null,
         question: questionText, notes: notesText, draft: draft, proposal: proposal, chatLog: chatLog,
+        section: section,
       });
       if (!shown.detail.id) setAdrift(kept[kept.length - 1]);
     }
@@ -2166,6 +2215,9 @@ ${settingsReaderMarkup}
     proposal = back ? back.proposal : null;
     chatLog = back ? back.chatLog : [];
     discarded = null;
+    // 移っているあいだに届いた答えは、まだ読まれていない。書きかけがあれば、書いていた区分へ戻す
+    section = back && back.answered ? "ai" : back && unsavedTexts(back).length > 0 ? back.section : "basic";
+    answerWaiting = false;
     return Boolean(shown);
   }
 
@@ -2183,7 +2235,7 @@ ${settingsReaderMarkup}
       return message.id ? !item.stray && item.id === message.id : item.name === message.name;
     });
     if (!one) {
-      one = { kind: message.kind, id: message.id, name: message.name, drawing: null,
+      one = { kind: message.kind, id: message.id, name: message.name, drawing: null, section: "ai",
         question: "", notes: "", draft: null, proposal: null, chatLog: [] };
       kept.push(one);
     }
@@ -2291,6 +2343,11 @@ ${settingsReaderMarkup}
         notesText = detail.addNotes + (notesText.trim() ? "\\n" + notesText : "");
       }
       delete detail.addNotes;
+      section = "ai";
+    }
+    if (wantSection && detail && wantSection.kind === detail.kind && wantSection.id === detail.id) {
+      section = wantSection.key;
+      wantSection = null;
     }
     const carried = same ? carryTyped() : {};
     if (!same && detail) for (const field of detail.fields) field.seen = ++seenCount;
@@ -2322,6 +2379,223 @@ ${settingsReaderMarkup}
   }
 
   /**
+   * 編集の画面の区分（設計書6.125）。**見せる入れ物を替えるだけで、欄は作り直さず、消しもしない**
+   * ——打ちかけの字と変換中の字は、隠れているあいだもそのまま残る。
+   */
+  const SECTIONS = [["basic", "基本"], ["check", "確認"], ["ai", "AI"], ["other", "その他"]];
+  /** ふだん直さない欄。畳んでおき、いまの中身は見出しに出す */
+  const FIELD_FOLDS = [
+    { key: "name", title: "名前と読み", fields: ["name", "reading", "aliases", "aliasReadings"] },
+    { key: "marks", title: "人物の印", fields: ["isProtagonist", "isMob", "narrates", "narratesChapters", "dwellings"] },
+    { key: "memo", title: "メモ", fields: ["authorNotes", "exportNote"] },
+  ];
+
+  function setSection(key) {
+    section = key;
+    if (key === "ai") answerWaiting = false;
+    el.detail.dataset.section = key;
+    for (const button of el.detail.querySelectorAll("button.section-tab")) {
+      const on = button.dataset.tab === key;
+      button.classList.toggle("active", on);
+      button.setAttribute("aria-selected", on ? "true" : "false");
+      if (on && key === "ai") button.classList.remove("news");
+    }
+    refitFields();
+  }
+
+  /** 区分の見出しと入れ物を置く。main は「基本」のうち、畳まない欄の置き場 */
+  function sectionPanes(detail) {
+    const tabs = document.createElement("div");
+    tabs.className = "section-tabs";
+    tabs.setAttribute("role", "tablist");
+    el.detail.appendChild(tabs);
+    const panes = {};
+    for (const [key, label] of SECTIONS) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "section-tab";
+      button.dataset.tab = key;
+      button.setAttribute("role", "tab");
+      button.textContent = label + (key === "check" && detail.checks ? " " + detail.checks : "");
+      if (key === "ai" && answerWaiting) button.classList.add("news");
+      button.addEventListener("click", function () {
+        setSection(key);
+        el.detail.scrollTop = 0;
+      });
+      tabs.appendChild(button);
+      panes[key] = document.createElement("div");
+      panes[key].className = "pane " + key;
+      el.detail.appendChild(panes[key]);
+    }
+    panes.main = document.createElement("div");
+    panes.main.className = "main-fields";
+    panes.basic.appendChild(panes.main);
+    for (const button of tabs.querySelectorAll("button.section-tab")) {
+      button.classList.toggle("active", button.dataset.tab === section);
+      button.setAttribute("aria-selected", button.dataset.tab === section ? "true" : "false");
+    }
+    el.detail.dataset.section = section;
+    return panes;
+  }
+
+  /** 畳んで置く入れ物。開いたかどうかは、描き直しても、別の資料へ移っても覚えておく */
+  function foldBox(key, title) {
+    const box = document.createElement("details");
+    box.open = openFolds.has(key);
+    const summary = document.createElement("summary");
+    const name = document.createElement("span");
+    name.className = "k";
+    name.textContent = title;
+    summary.appendChild(name);
+    const now = document.createElement("span");
+    now.className = "now";
+    summary.appendChild(now);
+    box.appendChild(summary);
+    box.addEventListener("toggle", function () {
+      if (box.open) openFolds.add(key);
+      else openFolds.delete(key);
+      // 畳んであるあいだは高さを測れていない
+      refitFields();
+    });
+    return { box: box, now: now };
+  }
+
+  function fieldFolds(detail, parent) {
+    return FIELD_FOLDS.map(function (one) {
+      const made = foldBox(one.key, one.title);
+      made.box.className = "field-fold";
+      // 欄が1つも無い種類では、見出しごと出さない
+      made.box.hidden = true;
+      const body = document.createElement("div");
+      if (one.key === "marks") {
+        // 一人称と宿りは、下の印を付けるときの手がかりになる
+        for (const entry of detail.readOnly) body.appendChild(referenceLine(entry));
+      }
+      made.box.appendChild(body);
+      parent.appendChild(made.box);
+      return { key: one.key, fields: one.fields, box: made.box, now: made.now, body: body };
+    });
+  }
+
+  /** 畳んだ見出しに、いまの中身を出す。打ちかけがあれば、畳んでいても分かるようにする */
+  function describeFolds(folds, drawing) {
+    const inputs = drawing.inputs;
+    function has(key) { return Boolean(inputs[key] && textNow(inputs[key]).trim()); }
+    for (const fold of folds) {
+      let words = [];
+      if (fold.key === "name") {
+        const aliases = has("aliases") ? inputs.aliases.value.split("、").filter(function (one) { return one.trim(); }).length : 0;
+        words = [has("reading") ? inputs.reading.value.trim() : "読みなし", aliases > 0 ? "別名" + aliases : ""];
+        if (drawing.detail.fields.some(function (field) {
+          return field.imeReading || (field.imeAliasReadings && field.imeAliasReadings.length > 0);
+        })) words.push("IMEの読みあり");
+      } else if (fold.key === "marks") {
+        words = [has("isProtagonist") ? "主人公" : "", has("isMob") ? "モブ・集団" : "",
+          has("narrates") ? "地の文の語り手" : "", has("dwellings") ? "心と体が別の人物" : ""];
+      } else {
+        words = [has("authorNotes") ? "作者メモ" : "", has("exportNote") ? "資料用の補足" : ""];
+      }
+      fold.now.textContent = words.filter(Boolean).join("・") || "なし";
+      fold.box.classList.toggle("changed", fold.fields.some(function (key) { return inputs[key] && isTyped(drawing, key); }));
+    }
+  }
+
+  /** 確認の区分。判断を待っている物を先に出し、何十件も積もる変化と面は1行へ畳む */
+  function drawChecks(pane, detail) {
+    const entries = detail.reference || [];
+    function of(group) {
+      return entries.filter(function (entry) { return (entry.group || "") === group; });
+    }
+    const checks = of("check");
+    if (checks.length === 0) pane.appendChild(addressNote("確認することはありません。"));
+    for (const entry of checks) {
+      const card = referenceLine(entry);
+      card.className = "readonly check-card";
+      pane.appendChild(card);
+    }
+    if (detail.addressNote) pane.appendChild(addressNote(detail.addressNote));
+    for (const [group, title] of [["change", "作中での変化"], ["facet", "抽出で見えた面"], ["", "抽出の記録"]]) {
+      const lines = of(group);
+      if (lines.length === 0) continue;
+      pane.appendChild(heading(title));
+      for (const entry of lines) pane.appendChild(entry.brief ? referenceFold(entry) : referenceLine(entry));
+    }
+  }
+
+  function referenceFold(entry) {
+    const made = foldBox("reference:" + entry.label, entry.label);
+    made.box.className = "readonly reference-fold";
+    made.now.textContent = entry.brief;
+    const line = referenceLine({ label: "", value: entry.value, action: entry.action, valueActions: entry.valueActions });
+    line.className = "fold-body";
+    made.box.appendChild(line);
+    return made.box;
+  }
+
+  function referenceLine(entry) {
+    const detail = shown.detail;
+    const line = document.createElement("div");
+    line.className = "readonly";
+    const key = document.createElement("span");
+    key.className = "k";
+    key.textContent = entry.label;
+    if (entry.label) line.appendChild(key);
+    const value = document.createElement("span");
+    value.className = "v";
+    value.textContent = entry.value;
+    line.appendChild(value);
+    // 行に添える操作は6種類ある（DetailView の reference.action）。
+    // **どれかは kind で決まる。** 見出しの文言から当てない
+    if (entry.action) {
+      const field = entry.action.field;
+      const messageType = entry.action.kind || "promoteConflict";
+      const button = document.createElement("button");
+      button.className = "action secondary";
+      button.textContent = entry.action.label;
+      button.addEventListener("click", () => {
+        post(messageType, {
+          kind: detail.kind,
+          id: detail.id,
+          field: field,
+        });
+      });
+      line.appendChild(button);
+    }
+    // 値ごとの操作（2026-09-26）。食い違いの値の1つを「こちらは誤り」
+    // として一度で落とす札と、落とした値の「誤りの印を外す」札。
+    // **どちらかは kind で決まる**（送る種別をそのまま使う）。
+    // **送る値は拡張機能側が組んだものをそのまま返す**
+    // （札の文字から切り出すと、頭だけ見せた長い値で取り違える）
+    for (const valueAction of entry.valueActions || []) {
+      const valueButton = document.createElement("button");
+      valueButton.className = "action secondary value-action";
+      valueButton.textContent = valueAction.label;
+      valueButton.title = valueAction.title;
+      valueButton.addEventListener("click", () => {
+        post(valueAction.kind, {
+          kind: detail.kind,
+          id: detail.id,
+          field: valueAction.field,
+          value: valueAction.value,
+        });
+      });
+      line.appendChild(valueButton);
+    }
+    return line;
+  }
+
+  /**
+   * AIの答えが届いた。答えの出る区分を見せる。**欄に打っているときは替えない**
+   * ——打っている欄が隠れて、続きの字がどこにも入らなくなる。見出しに印だけを付ける
+   */
+  function showAnswer() {
+    if (section === "ai") return;
+    const at = document.activeElement;
+    if (at && at.dataset && at.dataset.slot && el.detail.contains(at) && document.hasFocus()) answerWaiting = true;
+    else section = "ai";
+  }
+
+  /**
    * 1件を描く。**ボタンの中では、描いた1件（ここの detail）を使う**——描き直しを待つあいだに押されると、
    * 外側の detail は次に描く物になっていて、見えていない資料へ効いてしまう
    */
@@ -2341,120 +2615,36 @@ ${settingsReaderMarkup}
       badge.textContent = "作者が確定";
       title.appendChild(badge);
     }
-    el.detail.appendChild(title);
-
-    // ── 読み取り専用の情報（本文から機械的に求まる値）
+    const head = document.createElement("div");
+    head.className = "record-head";
+    head.appendChild(title);
     /*
-      一人称のすぐ下に置く編集欄の受け皿（地の文の語り手の印。2026-12-06、作者の見本
-      「一人称：僕／□ 地の文の語り手（…）」）。欄は下の編集欄の並びに入れたまま
-      （保存と変更の印は同じ inputs で扱う）、置き場所だけをここへ寄せる。
-      一人称が空の人物は一人称の行が無いので、読み取り専用の並びの末尾に置く
+      人物には相関図、場所には略図への入口を置く（設計書6.38.3・6.93.10）。その資料を開いているときに
+      周りを見たくなる。押すと、その人物・場所を中心にした図が開く
     */
-    const firstPersonSlot = document.createElement("div");
-    let firstPersonSlotPlaced = false;
-    if (detail.readOnly.length > 0) {
-      for (const entry of detail.readOnly) {
-        const line = document.createElement("div");
-        line.className = "readonly";
-        const key = document.createElement("span");
-        key.className = "k";
-        key.textContent = entry.label;
-        line.appendChild(key);
-        line.appendChild(document.createTextNode(entry.value));
-        el.detail.appendChild(line);
-        if (entry.label === "一人称") {
-          el.detail.appendChild(firstPersonSlot);
-          firstPersonSlotPlaced = true;
-        }
-      }
+    const map = { character: ["相関図", "relationGraph", "を中心にした人物相関図を開きます"],
+      location: ["略図", "locationSketch", "を選んだ状態で場所の略図を開きます"] }[detail.kind];
+    if (map) {
+      const mapButton = document.createElement("button");
+      mapButton.type = "button";
+      mapButton.className = "action secondary";
+      mapButton.textContent = map[0];
+      mapButton.title = detail.name + " " + map[2];
+      mapButton.addEventListener("click", function () {
+        post(map[1], { kind: detail.kind, id: detail.id });
+      });
+      head.appendChild(mapButton);
     }
-    if (!firstPersonSlotPlaced) el.detail.appendChild(firstPersonSlot);
-    /** 欄を置く場所。一人称の下に寄せる欄（slot）はそこへ */
+    el.detail.appendChild(head);
+    const panes = sectionPanes(detail);
+    const folds = fieldFolds(detail, panes.basic);
+    /** 欄を置く場所。ふだん直さない欄は、畳んだ見出しの下へ */
     function fieldParent(field) {
-      return field.slot === "firstPerson" ? firstPersonSlot : el.detail;
+      const fold = folds.find(function (one) { return one.fields.indexOf(field.key) >= 0; });
+      if (!fold) return panes.main;
+      fold.box.hidden = false;
+      return fold.body;
     }
-
-    /*
-      人物には相関図への入口を置く（設計書6.38.3、作者の指示）。
-
-      この人の周りに誰が居るかを見たくなるのは、その人の資料を開いて
-      いるときである。メニューまで戻らせない。押すと、その人を中心にした
-      図が開く（既に相関図を開いていれば、中心だけ切り替わる）。
-    */
-    if (detail.kind === "character") {
-      const graphRow = document.createElement("div");
-      graphRow.className = "row";
-      const graphButton = document.createElement("button");
-      graphButton.type = "button";
-      graphButton.textContent = "相関図";
-      graphButton.title = detail.name + " を中心にした人物相関図を開きます";
-      graphButton.addEventListener("click", function () {
-        post("relationGraph", { kind: detail.kind, id: detail.id });
-      });
-      graphRow.appendChild(graphButton);
-      el.detail.appendChild(graphRow);
-    }
-
-    /*
-      場所には略図への入口を置く（設計書6.93.10）。位置関係を書いた場所の
-      資料を開いているときに、置かれ方を確かめたくなる。押すと、その場所を
-      選んだ状態で略図が開く
-    */
-    if (detail.kind === "location") {
-      const sketchRow = document.createElement("div");
-      sketchRow.className = "row";
-      const sketchButton = document.createElement("button");
-      sketchButton.type = "button";
-      sketchButton.textContent = "略図";
-      sketchButton.title = detail.name + " を選んだ状態で場所の略図を開きます";
-      sketchButton.addEventListener("click", function () {
-        post("locationSketch", { kind: detail.kind, id: detail.id });
-      });
-      sketchRow.appendChild(sketchButton);
-      el.detail.appendChild(sketchRow);
-    }
-
-    /*
-      ── 呼び合い（設計書6.92、作者の依頼 2026-09-13）
-
-      **編集欄より上に置く。** これは「参考」ではなく、会話を書きながら
-      見るものである。誰が誰をどう呼ぶかを確かめたいのは台詞を打つ手前で、
-      そのたびに10以上の入力欄を越えてスクロールさせない。
-      登場話・一人称（読み取り専用）と相関図の直後——「この人を書くために
-      毎回見るもの」が並ぶ場所の末尾に入れてある。
-
-      **1組も無ければ節ごと出ない**（addresses 自体が来ない）。
-      見出しだけが並ぶと壊れて見える。
-    */
-    if (detail.addresses) {
-      const view = detail.addresses;
-      el.detail.appendChild(heading("呼び合い"));
-      if (view.notice) el.detail.appendChild(addressNote(view.notice));
-      const toggleRow = addressToggle(view.toggle, {
-        kind: detail.kind,
-        id: detail.id,
-      });
-      if (toggleRow) el.detail.appendChild(toggleRow);
-
-      if (view.calls.length > 0) {
-        el.detail.appendChild(addressNote("この人 → 相手"));
-        for (const line of view.calls) el.detail.appendChild(addressRow(line));
-      }
-      if (view.calledBy.length > 0) {
-        el.detail.appendChild(addressNote("相手 → この人"));
-        for (const line of view.calledBy) {
-          el.detail.appendChild(addressRow(line));
-        }
-      }
-      // 要確認はここには並べない。呼ぶ側に何十件も付いていることがあり、
-      // 使える組が押し流される。どこで見られるかだけ書く
-      if (view.needsCheckNote) {
-        el.detail.appendChild(addressNote(view.needsCheckNote));
-      }
-    }
-
-    // ── 作者による書き換え
-    el.detail.appendChild(heading("設定を書き換える"));
     const inputs = drawing.inputs;
     /*
       **書き換えたことを、その場で見えるようにする**（設計書6.5.7）。
@@ -2474,6 +2664,7 @@ ${settingsReaderMarkup}
         if (wrap) wrap.classList.toggle("changed", isTyped(drawing, key));
       }
       const dirty = hasTyped(drawing);
+      describeFolds(folds, drawing);
       if (saveRow) saveRow.classList.toggle("dirty", dirty);
       if (dropButton) dropButton.hidden = !dirty;
       // 打ち始めたあとに戻すと、いま打った字が消える
@@ -2511,7 +2702,7 @@ ${settingsReaderMarkup}
           select.appendChild(option);
         }
         inputs[field.key] = select;
-        el.detail.appendChild(labelled(field.label, select));
+        fieldParent(field).appendChild(labelled(field.label, select));
         continue;
       }
       const control = document.createElement(field.multiline ? "textarea" : "input");
@@ -2523,6 +2714,8 @@ ${settingsReaderMarkup}
       // 裏で埋まった読みを、描き直さずにこの欄へ映すための目印（readingFilled）
       control.dataset.field = field.key;
       const wrap = labelled(field.label, control);
+      // 短い3つは横に並べる
+      if (["gender", "affiliation", "role"].indexOf(field.key) >= 0) wrap.classList.add("short");
 
       /*
         **押せるものを、押せる形で出す**（設計書6.5.6）。
@@ -2789,13 +2982,13 @@ ${settingsReaderMarkup}
       混ざった記録ができていたため、**書き足すだけでなく読み直せる**
       操作にした。作者は留意点を添えられる（空でも押せる）。
     */
-    el.detail.appendChild(heading("AIで再読込"));
+    panes.ai.appendChild(heading("AIで再読込"));
     const enrichHint = document.createElement("div");
     enrichHint.className = "readonly";
     enrichHint.textContent =
       "本文を読み直して、上の各項目に入れる内容を提案させます。反映するかは項目ごとに選べます。" +
       "気になることがあれば、下の留意点に書いてください。";
-    el.detail.appendChild(enrichHint);
+    panes.ai.appendChild(enrichHint);
 
     const notes = document.createElement("textarea");
     notes.placeholder =
@@ -2808,7 +3001,7 @@ ${settingsReaderMarkup}
     notes.addEventListener("input", function () {
       notesText = notes.value;
     });
-    el.detail.appendChild(labelled("留意点（空欄でも押せます）", notes));
+    panes.ai.appendChild(labelled("留意点（空欄でも押せます）", notes));
 
     const enrichRow = document.createElement("div");
     enrichRow.className = "row";
@@ -2824,21 +3017,21 @@ ${settingsReaderMarkup}
       });
     });
     enrichRow.appendChild(enrichButton);
-    el.detail.appendChild(enrichRow);
+    panes.ai.appendChild(enrichRow);
 
-    if (proposal) el.detail.appendChild(renderProposal());
+    if (proposal) panes.ai.appendChild(renderProposal());
 
     // ── AIに相談する（質問と掘り下げを1つにまとめたもの）
-    el.detail.appendChild(heading("AIに相談する"));
+    panes.ai.appendChild(heading("AIに相談する"));
     const chatHint = document.createElement("div");
     chatHint.className = "readonly";
     chatHint.textContent =
       "質問にも、掘り下げたい観点にも使えます。空欄で押すと全体的に掘り下げます。" +
       "答えは項目には入らず、残したいものだけメモとして追記できます。";
-    el.detail.appendChild(chatHint);
+    panes.ai.appendChild(chatHint);
 
-    for (const turn of chatLog) el.detail.appendChild(renderTurn(turn));
-    if (draft) el.detail.appendChild(renderDraft());
+    for (const turn of chatLog) panes.ai.appendChild(renderTurn(turn));
+    if (draft) panes.ai.appendChild(renderDraft());
 
     const question = document.createElement("textarea");
     // 例は種別ごとに変える。能力を見ているのに「嘘をついた理由」と出ると、
@@ -2853,7 +3046,7 @@ ${settingsReaderMarkup}
     });
     // 上の項目と同じく見出しを付ける。
     // 見出しの無い入力欄は、直前のやり取りの続きに見えて気づかれない
-    el.detail.appendChild(labelled("聞きたいこと（空欄でも押せます）", question));
+    panes.ai.appendChild(labelled("聞きたいこと（空欄でも押せます）", question));
 
     const askRow = document.createElement("div");
     askRow.className = "row";
@@ -2876,66 +3069,9 @@ ${settingsReaderMarkup}
       renderDetail();
     });
     askRow.appendChild(askButton);
-    el.detail.appendChild(askRow);
+    panes.ai.appendChild(askRow);
 
-    // ── 参考（食い違い・抽出根拠）
-    // 毎回読むものではないので最後に置く。上に置くと、
-    // 登場話や編集欄が画面の外へ押し出されて読みにくい
-    if (detail.reference && detail.reference.length > 0) {
-      el.detail.appendChild(heading("参考"));
-      for (const entry of detail.reference) {
-        const line = document.createElement("div");
-        line.className = "readonly";
-        const key = document.createElement("span");
-        key.className = "k";
-        key.textContent = entry.label;
-        line.appendChild(key);
-        line.appendChild(document.createTextNode(entry.value));
-        // 参考の行に添える操作。3種類ある。
-        // - 食い違いを「作中の変化」として確定させる（値はどちらも残る）
-        // - 記録された変化から、誤って入ったものを落とす（拡張機能側で選ばせる）
-        // - 根拠が無いので本体へ入れていない変化（要確認）を、作者が認める
-        // **どちらかは kind で決まる。** 見出しの文言から当てない
-        if (entry.action) {
-          const field = entry.action.field;
-          const messageType = entry.action.kind || "promoteConflict";
-          const button = document.createElement("button");
-          button.className = "action secondary";
-          button.textContent = entry.action.label;
-          button.addEventListener("click", () => {
-            post(messageType, {
-              kind: detail.kind,
-              id: detail.id,
-              field: field,
-            });
-          });
-          line.appendChild(button);
-        }
-        // 値ごとの操作（2026-09-26）。食い違いの値の1つを「こちらは誤り」
-        // として一度で落とす札と、落とした値の「誤りの印を外す」札。
-        // **どちらかは kind で決まる**（送る種別をそのまま使う）。
-        // **送る値は拡張機能側が組んだものをそのまま返す**
-        // （札の文字から切り出すと、頭だけ見せた長い値で取り違える）
-        if (entry.valueActions) {
-          for (const valueAction of entry.valueActions) {
-            const valueButton = document.createElement("button");
-            valueButton.className = "action secondary value-action";
-            valueButton.textContent = valueAction.label;
-            valueButton.title = valueAction.title;
-            valueButton.addEventListener("click", () => {
-              post(valueAction.kind, {
-                kind: detail.kind,
-                id: detail.id,
-                field: valueAction.field,
-                value: valueAction.value,
-              });
-            });
-            line.appendChild(valueButton);
-          }
-        }
-        el.detail.appendChild(line);
-      }
-    }
+    drawChecks(panes.check, detail);
 
     // ── 別人に分ける（設計書6.5.8）
     // **取り下げの真上に置く。** どちらも「この記録そのものを直す」操作なので
@@ -2943,14 +3079,14 @@ ${settingsReaderMarkup}
     //
     // **押せるものを、押せる形で出す**（6.5.6と同じ。datalistは使わない）
     if (detail.separable && detail.separable.length > 0) {
-      el.detail.appendChild(heading("別の人物に分ける"));
+      panes.other.appendChild(heading("別の人物に分ける"));
       const sepHint = document.createElement("div");
       sepHint.className = "readonly";
       sepHint.textContent =
         "同じ人の別の呼び方ではなく、別人だった呼び名を選んでください。" +
         "名前だけの人物ができます。紹介や登場話はこちらに残るので、" +
         "「設定資料を抽出」をもう一度実行すると本文から入ります。";
-      el.detail.appendChild(sepHint);
+      panes.other.appendChild(sepHint);
 
       const sepChips = document.createElement("div");
       sepChips.className = "chips";
@@ -2971,20 +3107,20 @@ ${settingsReaderMarkup}
         });
         sepChips.appendChild(chip);
       }
-      el.detail.appendChild(sepChips);
+      panes.other.appendChild(sepChips);
     }
 
     // ── 取り下げ
     // **いちばん下に置く。** AIの抽出は誤った記録を作る（名前が「null」の
     // 組織が実データにできていた）ので消せる手段は要るが、
     // 編集欄や相談の近くにあると押し間違える
-    el.detail.appendChild(heading("この記録を取り下げる"));
+    panes.other.appendChild(heading("この記録を取り下げる"));
     const retireHint = document.createElement("div");
     retireHint.className = "readonly";
     retireHint.textContent =
       "一覧から消します。ファイルは消さず、回復用の場所へ移すのであとから戻せます。" +
       "AIが作った中身の無い記録を片づけるためのものです。";
-    el.detail.appendChild(retireHint);
+    panes.other.appendChild(retireHint);
 
     const retireRow = document.createElement("div");
     retireRow.className = "row";
@@ -2997,7 +3133,7 @@ ${settingsReaderMarkup}
       post("retire", { kind: detail.kind, id: detail.id, unsaved: hasUnsaved() });
     });
     retireRow.appendChild(retireButton);
-    el.detail.appendChild(retireRow);
+    panes.other.appendChild(retireRow);
   }
 
   function renderProposal() {
@@ -3745,6 +3881,7 @@ ${settingsReaderScript}
           target: { kind: detail.kind, id: detail.id, name: detail.name },
         };
         setStatus("下書きができました。まだ保存していません。");
+        showAnswer();
         renderDetail();
         break;
       case "proposal": {
@@ -3752,7 +3889,10 @@ ${settingsReaderScript}
         proposal = withoutPlaces(proposal);
         for (const one of kept) one.proposal = withoutPlaces(one.proposal);
         if (away) away.proposal = message;
-        else proposal = message;
+        else {
+          proposal = message;
+          showAnswer();
+        }
         setStatus(
           (away ? "「" + message.name + "」に、" : "") +
             message.proposals.length + " 項目の提案ができました。まだ保存していません。" +
@@ -3795,6 +3935,7 @@ ${settingsReaderScript}
           model: message.model,
           target: { kind: message.kind, id: message.id, name: message.name },
         });
+        if (!away) showAnswer();
         renderList();
         renderDetail();
         break;

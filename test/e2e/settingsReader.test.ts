@@ -15,7 +15,7 @@ import { emptyCharacter } from "../../src/models/character";
 import { emptyOrganization, organizationFileName } from "../../src/models/organization";
 import { DEFAULT_SETTINGS_DIR } from "../../src/models/types";
 import { runCommand } from "./support/quickInput";
-import { defaultCharactersFolder, settingsReaderFrame, writeCharactersTo } from "./support/settingsFixture";
+import { defaultCharactersFolder, openSettingsFold, openSettingsSection, settingsReaderFrame, writeCharactersTo } from "./support/settingsFixture";
 import { withVsCode } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
 
@@ -53,8 +53,16 @@ test("設定資料の読む画面：リンクで行き来でき、編集の画�
       // 2. 編集の画面と往復する
       await press("編集");
       const memo = frame.locator('#detail [data-field="authorNotes"]');
+      await openSettingsFold(frame, "メモ");
       await memo.waitFor({ state: "visible", timeout: 15_000 });
       await memo.fill("左利き");
+      // 区分を替えても、打ちかけの字と保存の帯は残る
+      const save = frame.locator("#detail .saverow button.action", { hasText: "保存" });
+      await openSettingsSection(frame, "AI");
+      expect(await memo.isVisible(), "AI の区分に基本の欄が見えています").toBe(false);
+      expect(await save.isVisible(), "変更が残っているのに、保存の帯が見えません").toBe(true);
+      await openSettingsSection(frame, "基本");
+      expect(await memo.inputValue(), "区分の往復で打ちかけの字が消えました").toBe("左利き");
       await frame.locator("#to-reader").click();
       await waitUntil(async () => main.isVisible(), "読む画面へ戻る", 10_000);
       expect(await main.innerText(), "保存していない字が読む画面に出ています").not.toContain("左利き");
@@ -63,7 +71,7 @@ test("設定資料の読む画面：リンクで行き来でき、編集の画�
       expect(await memo.inputValue(), "往復で打ちかけの字が消えました").toBe("左利き");
 
       // 3. 保存すると読む画面に出る
-      await frame.locator("#detail .saverow button.action", { hasText: "保存" }).click();
+      await save.click();
       await frame.locator("#to-reader").click();
       await waitUntil(async () => (await main.innerText()).includes("左利き"), "保存した作者メモが読む画面に出る", 20_000);
     },

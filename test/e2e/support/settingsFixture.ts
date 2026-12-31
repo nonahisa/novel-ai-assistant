@@ -7,6 +7,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Frame } from "playwright-core";
+import { waitUntil } from "./wait";
 import { characterFileName, type Character } from "../../../src/models/character";
 import { DEFAULT_SETTINGS_DIR } from "../../../src/models/types";
 import type { E2ESession } from "./vscodeApp";
@@ -63,6 +64,35 @@ export async function settingsPanelFrame(session: E2ESession): Promise<Frame | u
     })
     .catch(() => false);
   return editing ? frame : undefined;
+}
+
+/**
+ * 編集の画面の区分（基本・確認・AI・その他）を押す。`name` を渡すと、その資料の詳細に替わってから押す
+ * （別の資料を開くと「基本」に戻るので、替わる前に押すと戻されてしまう）
+ */
+export async function openSettingsSection(frame: Frame, section: "基本" | "確認" | "AI" | "その他", name?: string): Promise<void> {
+  if (name !== undefined) await waitSettingsRecord(frame, name);
+  const tab = frame.locator("#detail button.section-tab", { hasText: section }).first();
+  await tab.click();
+  await waitUntil(async () => (await tab.getAttribute("aria-selected")) === "true", `［${section}］が選ばれる`, 10_000);
+}
+
+/** 右の詳細が、その資料に替わるまで待つ */
+export async function waitSettingsRecord(frame: Frame, name: string): Promise<void> {
+  await waitUntil(
+    async () => ((await frame.locator("#detail h2").textContent().catch(() => "")) ?? "").startsWith(name),
+    `「${name}」の詳細が出る`,
+    15_000
+  );
+}
+
+/** 畳んである見出し（「名前と読み」「人物の印」「メモ」、確認の行）を開く。開いていればそのまま */
+export async function openSettingsFold(frame: Frame, title: string): Promise<void> {
+  const fold = frame.locator("#detail details", { has: frame.locator("summary .k", { hasText: title }) }).first();
+  await fold.waitFor({ state: "visible", timeout: 15_000 });
+  if (await fold.evaluate((node) => (node as HTMLDetailsElement).open)) return;
+  await fold.locator("summary").click();
+  await waitUntil(async () => fold.evaluate((node) => (node as HTMLDetailsElement).open), `「${title}」が開く`, 10_000);
 }
 
 /** 設定資料パネルの面を、見えている画面のまま返す */

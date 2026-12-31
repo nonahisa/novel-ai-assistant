@@ -49,7 +49,8 @@ test("開いている原稿の丸括弧を選んで反映すると、選んだ�
     expect(await readFileWhenPresent(file), "選んだだけでは、原稿は変わらない").toBe(BODY);
 
     // 行を押すと原稿へ飛び、一覧へ戻っても選んだ所は残る
-    await frame.locator(".go", { hasText: "ときもり" }).click();
+    // 同じ文に丸括弧が2つあり、どちらの行も同じ文を見せる
+    await frame.locator(".go", { hasText: "ときもり" }).first().click();
     await frontFrameShowing(page, "灯が消えた", "行を押すと原稿が前に出る");
     await runCommand(page, "丸括弧ルビ一覧");
     frame = await listFrame(page);
