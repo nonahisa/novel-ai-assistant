@@ -55,7 +55,7 @@ import {
   type PostingUnknownValues,
 } from "../core/postingStore";
 import { episodePathFor } from "../core/bookStore";
-import { postingDoubt, postingGaps, postingPlacesOf, publishedByReaderStats, restsOnLine } from "../core/postingDoubt";
+import { canDrawLineTo, postingDoubt, postingGaps, postingPlacesOf, publishedByReaderStats, restsOnLine } from "../core/postingDoubt";
 // 章の題は作品一覧と同じ源（章立ての台帳を話の並びで束ねたもの）から引く
 import { ChapterStore, ChapterStoreError } from "../core/chapterStore";
 import { chapterNameOfEpisode } from "../core/chapterGrouping";
@@ -669,7 +669,7 @@ async function settleDoubts(input: {
       label,
       site,
       gapNames,
-      inList,
+      canDrawLineTo(places, postTarget.episodePath),
       oldLine
         ? "まとめて付けた「投稿済み」が正しいかを確かめます"
         : publishedByReaderStats(ledger, postTarget, site, places)

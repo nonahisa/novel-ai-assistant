@@ -1,5 +1,5 @@
 import { episodePathFor } from "../core/episodePath";
-import { postingDoubt, postingPlacesOf, restsOnLine } from "../core/postingDoubt";
+import { postingDoubt, postingPlacesOf, restsOnLine, canDrawLineTo } from "../core/postingDoubt";
 import { isLineChecked } from "./postingLineCheck";
 import { scanWork } from "../core/scanner";
 import { PostingStore } from "../core/postingStore";
@@ -149,9 +149,7 @@ export async function canDrawPostedRange(work: WorkEntry, copied: CopiedEpisode)
   if (!target) return false;
   try {
     const { episodes } = await scanWork(work);
-    return episodes.some(
-      (episode) => episode.collectedCount === null && episodePathFor(work.folderPath, episode.filePath) === target.episodePath
-    );
+    return canDrawLineTo(postingPlacesOf(work.folderPath, episodes), target.episodePath);
   } catch (error) {
     useLogFile(work.folderPath);
     logFailure("投稿サイト用のコピー：話の並びの読み込み", { work: work.title, error });

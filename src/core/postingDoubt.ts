@@ -54,6 +54,16 @@ export function postingPlacesOf(
   }));
 }
 
+/**
+ * 「どの話まで」の一覧で、その話までの線を引けるか。1ファイルに全話が入った原稿と、並びに無い話では引けない。
+ * 話数の無い話（登場人物紹介など）は、話数のある話があれば引けない——最後に並ぶので、まだ出していない話まで入る
+ */
+export function canDrawLineTo(places: readonly PostingPlace[], path: string): boolean {
+  const single = places.filter((place) => !place.collected);
+  const place = single.find((one) => one.path === path);
+  return place !== undefined && (place.chapter !== null || single.every((one) => one.chapter === null));
+}
+
 /** 記録の指す話の話数。話数の無い話は null、どの話か分からなければ undefined */
 function chapterOfPost(post: PostingRecord, places: readonly PostingPlace[]): number | null | undefined {
   if (typeof post.chapter === "number") return post.chapter;

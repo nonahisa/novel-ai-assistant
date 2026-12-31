@@ -45,7 +45,7 @@ vi.mock("../../../src/core/scanner", async (original) => ({
 }));
 
 const { configurePostingSites, drawPostedRange, postNewEpisode } = await import("../../../src/features/postingKit");
-const { copiedEpisodeDoubt } = await import("../../../src/features/postingCopyRegistered");
+const { canDrawPostedRange, copiedEpisodeDoubt } = await import("../../../src/features/postingCopyRegistered");
 const { isLineChecked, rememberLineChecked, usePostingLineMemory } = await import("../../../src/features/postingLineCheck");
 const { planReaderStatsPostingSite } = await import("../../../src/core/readerStatsHelperLink");
 const { emptyPostingLedger, saidNothingPosted, withNothingPosted, withSites } = await import("../../../src/models/posting");
@@ -486,6 +486,27 @@ describe("投稿先はあるのに、投稿の記録が1件も無い作品", () 
       // コピーのあとのボタンから来た回も同じ
       expect(await drawPostedRange(work, "kakuyomu", episodes[1].filePath)).toBe(false);
       expect(postsOf()).toHaveLength(1);
+    });
+
+    test("話数の無い話（登場人物紹介）では「どの話まで」へ進めない。最後に並ぶので、まだ出していない話まで入る", async () => {
+      const intro: EpisodeFile = {
+        ...file(1), filePath: path.join(work.folderPath, "本文", "登場人物紹介.txt"), fileName: "登場人物紹介.txt", chapterStart: null, chapterEnd: null,
+      };
+      disk.set(Uri.file(intro.filePath).fsPath, utf8("紹介の本文。\n"));
+      episodes.push(intro);
+      try {
+        answerOne = "posted";
+        await run(intro);
+        const asked = picks.find((pick) => pick.title.includes("もう出していますか"));
+        expect(asked?.items.map((item) => item.answer)).not.toContain("range");
+        expect(asked?.items[0].label).toContain("もう公開している");
+        expect(postsOf().map((post) => post.episodePath)).toEqual(["本文/001.txt", "本文/登場人物紹介.txt"]);
+        expect(env.opened).toEqual([MANAGE_PAGE]);
+        expect(await canDrawPostedRange(work, { sourcePath: intro.filePath })).toBe(false);
+        expect(await canDrawPostedRange(work, { sourcePath: episodes[1].filePath })).toBe(true);
+      } finally {
+        episodes.pop();
+      }
     });
 
     test("作品から始めた回の「どの話まで」では、直す話のことを言わない", async () => {
