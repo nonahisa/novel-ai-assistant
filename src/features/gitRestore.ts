@@ -52,6 +52,11 @@ export async function restoreFromHistory(
   deps: {
     /** 登録済みの作品すべて（同じ置き場に、フォルダーが無い作品が無いかを見る） */
     works?: readonly WorkEntry[];
+    /**
+     * 執筆量の数え始めを、いまの原稿に合わせる。執筆量の記録は戻さないので、合わせないと、戻して減った字数を
+     * 次の保存が今日の分に数える
+     */
+    rebaseline?: (work: WorkEntry) => Promise<void>;
     /** 試験で git を差し替える */
     run?: GitCommandRunner;
   } = {}
@@ -261,6 +266,8 @@ export async function restoreFromHistory(
     stopForIgnored(work, picked, restored.ignored);
     return;
   }
+  // 原稿が動いていれば（途中で止まった形も）合わせる。戻したことの記録より前に済ませ、記録のあとに変更を残さない
+  if (restored.ok || restored.partial || restored.mixed) await deps.rebaseline?.(work);
   if (!restored.ok) {
     useLogFile(work.folderPath);
     logFailure("過去の版への復元", {
