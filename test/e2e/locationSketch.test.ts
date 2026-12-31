@@ -14,7 +14,7 @@
  * 場所の記録は製品が読む形（`models/location.ts` の `emptyLocation` に中身を足したもの）で、
  * VS Code を起こす前に置く。**AI は呼ばない。**
  */
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Frame } from "playwright-core";
 import { expect, test } from "vitest";
@@ -108,6 +108,36 @@ async function openSketch(session: E2ESession, expectedPoints: number): Promise<
   );
   if (!found) throw new Error("場所の略図の面が見つかりません");
   return found;
+}
+
+/**
+ * 図の字を、**止まってから**押す。図は面の広さに合わせて描き直すので、開いた直後に並びが変わると字が動く
+ * （遅い機械で、押したことが届かない回があった。2027-01-01）。外れたら、何を押したのかを言って落とす
+ */
+async function pressSteady(frame: Frame, selector: string, wanted: string): Promise<void> {
+  let last = "";
+  let same = 0;
+  await waitUntil(
+    async () => {
+      const now = JSON.stringify(await frame.locator(selector).boundingBox());
+      same = now === last ? same + 1 : 0;
+      last = now;
+      return same >= 8;
+    },
+    `${selector} が止まる`,
+    15_000
+  );
+  await frame.evaluate(() => {
+    const target = window as unknown as { __pressed?: Element };
+    target.__pressed = undefined;
+    document.addEventListener("pointerdown", (event) => (target.__pressed = event.target as Element), { capture: true, once: true });
+  });
+  await frame.locator(selector).click({ force: true });
+  const hit = await frame.evaluate((want) => {
+    const pressed = (window as unknown as { __pressed?: Element }).__pressed;
+    return { ok: Boolean(pressed?.closest(want)), what: pressed ? pressed.outerHTML.slice(0, 120) : "（何も届いていない）" };
+  }, wanted);
+  expect(hit.ok, `${selector} を押したつもりが、${hit.what} でした（置いた所 ${last}）`).toBe(true);
 }
 
 /** 点の円の、図の上の中心（cx, cy） */
@@ -250,7 +280,7 @@ test("食い違いの赤い線を押すと、提案パネルの「矛盾」に�
       expect(await frame.locator(".s-line.s-conflict").count()).toBe(1);
       expect(await frame.locator(".s-conflict-label").textContent()).toBe("食い違い：第1話／第2話");
 
-      await frame.locator(".s-conflict-label").click({ force: true });
+      await pressSteady(frame, ".s-conflict-label", "[data-conflict]");
 
       // 提案パネルの「矛盾」に、場所の行が並ぶ
       let found = false;
@@ -449,6 +479,10 @@ test("建物の中の場所は外の図に出ず、建物を押すと階の段�
       await frame.locator("#outside").click();
       await frame.locator('.s-point[data-id="loc_009"] .s-dot').click();
       await frame.locator("#place-kind").selectOption({ label: "図に出さない" });
+      // 決める前に、遅れて図が届いても（保存のあとの2回め・同期・抽出）、選んだ種類は消えない
+      const harborFile = file(0)(session);
+      await writeFile(harborFile, await readFile(harborFile));
+      await holdsFor(async () => (await frame.locator("#place-kind").inputValue()) === "none", "選んだ種類が残っている状態", 2_500);
       await frame.locator("#selected").getByRole("button", { name: "この種類に決定" }).click();
       await waitUntil(async () => (await frame.locator(".s-point").count()) === 3, "鏡が図から消える", 15_000);
       expect(await frame.locator("#unplaced").textContent()).toContain("図に出さない場所（1件）鏡");

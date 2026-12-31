@@ -276,6 +276,14 @@ let dragging = null;
 let panning = null;
 /** 保存を頼んで、まだ読み直した図が届いていない点（届くまで置いた所に見せる） */
 let pending = null;
+/** 種類・建物・階の選びかけ（決めるまで。図は保存のあとにもう一度、遅れて届くことがある） */
+let draft = null;
+/** 右の「選んでいる場所」の欄に、いま出している中身。同じなら作り直さない */
+let shownSelected = null;
+/** 札を引いている途中か。途中で作り直すと、手の中の札が消える */
+let holdingChip = false;
+/** 札を引いている間に届いた図（離してから描く） */
+let waiting = null;
 
 const el = {
   title: document.getElementById("title"),
@@ -645,10 +653,14 @@ function chip(place) {
     node.classList.remove("i-moving");
     node.style.transform = "";
     clear();
+    holdingChip = false;
+    // 離した先を送り終えてから描く
+    if (waiting) setTimeout(receiveWaiting, 0);
   };
   node.addEventListener("pointerdown", function (event) {
     if (event.button !== 0) return;
     start = { x: event.clientX, y: event.clientY, moved: false };
+    holdingChip = true;
     node.setPointerCapture(event.pointerId);
   });
   node.addEventListener("pointermove", function (event) {
@@ -761,9 +773,10 @@ function drawPlaces() {
   el.place.value = insideId || "";
 }
 
-/** 種類・建物・階を決める欄 */
+/** 種類・建物・階を決める欄。選びかけがあれば、その続きから出す */
 function placementForm(id) {
   const place = placeOf(id);
+  const now = draft || { kind: place.kind || "", building: place.building || "", floor: place.floor || "" };
   const box = htmlEl("div");
   box.appendChild(htmlEl("h3", "", place.guessed ? "種類（名前と関係からの見立て。まだ確かめていません）" : "種類（作者が決めた）"));
   const field = function (label, control, key) {
@@ -787,26 +800,32 @@ function placementForm(id) {
     select.value = value;
     return select;
   };
-  const kind = choose((place.kind ? [] : [["", "分かりません"]]).concat(KIND_NAMES), place.kind || "");
+  const kind = choose((place.kind ? [] : [["", "分かりません"]]).concat(KIND_NAMES), now.kind);
   field("種類", kind, "kind");
   const building = choose([["", "分かりません"]].concat(
     view.arrangement.buildings.filter(function (b) { return b.id !== id; }).map(function (b) { return [b.id, b.name]; })
-  ), place.building || "");
+  ), now.building);
+  // 選んでいた建物が無くなっていれば「分かりません」に戻す
+  if (building.selectedIndex < 0) building.value = "";
   const buildingRow = field("建物", building, "building");
   const floor = document.createElement("input");
   floor.type = "text";
-  floor.value = place.floor || "";
+  floor.value = now.floor;
   floor.placeholder = "三階、屋上、地下など";
   const floorRow = field("階", floor, "floor");
   const actions = htmlEl("div", "actions");
   const save = htmlEl("button", "", "この種類に決定");
   save.addEventListener("click", function () {
+    draft = null;
     vscode.postMessage({ type: "place", id: id, kind: kind.value, floor: floor.value || null, building: building.value || null });
   });
   actions.appendChild(save);
   if (!place.guessed) {
     const reset = htmlEl("button", "", "見立てに戻す");
-    reset.addEventListener("click", function () { vscode.postMessage({ type: "resetPlacement", id: id }); });
+    reset.addEventListener("click", function () {
+      draft = null;
+      vscode.postMessage({ type: "resetPlacement", id: id });
+    });
     actions.appendChild(reset);
   }
   box.appendChild(actions);
@@ -815,7 +834,12 @@ function placementForm(id) {
     floorRow.style.display = kind.value === "inside" ? "" : "none";
     save.disabled = kind.value === "";
   };
-  kind.addEventListener("change", refresh);
+  const keep = function () {
+    draft = { id: id, kind: kind.value, building: building.value, floor: floor.value };
+  };
+  kind.addEventListener("change", function () { keep(); refresh(); });
+  building.addEventListener("change", keep);
+  floor.addEventListener("input", keep);
   refresh();
   return box;
 }
@@ -847,12 +871,32 @@ function drawAll() {
 }
 
 function drawSide() {
+  drawSelected();
+  drawRest();
+}
+
+/**
+ * 選んでいる場所の欄。**中身が変わったときだけ作り直す**（保存のあとの図は2回届く。遅れて届いた2回めで
+ * 作り直すと、その間に選んだ種類や、変換中の字が消える）。
+ */
+function drawSelected() {
   const sketch = view.sketch;
-  // 選んでいる点
-  el.selected.textContent = "";
+  if (draft && draft.id !== selectedId) draft = null;
   const point = sketch.points.find(function (p) { return p.id === selectedId; });
   const onShelf = sketch.shelf.find(function (s) { return s.id === selectedId; });
   const chosen = view.locations.find(function (l) { return l.id === selectedId; });
+  const content = JSON.stringify([
+    selectedId, insideId, chosen, placeOf(selectedId), Boolean(buildingOf(selectedId)), Boolean(onShelf),
+    point ? [point.authorPlaced, point.settled] : null,
+    view.arrangement.buildings.map(function (b) { return [b.id, b.name]; }),
+  ]);
+  if (content === shownSelected) return;
+  shownSelected = content;
+  // 打っている途中で作り直すときは、同じ欄の同じ所へ戻す
+  const typing = document.activeElement;
+  const held = draft && typing && el.selected.contains(typing) && typing.id
+    ? { id: typing.id, start: typing.selectionStart, end: typing.selectionEnd } : null;
+  el.selected.textContent = "";
   if (chosen) {
     el.selected.appendChild(htmlEl("h2", "", chosen.name));
     if (!insideId && (point || onShelf)) el.selected.appendChild(htmlEl("div", "sub",
@@ -885,6 +929,15 @@ function drawSide() {
       for (const text of chosen.relations) el.selected.appendChild(htmlEl("div", "side-row", text));
     }
   }
+  const again = held && document.getElementById(held.id);
+  if (again) {
+    again.focus();
+    if (typeof held.start === "number") again.setSelectionRange(held.start, held.end);
+  }
+}
+
+function drawRest() {
+  const sketch = view.sketch;
   drawUnplaced();
 
   // 食い違い
@@ -1093,7 +1146,24 @@ el.origin.addEventListener("change", function () {
 window.addEventListener("message", function (event) {
   const message = event.data;
   if (!message || message.type !== "sketch") return;
-  view = message.data;
+  if (holdingChip) {
+    // どこを示すかの頼みは1回しか来ないので、次の図で上書きしても残す
+    if (waiting && waiting.focusId && !message.data.focusId) message.data.focusId = waiting.focusId;
+    waiting = message.data;
+    return;
+  }
+  receive(message.data);
+});
+
+function receiveWaiting() {
+  if (holdingChip || !waiting) return;
+  const data = waiting;
+  waiting = null;
+  receive(data);
+}
+
+function receive(data) {
+  view = data;
   pending = null;
   if (view.focusId) {
     selectedId = view.focusId;
@@ -1105,7 +1175,7 @@ window.addEventListener("message", function (event) {
   el.title.textContent = view.title;
   drawOrigin();
   drawAll();
-});
+}
 
 vscode.postMessage({ type: "ready" });
 </script>
