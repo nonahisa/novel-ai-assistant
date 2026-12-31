@@ -13,7 +13,7 @@ import path from "node:path";
 import type { Frame } from "playwright-core";
 import { expect, test } from "vitest";
 import { emptyCharacter, type Character } from "../../src/models/character";
-import { withVsCode, type E2ESession } from "./support/vscodeApp";
+import { resizeWindows, withVsCode, type E2ESession } from "./support/vscodeApp";
 import { holdsFor, waitUntil } from "./support/wait";
 
 const OPEN_GRAPH_KEY = "ctrl+alt+shift+f3";
@@ -406,6 +406,31 @@ test("相関図の右の一覧の上でマウスの戻るボタンを押して�
         1_500
       );
       expect(await frame.locator(".g-card").count(), "図の札が消えています").toBeGreaterThan(0);
+    },
+    { keybindings: [{ key: OPEN_GRAPH_KEY, command: "novelai.openRelationGraph" }] }
+  );
+});
+
+test("パネルの幅を狭くすると図の代わりに相手を回す一覧が出て、広げると図に戻る", async () => {
+  await withVsCode(
+    "相関図の狭い幅",
+    [{ name: "001_はじまり.txt", text: "アブスはイントと同席した。\n" }],
+    async (session) => {
+      await writeCast(session, cast());
+      const frame = await openGraph(session);
+      const canvas = frame.locator("#canvas");
+      const wheel = frame.locator("#wheel");
+      expect(await canvas.isVisible()).toBe(true);
+      expect(await wheel.isVisible()).toBe(false);
+
+      await resizeWindows(session.app, { width: 520, height: 800 });
+      await waitUntil(async () => (await wheel.isVisible()) && !(await canvas.isVisible()), "狭くすると一覧に替わる", 15_000);
+      const listed = (await wheel.innerText()) ?? "";
+      expect([HUB, ...PARTNERS].some((name) => listed.includes(name)), `一覧に人の名前がありません：${listed}`).toBe(true);
+
+      await resizeWindows(session.app, { width: 1400, height: 900 });
+      await waitUntil(async () => (await canvas.isVisible()) && !(await wheel.isVisible()), "広げると図に戻る", 15_000);
+      expect(await frame.locator(".g-card").count()).toBeGreaterThanOrEqual(PARTNERS.length);
     },
     { keybindings: [{ key: OPEN_GRAPH_KEY, command: "novelai.openRelationGraph" }] }
   );
