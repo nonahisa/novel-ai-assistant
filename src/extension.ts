@@ -506,6 +506,7 @@ import {
   refreshAllWorksWritingStatsPanel,
 } from "./features/allWorksWritingStatsPanel";
 import { openSchedulePanel, refreshSchedulePanel, watchWorkloadSettings } from "./features/schedulePanel";
+import { openParenRubyPanel } from "./features/parenRubyPanel";
 import { openWorksInfoFromHelper, openWorksInfoPanel, type WorksInfoPanelDeps } from "./features/worksInfoPanel";
 import { isWebRuntime } from "./core/runtime";
 import { importHolidays } from "./features/holidayImport";
@@ -10347,6 +10348,14 @@ export async function activate(
     // 作品情報一覧（設計書6.68.10）。作品を選ばずに、全作品を1行ずつ並べる。AI は使わない
     registerCommand("novelai.openWorksInfo", async () => {
       await openWorksInfoPanel(context, worksInfoDeps);
+    }),
+    registerCommand("novelai.openParenRuby", async (node?: WorkNode) => {
+      const work = await resolveWork(node, registry);
+      if (!work) return;
+      await openParenRubyPanel(context, work, {
+        memento: verifiedState(context.globalState),
+        revealInManuscript: (filePath, line) => manuscriptProvider.revealLine(filePath, line),
+      });
     }),
     registerCommand("novelai.setWorkCompletion", async (node?: WorkNode) => {
       const work = await resolveWork(node, registry);

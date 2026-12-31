@@ -1395,6 +1395,12 @@
         "category": "統合小説執筆環境"
       },
       {
+        "command": "novelai.openParenRuby",
+        "title": "丸括弧ルビ一覧",
+        "icon": "$(list-selection)",
+        "category": "統合小説執筆環境"
+      },
+      {
         "command": "novelai.dictationClean",
         "title": "口述文整形",
         "icon": "$(mic)",

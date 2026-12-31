@@ -78,7 +78,7 @@ const PROTECTED = [
 ];
 
 /** 触ってはいけない範囲を集める */
-function protectedRanges(text: string): Array<[number, number]> {
+export function rubyProtectedRanges(text: string): Array<[number, number]> {
   const ranges: Array<[number, number]> = [];
   for (const pattern of PROTECTED) {
     pattern.lastIndex = 0;
@@ -192,7 +192,7 @@ export function planRubyInsertions(
     .sort((a, b) => b.text.length - a.text.length);
   if (usable.length === 0) return [];
 
-  const blocked = protectedRanges(text);
+  const blocked = rubyProtectedRanges(text);
   const found: RubyInsertion[] = [];
   const taken: Array<[number, number]> = [];
   // 「最初の1回だけ」は、すでにルビのある語を済んだものとして扱う

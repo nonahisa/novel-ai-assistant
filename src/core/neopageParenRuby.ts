@@ -6,10 +6,12 @@
  * `core/ruby.ts` の縦線なしルビ（`SITE_BARE`）と同じ範囲にそろえる——
  * 「漢字の直後」の読み方を2か所で変えると、片方だけがルビと読む字が出る。
  */
-const KANJI = /[一-鿿々]/;
+export const PAREN_RUBY_BASE = "一-鿿々";
+const KANJI = new RegExp(`[${PAREN_RUBY_BASE}]`);
 
 /** 中身がこれだけなら、ネオページは丸括弧をルビと読む（ひらがな・カタカナ・長音・中黒。半角カナも） */
-const KANA_ONLY = /^[ぁ-ゖゝゞァ-ヺ・ーヽヾ･-ﾟ]+$/;
+export const PAREN_RUBY_READING = "ぁ-ゖゝゞァ-ヺ・ーヽヾ･-ﾟ";
+const KANA_ONLY = new RegExp(`^[${PAREN_RUBY_READING}]+$`);
 
 /** すでに置いてある逃がし・明示のルビの始まり */
 const BAR = /[|｜]/;

@@ -248,6 +248,7 @@ export const COMMAND_COVERAGE: Readonly<Record<string, CommandCoverage>> = {
   "novelai.addEmphasis": { class: "C4", label: "傍点付与", reason: "原稿" },
   "novelai.addRuby": { class: "C4", label: "ルビ付与", reason: "原稿" },
   "novelai.importRuby": { class: "C4", label: "投稿サイトルビ取込", reason: "原稿" },
+  "novelai.openParenRuby": { class: "C4", label: "丸括弧ルビ一覧", reason: "原稿" },
   "novelai.dictationClean": { class: "C4", label: "口述文整形", reason: "原稿" },
   "novelai.transcribePhotos": { class: "C3", label: "写真から書き起こし" },
   "novelai.copyForPosting": { class: "A", label: "コピー（投稿サイト用）", via: "novel.read kind: posting" },

@@ -2233,6 +2233,17 @@ export const ACTION_TREE: readonly ActionGroup[] = [
               "・すでに投稿した原稿を持ち込んだときに使う\n\n" +
               "・何件変わるかを先に見せる",
           },
+          {
+            kind: "action",
+            command: "novelai.openParenRuby",
+            label: "丸括弧ルビ一覧",
+            icon: "list-selection",
+            requiresWork: true,
+            detail:
+              "漢字(かな) と書いた所を全話から集め、選んだ所だけをルビに直す\n\n" +
+              "・一覧の行を押すと、その場所へ飛ぶ\n\n" +
+              "・［原稿に反映］を押すまで、原稿は変わらない",
+          },
           // **書き出しの並びの頭に置く**（設計書6.68.9）。投稿サイトへ渡すファイルで、
           // 下の設定資料・IME辞書の書き出しと同じく「ファイルを作る」操作。
           // 名前は狭いサイドバーに収まる長さ（全角9字）。txt を作ることは note で添える
