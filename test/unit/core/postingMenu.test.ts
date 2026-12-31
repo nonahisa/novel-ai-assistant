@@ -26,6 +26,7 @@ const manifest = JSON.parse(
 
 const SIX = [
   "novelai.postNewEpisode",
+  "novelai.reviewPosted",
   "novelai.configurePostingSites",
   "novelai.recordRanking",
   "novelai.importReaderStats",
@@ -36,7 +37,7 @@ const SIX = [
 describe("投稿と読者の反応の入口", () => {
   const items = manifest.contributes.menus["view/item/context"];
 
-  test("中に並ぶのは投稿まわりの6つ（順も作者が見慣れた右クリックの順）", () => {
+  test("中に並ぶのは投稿まわりの操作（順は作者が見慣れた右クリックの順。見直しは投稿のすぐ下）", () => {
     expect(POSTING_MENU_ENTRIES.map((entry) => entry.command)).toEqual(SIX);
   });
 

@@ -2478,7 +2478,7 @@ function episodeLabelOf(
  * 「3本目」になる。話数が読めない話は**並び順で呼ぶ**。並び順を話数として
  * 名乗らせると、プロローグのある合本で別の話の話数になる。
  */
-function postingLabelOf(
+export function postingLabelOf(
   episode: EpisodeFile,
   collected: { chapter: number | null; order: number } | undefined,
   format: WorkFormatKey | undefined

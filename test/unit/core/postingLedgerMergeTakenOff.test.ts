@@ -3,7 +3,7 @@ import { mergePostingLedgers, type PostingTrees } from "../../../src/core/postin
 import type { PostingRecord } from "../../../src/models/posting";
 
 /**
- * 作者が外した「投稿済み」が、2台の合わせで戻らないか（設計書6.68.9）。
+ * 作者が外した「投稿済み」が、2台の合わせで戻らないか（設計書6.68.11）。
  *
  * まとめて付けた印は、日時もサイトも同じで番号が無い。残っている隣の話の印を「同じ1回の投稿」と読むと、
  * 外した印がもう1台から戻り、未公開の話が投稿済みのままになる

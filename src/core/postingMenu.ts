@@ -5,9 +5,9 @@
  *
  * 作品の右クリックの品書きには、執筆・資料の操作と並んで投稿まわりが6つ
  * （新話投稿・投稿サイト設定・ランキング記録・読者反応2つ・連載状態切替）並び、
- * 縦に長くて目当ての行を探しにくかった。**入口を1つにし、押すと中の6つを選ぶ。**
+ * 縦に長くて目当ての行を探しにくかった。**入口を1つにし、押すと中から選ぶ。**
  *
- * 6つの命令は残す。コマンドパレット・詳細メニュー・相談・知らせのボタンは
+ * それぞれの命令は残す。コマンドパレット・詳細メニュー・相談・知らせのボタンは
  * それぞれの ID で今までどおり呼ぶ。
  *
  * 名前は各命令の題（package.json の `title`）と同じにする。違う名前で並べると、
@@ -31,6 +31,11 @@ export const POSTING_MENU_ENTRIES: readonly PostingMenuEntry[] = [
     command: "novelai.postNewEpisode",
     label: "新話投稿",
     description: "未投稿の話を、変換→コピー→投稿ページ→記録の順に案内",
+  },
+  {
+    command: "novelai.reviewPosted",
+    label: "投稿済みの見直し",
+    description: "話ごとの「投稿済み」の付け外し・別の話に付いた印の移し替え",
   },
   {
     command: "novelai.configurePostingSites",

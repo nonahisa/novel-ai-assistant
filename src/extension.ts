@@ -726,6 +726,7 @@ import {
   recordRanking,
   setWorkCompletion,
 } from "./features/postingKit";
+import { reviewPosted } from "./features/postedReview";
 import { onPostingSaved, onPostingUnknownValues } from "./core/postingStore";
 import { setEpisodeRenameStatsFollower, setEpisodeRenameWorkLookup } from "./features/episodeLedgers";
 import {
@@ -10317,6 +10318,10 @@ export async function activate(
       }
       const result = await postNewEpisode(node.work, aiRegistry, node.episode);
       if (result.changed) treeProvider.refresh(node.work.id);
+    }),
+    registerCommand("novelai.reviewPosted", async (node?: WorkNode) => {
+      const work = await resolveWork(node, registry);
+      if (work && (await reviewPosted(work))) treeProvider.refresh(work.id);
     }),
     registerCommand(
       "novelai.configurePostingSites",

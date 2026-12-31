@@ -859,8 +859,8 @@ describe("投稿キットの入口", () => {
 
     expect(commands).toContain("novelai.postNewEpisode");
     expect(commands).toContain("novelai.configurePostingSites");
-    // 投稿サイト用のコピーの隣（同じ場面で使う操作をばらけさせない）
-    expect(commands.indexOf("novelai.configurePostingSites")).toBe(
+    // 「投稿済みの見直し」は投稿のすぐ下（出したかどうかの記録を直す操作）
+    expect(commands.indexOf("novelai.reviewPosted")).toBe(
       commands.indexOf("novelai.postNewEpisode") + 1
     );
   });

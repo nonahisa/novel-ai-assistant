@@ -424,7 +424,7 @@ export async function mergePostingLedgers(texts: PostingTexts, trees: PostingTre
   ];
   /**
    * この印が、もう片側では別の話の名前に付いているだけか。まとめて付けた印は日時もサイトも同じなので、
-   * **こちらにも同じ話の印がある物は数えない**——数えると、外した印が隣の話の印を理由に戻る（6.68.9）
+   * **こちらにも同じ話の印がある物は数えない**——数えると、外した印が隣の話の印を理由に戻る（6.68.11）
    */
   const movedElsewhere = (post: Json, ofOurs: boolean): boolean => {
     const [marks, held] = ofOurs ? [other, mineAt] : [mine, otherAt];
