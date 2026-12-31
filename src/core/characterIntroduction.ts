@@ -141,7 +141,12 @@ const PLAIN_WORDS = new Set([
  */
 export function wordsOutsideMaterial(text: string, material: IntroductionMaterial): string[] {
   const known = [material.name, material.gender ?? "", ...material.sources.map((source) => source.value)].join("\n");
-  const has = (word: string): boolean => known.includes(word) || PLAIN_WORDS.has(word);
+  return wordsNotIn(text, known, PLAIN_WORDS);
+}
+
+/** 文の漢字・カタカナ・数字の語のうち、known に無いもの（`plain` は在るとみなす語） */
+export function wordsNotIn(text: string, known: string, plain: ReadonlySet<string> = new Set()): string[] {
+  const has = (word: string): boolean => known.includes(word) || plain.has(word);
   const words = text.match(/[\p{Script=Han}々]+|[ァ-ヶー]+|[0-9０-９]+/gu) ?? [];
   return words.filter((word) => !has(word) && !(/^[\p{Script=Han}々]{3,}$/u.test(word) && isJoined(word, has)));
 }

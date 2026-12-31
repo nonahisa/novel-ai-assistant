@@ -2444,6 +2444,7 @@ ${settingsReaderMarkup}
   /** ふだん直さない欄。畳んでおき、いまの中身は見出しに出す */
   const FIELD_FOLDS = [
     { key: "name", title: "名前と読み", fields: ["name", "reading", "aliases", "aliasReadings"] },
+    { key: "looks", title: "容姿の細目", fields: ["looks"] },
     { key: "marks", title: "人物の印", fields: ["isProtagonist", "isMob", "narrates", "narratesChapters", "dwellings"] },
     { key: "memo", title: "メモ", fields: ["authorNotes", "exportNote"] },
   ];
@@ -2547,6 +2548,12 @@ ${settingsReaderMarkup}
         if (drawing.detail.fields.some(function (field) {
           return field.imeReading || (field.imeAliasReadings && field.imeAliasReadings.length > 0);
         })) words.push("IMEの読みあり");
+      } else if (fold.key === "looks") {
+        // 欄には項目の名前がいつも並ぶ。値のある行の名前だけを出す
+        words = (inputs.looks ? textNow(inputs.looks) : "").split("\\n").map(function (line) {
+          const at = line.search(/[：:=＝]/);
+          return at > 0 && line.slice(at + 1).trim() ? line.slice(0, at).trim() : "";
+        });
       } else if (fold.key === "marks") {
         words = [has("isProtagonist") ? "主人公" : "", has("isMob") ? "モブ・集団" : "",
           has("narrates") ? "地の文の語り手" : "", has("dwellings") ? "心と体が別の人物" : ""];

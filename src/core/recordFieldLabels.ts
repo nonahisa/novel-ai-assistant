@@ -38,7 +38,7 @@ const MORE_LABELS: Readonly<Record<string, string>> = {
   conflicts: "判断待ちの食い違い",
   personalityFacets: "性格",
   speechStyleFacets: "口調",
-  physical: "体の特徴",
+  physical: "容姿の細目",
   firstPerson: "一人称",
   defaultSecondPerson: "二人称",
   region: "地域",

@@ -1,0 +1,141 @@
+import type { Character, CharacterPhysical } from "../models/character";
+import { hashText } from "./hash";
+import type { MentionExcerpt } from "./mentionExcerpts";
+import { wordsNotIn } from "./characterIntroduction";
+
+/**
+ * 人物の外見の細目（`physical`。髪・目・服装など8つ）を、本文の抜粋から取り出す（P-17。設計書6.126）。
+ *
+ * 抽出が入れるのは1つの文（`appearance`）だけで、細目はどこからも入らなかった。コミカライズ向けの
+ * 書き出しと、挿絵の頼みには、項目ごとの値が要る。
+ *
+ * **空いている項目だけを埋める案を作る。** 入っている値は作者が書いたか、前に選んだものなので替えない
+ */
+
+export type LookKey = keyof CharacterPhysical;
+
+export const LOOK_FIELDS: ReadonlyArray<{ key: LookKey; label: string; hint: string }> = [
+  { key: "age", label: "年齢", hint: "本文にある年齢か、「老人」「十代に見える」のような年ごろ" },
+  { key: "height", label: "身長", hint: "背の高さ" },
+  { key: "build", label: "体格", hint: "体つき、姿勢" },
+  { key: "hair", label: "髪", hint: "色、長さ、髪型" },
+  { key: "eyes", label: "目", hint: "瞳の色、目つき" },
+  { key: "skin", label: "肌", hint: "色、質感" },
+  { key: "distinctive", label: "特徴", hint: "傷、ひげ、耳や角の形など、いつも見えるもの" },
+  { key: "clothing", label: "服装", hint: "主な服装、いつも身につけている物" },
+];
+
+/** 値1つの長さ。書き出しでは1行に並ぶ */
+export const LOOK_VALUE_MAX_CHARS = 60;
+/** これより短い引用は、本文のどこにでも在るので根拠にならない */
+const EVIDENCE_MIN_CHARS = 4;
+
+export const emptyPhysical = (): CharacterPhysical => ({
+  age: null, height: null, build: null, hair: null, eyes: null, skin: null, distinctive: null, clothing: null,
+});
+
+/** まだ空いている項目 */
+export function openLookKeys(character: Pick<Character, "physical">): LookKey[] {
+  return LOOK_FIELDS.map((one) => one.key).filter((key) => !character.physical?.[key]?.trim());
+}
+
+/** 入力欄の形。空いている項目も名前だけ並べ、どこへ書けばよいかが分かるようにする */
+export function formatLooksForEdit(physical: CharacterPhysical | null): string {
+  return LOOK_FIELDS.map(({ key, label }) => `${label}：${(physical?.[key] ?? "").replace(/\s*\n\s*/g, " ")}`).join("\n");
+}
+
+/** 読む画面の1行（「髪：黒髪、目：青」） */
+export function looksAsText(physical: CharacterPhysical | null | undefined): string {
+  return LOOK_FIELDS.flatMap(({ key, label }) => (physical?.[key]?.trim() ? [`${label}：${physical[key].trim()}`] : [])).join("、");
+}
+
+/** 2人を1人にまとめるとき。残す側の空いている項目だけを、もう片方で埋める */
+export function unifyPhysical(keep: CharacterPhysical | null, absorb: CharacterPhysical | null): CharacterPhysical | null {
+  if (!keep || !absorb) return keep ?? absorb;
+  const out = { ...keep };
+  for (const { key } of LOOK_FIELDS) if (!out[key]?.trim()) out[key] = absorb[key];
+  return out;
+}
+
+export class LooksEditError extends Error {}
+
+/** 読めない行は捨てずに止める（黙って捨てると、書いた字が消える） */
+export function parseLooksEdit(text: string): CharacterPhysical | null {
+  const out = emptyPhysical();
+  const seen = new Set<LookKey>();
+  for (const [index, raw] of text.split(/\r?\n/).entries()) {
+    const line = raw.trim();
+    if (!line) continue;
+    const match = /^([^：:=＝]+)[：:=＝](.*)$/u.exec(line);
+    const found = match && LOOK_FIELDS.find((one) => one.label === match[1].trim());
+    if (!match || !found) {
+      throw new LooksEditError(
+        `容姿の細目の${index + 1}行目「${line.slice(0, 20)}」を読めません。保存していません。` +
+          `「髪：黒髪」の形で、${LOOK_FIELDS.map((one) => one.label).join("・")}のどれかで始めてください。`
+      );
+    }
+    if (seen.has(found.key)) throw new LooksEditError(`容姿の細目に「${found.label}」が2行あります。保存していません。1行にまとめてください。`);
+    seen.add(found.key);
+    out[found.key] = match[2].trim() || null;
+  }
+  return Object.values(out).some((value) => value !== null) ? out : null;
+}
+
+export interface LookProposal {
+  key: LookKey;
+  value: string;
+  /** 本文からの引用（抜粋の中に、そのまま在る） */
+  evidence: string;
+  /** 引用のある話の名前 */
+  label: string;
+}
+
+export interface LookCheck {
+  proposals: LookProposal[];
+  dropped: Array<{ key: string; reason: string }>;
+}
+
+const packed = (text: string): string => text.replace(/[\s　]/gu, "");
+
+/**
+ * AIの答えを確かめる（CLAUDE.md 規則3）。値の漢字・カタカナ・数字は、引用した一節の中に在る物だけを通す
+ */
+export function checkLooks(answer: unknown, excerpts: readonly MentionExcerpt[], open: readonly LookKey[]): LookCheck {
+  const result: LookCheck = { proposals: [], dropped: [] };
+  if (typeof answer !== "object" || answer === null) return result;
+  for (const { key } of LOOK_FIELDS) {
+    const item: unknown = (answer as Record<string, unknown>)[key];
+    if (item === null || item === undefined) continue;
+    const { value, evidence } = item as { value?: unknown; evidence?: unknown };
+    if (typeof value !== "string" || !value.trim()) continue;
+    const drop = (reason: string): void => void result.dropped.push({ key, reason });
+    if (!open.includes(key)) { drop("もう値がある"); continue; }
+    const text = value.trim().replace(/[。\s]+$/u, "");
+    if ([...text].length > LOOK_VALUE_MAX_CHARS) { drop("長すぎる"); continue; }
+    if (typeof evidence !== "string" || [...packed(evidence)].length < EVIDENCE_MIN_CHARS) { drop("根拠が無い"); continue; }
+    const quote = packed(evidence);
+    const source = excerpts.find((one) => packed(one.text).includes(quote));
+    if (!source) { drop("根拠が本文に無い"); continue; }
+    const outside = wordsNotIn(text, evidence);
+    if (outside.length > 0) { drop(`根拠に無い語：${outside.join("・")}`); continue; }
+    result.proposals.push({ key, value: text, evidence: evidence.trim(), label: source.label });
+  }
+  return result;
+}
+
+/** 選んだ案を入れる。待つ間に入った値は替えない */
+export function withLooks(character: Character, chosen: readonly Pick<LookProposal, "key" | "value">[]): Character {
+  const physical = { ...emptyPhysical(), ...(character.physical ?? {}) };
+  let changed = false;
+  for (const { key, value } of chosen) {
+    if (physical[key]?.trim()) continue;
+    physical[key] = value;
+    changed = true;
+  }
+  return changed ? { ...character, physical } : character;
+}
+
+/** 同じ材料なら訊き直さないための指紋 */
+export function looksMaterialKey(name: string, excerpts: readonly MentionExcerpt[], open: readonly LookKey[]): string {
+  return hashText(JSON.stringify([name, excerpts, open]));
+}

@@ -11,6 +11,7 @@ import { narrowToChapter, type AddressScope, type AddressToggle } from "./addres
 import { describeDwellings, splitDwellingChanges } from "./characterDwelling";
 import { CHARACTER_FIELD_LABELS } from "./characterFieldLabels";
 import { introductionOf } from "./characterIntroduction";
+import { looksAsText } from "./characterLooks";
 import { normalizeName } from "./characterMerge";
 import { createNameResolver } from "./characterNameResolve";
 import { settledGender } from "./gender";
@@ -391,6 +392,7 @@ function characterPage(
           row("性格", facetsAsText(character.personality)),
           row("口調", facetsAsText(character.speechStyle)),
           row("外見", character.appearance),
+          row("容姿の細目", looksAsText(character.physical)),
           { label: "能力", pieces: abilities },
         ]),
       },

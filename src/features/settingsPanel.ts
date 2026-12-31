@@ -104,6 +104,7 @@ import {
   type EditOptions,
   type RecordEdits,
 } from "../core/settingsEdit";
+import { formatLooksForEdit } from "../core/characterLooks";
 import { incomingRelations } from "../core/relationGraph";
 import { relationKeyOf } from "../core/relationHistory";
 import {
@@ -1577,6 +1578,7 @@ export class SettingsPanel {
           // 口調（2026-09-25）。面が積まれても、欄には「／」でつないだ全体が出る
           field("speechStyle", "口調", character.speechStyle ?? null, true),
           field("appearance", "外見", character.appearance, true),
+          field("looks", "1行に1つ。分かる所だけで構いません", formatLooksForEdit(character.physical), true),
           // 関係（作者の依頼「B3」、2026-09-22 未明）。**それまで画面に欄が無く**、
           // 抽出が入れた誤り（「ターナ=父の娘」）を直す手段がどこにも無かった。
           // 相手側の記録は説明に並べるだけで、こちらからは書き換えない
