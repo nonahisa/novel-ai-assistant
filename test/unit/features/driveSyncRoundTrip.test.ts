@@ -440,6 +440,62 @@ describe("投稿の記録は、もう片方で動いた話の並びに合わせ�
     expect(result.kind === "done" ? result.uploaded : []).toContain("本文/第5話.txt");
   });
 
+  test("続きを待つ間に、番号の無かった印へ番号を付けたら、番号を外して訊く側にする", async () => {
+    const { siteEpisodeId: _none, ...bare } = post(2);
+    put(DESK, LEDGER, ledgerOf([post(1), bare]));
+    insert(NOTE);
+    await sync(NOTE);
+    await sync(DESK, refuse);
+    // この名前に見えているのは差し込んだ話。どちらの話の番号のつもりかは言えない
+    put(DESK, LEDGER, ledgerOf([post(1), { ...bare, siteEpisodeId: "777" }]));
+    await sync(DESK);
+    expect(marks(DESK)).toEqual({ 1: "101?", 3: "なし?" });
+    await settles({ 1: "101?", 3: "なし?" });
+  });
+
+  /** ノートが記録のファイルごと消して話を差し込み、デスクトップは2話を投稿済みにした */
+  const dropLedger = () => {
+    mark(DESK, 1, 2);
+    insert(NOTE);
+    disk.delete(nodePath.join(NOTE.root, ...LEDGER.split("/")));
+  };
+
+  test("もう1台が記録のファイルごと消して話を差し込んでも、残した印はその話を指す", async () => {
+    dropLedger();
+    await sync(NOTE);
+    await sync(DESK);
+    expect(marks(DESK)).toEqual({ 1: "101", 3: "102" });
+    // 消した側には、今までどおり、どちらを残すかを訊く
+    expect(conflictsOf(await sync(NOTE))).toEqual([LEDGER]);
+    await sync(DESK);
+    expect(marks(DESK)).toEqual({ 1: "101", 3: "102" });
+  });
+
+  test("3台でも、1台が記録のファイルごと消して話を差し込んだとき、残した印はその話を指す", async () => {
+    await sync(MAC);
+    for (const side of [DESK, NOTE]) await sync(side);
+    dropLedger();
+    await sync(NOTE);
+    await sync(DESK);
+    await sync(MAC);
+    await sync(DESK);
+    expect([marks(DESK), marks(MAC)]).toEqual(Array(2).fill({ 1: "101", 3: "102" }));
+  });
+
+  test.each(["デスクトップ", "ノート"])("記録のファイルごと消した側が、もう1台の記録を残すと選んでも、別の話に番号が付かない（%sが先に送る）", async (first) => {
+    dropLedger();
+    if (first === "ノート") await sync(NOTE);
+    await sync(DESK);
+    const result = await sync(NOTE);
+    if (result.kind !== "done" || result.receive.kind !== "received") throw new Error("受け取れていない");
+    const chosen = await applyDriveConflictChoice({ report: result.receive.conflicts[0], choice: "remote", record: result.record, writer: workFiles(workOf(NOTE), NOTE.device).writer });
+    if (!chosen.ok) throw new Error(chosen.reason);
+    await writeRecord(workOf(NOTE), NOTE.device, chosen.record);
+    for (const side of [DESK, NOTE, DESK, NOTE, DESK, NOTE, DESK, NOTE]) await sync(side);
+    for (const side of [DESK, NOTE]) expect(textAt(side, "102").every((text) => text === SECOND)).toBe(true);
+    expect(marks(DESK)).toEqual(marks(NOTE));
+  });
+
   test("3台で、片方が外した印を、もっと前の記録から戻さない", async () => {
     await sync(MAC);
     for (const side of [DESK, NOTE]) await sync(side);

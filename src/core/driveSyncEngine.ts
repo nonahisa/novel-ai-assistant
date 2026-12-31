@@ -1320,7 +1320,8 @@ async function settlePostings(input: {
 
   for (const job of input.postings) {
     const local = localDriveLineage(input.head.lineage.get(job.path), input.localHashes.get(job.path));
-    const isAhead = (one: DriveLineage): boolean => ["newer", "diverged"].includes(compareDriveLineage(local, one));
+    // 記録を消した相手の系譜は混ぜない。混ぜると、消した側に訊かずに戻すことになる
+    const isAhead = (one: DriveLineage): boolean => one.hash !== DRIVE_DELETED && ["newer", "diverged"].includes(compareDriveLineage(local, one));
     const remotes = job.rounds.filter((round) => !round.asks).flatMap(({ peer }) => peer.manifest.files.get(job.path) ?? []);
     const ahead = remotes.filter(isAhead);
     let reason = "投稿の記録を、話の並びに合わせられませんでした";

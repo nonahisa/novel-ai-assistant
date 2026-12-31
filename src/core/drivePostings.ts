@@ -178,7 +178,14 @@ export async function planDrivePostings<P extends DrivePostingPeer>(input: {
     for (const { peer, view } of seen) {
       let trees = view;
       const other = peer.manifest.files.get(path);
-      if (other?.hash === DRIVE_DELETED) continue;
+      if (other?.hash === DRIVE_DELETED) {
+        // もう1台は記録のファイルごと消した。この台の記録が残る回は、もう1台で動いた話の並びにだけ合わせる
+        const text = mine && compareDriveLineage(mine, other) !== "newer" ? await textOf(peer, path, mine.hash) : undefined;
+        if (text === undefined || !namesDisagree(text, tree, view.theirs)) continue;
+        ours = text;
+        rounds.push({ peer, texts: { path, base: text, theirs: text }, trees: { base: tree, theirs: tree }, asks: false, crossed: true });
+        continue;
+      }
       if (mine?.hash === other?.hash) {
         // 記録は同じ中身なのに、並びが違う。記録の名前が、どちらかでは別の話を指している
         const text = mine && (await textOf(peer, path, mine.hash));

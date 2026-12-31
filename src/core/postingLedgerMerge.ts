@@ -539,7 +539,7 @@ export async function mergePostingLedgers(texts: PostingTexts, trees: PostingTre
  * - `ours`：前からの印に、作者の直し（外した・欄を足した）を当てた物。話の名前は前の並びのまま
  * - `added`：新しく付けた印だけの物。話の名前は、付けたときの並び
  *
- * 番号を直した印は、番号を外す。その名前に見えていたのは別の話で、どちらの話の番号のつもりかは言えない
+ * 番号を直した印・番号を付けた印は、番号を外す。その名前に見えていたのは別の話で、どちらの話の番号のつもりかは言えない
  */
 export function resumePosting(held: string, current: string): { ours: string; added: string } | undefined {
   const [before, now] = [readLedger(held), readLedger(current)];
@@ -572,8 +572,7 @@ export function resumePosting(held: string, current: string): { ours: string; ad
       // 同じ名前の話を新しく投稿した。前の印を外したのではなく、差し込んだ話に付けて、置き場所が重なった
       return left.some((one) => keyOf(one) === keyOf(old)) ? [old] : [];
     }
-    const renumbered = old.siteEpisodeId !== undefined && found.siteEpisodeId !== old.siteEpisodeId;
-    return [moved(renumbered ? unplaced(found) : found, pathOf(old))];
+    return [moved(found.siteEpisodeId !== old.siteEpisodeId ? unplaced(found) : found, pathOf(old))];
   });
   const known = listOf(before.revisions);
   return {
