@@ -121,6 +121,22 @@ describe("読み・容姿の補完", () => {
     expect(state.shown[1]).toHaveLength(2);
   });
 
+  test("2人の同じ項目が本文の同じ所を根拠にしていれば、どちらも初めは選ばず、そう書く", async () => {
+    state.sources = [{ label: "第1話", text: "　花子は長い黒髪を結び、次郎が笑った。" }];
+    const look = (evidence: string) => JSON.stringify({ hair: { value: "長い黒髪", evidence } });
+    state.replies = [READINGS, look("花子は長い黒髪を結び"), look("長い黒髪を結び、次郎が笑った")];
+    store = memoryCharacterStore([
+      { ...emptyCharacter("char_001", "見本花子"), aliases: ["花子"] },
+      { ...emptyCharacter("char_002", "見本次郎"), aliases: ["次郎"], reading: "みほんじろう" },
+    ]);
+    state.store = store;
+    await run();
+    await run();
+    const hair = state.shown[0].filter((one) => one.label.includes("髪"));
+    expect(hair.map((one) => one.picked)).toEqual([false, false]);
+    expect(hair[0].detail).toContain("ほかの人物の案も同じ所です");
+  });
+
   test("選んだ分だけを入れ、作者が確定させた印は付けない。外した案はもう出さない", async () => {
     await run();
     state.pick = (items) => items.filter((one) => one.picked);

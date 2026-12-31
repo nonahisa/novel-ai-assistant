@@ -6,7 +6,7 @@ import { ensureConfigured } from "../ai/registry";
 import { AIError, isFatalProviderFailure, recoveryForAIError, type AIProvider } from "../ai/types";
 import { resolveOutputTokensForPlanning, resolveOutputTokensForSend } from "../ai/outputLimit";
 import { estimateRunTimeText } from "../ai/runTimeEstimate";
-import { checkLooks, LOOK_FIELDS, lookExcerpts, looksMaterialKey, openLookKeys, withLooks, type LookKey } from "../core/characterLooks";
+import { checkLooks, LOOK_FIELDS, lookExcerpts, looksMaterialKey, openLookKeys, sharesEvidence, withLooks, type LookKey, type LookProposal } from "../core/characterLooks";
 import { describeDecisionBlockedByLoadErrors } from "../core/characterPairDecision";
 import { checkReading, needsReading, readingFromRuby } from "../core/characterReading";
 import { CharacterStore } from "../core/characterStore";
@@ -76,7 +76,7 @@ interface DetailProposal {
   value: string;
   /** どこから来た値か。選ぶ窓に出す */
   from: string;
-  /** 本文で確かめてあるか。AI の推定だけの読みは、初めは選ばない */
+  /** 初めから選んでおくか。AI の推定だけの読みと、ほかの人物と同じ所を根拠にした容姿は選ばない */
   backed: boolean;
 }
 
@@ -128,6 +128,12 @@ function materialOf(characters: readonly Character[], sources: readonly ExcerptS
 
 /** 控えの答えを検算し、まだ空いている所の案だけを並べる */
 function proposalsOf(material: Material, cache: ChunkCache, bases: ReturnType<typeof basesOf>): DetailProposal[] {
+  const looks: Array<LookProposal & { characterId: string }> = material.characters.flatMap((character) => {
+    const excerpts = material.excerpts.get(character.id);
+    if (!excerpts) return [];
+    const { proposals } = checkLooks(cache.get(looksMaterialKey(character.name, excerpts), bases.looks), excerpts, openLookKeys(character));
+    return proposals.map((one) => ({ ...one, characterId: character.id }));
+  });
   return material.characters.flatMap((character) => {
     const { id: characterId, name } = character;
     const found: DetailProposal[] = [];
@@ -136,12 +142,11 @@ function proposalsOf(material: Material, cache: ChunkCache, bases: ReturnType<ty
       const value = ruby ?? checkReading(name, cache.get(readingHash(name), bases.reading));
       if (value) found.push({ characterId, name, key: "reading", value, from: ruby ? "本文のルビ" : "AIの推定", backed: Boolean(ruby) });
     }
-    const excerpts = material.excerpts.get(characterId);
-    if (excerpts) {
-      const { proposals } = checkLooks(cache.get(looksMaterialKey(name, excerpts), bases.looks), excerpts, openLookKeys(character));
-      for (const { key, value, evidence, label } of proposals) {
-        found.push({ characterId, name, key, value, from: `${label}「${evidence.replace(/\s+/gu, " ")}」`, backed: true });
-      }
+    for (const look of looks.filter((one) => one.characterId === characterId)) {
+      const { key, value, evidence, label } = look;
+      const shared = sharesEvidence(look, looks);
+      const from = `${label}「${evidence.replace(/\s+/gu, " ")}」${shared ? "（ほかの人物の案も同じ所です）" : ""}`;
+      found.push({ characterId, name, key, value, from, backed: !shared });
     }
     const declined = cache.get(declinedHash(characterId), DECLINED_BASE);
     const skip = new Set(Array.isArray(declined) ? declined : []);

@@ -151,10 +151,33 @@ export function checkLooks(answer: unknown, excerpts: readonly MentionExcerpt[],
     const source = excerpts.find((one) => packed(one.text).includes(quote));
     if (!source) { drop("根拠が本文に無い"); continue; }
     const outside = wordsNotIn(text, evidence);
-    if (outside.length > 0) { drop(`根拠に無い語：${outside.join("・")}`); continue; }
-    result.proposals.push({ key, value: text, evidence: evidence.trim(), label: source.label });
+    // 離れた2か所の言葉を並べた値は、引用に在る分だけを残す（丸ごと捨てると、正しい半分まで消える）
+    const kept = outside.length === 0 ? text : text.split(/[、。・]/u).map((one) => one.trim()).filter((one) => one !== "" && wordsNotIn(one, evidence).length === 0).join("、");
+    if (kept === "") { drop(`根拠に無い語：${outside.join("・")}`); continue; }
+    result.proposals.push({ key, value: kept, evidence: evidence.trim(), label: source.label });
   }
   return result;
+}
+
+/**
+ * 2人以上の同じ項目の案が、本文の同じ所を根拠にしているか。どちらかは別の人の外見なので、初めは選ばない。
+ * 引用の切り方は答えごとに違うので、片方がもう片方を含むか、終わりと始まりが重なれば同じ所とみる
+ */
+export function sharesEvidence(one: { characterId: string; key: string; evidence: string }, all: readonly { characterId: string; key: string; evidence: string }[]): boolean {
+  const own = packed(one.evidence);
+  return all.some((other) => {
+    if (other.characterId === one.characterId || other.key !== one.key) return false;
+    const quote = packed(other.evidence);
+    return quote.includes(own) || own.includes(quote) || meets(own, quote) || meets(quote, own);
+  });
+}
+
+/** `left` の終わりと `right` の始まりが重なるか */
+function meets(left: string, right: string): boolean {
+  for (let size = Math.min(left.length, right.length); size >= EVIDENCE_MIN_CHARS; size--) {
+    if (left.endsWith(right.slice(0, size))) return true;
+  }
+  return false;
 }
 
 /** 選んだ案を入れる。待つ間に入った値は替えない */

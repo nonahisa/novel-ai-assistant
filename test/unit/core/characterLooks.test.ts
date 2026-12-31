@@ -40,6 +40,15 @@ describe("入力欄の形", () => {
 describe("AIの答えの確かめ", () => {
   const check = (answer: unknown, open = all) => checkLooks(answer, excerpts, open);
 
+  test("離れた2か所の言葉を並べた値は、引用に在る分だけを残す", () => {
+    const { proposals, dropped } = check({
+      hair: { value: "肩までの黒髪、紺のリボン", evidence: "見本花子は肩までの黒髪を揺らした" },
+      eyes: { value: "赤い目、鋭い目", evidence: "青い目をしている" },
+    });
+    expect(proposals.map((one) => one.value)).toEqual(["肩までの黒髪"]);
+    expect(dropped.map((one) => one.key)).toEqual(["eyes"]);
+  });
+
   test("本文の引用に在る語だけの値を通し、どの話かを添える", () => {
     const { proposals, dropped } = check({
       hair: { value: "肩までの黒髪。", evidence: "見本花子は肩までの黒髪を揺らした" },
