@@ -60,7 +60,8 @@ import { describeKeepBoth, keepBothExample } from "../core/conflictFile";
 import { GIT_END_PATTERN, GIT_START_PATTERN, hasMarkerLines } from "../core/conflictMarkers";
 import { isWorkConfigPath } from "../core/workConfigMerge";
 import { planPostings } from "../core/postingLedgerGit";
-import { placeMergedSettings, placePostings, POSTINGS_MERGED, POSTINGS_NOT_SETTLED, settlePostingsBeforeRecord } from "./postingPlace";
+import { POSTINGS_MERGED } from "../core/postingLedgerMerge";
+import { placeMergedSettings, placePostings, POSTINGS_NOT_SETTLED, settlePostingsBeforeRecord } from "./postingPlace";
 import { isNotFound } from "../core/fileRead";
 import {
   logFailure,

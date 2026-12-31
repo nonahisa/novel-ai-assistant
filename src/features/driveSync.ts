@@ -347,6 +347,7 @@ async function syncOneWork(
     now: new Date(),
     sizes: receiveOnly ? new Map() : await files.sizes(),
     receiveOnly,
+    saveRecord: (record) => writeRecord(work, deps.deviceId, record),
   });
   if (result.kind === "done" && result.recordChanged) await writeRecord(work, deps.deviceId, result.record);
   const notice = describeDriveWorkSync(work.title, result);

@@ -31,7 +31,28 @@ export interface PostingTrees {
   /** 合わせ終わった話の並び（残す文を選び終えたあと） */
   merged: StoryTree;
   read: ReadStory;
+  /**
+   * 残す文がまだ決まっていない話（ドライブの道だけ。git は全部決まってから合わせる）。あとで別の話の文が
+   * 入りうるので、この名前の印は、どの話の物とも決めない
+   */
+  unsettled?: ReadonlySet<string>;
+  /** いま置いてある記録（`now`）の名前が指す並び。合わせ終わった並びと違うときだけ */
+  now?: StoryTree;
 }
+
+/** ドライブの道だけの決まり */
+export interface PostingMergeRules {
+  /** 印のほかの欄を決められなければ、この PC の物のままにして、印だけは合わせる（選ぶのを待たない） */
+  keepOurRest?: boolean;
+  /**
+   * 行き先の分からない印が付いたサイト。3台以上を1台ずつ順に合わせるとき、次の回へ渡す——印を外して記録が
+   * 空になると、分からない印が在ったこと自体が次の回から見えない
+   */
+  doubts?: Set<unknown>;
+}
+
+/** 合わせて書いたときに、作者へ出す知らせ */
+export const POSTINGS_MERGED = "2台の投稿の記録を、話の並びに合わせて両方とも残しました";
 
 export interface PostingTexts {
   /** 作品の中の道 */
@@ -153,10 +174,39 @@ function mergeRest(path: string, base: Json | undefined, ours: Json, theirs: Jso
 
 /** 印を除いた所まで合わせられるか。合わせられなければ、今までどおり作者が選ぶ */
 export function canMergePosting(texts: PostingTexts): boolean {
+  return mergeableParts(texts) === "all";
+}
+
+/** どこまで合わせられるか。`posts` は、印は合わせられるが、投稿先などのほかの欄は作者が選ぶ。`none` は読めない */
+export function mergeableParts(texts: PostingTexts): "all" | "posts" | "none" {
   const base = texts.base === undefined ? undefined : readLedger(texts.base);
   const [ours, theirs] = [readLedger(texts.ours), readLedger(texts.theirs)];
-  if (!ours || !theirs || (texts.base !== undefined && !base)) return false;
-  return mergeRest(texts.path, base, ours, theirs) !== undefined;
+  if (!ours || !theirs || (texts.base !== undefined && !base)) return "none";
+  return mergeRest(texts.path, base, ours, theirs) === undefined ? "posts" : "all";
+}
+
+const MARK_FIELDS = ["posts", "revisions", "nothingPostedYet"];
+/** 印は `marks` の物、ほかの欄（投稿先など）は `rest` の物にした記録。作者が投稿先だけを選ぶときに使う */
+export function withPostingRest(marks: string, rest: string): string | undefined {
+  const [from, to] = [readLedger(marks), readLedger(rest)];
+  if (!from || !to) return undefined;
+  const only = (raw: Json, held: boolean): Json => Object.fromEntries(Object.entries(raw).filter(([key]) => MARK_FIELDS.includes(key) === held));
+  return formatJsonForFile({ ...only(to, false), ...only(from, true) }, detectJsonFileFormat(new TextEncoder().encode(rest)));
+}
+
+/**
+ * 同じ中身の記録を持つ2台で、話の並びが違い、記録の名前が別の話を指していないか。
+ *
+ * 1.37.1 までの同期や、製品の外での改名で起きる。どちらの並びの名前かは言えない
+ */
+export function namesDisagree(text: string, a: StoryTree, b: StoryTree): boolean {
+  const ledger = readLedger(text);
+  if (!ledger) return false;
+  const at = compareFolders(a, b);
+  return listOf(ledger.posts).some((post) => {
+    const [mine, other] = [a.get(pathOf(post)), b.get(pathOf(post))];
+    return isCountedRecord(post) && mine !== undefined && other !== undefined && mine !== other && !at(pathOf(post)).steady;
+  });
 }
 
 /**
@@ -257,12 +307,15 @@ function placerOf(side: StoryTree, other: StoryTree, trees: PostingTrees): (reco
     return (await stayed)(record[field] as number) ? path : undefined;
   };
 
-  return (record) => {
+  const waiting = (path: string): boolean => trees.unsettled?.has(path) === true;
+  return async (record) => {
     const path = pathOf(record);
+    if (waiting(path)) return undefined;
     if (isPart(record)) return findPart(record);
     const held = known.get(path) ?? find(path);
     known.set(path, held);
-    return held;
+    const place = await held;
+    return typeof place === "string" && waiting(place) ? undefined : place;
   };
 }
 
@@ -272,6 +325,10 @@ interface PlacedMark {
   post: Json;
   place: StoryPlace;
 }
+
+/** `a` を `b` より採るか。時刻があとの物。同じなら字の順（どちらの PC でも同じ物を選ぶ） */
+const comesLater = (a: Json, b: Json): boolean =>
+  a.postedAt === b.postedAt ? stableText(a) > stableText(b) : String(a.postedAt) > String(b.postedAt);
 
 /** 同じ話の印が、両方で変わっている。`doubt` は、次の話の根拠にできない */
 function mergeSamePost(base: Json | undefined, ours: Json, theirs: Json): { post: Json; doubt: boolean } {
@@ -284,7 +341,8 @@ function mergeSamePost(base: Json | undefined, ours: Json, theirs: Json): { post
     const { importedBaseline: _mark, answeredAlone: _alone, ...held } = answer;
     return { post: { ...held, ...real }, doubt: false };
   }
-  const post = { ...ours, ...theirs };
+  // どちらの PC で合わせても同じ物になるように、あとの時刻の印を上に重ねる
+  const post = comesLater(ours, theirs) ? { ...theirs, ...ours } : { ...ours, ...theirs };
   const differs = ["siteEpisodeId", "postRef"].some(
     (field) => ours[field] !== undefined && theirs[field] !== undefined && !sameValue(ours[field], theirs[field])
   );
@@ -296,13 +354,15 @@ function mergeSamePost(base: Json | undefined, ours: Json, theirs: Json): { post
 /**
  * 両方の印を残して合わせた記録。読めない・印のほかの欄を決められないときは undefined（作者が選ぶ）
  */
-export async function mergePostingLedgers(texts: PostingTexts, trees: PostingTrees): Promise<string | undefined> {
+export async function mergePostingLedgers(texts: PostingTexts, trees: PostingTrees, rules: PostingMergeRules = {}): Promise<string | undefined> {
   const base = texts.base === undefined ? undefined : readLedger(texts.base);
   const [ours, theirs] = [readLedger(texts.ours), readLedger(texts.theirs)];
   if (!ours || !theirs || (texts.base !== undefined && !base)) return undefined;
-  const together = mergeRest(texts.path, base, ours, theirs);
+  const together = mergeRest(texts.path, base, ours, theirs) ?? (rules.keepOurRest ? ours : undefined);
   if (!together) return undefined;
   const now = texts.now === undefined ? undefined : readLedger(texts.now);
+  // いま置いてある物が読めなければ、上書きしない（作者が直している途中かもしれない）
+  if (texts.now !== undefined && !now) return undefined;
   // 合流の途中で順位や作品情報が書き足されていれば、いま置いてある物を採る
   const fields = ({ posts: _posts, revisions: _revisions, nothingPostedYet: _answer, ...held }: Json): Json => held;
   const written = now !== undefined && ![ours, theirs].some((side) => sameValue(fields(side), fields(now)));
@@ -316,8 +376,16 @@ export async function mergePostingLedgers(texts: PostingTexts, trees: PostingTre
   const mine = await placeAll(listOf(ours.posts), placeOurs);
   const other = await placeAll(listOf(theirs.posts), placeTheirs);
 
+  // 両方が同じ印を同じ名前で持っているのに、並びが違って別の話を指す。どちらが正しいか言えない
+  for (const one of mine) {
+    const twin = other.find(({ post }) => sameValue(post, one.post));
+    if (typeof one.place !== "string" || typeof twin?.place !== "string" || one.place === twin.place) continue;
+    if (isPart(one.post)) continue;
+    [one.place, twin.place] = [undefined, undefined];
+  }
+
   /** 行き先の分からない印が付いたサイト。そのサイトの印は、どれも次の話の根拠にしない */
-  const doubtful = new Set<unknown>();
+  const doubtful = rules.doubts ?? new Set<unknown>();
   /** 前の同期で弱めた印。もう一度の同期で、守りが外れないように弱いままにする */
   const weakened = ({ post }: PlacedMark): boolean => {
     if (post.answeredAlone !== true) return false;
@@ -383,6 +451,7 @@ export async function mergePostingLedgers(texts: PostingTexts, trees: PostingTre
 
   // 2. 行き先の分からない印。分かる印を全部置いてから、空いた名前にだけ置く
   const placed = (): Json[] => [...settled.values()];
+  const guessed = new Set<string>();
   for (const [marks, others] of [[other, mine], [mine, other]] as const) {
     for (const { post, place } of marks) {
       if (typeof place === "string") continue;
@@ -395,14 +464,25 @@ export async function mergePostingLedgers(texts: PostingTexts, trees: PostingTre
       if (place === null) continue;
       if (post.siteEpisodeId !== undefined && placed().some((one) => one.siteEpisodeId === post.siteEpisodeId && one.site === post.site)) continue;
       const key = keyOf(post);
-      if (!settled.has(key)) settled.set(key, unplaced(post));
+      const held = settled.get(key);
+      const bare = unplaced(post);
+      if (held !== undefined && !(guessed.has(key) && comesLater(bare, held))) continue;
+      settled.set(key, bare);
+      guessed.add(key);
     }
   }
   // 3. 合流の途中で付けた印
   const known = [...was, ...listOf(ours.posts), ...listOf(theirs.posts)];
+  const placeNow = trees.now && storyFollower({ base: trees.now, other: trees.merged, read: trees.read, root: trees.base });
   for (const post of listOf(now?.posts)) {
     if (!known.some((one) => sameEvent(one, post))) {
-      settled.set(keyOf(post), post);
+      const place = placeNow === undefined || trees.now?.get(pathOf(post)) === trees.merged.get(pathOf(post)) ? pathOf(post) : await placeNow(pathOf(post));
+      if (typeof place === "string") {
+        settled.set(keyOf(moved(post, place)), moved(post, place));
+        continue;
+      }
+      doubtful.add(post.site);
+      if (place === undefined && !settled.has(keyOf(post))) settled.set(keyOf(post), unplaced(post));
       continue;
     }
     // 前からの印に、合流の途中で番号が届いた。その印の話の名前は、もう動いているかもしれないので、同じ1回の
@@ -429,7 +509,11 @@ export async function mergePostingLedgers(texts: PostingTexts, trees: PostingTre
   await add(listOf(ours.revisions).filter((one) => !wasRevised.some((held) => sameButPlace(held, one))), placeOurs);
 
   const revised = [...wasRevised, ...listOf(ours.revisions), ...listOf(theirs.revisions)];
-  revisions.push(...listOf(now?.revisions).filter((one) => !revised.some((held) => sameButPlace(held, one))));
+  for (const one of listOf(now?.revisions)) {
+    if (revised.some((held) => sameButPlace(held, one))) continue;
+    const place = placeNow && !isPart(one) ? await placeNow(pathOf(one)) : pathOf(one);
+    if (place !== null) revisions.push(place === undefined ? one : moved(one, place));
+  }
 
   // 「まだ1話も出していない」の答えは、両側が今もそう言い、印の無いサイトだけに残す
   const answerOf = (side: Json): Json | undefined => (isRecord(side.nothingPostedYet) ? side.nothingPostedYet : undefined);
@@ -447,6 +531,54 @@ export async function mergePostingLedgers(texts: PostingTexts, trees: PostingTre
   };
   const text = formatJsonForFile(value, detectJsonFileFormat(new TextEncoder().encode(texts.ours)));
   return readLedger(text) ? text : undefined;
+}
+
+/**
+ * 話だけが進んで記録を書けていない間に、作者が記録を直していた分を分ける（`PendingPosting`）。
+ *
+ * - `ours`：前からの印に、作者の直し（外した・欄を足した）を当てた物。話の名前は前の並びのまま
+ * - `added`：新しく付けた印だけの物。話の名前は、付けたときの並び
+ *
+ * 番号を直した印・番号を付けた印は、番号を外す。その名前に見えていたのは別の話で、どちらの話の番号のつもりかは言えない
+ */
+export function resumePosting(held: string, current: string): { ours: string; added: string } | undefined {
+  const [before, now] = [readLedger(held), readLedger(current)];
+  if (!before || !now) return undefined;
+  const left = listOf(now.posts);
+  const take = (test: (one: Json) => boolean): Json | undefined => {
+    const at = left.findIndex(test);
+    return at < 0 ? undefined : left.splice(at, 1)[0];
+  };
+  const isSame = (a: Json) => (b: Json): boolean =>
+    a.site === b.site && a.postedAt === b.postedAt && a.importedBaseline === b.importedBaseline && a.chapter === b.chapter && a.order === b.order;
+  // まとめて付けた印は日時が同じなので、変わっていない物・名前が同じ物から先に組にする
+  const olds = listOf(before.posts);
+  const pairs = new Map<Json, Json>();
+  const rules: ((old: Json) => (one: Json) => boolean)[] = [
+    (old) => (one) => sameValue(old, one),
+    (old) => (one) => isSame(old)(one) && old.siteEpisodeId !== undefined && old.siteEpisodeId === one.siteEpisodeId,
+    (old) => (one) => isSame(old)(one) && pathOf(old) === pathOf(one),
+    (old) => isSame(old),
+  ];
+  for (const rule of rules) {
+    for (const old of olds) {
+      const found = pairs.has(old) ? undefined : take(rule(old));
+      if (found) pairs.set(old, found);
+    }
+  }
+  const posts = olds.flatMap((old) => {
+    const found = pairs.get(old);
+    if (found === undefined) {
+      // 同じ名前の話を新しく投稿した。前の印を外したのではなく、差し込んだ話に付けて、置き場所が重なった
+      return left.some((one) => keyOf(one) === keyOf(old)) ? [old] : [];
+    }
+    return [moved(found.siteEpisodeId !== old.siteEpisodeId ? unplaced(found) : found, pathOf(old))];
+  });
+  const known = listOf(before.revisions);
+  return {
+    ours: JSON.stringify({ ...now, posts, ...(before.revisions === undefined ? {} : { revisions: known }) }),
+    added: JSON.stringify({ ...now, posts: left, revisions: listOf(now.revisions).filter((one) => !known.some((held) => sameButPlace(held, one))) }),
+  };
 }
 
 /** 2つの記録が、並びのほかは同じ中身か（書き直さなくてよいか） */
