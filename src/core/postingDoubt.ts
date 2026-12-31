@@ -86,13 +86,26 @@ export function postingDoubt(
 }
 
 /**
- * 「まだ出していない」と言える根拠が、まとめて付けた線だけか。1.37.2 までは、公開済みの最後の話でなく直しに来た話を
- * 選んでも同じ形の線になったので、呼ぶ側が1回だけ確かめる。［投稿しました］の記録が1つでもあれば信じる
+ * 「まだ出していない」と言える根拠が、まとめて付けた線に近いか。1.37.2 までは、公開済みの最後の話でなく直しに来た話を
+ * 選んでも同じ形の線になったので、呼ぶ側が1回だけ確かめる。
+ *
+ * 線のあとに［投稿しました］が1〜2話あるだけでは信じない（間違った線の次の話を、訊かれずに二重に出した人がこの形になる）
  */
-export function restsOnLineOnly(ledger: PostingLedger, target: PostingEpisodeTarget, site: PostingSiteId): boolean {
+export function restsOnLine(
+  ledger: PostingLedger,
+  target: PostingEpisodeTarget,
+  site: PostingSiteId,
+  places: readonly PostingPlace[]
+): boolean {
   if (isPosted(ledger, target, site)) return false;
   const posts = ledger.posts.filter((post) => post.site === site);
-  return posts.length > 0 && posts.every((post) => post.importedBaseline === true);
+  const lines = posts.filter((post) => post.importedBaseline === true);
+  if (lines.length === posts.length) return posts.length > 0;
+  const at = places.findIndex((place) => place.path === target.episodePath);
+  if (at < 0) return false;
+  const numbered = places[at].chapter !== null;
+  const recent = places.slice(0, at).filter((place) => (place.chapter !== null) === numbered).slice(-3);
+  return lines.some((post) => recent.some((place) => place.path === post.episodePath));
 }
 
 /**

@@ -1,5 +1,5 @@
 import { episodePathFor } from "../core/episodePath";
-import { postingDoubt, postingPlacesOf, restsOnLineOnly } from "../core/postingDoubt";
+import { postingDoubt, postingPlacesOf, restsOnLine } from "../core/postingDoubt";
 import { isLineChecked } from "./postingLineCheck";
 import { scanWork } from "../core/scanner";
 import { PostingStore } from "../core/postingStore";
@@ -111,7 +111,7 @@ export async function revisionPageFor(
 
 /**
  * コピーした話を「まだ出していない」と言えるか（`postingDoubt`）。`none` でなければ、開く前に訊く。
- * `oldLine` は、根拠がまとめて付けた線だけで、まだ確かめていない（`restsOnLineOnly`）。
+ * `oldLine` は、根拠がまとめて付けた線だけで、まだ確かめていない（`restsOnLine`）。
  *
  * 話の並びが要るので作品を走査する。**ボタンが押されたときだけ呼ぶ**（コピーのたびに全話を読まない）。
  * 読めないフォルダーがあれば並びを信じず、訊く側へ倒す
@@ -132,7 +132,7 @@ export async function copiedEpisodeDoubt(
     if ((scan.unreadableFolders ?? []).length > 0) return "unsure";
     const places = postingPlacesOf(work.folderPath, scan.episodes);
     if (postingDoubt(ledger, target, site, places) !== "none") return "unsure";
-    return restsOnLineOnly(ledger, target, site) && !isLineChecked(work.id, site) ? "oldLine" : "none";
+    return restsOnLine(ledger, target, site, places) && !isLineChecked(work.id, site) ? "oldLine" : "none";
   } catch (error) {
     useLogFile(work.folderPath);
     logFailure("投稿サイト用のコピー：話の並びの読み込み", { work: work.title, error });

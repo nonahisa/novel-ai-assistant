@@ -219,7 +219,7 @@ async function openPageFor(
       title: `コピーした話を、${label}へもう出していますか`,
       placeHolder:
         doubt === "oldLine"
-          ? "まとめて付けた「投稿済み」が正しいかを、1回だけ確かめます"
+          ? "まとめて付けた「投稿済み」が正しいかを確かめます"
           : "投稿の記録からは分かりませんでした",
       ignoreFocusOut: true,
     }

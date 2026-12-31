@@ -44,9 +44,9 @@ vi.mock("../../../src/core/scanner", async (original) => ({
   scanWork: async () => ({ episodes, manuscriptDir: "本文", unreadableFolders: [] }),
 }));
 
-const { postNewEpisode } = await import("../../../src/features/postingKit");
+const { configurePostingSites, drawPostedRange, postNewEpisode } = await import("../../../src/features/postingKit");
 const { copiedEpisodeDoubt } = await import("../../../src/features/postingCopyRegistered");
-const { rememberLineChecked, usePostingLineMemory } = await import("../../../src/features/postingLineCheck");
+const { isLineChecked, rememberLineChecked, usePostingLineMemory } = await import("../../../src/features/postingLineCheck");
 const { planReaderStatsPostingSite } = await import("../../../src/core/readerStatsHelperLink");
 const { emptyPostingLedger, saidNothingPosted, withNothingPosted, withSites } = await import("../../../src/models/posting");
 
@@ -475,12 +475,43 @@ describe("投稿先はあるのに、投稿の記録が1件も無い作品", () 
       expect(env.opened).toEqual([NEW_PAGE]);
     });
 
-    test("［投稿しました］の記録があれば、訊かない", async () => {
-      const saved = JSON.parse(new TextDecoder().decode(disk.get(ledgerPath)));
-      saved.posts = [...saved.posts, { episodePath: "本文/002.txt", site: "kakuyomu", postedAt: "2026-12-28T00:00:00.000Z" }];
-      disk.set(ledgerPath, utf8(JSON.stringify(saved)));
+    test.each([0, 1])("「もう公開している」のあと、訊いた話より手前（%i話まで）を選んだら、何も開かず、記録も覚えも変えない", async (upto) => {
+      answerOne = "range";
+      choose = (items) => items.find((item) => item.upto === upto);
       await run();
-      expect(env.opened).toEqual([NEW_PAGE]);
+      expect(env.opened).toEqual([]);
+      expect(postsOf()).toHaveLength(1);
+      expect(informed.join()).toContain("公開済みに入っていません");
+      expect(isLineChecked(work.id, "kakuyomu")).toBe(false);
+      // コピーのあとのボタンから来た回も同じ
+      expect(await drawPostedRange(work, "kakuyomu", episodes[1].filePath)).toBe(false);
+      expect(postsOf()).toHaveLength(1);
+    });
+
+    test("作品から始めた回の「どの話まで」では、直す話のことを言わない", async () => {
+      answerOne = "range";
+      await run();
+      expect(picks.at(-1)?.placeHolder).toContain("公開済みの、いちばん最後の話");
+      expect(picks.at(-1)?.placeHolder).not.toContain("いま直す話");
+    });
+
+    test("投稿サイト設定で線を引き直しても、記録の増えなかったサイトは、確かめたことにしない", async () => {
+      const saved = JSON.parse(new TextDecoder().decode(disk.get(ledgerPath)));
+      saved.sites.push({ site: "alphapolis", newEpisodeUrl: "https://www.alphapolis.co.jp/mypage/novel/save_episode/123456789" });
+      disk.set(ledgerPath, utf8(JSON.stringify(saved)));
+      choose = (items) => items.find((item) => item.upto === 1);
+      const pick = window.showQuickPick;
+      Object.assign(window, {
+        showInputBox: async (options: { value?: string }) => options.value ?? "",
+        showQuickPick: async (items: PickItem[], options?: { canPickMany?: boolean }) =>
+          items.find((item) => item.redo === true) ??
+          (options?.canPickMany ? items.filter((item) => item.site === "kakuyomu" || item.site === "alphapolis") : undefined) ??
+          (pick as (a: PickItem[], b?: object) => Promise<unknown>)(items, options),
+      });
+      await configurePostingSites(work);
+      expect(postsOf()).toHaveLength(2);
+      expect(isLineChecked(work.id, "alphapolis")).toBe(true);
+      expect(isLineChecked(work.id, "kakuyomu")).toBe(false);
     });
 
     test("コピーのあとのボタンも訊く。確かめたあとは訊かない", async () => {
