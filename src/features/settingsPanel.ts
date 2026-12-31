@@ -4171,7 +4171,7 @@ export class SettingsPanel {
         "まとめた側の元のファイルは、回復用の場所（設定/characters/.novelai-recovery）に残っています。" +
         pendingNote +
         (canSeparateBack
-          ? `［戻す］が消えたあとで別人だと分かったときは、「${keep.name}」を開いて「別の人物に分ける」で` +
+          ? `［戻す］が消えたあとで別人だと分かったときは、「${keep.name}」を開いて「その他」の「別の人物に分ける」で` +
             `「${absorb.name}」を押すと、名前だけの人物として分け直せます（紹介などの中身は「${keep.name}」に残ります）。`
           : "");
       // 直近の1手を入れ替える（前の手はもう戻せない）

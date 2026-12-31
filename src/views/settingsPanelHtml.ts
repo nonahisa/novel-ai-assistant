@@ -2274,7 +2274,7 @@ ${settingsReaderMarkup}
     chatLog = back ? back.chatLog : [];
     discarded = null;
     // 移っているあいだに届いた答えは、まだ読まれていない。書きかけがあれば、書いていた区分へ戻す
-    section = back && back.answered ? "ai" : back && unsavedTexts(back).length > 0 ? back.section : "basic";
+    section = back && back.answered ? "ai" : back && unsavedTexts(back).length > 0 ? back.section || "basic" : "basic";
     answerWaiting = false;
     return Boolean(shown);
   }
