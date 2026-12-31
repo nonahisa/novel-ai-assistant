@@ -114,6 +114,16 @@ async function openGraph(session: E2ESession): Promise<Frame> {
   return graph;
 }
 
+/**
+ * 絞り込みと右の一覧を出す。画面が狭い PC では、図の幅が足りずに両脇を畳んで始まる
+ * （ノートPCで毎回。2026-12-31）。開いていれば何もしない
+ */
+async function openSides(frame: Frame): Promise<void> {
+  if (await frame.locator("#side").isVisible()) return;
+  await frame.locator("#wide").click();
+  await frame.locator("#side").waitFor({ state: "visible", timeout: 5_000 });
+}
+
 /** いま中心にいる人の名前（全体の図なら null） */
 async function centerName(frame: Frame): Promise<string | null> {
   return frame.evaluate(() => document.querySelector(".g-center .g-card-name")?.textContent ?? null);
@@ -233,6 +243,7 @@ test("全体の図で、人にマウスを載せて案内と凡例が替わっ�
     async (session) => {
       await writeCast(session, crowdCast());
       const frame = await openGraph(session);
+      await openSides(frame);
       await waitStill(frame);
       const placed = async () => JSON.stringify([await rectsOf(frame, "#canvas"), await rectsOf(frame, ".g-card")].map((boxes) =>
         boxes.map(({ left, right, top, bottom }) => [left, right, top, bottom].map(Math.round))
@@ -361,6 +372,7 @@ test("相関図の右の一覧の上でマウスの戻るボタンを押して�
     async (session) => {
       await writeCast(session, cast());
       const frame = await openGraph(session);
+      await openSides(frame);
 
       // 全体図 → アブス → イント（履歴が2段になる）
       await clickPerson(frame, HUB);
