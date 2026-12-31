@@ -119,7 +119,7 @@ test("世界観まとめ：案を見て選んだ項目にだけ見出しが付�
 
       // 案は、パネルを閉じて開き直しても残る
       await waitUntil(async () => (await activeTabNames(page)).some((name) => name.includes("設定資料")), "設定資料のタブが前にある", 10_000);
-      await pressWorkbenchKey(page, "Control+KeyW");
+      await pressWorkbenchKey(page, "ControlOrMeta+KeyW");
       await waitUntil(async () => (await settingsPanelFrame(session)) === undefined, "パネルが閉じる", 15_000);
       const asked = fake!.requests.length;
       await runCommand(page, "世界観まとめ");
