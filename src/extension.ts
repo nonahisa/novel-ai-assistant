@@ -10356,7 +10356,6 @@ export async function activate(
       const work = await resolveWork(node, registry);
       if (!work) return;
       await openParenRubyPanel(context, work, {
-        memento: verifiedState(context.globalState),
         revealInManuscript: (filePath, line) => manuscriptProvider.revealLine(filePath, line),
       });
     }),

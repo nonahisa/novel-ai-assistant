@@ -18,6 +18,7 @@ import {
   type PostingPage,
 } from "./postingCopyRegistered";
 import { openSiteLink } from "./openSiteLink";
+import { parenRubyCopyNotice } from "./parenRubyNotice";
 
 /**
  * 「コピー（投稿サイト用）」のあとの知らせ（設計書6.84）。
@@ -45,6 +46,8 @@ export async function showPostingCopyNotice(input: {
   conversion: PostingConversion;
   /** note以外のときの知らせの文。入口ごとの文言をそのまま使う */
   summary: string;
+  /** 1話まるごとを写したときの、変換する前の本文。選んだ所だけのコピーでは渡さない */
+  source?: string;
   /**
    * ボタンが1つも無いときの出し方。既定はステータスバー（`notifyDone`）。
    * **作品一覧の右クリックだけは、以前から通知で出していた**ので `"popup"`
@@ -76,7 +79,10 @@ export async function showPostingCopyNotice(input: {
 
   const note = input.conversion.note;
   if (!note) {
-    if (!openPage) {
+    const parens = input.source === undefined ? undefined : await parenRubyCopyNotice(work, input.source, site);
+    const openParens = "丸括弧ルビ一覧";
+    const buttons = [...(openPage ? [openPage] : []), ...(parens ? [openParens] : [])];
+    if (buttons.length === 0) {
       if (input.withoutButtons === "popup") {
         void vscode.window.showInformationMessage(input.summary);
       } else {
@@ -86,9 +92,11 @@ export async function showPostingCopyNotice(input: {
     }
     whenPicked(
       input.work,
-      vscode.window.showInformationMessage(input.summary, openPage),
+      vscode.window.showInformationMessage(input.summary + (parens ?? ""), ...buttons),
       async (picked) => {
+        if (picked === undefined) return;
         if (picked === openPage) await openPicked();
+        if (picked === openParens) await vscode.commands.executeCommand("novelai.openParenRuby", { type: "work", work });
       }
     );
     return;

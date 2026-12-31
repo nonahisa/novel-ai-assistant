@@ -1,10 +1,11 @@
 import * as vscode from "vscode";
 import { manualActor, recordEdit } from "../core/actorContext";
 import { editHistoryFile } from "../core/editHistoryFormat";
+import { collectedEpisodeIndexAt, collectedEpisodeStarts, parseCollectedFile } from "../core/collectedFile";
 import { formatChapterLabel } from "../core/episodeLabel";
-import { hashText } from "../core/hash";
 import { logFailure, logStep, useLogFile } from "../core/logger";
 import {
+  parenRubyLineMark,
   parenRubyRows,
   parseParenRubyMessage,
   restoreParenRubies,
@@ -14,21 +15,24 @@ import {
   type ParenRubyRow,
   type ParenRubySpot,
 } from "../core/parenRuby";
+import { ParenRubyKeptStore } from "../core/parenRubyKeptStore";
 import * as path from "../core/paths";
-import { postingUnitsOf } from "../core/postingBodyHash";
 import { PostingStore } from "../core/postingStore";
 import { rubyNotationFor } from "../core/ruby";
 import { scanWork } from "../core/scanner";
 import { readTextFile, writeTextFilePreservingFormat, type WriteTextFileResult } from "../core/textFile";
 import { UTF8_CONVERT_HINT } from "../core/utf8ConvertHint";
-import type { MementoLike } from "../core/verifiedMemento";
 import { createNonce } from "../core/webviewNonce";
+import { readWorkFormat } from "../core/workFormatStore";
+import type { ParenRubyKeepChange, ParenRubyKept } from "../models/parenRubyKept";
+import { postingEpisodeKey } from "../models/posting";
 import type { WorkEntry } from "../models/types";
 import { confirmRun } from "../views/notify";
 import { buildParenRubyPanelHtml } from "../views/parenRubyPanelHtml";
 import { listenForFocusWithoutPointer } from "../views/pickerFocus";
 import { withCancellableProgress } from "../views/progress";
 import { wideViewColumn } from "./editorColumn";
+import { collectedEpisodeLabel } from "./pickCollectedEpisode";
 import { reloadOpenDocumentAfterWrite } from "./reloadAfterWrite";
 import { revealTextLocation, type RevealInManuscript } from "./revealLocation";
 
@@ -41,21 +45,16 @@ import { revealTextLocation, type RevealInManuscript } from "./revealLocation";
 
 const SOURCE = "丸括弧ルビ一覧";
 
-/** 「そのまま」の覚え書き（この PC だけ）。行の文は写さず、指紋だけを持つ */
-export const PAREN_RUBY_KEPT_KEY = "novelai.parenRubyKept";
-interface Kept {
-  words: string[];
-  lines: string[];
-}
-const MAX_KEPT_LINES = 5_000;
-const lineMark = (word: string, lineText: string): string => hashText(JSON.stringify([word, lineText])).slice(0, 16);
+/** 「そのまま」を書くまでの間。押すたびに書くと、控えの世代が1回の仕分けで埋まる */
+const KEEP_WAIT_MS = 1_500;
 
 export interface ParenRubyPanelDeps {
-  readonly memento: MementoLike;
   readonly revealInManuscript?: RevealInManuscript;
 }
 
+/** 画面に並べる1話。1つのファイルに全話が入った作品では、その中の1話 */
 interface EpisodeRow {
+  key: string;
   filePath: string;
   label: string;
   posted: boolean;
@@ -64,6 +63,8 @@ interface EpisodeRow {
 /** 直した1話。元へ戻すのに使う */
 interface Rewritten {
   filePath: string;
+  /** そのファイルの中の話の数 */
+  episodes: number;
   lines: ParenRubyLine[];
 }
 
@@ -72,6 +73,9 @@ interface OpenPanel {
   files: EpisodeRow[];
   /** 最後の［原稿に反映］で直した分 */
   done: Rewritten[];
+  /** まだ書いていない「そのまま」 */
+  keeping: ParenRubyKeepChange[];
+  keepTimer?: ReturnType<typeof setTimeout>;
   /** 書き込み・読み直しは1つずつ */
   turn: Promise<void>;
   disposed: boolean;
@@ -91,11 +95,12 @@ export async function openParenRubyPanel(context: vscode.ExtensionContext, work:
     retainContextWhenHidden: true,
   });
   context.subscriptions.push(panel);
-  const open: OpenPanel = { panel, files: [], done: [], turn: Promise.resolve(), disposed: false };
+  const open: OpenPanel = { panel, files: [], done: [], keeping: [], turn: Promise.resolve(), disposed: false };
   openPanels.set(work.id, open);
   panel.onDidDispose(() => {
     open.disposed = true;
     openPanels.delete(work.id);
+    void inTurn(open, work, () => saveKept(open, work));
   });
   panel.webview.html = buildParenRubyPanelHtml(createNonce(), panel.webview.cspSource);
   listenForFocusWithoutPointer(panel.webview, SOURCE);
@@ -122,7 +127,10 @@ async function handle(open: OpenPanel, work: WorkEntry, deps: ParenRubyPanelDeps
       return;
     }
     case "keep":
-      return inTurn(open, work, () => saveKept(work, deps, message));
+      open.keeping.push(...message.words.map(({ word, lineText }) => ({ on: message.on, word, line: lineText === undefined ? "" : parenRubyLineMark(word, lineText) })));
+      clearTimeout(open.keepTimer);
+      open.keepTimer = setTimeout(() => void inTurn(open, work, () => saveKept(open, work)), KEEP_WAIT_MS);
+      return;
     case "apply":
       return inTurn(open, work, () => apply(open, work, deps, message.chosen));
     case "undo":
@@ -149,8 +157,10 @@ function post(open: OpenPanel, message: object): void {
 /** 全話を読み直して並べる */
 async function refresh(open: OpenPanel, work: WorkEntry, deps: ParenRubyPanelDeps, note = ""): Promise<void> {
   if (open.disposed) return;
+  await saveKept(open, work);
   const scan = await scanWork(work, { announce: true });
-  const posted = await postedPaths(work);
+  const posted = await postedKeys(work);
+  const format = await readWorkFormat(work);
   const files: EpisodeRow[] = [];
   const rows: ParenRubyRow[] = [];
   const unread: string[] = [];
@@ -162,37 +172,54 @@ async function refresh(open: OpenPanel, work: WorkEntry, deps: ParenRubyPanelDep
         unread.push(`${name}（競合の印が残っています）`);
         continue;
       }
-      const mine = parenRubyRows(content.text, files.length);
+      const mine = parenRubyRows(content.text, 0);
       if (mine.length === 0) continue;
-      files.push({
-        filePath: episode.filePath,
-        label: formatChapterLabel(episode),
-        // 1つのファイルに全話が入った作品では、どの話かをここでは分けない
-        posted: posted.has(editHistoryFile(work.folderPath, episode.filePath).normalize("NFC")) && !postingUnitsOf(content.text, null).collected,
-      });
-      rows.push(...mine);
+      const episodePath = editHistoryFile(work.folderPath, episode.filePath).normalize("NFC");
+      const starts = collectedEpisodeStarts(content.text);
+      const inside = starts.length > 0 ? parseCollectedFile(content.text) ?? [] : [];
+      let last: number | undefined;
+      for (const row of mine) {
+        const at = starts.length > 0 ? collectedEpisodeIndexAt(starts, row.line) : 0;
+        if (at !== last) {
+          last = at;
+          const one = inside[at];
+          files.push({
+            key: one ? `${episode.filePath}#${one.order}` : episode.filePath,
+            filePath: episode.filePath,
+            label: one ? collectedEpisodeLabel(one, format) : formatChapterLabel(episode),
+            // ファイルまるごとの記録は、中の話を全部出したと読む（`models/posting.ts` の `isPosted` と同じ）
+            posted: posted.has(episodePath) || (one !== undefined && posted.has(postingEpisodeKey({ episodePath, chapter: one.chapter, order: one.order }))),
+          });
+        }
+        rows.push({ ...row, file: files.length - 1 });
+      }
     } catch (error) {
       unread.push(`${name}（${error instanceof Error ? error.message : String(error)}）`);
     }
   }
   open.files = files;
-  const kept = keptOf(deps, work);
-  const lines = new Set(kept.lines);
+  let kept: ParenRubyKept[] = [];
+  try {
+    kept = (await new ParenRubyKeptStore(work).load()).kept;
+  } catch (error) {
+    unread.push(error instanceof Error ? error.message : String(error));
+  }
+  const lines = new Set(kept.filter((one) => one.line).map((one) => JSON.stringify([one.word, one.line])));
   post(open, {
     type: "list",
-    files: files.map((one) => ({ key: one.filePath, label: one.label, posted: one.posted })),
+    files: files.map((one) => ({ key: one.key, label: one.label, posted: one.posted })),
     rows,
-    keptWords: kept.words,
-    keptLines: rows.filter((row) => lines.has(lineMark(row.word, row.lineText))).map((row) => JSON.stringify([row.word, row.lineText])),
+    keptWords: kept.filter((one) => !one.line).map((one) => one.word),
+    keptLines: rows.filter((row) => lines.has(JSON.stringify([row.word, parenRubyLineMark(row.word, row.lineText)]))).map((row) => JSON.stringify([row.word, row.lineText])),
     canUndo: open.done.length > 0,
-    note: [note, unread.length > 0 ? `読めなかった話があります。\n${unread.join("\n")}` : ""].filter(Boolean).join("\n"),
+    note: [note, unread.length > 0 ? `読めなかった物があります。\n${unread.join("\n")}` : ""].filter(Boolean).join("\n"),
   });
 }
 
-/** 投稿した話の場所。読めなくても一覧は出す（印が付かないだけ） */
-async function postedPaths(work: WorkEntry): Promise<Set<string>> {
+/** 投稿した話の鍵。読めなくても一覧は出す（印が付かないだけ） */
+async function postedKeys(work: WorkEntry): Promise<Set<string>> {
   try {
-    return new Set((await new PostingStore(work).load()).posts.map((one) => one.episodePath.normalize("NFC")));
+    return new Set((await new PostingStore(work).load()).posts.map((one) => postingEpisodeKey(one).normalize("NFC")));
   } catch (error) {
     useLogFile(work.folderPath);
     logFailure(`${SOURCE}：投稿の記録を読めなかった`, { 詳細: error instanceof Error ? error.message : String(error) });
@@ -200,39 +227,39 @@ async function postedPaths(work: WorkEntry): Promise<Set<string>> {
   }
 }
 
-function keptOf(deps: ParenRubyPanelDeps, work: WorkEntry): Kept {
-  const one = deps.memento.get<Record<string, Partial<Kept>>>(PAREN_RUBY_KEPT_KEY, {})[work.id];
-  return { words: one?.words ?? [], lines: one?.lines ?? [] };
-}
-
-async function saveKept(work: WorkEntry, deps: ParenRubyPanelDeps, message: Extract<ParenRubyMessage, { type: "keep" }>): Promise<void> {
-  const kept = keptOf(deps, work);
-  const words = new Set(kept.words);
-  const lines = new Set(kept.lines);
-  for (const { word, lineText } of message.words) {
-    const [set, key] = lineText === undefined ? [words, word] : [lines, lineMark(word, lineText)];
-    if (message.on) set.add(key);
-    else set.delete(key);
+/** ためた「そのまま」を書く。書けなくても、一覧と原稿の直しは止めない */
+async function saveKept(open: OpenPanel, work: WorkEntry): Promise<void> {
+  clearTimeout(open.keepTimer);
+  const changes = open.keeping.splice(0);
+  if (changes.length === 0) return;
+  try {
+    await new ParenRubyKeptStore(work).record(changes);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    useLogFile(work.folderPath);
+    logFailure(`${SOURCE}：「そのまま」を書けなかった`, { 詳細: detail });
+    void vscode.window.showWarningMessage(`${SOURCE}：「そのまま」を覚えられませんでした。${detail}`);
   }
-  await deps.memento.update(PAREN_RUBY_KEPT_KEY, {
-    ...deps.memento.get<Record<string, Partial<Kept>>>(PAREN_RUBY_KEPT_KEY, {}),
-    [work.id]: { words: [...words], lines: [...lines].slice(-MAX_KEPT_LINES) },
-  });
 }
 
 async function apply(open: OpenPanel, work: WorkEntry, deps: ParenRubyPanelDeps, chosen: readonly (ParenRubySpot & { file: number })[]): Promise<void> {
-  const byFile = new Map<EpisodeRow, ParenRubySpot[]>();
+  const byFile = new Map<string, { spots: ParenRubySpot[]; episodes: Set<EpisodeRow> }>();
   for (const { file, ...spot } of chosen) {
     const episode = open.files[file];
-    if (episode) byFile.set(episode, [...(byFile.get(episode) ?? []), spot]);
+    if (!episode) continue;
+    const one = byFile.get(episode.filePath) ?? { spots: [], episodes: new Set<EpisodeRow>() };
+    one.spots.push(spot);
+    one.episodes.add(episode);
+    byFile.set(episode.filePath, one);
   }
   if (byFile.size === 0) return post(open, { type: "idle" });
 
   const words = new Map<string, number>();
   for (const { word } of chosen) words.set(word, (words.get(word) ?? 0) + 1);
   const listed = [...words].map(([word, count]) => `${word} ${count}か所`);
-  const posted = [...byFile.keys()].filter((one) => one.posted).length;
-  const ok = await confirmRun(`${byFile.size}話の${chosen.length}か所を、ルビの書き方に直します。原稿の字が変わります。`, "原稿に反映", {
+  const episodes = [...byFile.values()].flatMap((one) => [...one.episodes]);
+  const posted = episodes.filter((one) => one.posted).length;
+  const ok = await confirmRun(`${episodes.length}話の${chosen.length}か所を、ルビの書き方に直します。原稿の字が変わります。`, "原稿に反映", {
     kind: "warning",
     detail: [
       ...listed.slice(0, 12),
@@ -248,36 +275,37 @@ async function apply(open: OpenPanel, work: WorkEntry, deps: ParenRubyPanelDeps,
   let missed = 0;
   await withCancellableProgress("ルビに直しています…", async (progress, token) => {
     let index = 0;
-    for (const [episode, spots] of byFile) {
+    for (const [filePath, { spots, episodes: inFile }] of byFile) {
       if (token.isCancellationRequested) break;
-      const name = path.basename(episode.filePath);
+      const name = path.basename(filePath);
       progress.report({ message: `${name}（${++index}/${byFile.size}）` });
       try {
         // 選んでいる間に原稿が変わっていることがある。いまの本文から探し直す
-        const current = await readTextFile(episode.filePath);
-        const next = rewriteParenRubies(current.text, spots, rubyNotationFor(episode.filePath));
+        const current = await readTextFile(filePath);
+        const next = rewriteParenRubies(current.text, spots, rubyNotationFor(filePath));
         missed += next.missed;
         if (next.count === 0) continue;
-        const result = await writeTextFilePreservingFormat(episode.filePath, next.text, current, current.hash);
+        const result = await writeTextFilePreservingFormat(filePath, next.text, current, current.hash);
         if (!result.ok) {
           failed.push(`${name}：${describeFailure(result)}`);
           continue;
         }
         count += next.count;
-        done.push({ filePath: episode.filePath, lines: next.lines });
-        await afterWrite(work, episode.filePath, "丸括弧をルビに直した", `${next.count}か所`);
+        done.push({ filePath, episodes: inFile.size, lines: next.lines });
+        await afterWrite(work, filePath, "丸括弧をルビに直した", `${next.count}か所`);
       } catch (error) {
         failed.push(`${name}：${error instanceof Error ? error.message : String(error)}`);
       }
     }
   });
   if (done.length > 0) open.done = done;
-  finish(open, work, `丸括弧をルビに直した: ${done.length}話・${count}か所`, failed);
+  const doneEpisodes = done.reduce((sum, one) => sum + one.episodes, 0);
+  finish(open, work, `丸括弧をルビに直した: ${doneEpisodes}話・${count}か所`, failed);
   await refresh(open, work, deps, [
     ...(failed.length > 0 ? [`直せなかった話があります。\n${failed.join("\n")}`] : []),
     ...(missed > 0 ? [`選んだあとに原稿が変わっていたため、${missed}か所は直していません。`] : []),
   ].join("\n"));
-  if (count > 0) void vscode.window.showInformationMessage(`${done.length}話の${count}か所を、ルビに直しました。戻すときは「${SOURCE}」の［元に戻す］を押してください。`);
+  if (count > 0) void vscode.window.showInformationMessage(`${doneEpisodes}話の${count}か所を、ルビに直しました。戻すときは「${SOURCE}」の［元に戻す］を押してください。`);
 }
 
 /** 直した行だけを戻す。あとから書いた分は残す */
@@ -300,7 +328,7 @@ async function undo(open: OpenPanel, work: WorkEntry, deps: ParenRubyPanelDeps):
           continue;
         }
         await afterWrite(work, entry.filePath, "ルビを丸括弧に戻した", `${next.count}行`);
-        files++;
+        files += entry.episodes;
       }
       count += next.count;
       missed += next.missed;

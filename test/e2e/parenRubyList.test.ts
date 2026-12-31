@@ -5,12 +5,14 @@
  * ここで見るのは、**開いている原稿の画面が直した本文に追いつき、続けて打って保存しても、前の字へ戻らない**こと。
  * **AI は呼ばない。**
  */
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test } from "vitest";
 import type { Frame, Page } from "playwright-core";
 import { readFileWhenPresent, saveAndSettle } from "./support/fileSettle";
 import { composeText, frontFrameShowing, openEpisode, placeCaretAfter } from "./support/manuscriptFrame";
 import { runCommand } from "./support/quickInput";
+import { settingsFolder } from "./support/settingsFixture";
 import { withVsCode } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
 import { notificationTexts, pickQuickPickRow, quickPickRows } from "./support/workbenchDom";
@@ -47,6 +49,10 @@ test("開いている原稿の丸括弧を選んで反映すると、選んだ�
     await frame.locator(".word", { hasText: "酒（アルコール）" }).getByRole("button", { name: "そのまま" }).click();
     expect(await frame.locator("#sum").innerText()).toBe("3か所（全部選びました）");
     expect(await readFileWhenPresent(file), "選んだだけでは、原稿は変わらない").toBe(BODY);
+
+    // 「そのまま」は、少し待って作品の設定に書かれる
+    const keptFile = path.join(await settingsFolder(session), "paren_ruby_kept.json");
+    await waitUntil(async () => (await readFile(keptFile, "utf8").catch(() => "")).includes("酒（アルコール）"), "「そのまま」が作品に残る", 15_000);
 
     // 行を押すと原稿へ飛び、一覧へ戻っても選んだ所は残る
     // 同じ文に丸括弧が2つあり、どちらの行も同じ文を見せる

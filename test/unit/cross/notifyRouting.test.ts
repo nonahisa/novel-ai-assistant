@@ -102,8 +102,8 @@ describe("その場限りの完了の行き先", () => {
     // 通知で出すのは、ボタンを添えるときと、以前から通知だった入口だけ
     const shown = notice.match(/showInformationMessage\(input\.summary[^)]*\)/g);
     expect(shown?.sort()).toEqual([
+      "showInformationMessage(input.summary + (parens ?? \"\")",
       "showInformationMessage(input.summary)",
-      "showInformationMessage(input.summary, openPage)",
     ]);
     expect(notice).toMatch(
       /if \(input\.withoutButtons === "popup"\) \{\s*void vscode\.window\.showInformationMessage\(input\.summary\);/

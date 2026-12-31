@@ -1,3 +1,8 @@
+import { parenRubyKeptKey, type ParenRubyKept } from "../models/parenRubyKept";
+import type { PostingSiteId } from "../models/posting";
+import { collectedBodyLines } from "./collectedFile";
+import { toLf } from "./eolSpace";
+import { hashText } from "./hash";
 import { episodeReadableRanges } from "./metadataParser";
 import { PAREN_RUBY_BASE, PAREN_RUBY_READING } from "./neopageParenRuby";
 import { rubyEditReplacement, validateRuby, type RubyNotation } from "./ruby";
@@ -50,13 +55,14 @@ export const parenRubyWord = (found: Pick<ParenRuby, "base" | "reading">): strin
 
 /** @param text LF の本文（`readTextFile`） */
 export function findParenRubies(text: string): ParenRuby[] {
-  const body = episodeReadableRanges(text)?.at(-1) ?? { start: 0, end: text.length };
+  const collected = collectedBodyLines(text);
+  const body = (collected ? null : episodeReadableRanges(text)?.at(-1)) ?? { start: 0, end: text.length };
   const held = rubyProtectedRanges(text);
   const out: ParenRuby[] = [];
   let at = 0;
   let before: string | undefined;
   for (const [line, lineText] of text.split("\n").entries()) {
-    if (!isTitleLine(lineText, before)) {
+    if (!isTitleLine(lineText, before) && (!collected || collected.some((one) => line >= one.from && line < one.to))) {
       for (const match of lineText.matchAll(FOUND)) {
         const [start, end] = [at + match.index, at + match.index + match[0].length];
         const [base, reading] = [match[1] ?? match[2], match[3] ?? match[4]];
@@ -83,6 +89,24 @@ export function spotsOf(found: readonly ParenRuby[]): ParenRubySpot[] {
     seen.set(key, nth + 1);
     return { word: parenRubyWord(one), lineText: one.lineText, nth, of: totals.get(key) as number };
   });
+}
+
+/** 「そのまま」を行だけで覚えるときの指紋。行の文は控えに写さない */
+export const parenRubyLineMark = (word: string, lineText: string): string => hashText(JSON.stringify([word, lineText])).slice(0, 16);
+
+/**
+ * 投稿用にコピーした話に残る、まだ決めていない丸括弧の数。
+ *
+ * 小説家になろうは `漢字(かな)` もルビにする。note はルビをどれも括弧で書く。どちらも数えない
+ * @param source 変換する前の本文
+ */
+export function undecidedParenRubies(source: string, site: PostingSiteId | undefined, kept: readonly ParenRubyKept[]): number {
+  if (site === undefined || site === "narou" || site === "note") return 0;
+  const keys = new Set(kept.map((one) => parenRubyKeptKey(one.word, one.line)));
+  return findParenRubies(toLf(source)).filter((one) => {
+    const word = parenRubyWord(one);
+    return !keys.has(parenRubyKeptKey(word, "")) && !keys.has(parenRubyKeptKey(word, parenRubyLineMark(word, one.lineText)));
+  }).length;
 }
 
 /** 直した行の、前と後。元へ戻すときに使う */

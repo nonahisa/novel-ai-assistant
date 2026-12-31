@@ -18,8 +18,6 @@ const work: WorkEntry = { id: "a", title: "港の話", folderPath: absPath("nove
 const at = (name: string) => Uri.file(path.join(work.folderPath, ...name.split("/"))).fsPath;
 const put = (name: string, text: string | Uint8Array) => disk.set(at(name), typeof text === "string" ? new TextEncoder().encode(text) : text);
 const read = (name: string) => new TextDecoder().decode(disk.get(at(name)));
-const kept = new Map<string, unknown>();
-const memento = { get: (key: string, fallback: unknown) => kept.get(key) ?? fallback, update: async (key: string, value: unknown) => void kept.set(key, value) };
 let posted: Record<string, any>[] = [];
 let send: (message: unknown) => Promise<void>;
 let close: (() => void) | undefined;
@@ -27,14 +25,13 @@ let close: (() => void) | undefined;
 const list = () => posted.filter((one) => one.type === "list").at(-1) as Record<string, any>;
 const pick = (...words: string[]) => list().rows.filter((row: { word: string }) => words.includes(row.word));
 const open = async () => {
-  await openParenRubyPanel({ subscriptions: [] } as never, work, { memento } as never);
+  await openParenRubyPanel({ subscriptions: [] } as never, work, {});
   await send({ type: "ready" });
 };
 
 beforeEach(() => {
   close?.();
   disk.clear();
-  kept.clear();
   posted = [];
   asked.length = 0;
   confirmed.value = true;
@@ -126,14 +123,44 @@ test("［元に戻す］は、あとから書いた分を残して、直した�
 test("「そのまま」は作品ごとに覚え、開き直しても選び直さずに済む。行の文は控えに写さない", async () => {
   await open();
   await send({ type: "keep", on: true, words: [{ word: "刻守（ときもり）" }, { word: "港（みなと）", lineText: "港（みなと）。" }] });
-  expect(JSON.stringify([...kept.values()])).not.toContain("港（みなと）。");
   close?.();
   await open();
+  // 作品の設定に置く。同期でほかのパソコンへ届く
+  expect(read("設定/paren_ruby_kept.json")).toContain("刻守（ときもり）");
+  expect(read("設定/paren_ruby_kept.json")).not.toContain("港（みなと）。");
   expect(list().keptWords).toEqual(["刻守（ときもり）"]);
   expect(list().keptLines).toEqual([JSON.stringify(["港（みなと）", "港（みなと）。"])]);
   await send({ type: "keep", on: false, words: [{ word: "刻守（ときもり）" }] });
   await send({ type: "ready" });
   expect(list().keptWords).toEqual([]);
+});
+
+test("「そのまま」の控えが壊れていたら、書き足さずに言う。一覧は出す", async () => {
+  put("設定/paren_ruby_kept.json", "{ こわれ");
+  await open();
+  expect(list().rows).toHaveLength(3);
+  expect(list().note).toContain("paren_ruby_kept.json");
+  await send({ type: "keep", on: true, words: [{ word: "刻守（ときもり）" }] });
+  await send({ type: "ready" });
+  expect(read("設定/paren_ruby_kept.json")).toBe("{ こわれ");
+});
+
+test("1つのファイルに全話が入った作品でも、話ごとに名前と投稿済みの印を出し、選んだ話だけを直す", async () => {
+  const part = (order: number, title: string, body: string) => `------------------------- エピソード${order}開始 -------------------------\n【エピソードタイトル】\n${title}\n\n【本文】\n${body}\n\n【後書き】\n次も港（みなと）で。\n\n`;
+  const text = part(1, "１話　灯（ひ）", "　港（みなと）へ。") + part(2, "２話　霧", "　港（みなと）へ。") + part(3, "幕間", "　霧（きり）。");
+  disk.clear();
+  put("本文/全話.txt", text);
+  put("設定/投稿状態.json", JSON.stringify({ schemaVersion: "1", sites: [], posts: [{ episodePath: "本文/全話.txt", site: "narou", postedAt: "2026-10-01T00:00:00.000Z", chapter: 2 }] }));
+  await open();
+  expect(list().files.map((one: { label: string; posted: boolean }) => [one.label, one.posted])).toEqual([["第1話　灯（ひ）", false], ["第2話　霧", true], ["3番目　幕間", false]]);
+  // 題と後書きは並べない
+  expect(list().rows.map((row: { file: number; word: string }) => [row.file, row.word])).toEqual([[0, "港（みなと）"], [1, "港（みなと）"], [2, "霧（きり）"]]);
+  await send({ type: "apply", chosen: list().rows.slice(1) });
+  expect(asked[0]).toContain("2話の2か所を");
+  expect(asked[0]).toContain("投稿済みの話が1話あります");
+  expect(read("本文/全話.txt")).toBe(text.replace(/(２話[^]*?)港（みなと）へ/, "$1｜港《みなと》へ").replace("霧（きり）", "｜霧《きり》"));
+  await send({ type: "undo" });
+  expect(read("本文/全話.txt")).toBe(text);
 });
 
 test("投稿済みの話に印を付け、反映の前に貼り直しが要ることを言う", async () => {

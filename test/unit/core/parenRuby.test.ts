@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { findParenRubies, parenRubyWord, restoreParenRubies, rewriteParenRubies, spotsOf } from "../../../src/core/parenRuby";
+import { findParenRubies, parenRubyLineMark, parenRubyWord, restoreParenRubies, rewriteParenRubies, spotsOf, undecidedParenRubies } from "../../../src/core/parenRuby";
+import { parenRubyKeptFileBody, parseParenRubyKeptSet, withParenRubyKeepChanges } from "../../../src/models/parenRubyKept";
 import { escapeNeopageParenRuby } from "../../../src/core/neopageParenRuby";
 
 /** 丸括弧のルビ（設計書6.12.9）。作者の原稿を書き換えるので、選んでいない字が変わらないことを主に見る */
@@ -132,3 +133,29 @@ test("でたらめな本文で、選んだ所のほかは変わらず、戻す�
   expect(changed).toBeGreaterThan(5_000);
   expect(undone).toBeGreaterThan(3_000);
 }, 180_000);
+
+describe("投稿用のコピーに残る丸括弧", () => {
+  const body = "　刻守(ときもり)は港（みなと）へ。\r\n　港（みなと）の灯。\r\n";
+  test("ルビにならないサイトで、決めていない所だけを数える", () => {
+    expect(undecidedParenRubies(body, "kakuyomu", [])).toBe(3);
+    expect(undecidedParenRubies(body, "alphapolis", [{ word: "港（みなと）", line: "", decidedAt: "" }])).toBe(1);
+    expect(undecidedParenRubies(body, "kakuyomu", [{ word: "港（みなと）", line: parenRubyLineMark("港（みなと）", "　港（みなと）の灯。"), decidedAt: "" }])).toBe(2);
+    // なろうは丸括弧もルビにし、note はどのルビも括弧で書く
+    for (const site of ["narou", "note", undefined] as const) expect(undecidedParenRubies(body, site, [])).toBe(0);
+  });
+});
+
+describe("「そのまま」の出し入れ", () => {
+  test("同じ所を何度変えても最後の答えだけが残り、変わらなければ書かない", () => {
+    const set = parseParenRubyKeptSet({ schemaVersion: 1, kept: [{ word: "甲（こう）", line: "", decidedAt: "2026-12-01", 色: "赤" }, { word: "甲（こう）", line: "" }, "読めない件"] });
+    const on = { on: true, word: "乙（おつ）", line: "" };
+    const both = withParenRubyKeepChanges(set, [on, { ...on, on: false }, on], "2027-01-01")!;
+    expect(parenRubyKeptFileBody(both)).toEqual({
+      schemaVersion: 1,
+      kept: [{ word: "甲（こう）", line: "", decidedAt: "2026-12-01", 色: "赤" }, { word: "乙（おつ）", line: "", decidedAt: "2027-01-01" }, { word: "甲（こう）", line: "" }, "読めない件"],
+    });
+    expect(withParenRubyKeepChanges(both, [on], "2027-01-02")).toBeUndefined();
+    // 2件目も一緒に外す。残すと、次に読んだとき効き直す
+    expect(parenRubyKeptFileBody(withParenRubyKeepChanges(set, [{ on: false, word: "甲（こう）", line: "" }], "")!).kept).toEqual(["読めない件"]);
+  });
+});

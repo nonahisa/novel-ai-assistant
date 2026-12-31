@@ -4,6 +4,7 @@ import * as vscode from "vscode";
 import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import type { EpisodeFile, WorkEntry } from "../models/types";
 import { openSiteLink } from "./openSiteLink";
+import { parenRubyCopyNotice } from "./parenRubyNotice";
 import {
   firstUnpostedEpisodePath,
   hasBodyHashFor,
@@ -1095,6 +1096,8 @@ async function walkSite(input: {
   if (info.notation === "paren" && hasEmphasis(input.body)) {
     hint += `／${info.label}には傍点の記法が無いため、傍点の印は外しました`;
   }
+  const parens = await parenRubyCopyNotice(input.work, input.body, input.site);
+  if (parens) hint += `／${parens}「丸括弧ルビ一覧」で直せます`;
 
   for (;;) {
     // 覚えは選ぶたびに変わりうるので、並べるたびに読む
