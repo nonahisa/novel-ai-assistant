@@ -2448,14 +2448,16 @@ async function applyBaseline(
     return { kind: "saved", ledger: answered };
   }
 
-  const next = withBaselinePosts(
-    ledger,
-    episodes
-      .slice(0, picked.upto)
-      .map((episode) => episodePathFor(work.folderPath, episode.filePath)),
-    sites,
-    new Date().toISOString()
-  );
+  const paths = episodes
+    .slice(0, picked.upto)
+    .map((episode) => episodePathFor(work.folderPath, episode.filePath));
+  const now = new Date().toISOString();
+  /*
+    **直しに来た話そのものを選んだ回は、「ここまでしか出していない」とは読まない**（2027-01-01）。公開済みの最後の
+    話でなく、直したい話が選ばれることがある。次の話で、もう一度訊く
+  */
+  const alone = postingAt >= 0 && picked.upto === postingAt + 1 ? paths.splice(-1) : [];
+  const next = withBaselinePosts(withBaselinePosts(ledger, paths, sites, now), alone, sites, now, true);
   const added = next.posts.length - ledger.posts.length;
   if (added === 0) return { kind: "none" };
   if (!(await save(store, work, next, "投稿済みの基準線"))) return { kind: "failed" };
