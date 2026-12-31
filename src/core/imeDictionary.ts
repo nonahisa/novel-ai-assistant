@@ -1,4 +1,5 @@
 import iconv = require("iconv-lite");
+import { aliasReadingOf } from "../models/aliasReading";
 import type { Character } from "../models/character";
 import { introductionOf } from "./characterIntroduction";
 import type { Ability } from "../models/ability";
@@ -189,11 +190,12 @@ export function buildDictionary(
     // どちらも無い人物は解説なしで出す（無理に本文から作らない）
     const note = summarizeForComment(introductionOf(character) ?? character.role);
     add(character.name, character.reading, "人名", "character", note);
-    // 別名は名前の読みを流用できない。カタカナなら作れる。
+    // 別名は名前の読みを流用できない。別名の読みの欄（設計書6.42.2）を使い、
+    // 空ならカタカナの表記からだけ作る。
     // 解説は本体と同じものを付ける——別名だけ手がかりが無いと、
     // 一覧で「リン」だけ見せられても誰のことか分からない
     for (const alias of character.aliases) {
-      add(alias, null, "人名", "character", note, character.name);
+      add(alias, aliasReadingOf(character, alias), "人名", "character", note, character.name);
     }
   }
 
@@ -201,7 +203,7 @@ export function buildDictionary(
     const note = summarizeForComment(location.summary ?? location.description);
     add(location.name, location.reading, "地名", "location", note);
     for (const alias of location.aliases) {
-      add(alias, null, "地名", "location", note, location.name);
+      add(alias, aliasReadingOf(location, alias), "地名", "location", note, location.name);
     }
   }
 
@@ -213,7 +215,7 @@ export function buildDictionary(
     );
     add(organization.name, organization.reading, "名詞", "organization", note);
     for (const alias of organization.aliases) {
-      add(alias, null, "名詞", "organization", note, organization.name);
+      add(alias, aliasReadingOf(organization, alias), "名詞", "organization", note, organization.name);
     }
   }
 
@@ -221,7 +223,7 @@ export function buildDictionary(
     const note = summarizeForComment(ability.summary ?? ability.description);
     add(ability.name, ability.reading, "名詞", "ability", note);
     for (const alias of ability.aliases) {
-      add(alias, null, "名詞", "ability", note, ability.name);
+      add(alias, aliasReadingOf(ability, alias), "名詞", "ability", note, ability.name);
     }
   }
 
@@ -239,9 +241,9 @@ export function buildDictionary(
     // 世界観には紹介の項目が無く、`description` がその項目の中身そのもの
     const note = summarizeForComment(item.description);
     add(item.name, item.reading, "名詞", "term", note);
-    // 別名は名前の読みを流用できない。カタカナなら作れる
+    // 別名は名前の読みを流用できない。別名の読みの欄か、カタカナの表記から
     for (const alias of item.aliases) {
-      add(alias, null, "名詞", "term", note, item.name);
+      add(alias, aliasReadingOf(item, alias), "名詞", "term", note, item.name);
     }
   }
 
