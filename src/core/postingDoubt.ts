@@ -110,16 +110,20 @@ export function publishedByReaderStats(
   const extra = extraOnSite(same, index, stats);
   if (extra <= 0) return false;
   // 前の話も同じずれで訊かれ、作者が「まだ」と答えて出していれば、そのずれは話数の数え方の違い。毎話訊かない
-  const before = same[index - 1];
-  const real = ledger.posts.find(
-    (post) => post.site === site && post.episodePath === before?.path && !hasPart(post) && !post.importedBaseline
+  const recent = same.slice(0, index).slice(extra > MAX_USUAL_EXTRA ? -3 : -1);
+  const posted = recent.map((place) =>
+    ledger.posts.find((post) => post.site === site && post.episodePath === place.path && !hasPart(post) && !post.importedBaseline)
   );
-  if (!real || extra > MAX_USUAL_EXTRA) return true;
+  const real = posted.at(-1);
+  if (!real || posted.includes(undefined)) return true;
   const postedAt = Date.parse(real.postedAt);
   return extra > extraOnSite(same, index - 1, stats.filter((entry) => Date.parse(entry.readAt) <= postedAt));
 }
 
-/** 数え方の違いとみなす上限（プロローグ・登場人物紹介・お知らせ）。これより多いずれは記録の抜けとみる */
+/**
+ * 1回の答えで数え方の違いとみなす上限（プロローグ・登場人物紹介・お知らせ）。これより多いずれは記録の抜けかもしれない
+ * ので、続けて3話を［投稿しました］で記録するまで訊く
+ */
 const MAX_USUAL_EXTRA = 3;
 
 /** 公開した話だと言える反応か。バックアップには下書きの話も入るので、0の数は証拠にしない */

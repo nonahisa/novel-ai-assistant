@@ -98,17 +98,23 @@ describe("今までどおり訊かない", () => {
 });
 
 describe("サイトの話数が手元より多いまま続く（プロローグや、サイトから下げた話）", () => {
-  // 第n話を出すと、サイトは n+1 話になる
-  test("出すたびに反応を取り直しても、訊くのは1回だけ", () => {
+  // 第n話を出すと、サイトは n+extra 話になる
+  test.each([
+    [1, [6]],
+    [3, [6]],
+    // ずれが大きいと記録の抜けと見分けにくいので、続けて3話出すまで訊く
+    [4, [6, 7, 8]],
+    [40, [6, 7, 8]],
+  ])("サイトが%i話多い作品で、出すたびに反応を取り直しても、毎話は訊かない", (extra, expected) => {
     const asked: number[] = [];
     let posts = line(...upTo(5));
-    const readerStats = stats(upTo(6), 2);
+    const readerStats = stats(upTo(5 + extra), 2);
     for (let chapter = 6; chapter <= 12; chapter++) {
       if (doubt(posts, readerStats, chapter) !== "none") asked.push(chapter);
       posts = [...posts, real(chapter, chapter * 2)];
-      readerStats.push(...stats(upTo(chapter + 1), chapter * 2 + 1));
+      readerStats.push(...stats(upTo(chapter + extra), chapter * 2 + 1));
     }
-    expect(asked).toEqual([6]);
+    expect(asked).toEqual(expected);
   });
   test("いつものずれより先まで届いたら、また訊く", () => {
     const posts = [...line(...upTo(5)), real(6, 5)];
