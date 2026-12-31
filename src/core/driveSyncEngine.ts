@@ -40,7 +40,7 @@ import {
 } from "./driveTextMerge";
 import { DriveContents, planDrivePostings, settleDrivePosting, type DrivePostingJob } from "./drivePostings";
 import { hashBytes } from "./hash";
-import { POSTINGS_MERGED, samePostingLedger } from "./postingLedgerMerge";
+import { POSTINGS_MERGED, samePostingLedger, withPostingRest } from "./postingLedgerMerge";
 import { isPostingLedgerPath } from "./postingStoryShift";
 import { mayHaveConflictMarkers } from "./conflictMarkers";
 import { decodeBytes, hasConflictMarkers } from "./textDecode";
@@ -523,19 +523,22 @@ export async function receiveFromDrive(input: {
   sizeLimit?: number;
   /** 大きさは足りるが、いま送れなかった道（同じく、もう1台へ送れていない） */
   notSent?: readonly string[];
+  /** 控えをすぐ書く口。投稿の記録がどの並びの名前かを、**話を書き始める前に**残す */
+  saveRecord?: (record: DriveSyncRecord) => Promise<void>;
 }): Promise<DriveReceiveResult> {
   const { client, layout } = input;
+  // 前の回の続きが在れば、相手が居なくても進める（控えに残したままだと、いつまでも送れない）
+  const held = (input.record.pendingPostings?.size ?? 0) > 0;
 
   const arrived: LoadedPeer[] = [];
   const waiting: DriveNotArrived[] = [];
   try {
     const roots = await client.findFolders(MY_DRIVE, layout.rootFolderName ?? DRIVE_ROOT_FOLDER_NAME);
-    if (roots.length === 0) return { kind: "nothing_yet" };
-    const works = await client.findFolders(roots[0].id, layout.workFolderName);
-    if (works.length === 0) return { kind: "nothing_yet" };
+    const works = roots.length === 0 ? [] : await client.findFolders(roots[0].id, layout.workFolderName);
+    if (works.length === 0 && !held) return { kind: "nothing_yet" };
 
     const peerFolders = oldestByName(
-      (await client.listChildren(works[0].id)).filter(
+      (works.length === 0 ? [] : await client.listChildren(works[0].id)).filter(
         (entry) =>
           entry.mimeType === DRIVE_FOLDER_MIME &&
           isValidDeviceId(entry.name) &&
@@ -596,8 +599,8 @@ export async function receiveFromDrive(input: {
     throw error;
   }
   if (arrived.length === 0) {
-    if (waiting.length === 0) return { kind: "nothing_yet" };
-    return { kind: "not_arrived", ...waiting[0], waiting };
+    if (waiting.length > 0) return { kind: "not_arrived", ...waiting[0], waiting };
+    if (!held) return { kind: "nothing_yet" };
   }
 
   const localBytes = new Map<string, Uint8Array>();
@@ -687,6 +690,10 @@ export async function receiveFromDrive(input: {
     throw error;
   }
   const byStories = new Set(postings.map((job) => job.path));
+  record.pendingPostings = new Map(postings.map((job) => [job.path, job.pending]));
+  if (postings.length > 0) {
+    await input.saveRecord?.({ ...cloneDriveSyncRecord(input.record), pendingPostings: new Map(record.pendingPostings) });
+  }
   /** 決め終えた道（途中で止まったとき、残りを「まだ決まっていない」と数える） */
   const seen = new Set<string>();
 
@@ -1308,14 +1315,15 @@ async function settlePostings(input: {
 
   for (const job of input.postings) {
     const local = localDriveLineage(input.head.lineage.get(job.path), input.localHashes.get(job.path));
-    const remotes = job.rounds.flatMap(({ peer }) => peer.manifest.files.get(job.path) ?? []);
-    const ahead = remotes.filter((one) => ["newer", "diverged"].includes(compareDriveLineage(local, one)));
+    const isAhead = (one: DriveLineage): boolean => ["newer", "diverged"].includes(compareDriveLineage(local, one));
+    const remotes = job.rounds.filter((round) => !round.asks).flatMap(({ peer }) => peer.manifest.files.get(job.path) ?? []);
+    const ahead = remotes.filter(isAhead);
     let reason = "投稿の記録を、話の並びに合わせられませんでした";
     let done = false;
     for (let tries = 0; tries < POSTING_TRIES && !done; tries++) {
       const current = await input.local.read(job.path);
       const currentHash = current && hashBytes(current);
-      const now = current && currentHash !== local?.hash ? decodeUtf8(current) : undefined;
+      const now = current && currentHash !== job.hash ? decodeUtf8(current) : undefined;
       const text = await settleDrivePosting(job, merged, unsettled, contents, now);
       if (text === undefined) break;
       // 中身が今の物・もう1台の物と同じなら、そのまま使う（書き方だけの違いで、2台の間を往復させない）
@@ -1354,6 +1362,39 @@ async function settlePostings(input: {
         if (theirs) stashBase(input.stash, job.path, one.hash, theirs);
       }
       if (!kept && taken === undefined) result.settingsDecided.push({ path: job.path, side: "merged", reason: POSTINGS_MERGED });
+      result.record.pendingPostings?.delete(job.path);
+      // 投稿先などを両方で変えていれば、そこだけを選んでもらう。どちらを選んでも、印は合わせた物のまま
+      const sides: DriveConflictRemote[] = [];
+      for (const { peer, texts, asks } of job.rounds) {
+        const lineage = peer.manifest.files.get(job.path);
+        if (!asks || !lineage || !isAhead(lineage)) continue;
+        const same = samePostingLedger(withPostingRest(text, texts.theirs) ?? texts.theirs, texts.theirs);
+        const own = same ? await contents.bytesOf(lineage.hash) : undefined;
+        const side = own ?? new TextEncoder().encode(withPostingRest(text, texts.theirs) ?? texts.theirs);
+        const sideHash = hashBytes(side);
+        sides.push({
+          lineage: sideHash === lineage.hash ? lineage : joinDriveLineage(lineage, [], sideHash),
+          devices: [{ deviceId: peer.deviceId, deviceName: peer.deviceName }],
+          bytes: side,
+        });
+      }
+      if (sides.length > 0) {
+        result.conflicts.push({
+          decision: {
+            kind: "conflict",
+            path: job.path,
+            localHash: hash,
+            local: localDriveLineage(result.record.lineage.get(job.path), hash) ?? null,
+            remotes: sides,
+            localIsAncestor: false,
+            settings: true,
+          },
+          localBytes: bytes,
+          remotes: sides,
+          remoteBytes: sides[0].bytes,
+          settingsReason: "投稿先などを両方で変えています",
+        });
+      }
     }
     if (!done) {
       result.failures.push({

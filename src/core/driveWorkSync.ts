@@ -42,6 +42,8 @@ export type DriveWorkSyncResult =
       record: DriveSyncRecord;
       /** 送れて控えが進んだか（受け取りが失敗しても、送りの控えは保存する） */
       recordChanged: boolean;
+      /** 投稿の記録を話の並びに合わせ終えていないので、送っていない */
+      held?: true;
     };
 
 export async function runDriveWorkSync(input: {
@@ -56,12 +58,37 @@ export async function runDriveWorkSync(input: {
   sizes: ReadonlyMap<string, number>;
   receiveOnly?: boolean;
   sizeLimit?: number;
+  /** 控えをすぐ書く口（`receiveFromDrive`） */
+  saveRecord?: (record: DriveSyncRecord) => Promise<void>;
 }): Promise<DriveWorkSyncResult> {
   let record = input.record;
   let recordChanged = false;
   let uploaded: string[] = [];
   let tooLarge: string[] = [];
   let notSent: DriveNotSent[] = [];
+  const receiveNow = (): Promise<DriveReceiveResult> =>
+    receiveFromDrive({
+      client: input.client,
+      layout: input.layout,
+      local: input.local,
+      writer: input.writer,
+      record,
+      ignoredPaths: input.ignoredPaths,
+      sizeLimit: input.sizeLimit,
+      notSent: notSent.map((one) => one.path),
+      saveRecord: input.saveRecord,
+    });
+  // 前の回で投稿の記録だけ書けていなければ、先に続きを済ませる。送ってしまうと、別の話を指す記録がもう1台へ広がる
+  let early: DriveReceiveResult | undefined;
+  if (!input.receiveOnly && record.pendingPostings?.size) {
+    early = await receiveNow();
+    if (early.kind === "received") {
+      record = early.record;
+      recordChanged = true;
+    }
+    if (record.pendingPostings?.size) return { kind: "done", uploaded, tooLarge, notSent, receive: early, record, recordChanged, held: true };
+    await input.saveRecord?.(record);
+  }
   if (!input.receiveOnly) {
     const sizeLimit = input.sizeLimit ?? DRIVE_UPLOAD_LIMIT;
     const sent = await sendToDrive({
@@ -86,17 +113,8 @@ export async function runDriveWorkSync(input: {
     tooLarge = sent.tooLarge;
     notSent = sent.notSent;
   }
-  const receive = await receiveFromDrive({
-    client: input.client,
-    layout: input.layout,
-    local: input.local,
-    writer: input.writer,
-    record,
-    ignoredPaths: input.ignoredPaths,
-    sizeLimit: input.sizeLimit,
-    notSent: notSent.map((one) => one.path),
-  });
-  if (receive.kind === "received") {
+  const receive = early ?? (await receiveNow());
+  if (!early && receive.kind === "received") {
     record = receive.record;
     recordChanged = true;
   }
@@ -120,7 +138,15 @@ export interface DriveSyncNotice {
  * 英語の生の文（API の本文）は出さない（ログへ）。
  */
 export function describeDriveWorkSync(title: string, result: DriveWorkSyncResult): DriveSyncNotice {
-  const notice = describeSyncOutcome(title, result);
+  const outcome = describeSyncOutcome(title, result);
+  const notice =
+    result.kind === "done" && result.held
+      ? {
+          ...outcome,
+          problem: true,
+          text: `「${title}」：投稿の記録を話の並びに合わせ終えていないので、Google ドライブへはまだ送っていません。${outcome.text.slice(title.length + 2).replace(/^：/, "")}`,
+        }
+      : outcome;
   if (result.kind !== "done" || (result.tooLarge.length === 0 && result.notSent.length === 0)) return notice;
   // 送っていないファイルを先に書く（届いていないことが先。2026-11-03）
   const failed =

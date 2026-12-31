@@ -466,8 +466,10 @@ export const DRIVE_SYNC_RECORD_PREFIX = `.aiwriter/${DRIVE_SYNC_RECORD_DIR}/`;
  *   たびに全作品の .gitignore へ足されるので、ドライブを使っていない作品まで
  *   「記録待ち」になる（0.111.16 の失敗。`workRegistry.ts` の `IGNORED_PATHS`
  *   の説明）。Git 側は使った作品にだけ足す行（`ON_USE_IGNORED_PATHS`）に置いた
+ * - 書き換える前の控え：書いたファイルの隣にできる（`atomicWrite.ts`）ので、どの深さでも外す。
+ *   一覧の行は作品の直下にしか当たらない
  */
-const ALWAYS_IGNORED: readonly string[] = [".git/", DRIVE_SYNC_RECORD_PREFIX];
+const ALWAYS_IGNORED: readonly string[] = [".git/", DRIVE_SYNC_RECORD_PREFIX, "glob:**/.novelai-recovery/"];
 
 /**
  * 端末ごとに1本ずつ置くファイルの置き場（設計書5.5.2・5.5.6）。どれも

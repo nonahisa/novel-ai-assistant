@@ -1,16 +1,18 @@
-import { DRIVE_DELETED, localDriveLineage, type DriveLineage, type DriveManifest } from "./driveSyncPlan";
-import type { DriveSyncRecord } from "./driveSyncRecord";
+import { compareDriveLineage, DRIVE_DELETED, localDriveLineage, type DriveLineage, type DriveManifest } from "./driveSyncPlan";
+import type { DriveSyncRecord, PendingPosting } from "./driveSyncRecord";
 import { hashBytes } from "./hash";
 import {
-  canMergePosting,
   EMPTY_POSTING_TEXT,
+  mergeableParts,
   mergePostingLedgers,
+  namesDisagree,
   needsStoryMerge,
   type PostingTexts,
   type PostingTrees,
 } from "./postingLedgerMerge";
 import { isPostingLedgerPath } from "./postingStoryShift";
 import { isSettingsJsonPath } from "./settingsConflictRule";
+import { storyStayer, type StoryTree } from "./postingStoryFollow";
 import { decodeBytes } from "./textDecode";
 
 /**
@@ -23,7 +25,9 @@ import { decodeBytes } from "./textDecode";
  * **記録が動かない回も見る。** 記録を付けた側へ、差し込みだけがあとから届く回も、同じように印がずれる。
  *
  * **分かれる前の並び**は、ファイルごとに、両方の系譜に在るいちばん新しい中身から作る。話を受け取り終えると、
- * その中身が共通の祖先になって差し込みの跡が見えなくなるので、**話を受け取るのと同じ回に決め切る**
+ * その中身が共通の祖先になって差し込みの跡が見えなくなるので、**話を受け取るのと同じ回に決め切る**。
+ * 決め切れなかった回（記録を書けない・そこで落ちた）は、受け取る前の並びを控えに残してあり
+ * （`PendingPosting`）、次の回は、その並びから続きを合わせる
  */
 export interface DrivePostingPeer {
   manifest: DriveManifest;
@@ -33,6 +37,8 @@ interface Round<P> {
   peer: P;
   texts: Omit<PostingTexts, "ours">;
   trees: Pick<PostingTrees, "base" | "theirs">;
+  /** 投稿先など、印のほかの欄は決められない。印だけを合わせ、そこは作者が選ぶ */
+  asks: boolean;
 }
 
 export interface DrivePostingJob<P> {
@@ -40,21 +46,35 @@ export interface DrivePostingJob<P> {
   /** 手元の記録。無ければ、まだ何も記録していない */
   ours: string;
   tree: ReadonlyMap<string, string>;
+  /** 続きを合わせる回の、受け取り始めの手元の並び。待つ間に付けた印は、この並びの名前で書いてある */
+  now?: ReadonlyMap<string, string>;
+  /** 手元の記録（`ours`）の中身の名前 */
+  hash: string | undefined;
   rounds: Round<P>[];
+  /** 全部の相手の並び。まだ選んでいない話に、別の話が入りうるかを見る */
+  views: Pick<PostingTrees, "base" | "theirs">[];
+  /** 受け取る前の並び。書き終えるまで控えに残す */
+  pending: PendingPosting;
 }
 
 const isStoryPath = (path: string): boolean => /\.(txt|md)$/i.test(path);
 const utf8 = (bytes: Uint8Array): string => new TextDecoder("utf-8").decode(bytes);
 
-/** 両方の系譜に在る、いちばん新しい中身。「新しい」は、どちらの頭からも近いこと（どの台でも同じ物を選ぶ） */
-function sharedContent(a: DriveLineage | undefined, b: DriveLineage | undefined): string | undefined {
-  if (!a || !b) return undefined;
+/** 両方の系譜に在る中身を、新しい順に。「新しい」は、どちらの頭からも近いこと（どの台でも同じ順になる） */
+function sharedContents(a: DriveLineage | undefined, b: DriveLineage | undefined): string[] {
+  if (!a || !b) return [];
+  // 片方がもう片方の続きなら、続く前の頭がそれ。選び終えた系譜には古い中身も並ぶので、近さだけでは取り違える
+  const relation = compareDriveLineage(a, b);
+  const head = relation === "diverged" ? undefined : relation === "older" ? b.hash : a.hash;
   const [mine, other] = [[a.hash, ...a.ancestors], [b.hash, ...b.ancestors]];
-  return mine
-    .filter((hash) => other.includes(hash))
+  const near = mine
+    .filter((hash) => other.includes(hash) && hash !== head)
     .map((hash) => ({ hash, far: Math.max(mine.indexOf(hash), other.indexOf(hash)) }))
-    .sort((x, y) => x.far - y.far || (x.hash < y.hash ? -1 : 1))[0]?.hash;
+    .sort((x, y) => x.far - y.far || (x.hash < y.hash ? -1 : 1))
+    .map(({ hash }) => hash);
+  return head === undefined ? near : [head, ...near];
 }
+const sharedContent = (a: DriveLineage | undefined, b: DriveLineage | undefined): string | undefined => sharedContents(a, b)[0];
 
 /** 道（NFC）→ 中身。消えたファイルは入れない */
 const treeOf = (files: Iterable<readonly [string, string | undefined]>): Map<string, string> =>
@@ -115,10 +135,12 @@ export async function planDrivePostings<P extends DrivePostingPeer>(input: {
   /** いまの決まりに任せる記録（大きすぎて送れていない等） */
   skip?: (path: string) => boolean;
 }): Promise<DrivePostingJob<P>[]> {
-  const { local, peers, contents, record } = input;
-  const mineOf = (path: string): DriveLineage | undefined => localDriveLineage(record.lineage.get(path), local.get(path));
-  const ledgers = new Set([...local.keys(), ...peers.flatMap((peer) => [...peer.manifest.files.keys()])]);
-  const tree = treeOf(local);
+  const { peers, contents, record } = input;
+  const ledgers = new Set([...input.local.keys(), ...peers.flatMap((peer) => [...peer.manifest.files.keys()]), ...(record.pendingPostings?.keys() ?? [])]);
+  // 1.37.1 までは、投稿の記録の前の中身を置き場に置いていない。設定資料の控えに在る分で補う
+  for (const [path, text] of record.settingsBases) {
+    if (isPostingLedgerPath(path)) contents.add(hashBytes(new TextEncoder().encode(text)), new TextEncoder().encode(text));
+  }
   const jobs: DrivePostingJob<P>[] = [];
 
   const textOf = async (peer: P, path: string, hash: string): Promise<string | undefined> => {
@@ -132,49 +154,107 @@ export async function planDrivePostings<P extends DrivePostingPeer>(input: {
 
   for (const path of ledgers) {
     if (!isPostingLedgerPath(path) || !isSettingsJsonPath(path) || input.skip?.(path)) continue;
+    const held = record.pendingPostings?.get(path);
+    const { local, lineage } = held ?? { local: input.local, lineage: record.lineage };
+    const mineOf = (name: string): DriveLineage | undefined => localDriveLineage(lineage.get(name), local.get(name));
     const mine = mineOf(path);
+    const tree = treeOf(local);
+    if (held?.text !== undefined && mine) contents.add(mine.hash, new TextEncoder().encode(held.text));
     // どちらかで記録のファイルごと消した回は、今までの決まりのまま
     if (mine?.hash === DRIVE_DELETED) continue;
-    const rounds: (Round<P> & { crossed: boolean })[] = [];
-    let ours: string | undefined;
-    let usable = true;
-    for (const peer of peers) {
-      const other = peer.manifest.files.get(path);
-      if (other?.hash === DRIVE_DELETED || mine?.hash === other?.hash) continue;
-      const shared = sharedContent(mine, other);
-      ours = mine === undefined ? EMPTY_POSTING_TEXT : await textOf(peer, path, mine.hash);
-      const theirs = other === undefined ? EMPTY_POSTING_TEXT : await textOf(peer, path, other.hash);
-      const base = shared === undefined || shared === DRIVE_DELETED ? undefined : await textOf(peer, path, shared);
-      // 分かれる前の記録が残っていない（両方が変え、前の中身がどこにも無い）。今までどおり訊く
-      if (ours === undefined || theirs === undefined || (shared !== undefined && shared !== DRIVE_DELETED && base === undefined)) {
-        usable = false;
-        break;
-      }
+    const viewOf = (peer: P): Pick<PostingTrees, "base" | "theirs"> => {
       const names = new Set([...local.keys(), ...peer.manifest.files.keys()]);
-      const trees = {
+      return {
         base: treeOf([...names].map((name) => [name, sharedContent(mineOf(name), peer.manifest.files.get(name))])),
         theirs: treeOf([...peer.manifest.files].map(([name, lineage]) => [name, lineage.hash])),
       };
-      const texts = { path, ...(base === undefined ? {} : { base }), theirs };
-      if (!canMergePosting({ ...texts, ours })) {
+    };
+    const seen = peers.map((peer) => ({ peer, view: viewOf(peer) }));
+    const rounds: (Round<P> & { crossed: boolean })[] = [];
+    let ours: string | undefined = held ? (held.text ?? EMPTY_POSTING_TEXT) : undefined;
+    let usable = true;
+    for (const { peer, view: trees } of seen) {
+      const other = peer.manifest.files.get(path);
+      if (other?.hash === DRIVE_DELETED) continue;
+      if (mine?.hash === other?.hash) {
+        // 記録は同じ中身なのに、並びが違う。記録の名前が、どちらかでは別の話を指している
+        const text = mine && (await textOf(peer, path, mine.hash));
+        if (text === undefined || !namesDisagree(text, tree, trees.theirs)) continue;
+        ours = text;
+        rounds.push({ peer, texts: { path, base: text, theirs: text }, trees, asks: false, crossed: true });
+        continue;
+      }
+      const shared = sharedContent(mine, other);
+      ours = mine === undefined ? EMPTY_POSTING_TEXT : await textOf(peer, path, mine.hash);
+      const theirs = other === undefined ? EMPTY_POSTING_TEXT : await textOf(peer, path, other.hash);
+      if (ours === undefined || theirs === undefined) {
         usable = false;
         break;
       }
-      const crossed = needsStoryMerge({ ...texts, ours }, { ...trees, ours: tree });
+      // 分かれる前の記録がこの台に無ければ（ほかの台で合わせた物）、もっと前の物で代える。片方で外した印が
+      // 戻ることはあっても、別の話には付かない。どれも無ければ、別々に作った物として扱う
+      let base: string | undefined;
+      for (const hash of sharedContents(mine, other)) {
+        if (hash !== DRIVE_DELETED) base = await textOf(peer, path, hash);
+        if (base !== undefined || hash === DRIVE_DELETED) break;
+      }
+      const texts = { path, ...(base === undefined ? {} : { base }), theirs };
+      const parts = mergeableParts({ ...texts, ours });
+      if (parts === "none") {
+        usable = false;
+        break;
+      }
+      // 話を動かしたのが、記録を付けたのとは別の台のこともある（3台のとき）。ほかの台の並びとも見比べる
+      const crossed =
+        [tree, ...seen.filter((one) => one.peer !== peer).map((one) => one.view.theirs)].some((to) =>
+          needsStoryMerge({ ...texts, ours: ours as string }, { ...trees, ours: to })
+        ) ||
+        // もう1台の記録をそのまま受け取れば足りる回も、話だけ書けて記録を書けないと名前がずれる
+        namesDisagree(ours, tree, trees.theirs);
       // もう1台の記録が古いだけなら、合わせる物が無い
-      if (crossed || shared !== other?.hash) rounds.push({ peer, texts, trees, crossed });
+      if (crossed || shared !== other?.hash) rounds.push({ peer, texts, trees, asks: parts === "posts", crossed });
     }
-    if (!usable || ours === undefined || !rounds.some((round) => round.crossed)) continue;
-    for (const { peer } of rounds) {
+    // 前の回の続きは、合わせる相手がいなくても、記録の名前を今の並びへ移す
+    if (held && !usable) rounds.length = 0;
+    else if (!usable || (!held && !rounds.some((round) => round.crossed))) continue;
+    if (ours === undefined) continue;
+    for (const { peer } of seen) {
       for (const [name, lineage] of peer.manifest.files) {
         if (lineage.hash === DRIVE_DELETED || !isStoryPath(name) || contents.has(lineage.hash)) continue;
         const bytes = await input.fetch(peer, name, lineage.hash);
         if (bytes) contents.add(lineage.hash, bytes);
       }
     }
-    jobs.push({ path, ours, tree, rounds });
+    const kept = (name: string): boolean => isStoryPath(name) || name === path;
+    const pending = held ?? {
+      ...(mine === undefined ? {} : { text: ours }),
+      local: new Map([...local].filter(([name]) => kept(name))),
+      lineage: new Map([...lineage].filter(([name]) => kept(name))),
+    };
+    jobs.push({ path, ours, tree, hash: local.get(path), ...(held ? { now: treeOf(input.local) } : {}), rounds, views: seen.map((one) => one.view), pending });
   }
   return jobs;
+}
+
+/**
+ * まだ選んでいない話のうち、どれを選んでも同じ話のまま（字を直しただけ）の物を除く。
+ * 除かないと、同じ行を両方で直しただけで、公開した話の番号が外れる
+ */
+async function mayBecomeOther<P>(
+  job: DrivePostingJob<P>,
+  settled: StoryTree,
+  unsettled: ReadonlySet<string>,
+  read: (hash: string) => Promise<string>
+): Promise<Set<string>> {
+  const out = new Set<string>();
+  for (const path of [...unsettled].map((one) => one.normalize("NFC"))) {
+    for (const { base, theirs } of job.views) {
+      const sides = [theirs, job.tree, settled].filter((side) => side.has(path));
+      const stayed = await Promise.all(sides.map((other) => storyStayer({ base, other, read })(path)));
+      if (theirs.get(path) !== settled.get(path) && stayed.includes(false)) out.add(path);
+    }
+  }
+  return out;
 }
 
 /**
@@ -195,12 +275,17 @@ export async function settleDrivePosting<P>(
   now?: string
 ): Promise<string | undefined> {
   let [text, tree] = [job.ours, job.tree];
+  const doubts = new Set<unknown>();
   const settled = treeOf(merged);
-  const waiting = new Set([...unsettled].map((path) => path.normalize("NFC")));
-  for (const { texts, trees } of job.rounds) {
+  const waiting = await mayBecomeOther(job, settled, unsettled, contents.story);
+  const alone = { texts: { path: job.path, base: job.ours, theirs: job.ours }, trees: { base: job.tree, theirs: job.tree } };
+  for (const [index, { texts, trees }] of (job.rounds.length > 0 ? job.rounds : [alone]).entries()) {
+    // 途中で付いた印は、1台目との回で入る。もう一度渡すと、そこで外した番号が「あとから届いた番号」に見える
+    const late = index === 0 ? now : undefined;
     const next = await mergePostingLedgers(
-      { ...texts, ours: text, ...(now === undefined ? {} : { now }) },
-      { ...trees, ours: tree, merged: settled, read: contents.story, unsettled: waiting }
+      { ...texts, ours: text, ...(late === undefined ? {} : { now: late }) },
+      { ...trees, ours: tree, merged: settled, read: contents.story, unsettled: waiting, ...(job.now ? { now: job.now } : {}) },
+      { keepOurRest: true, doubts }
     );
     if (next === undefined) return undefined;
     [text, tree] = [next, settled];
