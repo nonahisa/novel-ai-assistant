@@ -115,7 +115,7 @@ test("投稿の記録が無い作品で公開済みの話の投稿を始める�
 test("「投稿済み」が第1話だけの作品で新話投稿を始めると、第2話のページを開く前に訊き、公開済みなら「どの話まで」を選び直せる", async () => {
   const held = {
     ...LEDGER,
-    posts: [{ episodePath: "第1話_はじまり.txt", site: "kakuyomu", postedAt: "2026-12-27T00:00:00.000Z", importedBaseline: true }],
+    posts: [{ episodePath: "本文/第1話_はじまり.txt", site: "kakuyomu", postedAt: "2026-12-27T00:00:00.000Z", importedBaseline: true }],
   };
   await withVsCode(
     "投稿済みが1話だけの作品",
@@ -130,7 +130,8 @@ test("「投稿済み」が第1話だけの作品で新話投稿を始めると�
       try {
         await blockBrowser(session);
         await runCommand(page, "新話投稿");
-        await waitTitle(page, "もう出していますか", "開く前に訊く");
+        // 訊いているのが第2話であることまで見る（用意した記録の道が違うと、第1話を訊く場面になる）
+        expect(await waitTitle(page, "もう出していますか", "開く前に訊く")).toContain("第2話");
         expect(await openedUrls(session), "訊く前に開きました").toEqual([]);
         await page.keyboard.press("Escape");
         await waitUntil(async () => (await quickPickTitle(page)) === undefined, "閉じると終わる", 10_000);
@@ -138,7 +139,7 @@ test("「投稿済み」が第1話だけの作品で新話投稿を始めると�
         expect(await posts(session)).toHaveLength(1);
 
         await runCommand(page, "新話投稿");
-        await waitTitle(page, "もう出していますか", "もう一度始めると、また訊く");
+        expect(await waitTitle(page, "もう出していますか", "もう一度始めると、また訊く")).toContain("第2話");
         await pickQuickPickRow(page, "もう公開している");
         await waitTitle(page, "どの話まで投稿済みですか", "どの話まで公開したかの一覧へ進む");
         expect(await openedUrls(session), "一覧より先に開きました").toEqual([]);
