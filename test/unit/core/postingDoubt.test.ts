@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { postingDoubt, postingGaps, type PostingPlace } from "../../../src/core/postingDoubt";
+import { postingDoubt, postingGaps, restsOnLine, type PostingPlace } from "../../../src/core/postingDoubt";
 import { emptyPostingLedger, type PostingLedger, type PostingRecord } from "../../../src/models/posting";
 
 /** 記録に無い話を「まだ出していない」と読んでよいか（設計書6.68.3 の7。作者の実機 2026-12-24） */
@@ -18,24 +18,20 @@ const ledger = (...posts: (string | Partial<PostingRecord>)[]): PostingLedger =>
 const doubt = (held: PostingLedger, path: string, places = PLACES) =>
   postingDoubt(held, { episodePath: `本文/${path}` }, "kakuyomu", places);
 
-describe("話ごとのファイル", () => {
-  test("まとめて付けた「投稿済み」の最後の話を、付けてすぐ出し直していれば、次の話の根拠にしない", () => {
-    const at = (time: string) => `2026-12-01T${time}:00.000Z`;
-    const held = (revisedAt: string, path = "第2話.txt"): PostingLedger => ({
-      ...ledger(
-        { episodePath: "本文/第1話.txt", importedBaseline: true, postedAt: at("10:00") },
-        { episodePath: "本文/第2話.txt", importedBaseline: true, postedAt: at("10:00") }
-      ),
-      revisions: [{ episodePath: `本文/${path}`, site: "kakuyomu", revisedAt }],
-    });
-    expect(doubt(held(at("10:01")), "第3話.txt")).toBe("unsure");
-    // 日を置いた出し直し・手前の話の出し直し・ほかのサイトの出し直しでは、今までどおり
-    expect(doubt(held("2026-12-05T10:00:00.000Z"), "第3話.txt")).toBe("none");
-    expect(doubt(held(at("10:01"), "第1話.txt"), "第3話.txt")).toBe("none");
-    const other = held(at("10:01"));
-    expect(doubt({ ...other, revisions: other.revisions?.map((one) => ({ ...one, site: "narou" as const })) }, "第3話.txt")).toBe("none");
-  });
+/** 1.37.2 までの間違った線は、正しい線と見分けられない。線に近い話では、呼ぶ側が1回だけ確かめる */
+test.each<[string, number[], number[], number, boolean]>([
+  ["線のすぐ次", [1, 2], [], 3, true],
+  ["第1話だけ投稿の記録があり、第2話が線", [2], [1], 3, true],
+  ["線のあと、1話だけ投稿した", [1], [2], 3, true],
+  ["線のあと、続けて3話を投稿した", [1], [2, 3, 4], 5, false],
+  ["線が無い", [], [1, 2], 3, false],
+  ["もう記録のある話", [1, 2], [], 2, false],
+])("%s", (_name, lines, reals, target, expected) => {
+  const held = ledger(...lines.map((n) => ({ episodePath: `本文/第${n}話.txt`, importedBaseline: true })), ...reals.map((n) => `第${n}話.txt`));
+  expect(restsOnLine(held, { episodePath: `本文/第${target}話.txt` }, "kakuyomu", PLACES)).toBe(expected);
+});
 
+describe("話ごとのファイル", () => {
   test("「もう出している」と答えて付けた記録は、次の話が未公開だという根拠にしない", () => {
     const held = ledger("第1話.txt", { episodePath: "本文/第2話.txt", answeredAlone: true });
     expect(doubt(held, "第3話.txt")).toBe("unsure");

@@ -761,6 +761,7 @@ import { importNoteBackup, type NoteBackupImportDeps } from "./features/importNo
 import { importNoteFromMenu } from "./features/importNoteExport";
 import { usePostingPendingMemory } from "./features/postingKitSession";
 import { usePostingHelperMemory } from "./features/postingHelperPreference";
+import { usePostingLineMemory } from "./features/postingLineCheck";
 import { usePostingPublishMemory } from "./features/postingPublishMemory";
 import { settlePendingOnStartup } from "./features/postedPendingSettle";
 import { countUnextractedEpisodes } from "./features/extractionFreshness";
@@ -10457,6 +10458,7 @@ export async function activate(
   usePostingHelperMemory(verifiedState(context.globalState));
   // ヘルパーへ渡した公開日時と、なろうの前書き・後書きの下書き（設計書6.79.10）
   usePostingPublishMemory(verifiedState(context.globalState));
+  usePostingLineMemory(verifiedState(context.globalState));
   void settlePendingOnStartup({
     listWorks: () => registry.list(),
     afterChange: (work) => treeProvider.refresh(work.id),

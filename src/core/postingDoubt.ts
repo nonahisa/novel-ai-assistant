@@ -54,6 +54,16 @@ export function postingPlacesOf(
   }));
 }
 
+/**
+ * 「どの話まで」の一覧で、その話までの線を引けるか。1ファイルに全話が入った原稿と、並びに無い話では引けない。
+ * 話数の無い話（登場人物紹介など）は、話数のある話があれば引けない——最後に並ぶので、まだ出していない話まで入る
+ */
+export function canDrawLineTo(places: readonly PostingPlace[], path: string): boolean {
+  const single = places.filter((place) => !place.collected);
+  const place = single.find((one) => one.path === path);
+  return place !== undefined && (place.chapter !== null || single.every((one) => one.chapter === null));
+}
+
 /** 記録の指す話の話数。話数の無い話は null、どの話か分からなければ undefined */
 function chapterOfPost(post: PostingRecord, places: readonly PostingPlace[]): number | null | undefined {
   if (typeof post.chapter === "number") return post.chapter;
@@ -77,7 +87,7 @@ export function postingDoubt(
 
   const at = places.findIndex((place) => place.path === target.episodePath);
   if (at < 0) return "unsure";
-  const proven = posts.filter((post) => !post.answeredAlone && !markedToRevise(ledger, post));
+  const proven = posts.filter((post) => !post.answeredAlone);
   const isPart = typeof target.chapter === "number" || typeof target.order === "number";
   const known = isPart
     ? partIsNext(target, posts, proven, places)
@@ -86,16 +96,26 @@ export function postingDoubt(
 }
 
 /**
- * 直しに来た話を選んで付けた「投稿済み」か。1.37.2 まで、「どの話まで投稿済みですか」に最後の話でなく直しに来た話を
- * 選んでも、「ここまで出した」の印になった。印を付けて間もなく同じ話を出し直していれば、その形とみる
+ * 「まだ出していない」と言える根拠が、まとめて付けた線に近いか。1.37.2 までは、公開済みの最後の話でなく直しに来た話を
+ * 選んでも同じ形の線になったので、呼ぶ側が1回だけ確かめる。
+ *
+ * 線のあとに［投稿しました］が1〜2話あるだけでは信じない（間違った線の次の話を、訊かれずに二重に出した人がこの形になる）
  */
-function markedToRevise(ledger: PostingLedger, post: PostingRecord): boolean {
-  if (!post.importedBaseline) return false;
-  return (ledger.revisions ?? []).some((revision) => {
-    if (revision.site !== post.site || revision.episodePath !== post.episodePath) return false;
-    const after = Date.parse(revision.revisedAt) - Date.parse(post.postedAt);
-    return after >= 0 && after < 24 * 60 * 60 * 1000;
-  });
+export function restsOnLine(
+  ledger: PostingLedger,
+  target: PostingEpisodeTarget,
+  site: PostingSiteId,
+  places: readonly PostingPlace[]
+): boolean {
+  if (isPosted(ledger, target, site)) return false;
+  const posts = ledger.posts.filter((post) => post.site === site);
+  const lines = posts.filter((post) => post.importedBaseline === true);
+  if (lines.length === posts.length) return posts.length > 0;
+  const at = places.findIndex((place) => place.path === target.episodePath);
+  if (at < 0) return false;
+  const numbered = places[at].chapter !== null;
+  const recent = places.slice(0, at).filter((place) => (place.chapter !== null) === numbered).slice(-3);
+  return lines.some((post) => recent.some((place) => place.path === post.episodePath));
 }
 
 /**

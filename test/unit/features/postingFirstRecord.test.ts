@@ -44,8 +44,9 @@ vi.mock("../../../src/core/scanner", async (original) => ({
   scanWork: async () => ({ episodes, manuscriptDir: "本文", unreadableFolders: [] }),
 }));
 
-const { postNewEpisode } = await import("../../../src/features/postingKit");
-const { copiedEpisodeDoubt } = await import("../../../src/features/postingCopyRegistered");
+const { configurePostingSites, drawPostedRange, postNewEpisode } = await import("../../../src/features/postingKit");
+const { canDrawPostedRange, copiedEpisodeDoubt } = await import("../../../src/features/postingCopyRegistered");
+const { isLineChecked, rememberLineChecked, usePostingLineMemory } = await import("../../../src/features/postingLineCheck");
 const { planReaderStatsPostingSite } = await import("../../../src/core/readerStatsHelperLink");
 const { emptyPostingLedger, saidNothingPosted, withNothingPosted, withSites } = await import("../../../src/models/posting");
 
@@ -394,16 +395,153 @@ describe("投稿先はあるのに、投稿の記録が1件も無い作品", () 
 
     test("コピーのあとのボタンも、開く前に訊く", async () => {
       const copied = { sourcePath: episodes[1].filePath } as Parameters<typeof copiedEpisodeDoubt>[2];
-      expect(await copiedEpisodeDoubt(work, "kakuyomu", copied)).toBe(true);
+      expect(await copiedEpisodeDoubt(work, "kakuyomu", copied)).toBe("unsure");
     });
   });
 
-  test("選ぶと、いま出そうとしている話がどう扱われるかが、行に出る", async () => {
+  test("「どの話まで」は、直しに来た話でなく、公開済みのいちばん最後の話を選ぶ欄だと言う", async () => {
     await run(episodes[1]);
-    const detail = (upto: number) => baselinePicks()[0].items.find((item) => item.upto === upto)?.detail;
-    expect(detail(3)).toContain("修正版の出し直し");
-    expect(detail(2)).toContain("修正版の出し直し");
-    expect(detail(1)).toContain("新しい話");
+    const [pick] = baselinePicks();
+    expect(pick.placeHolder).toContain("公開済みの、いちばん最後の話");
+    expect(pick.placeHolder).toContain("いま直す話ではありません");
+    // 行ごとの行き先を出すと、直したい話を選ぶ欄に見える
+    expect(pick.items.map((item) => item.detail).join()).not.toMatch(/として進みます/u);
+  });
+
+  describe("まとめて付けた「投稿済み」しか無い作品（1.37.2 までに、直しに来た話を選んで付けたかもしれない）", () => {
+    beforeEach(() => {
+      usePostingLineMemory();
+      const saved = JSON.parse(new TextDecoder().decode(disk.get(ledgerPath)));
+      saved.posts = [{ episodePath: "本文/001.txt", site: "kakuyomu", postedAt: "2026-12-27T00:00:00.000Z", importedBaseline: true }];
+      disk.set(ledgerPath, utf8(JSON.stringify(saved)));
+    });
+
+    test("新しい話のページを開く前に訊く。閉じたら、開かず、記録も変えず、次もまた訊く", async () => {
+      await run();
+      await run();
+      expect(env.opened).toEqual([]);
+      expect(picks.filter((pick) => pick.title.includes("もう出していますか"))).toHaveLength(2);
+      expect(postsOf()).toHaveLength(1);
+    });
+
+    test("「まだ」と答えたら新しい話へ進み、次からは訊かない", async () => {
+      answerOne = "notYet";
+      await run();
+      await run();
+      expect(env.opened).toEqual([NEW_PAGE, NEW_PAGE]);
+      expect(picks.filter((pick) => pick.title.includes("もう出していますか"))).toHaveLength(1);
+      expect(postsOf()).toHaveLength(1);
+    });
+
+    test("「もう公開している」は、投稿ページを開かずに「どの話まで」へ進む。閉じたら、何も変えない", async () => {
+      answerOne = "range";
+      await run();
+      expect(picks.at(-1)?.items.some((item) => "upto" in item)).toBe(true);
+      expect(env.opened).toEqual([]);
+      expect(postsOf()).toHaveLength(1);
+      // 訊いた窓の先頭が、この道
+      expect(picks.find((pick) => pick.title.includes("もう出していますか"))?.items[0]).toMatchObject({ answer: "range" });
+    });
+
+    test("選び直したら、その続きの話から始め、もう訊かない", async () => {
+      answerOne = "range";
+      // 引き直す前の先頭（第2話）より先まで公開済み
+      choose = (items) => items.find((item) => item.upto === 3);
+      await run();
+      expect(postsOf().map((post) => post.episodePath)).toEqual(["本文/001.txt", "本文/002.txt", "本文/003.txt"]);
+      expect(env.opened).toEqual([]);
+    });
+
+    test("選び直した線の次の話では、訊かない", async () => {
+      answerOne = "range";
+      choose = (items) => items.find((item) => item.upto === 2);
+      await run(episodes[1]);
+      expect(env.opened).toEqual([MANAGE_PAGE]);
+      const asked = () => picks.filter((pick) => pick.title.includes("もう出していますか")).length;
+      const before = asked();
+      answerOne = "notYet";
+      // 第2話は直しに来た話そのものなので、第3話ではもう一度だけ訊く
+      await run();
+      expect(asked()).toBe(before + 1);
+      expect(env.opened).toEqual([MANAGE_PAGE, NEW_PAGE]);
+    });
+
+    test("離れた話への「まだ」は、線を確かめたことにしない", async () => {
+      answerOne = "notYet";
+      await run(episodes[2]);
+      expect(env.opened).toEqual([NEW_PAGE]);
+      answerOne = undefined;
+      await run();
+      expect(env.opened).toEqual([NEW_PAGE]);
+    });
+
+    test.each([0, 1])("「もう公開している」のあと、訊いた話より手前（%i話まで）を選んだら、何も開かず、記録も覚えも変えない", async (upto) => {
+      answerOne = "range";
+      choose = (items) => items.find((item) => item.upto === upto);
+      await run();
+      expect(env.opened).toEqual([]);
+      expect(postsOf()).toHaveLength(1);
+      expect(informed.join()).toContain("公開済みに入っていません");
+      expect(isLineChecked(work.id, "kakuyomu")).toBe(false);
+      // コピーのあとのボタンから来た回も同じ
+      expect(await drawPostedRange(work, "kakuyomu", episodes[1].filePath)).toBe(false);
+      expect(postsOf()).toHaveLength(1);
+    });
+
+    test("話数の無い話（登場人物紹介）では「どの話まで」へ進めない。最後に並ぶので、まだ出していない話まで入る", async () => {
+      const intro: EpisodeFile = {
+        ...file(1), filePath: path.join(work.folderPath, "本文", "登場人物紹介.txt"), fileName: "登場人物紹介.txt", chapterStart: null, chapterEnd: null,
+      };
+      disk.set(Uri.file(intro.filePath).fsPath, utf8("紹介の本文。\n"));
+      episodes.push(intro);
+      try {
+        answerOne = "posted";
+        await run(intro);
+        const asked = picks.find((pick) => pick.title.includes("もう出していますか"));
+        expect(asked?.items.map((item) => item.answer)).not.toContain("range");
+        expect(asked?.items[0].label).toContain("もう公開している");
+        expect(postsOf().map((post) => post.episodePath)).toEqual(["本文/001.txt", "本文/登場人物紹介.txt"]);
+        expect(env.opened).toEqual([MANAGE_PAGE]);
+        expect(await canDrawPostedRange(work, { sourcePath: intro.filePath })).toBe(false);
+        expect(await canDrawPostedRange(work, { sourcePath: episodes[1].filePath })).toBe(true);
+      } finally {
+        episodes.pop();
+      }
+    });
+
+    test("作品から始めた回の「どの話まで」では、直す話のことを言わない", async () => {
+      answerOne = "range";
+      await run();
+      expect(picks.at(-1)?.placeHolder).toContain("公開済みの、いちばん最後の話");
+      expect(picks.at(-1)?.placeHolder).not.toContain("いま直す話");
+    });
+
+    test("投稿サイト設定で線を引き直しても、記録の増えなかったサイトは、確かめたことにしない", async () => {
+      const saved = JSON.parse(new TextDecoder().decode(disk.get(ledgerPath)));
+      saved.sites.push({ site: "alphapolis", newEpisodeUrl: "https://www.alphapolis.co.jp/mypage/novel/save_episode/123456789" });
+      disk.set(ledgerPath, utf8(JSON.stringify(saved)));
+      choose = (items) => items.find((item) => item.upto === 1);
+      const pick = window.showQuickPick;
+      Object.assign(window, {
+        showInputBox: async (options: { value?: string }) => options.value ?? "",
+        showQuickPick: async (items: PickItem[], options?: { canPickMany?: boolean }) =>
+          items.find((item) => item.redo === true) ??
+          (options?.canPickMany ? items.filter((item) => item.site === "kakuyomu" || item.site === "alphapolis") : undefined) ??
+          (pick as (a: PickItem[], b?: object) => Promise<unknown>)(items, options),
+      });
+      await configurePostingSites(work);
+      expect(postsOf()).toHaveLength(2);
+      expect(isLineChecked(work.id, "alphapolis")).toBe(true);
+      expect(isLineChecked(work.id, "kakuyomu")).toBe(false);
+    });
+
+    test("コピーのあとのボタンも訊く。確かめたあとは訊かない", async () => {
+      const copied = { sourcePath: episodes[1].filePath } as Parameters<typeof copiedEpisodeDoubt>[2];
+      expect(await copiedEpisodeDoubt(work, "kakuyomu", copied)).toBe("oldLine");
+      await rememberLineChecked(work.id, ["kakuyomu"]);
+      expect(await copiedEpisodeDoubt(work, "kakuyomu", copied)).toBe("none");
+      expect(await copiedEpisodeDoubt({ ...work, id: "別の作品" }, "kakuyomu", copied)).toBe("oldLine");
+    });
   });
 
   test("作品から始めた回も、第1話を新しい話として出さずに、先に訊く", async () => {
