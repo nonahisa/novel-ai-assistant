@@ -5,6 +5,7 @@
  * 何を見張るか：
  * - 新しい話のページを開く前に「どの話まで投稿済みですか」を訊く。閉じたら、何も開かず記録も付けない
  * - 名指しした話まで投稿済みと答えると、出し直しへ進んで作品の管理画面を開く
+ * - まとめて付けた「投稿済み」が第1話だけの作品では、第2話を新しい話として開く前に、1回だけ訊く（2027-01-01）
  *
  * **作者のブラウザは開かない**（`shell.openExternal` を差し替え、行き先だけを読む）。
  */
@@ -12,6 +13,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Page } from "playwright-core";
 import { expect, test } from "vitest";
+import { runCommand } from "./support/quickInput";
 import { SIDEBAR_LAUNCH, collapseSidebarPane, expandTreeRow, showSidebar, treeContextMenu, waitTreeSettled } from "./support/sidebar";
 import { E2E_WORK_TITLE, withVsCode, type E2ESession } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
@@ -107,5 +109,52 @@ test("投稿の記録が無い作品で公開済みの話の投稿を始める�
       }
     },
     LAUNCH
+  );
+});
+
+test("「投稿済み」が第1話だけの作品で新話投稿を始めると、第2話のページを開く前に訊き、公開済みなら「どの話まで」を選び直せる", async () => {
+  const held = {
+    ...LEDGER,
+    posts: [{ episodePath: "第1話_はじまり.txt", site: "kakuyomu", postedAt: "2026-12-27T00:00:00.000Z", importedBaseline: true }],
+  };
+  await withVsCode(
+    "投稿済みが1話だけの作品",
+    [
+      { name: "第1話_はじまり.txt", text: "　朝の駅は静かだった。\n" },
+      { name: "第2話_つづき.txt", text: "　二話の本文。\n" },
+      { name: "第3話_おわり.txt", text: "　三話の本文。\n" },
+    ],
+    async (session) => {
+      const { page } = session;
+      const before = await session.app.evaluate(({ clipboard }) => clipboard.readText()).catch(() => "");
+      try {
+        await blockBrowser(session);
+        await runCommand(page, "新話投稿");
+        await waitTitle(page, "もう出していますか", "開く前に訊く");
+        expect(await openedUrls(session), "訊く前に開きました").toEqual([]);
+        await page.keyboard.press("Escape");
+        await waitUntil(async () => (await quickPickTitle(page)) === undefined, "閉じると終わる", 10_000);
+        expect(await openedUrls(session), "答えていないのに開きました").toEqual([]);
+        expect(await posts(session)).toHaveLength(1);
+
+        await runCommand(page, "新話投稿");
+        await waitTitle(page, "もう出していますか", "もう一度始めると、また訊く");
+        await pickQuickPickRow(page, "もう公開している");
+        await waitTitle(page, "どの話まで投稿済みですか", "どの話まで公開したかの一覧へ進む");
+        expect(await openedUrls(session), "一覧より先に開きました").toEqual([]);
+        await pickQuickPickRow(page, "第3話");
+        await waitUntil(async () => (await posts(session)).length === 3, "3話とも投稿済みになる", 20_000);
+        expect(await openedUrls(session), "全話が公開済みなのに、新しい話のページを開きました").toEqual([]);
+      } finally {
+        await session.app.evaluate(({ clipboard }, value) => clipboard.writeText(value), before).catch(() => undefined);
+      }
+    },
+    {
+      ...LAUNCH,
+      prepareWork: async ({ workFolder }: { workFolder: string }) => {
+        await mkdir(path.join(workFolder, "設定"), { recursive: true });
+        await writeFile(path.join(workFolder, "設定", "投稿状態.json"), `${JSON.stringify(held, null, 2)}\n`, "utf8");
+      },
+    }
   );
 });
