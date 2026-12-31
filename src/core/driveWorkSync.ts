@@ -66,7 +66,7 @@ export async function runDriveWorkSync(input: {
   let uploaded: string[] = [];
   let tooLarge: string[] = [];
   let notSent: DriveNotSent[] = [];
-  const receiveNow = (): Promise<DriveReceiveResult> =>
+  const receiveNow = (resumeOnly = false): Promise<DriveReceiveResult> =>
     receiveFromDrive({
       client: input.client,
       layout: input.layout,
@@ -77,13 +77,16 @@ export async function runDriveWorkSync(input: {
       sizeLimit: input.sizeLimit,
       notSent: notSent.map((one) => one.path),
       saveRecord: input.saveRecord,
+      resumeOnly,
     });
   // 前の回で投稿の記録だけ書けていなければ、先に続きを済ませる。送ってしまうと、別の話を指す記録がもう1台へ広がる
   let early: DriveReceiveResult | undefined;
   if (!input.receiveOnly && record.pendingPostings?.size) {
     early = await receiveNow();
-    if (early.kind === "received") {
-      record = early.record;
+    // もう1台がまだ届いていない・目録が読めないときは、記録の名前だけを手元で移す
+    const resumed = early.kind === "received" || early.kind === "failed" ? early : await receiveNow(true);
+    if (resumed.kind === "received") {
+      record = resumed.record;
       recordChanged = true;
     }
     if (record.pendingPostings?.size) return { kind: "done", uploaded, tooLarge, notSent, receive: early, record, recordChanged, held: true };

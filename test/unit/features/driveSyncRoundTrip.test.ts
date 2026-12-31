@@ -387,6 +387,109 @@ describe("投稿の記録は、もう片方で動いた話の並びに合わせ�
     await settles({ 1: "101", 3: "102", 4: "900" });
   });
 
+  /** 記録だけ書けず、続きが残っている形にする。デスクトップの話は [朝・犬・昼・夜]、記録は前の並びの名前のまま */
+  const waitForLedger = async () => {
+    mark(DESK, 1, 2);
+    insert(NOTE);
+    await sync(NOTE);
+    await sync(DESK, refuse);
+  };
+  const ledgerOf = (posts: Post[]) => `${JSON.stringify({ schemaVersion: "1", sites: SITES, posts }, null, 2)}\n`;
+
+  test("続きを待つ間に記録が壊れていたら、上書きせずに知らせ、直ってから続ける", async () => {
+    await waitForLedger();
+    put(DESK, LEDGER, "{ 直している途中");
+    expect(failuresOf(await sync(DESK))).toHaveLength(1);
+    expect(read(DESK, LEDGER)).toBe("{ 直している途中");
+    mark(DESK, 1, 2);
+    await sync(DESK);
+    await settles({ 1: "101", 3: "102" });
+  });
+
+  test("続きを待つ間に記録のファイルを消したら、前の印を戻さない", async () => {
+    await waitForLedger();
+    disk.delete(nodePath.join(DESK.root, ...LEDGER.split("/")));
+    await sync(DESK);
+    expect(disk.has(nodePath.join(DESK.root, ...LEDGER.split("/"))) ? marks(DESK) : {}).not.toHaveProperty("2");
+  });
+
+  test.each<[string, Post[], Record<string, string>]>([
+    ["外した印は、戻さない", [post(1)], { 1: "101" }],
+    ["ほかの話を消しても、外していない印は残る", [post(2)], { 3: "102" }],
+    // その名前に見えていたのは差し込んだ話。どちらの話の番号のつもりで直したかは言えない
+    ["番号を直した印は、番号を外して訊く側にする", [post(1), { ...post(2), siteEpisodeId: "777" }], { 1: "101?", 3: "なし?" }],
+    ["同じ名前で差し込んだ話を投稿した印は、両方を残す", [post(1), { ...post(2), postedAt: "2026-10-30T00:00:00.000Z", siteEpisodeId: "900" }], { 1: "101", 2: "900", 3: "102" }],
+  ])("続きを待つ間に%s", async (_name, posts, expected) => {
+    await waitForLedger();
+    put(DESK, LEDGER, ledgerOf(posts));
+    await sync(DESK);
+    expect(marks(DESK)).toEqual(expected);
+    await settles(expected);
+  });
+
+  test.each(["送り途中", "目録が読めない"])("続きが残っていても、もう1台が%sのせいで送れないままにはならない", async (state) => {
+    await waitForLedger();
+    const theirs = [...drive.files.values()];
+    const manifest = theirs.filter((file) => file.name === "manifest.json").find((file) => new TextDecoder().decode(file.bytes).includes(NOTE.device));
+    if (!manifest) throw new Error("目録が無い");
+    const text = new TextDecoder().decode(manifest.bytes);
+    manifest.bytes = enc(state === "送り途中" ? text.replace(/"hash": ?"[0-9a-f]{8}/, (one) => one.slice(0, -8) + "00000000") : "{");
+    put(DESK, "本文/第5話.txt", NEW.replace("犬", "猫"));
+    const result = await sync(DESK);
+    expect(marks(DESK)).toEqual({ 1: "101", 3: "102" });
+    expect(result.kind === "done" ? result.uploaded : []).toContain("本文/第5話.txt");
+  });
+
+  test("3台で、片方が外した印を、もっと前の記録から戻さない", async () => {
+    await sync(MAC);
+    for (const side of [DESK, NOTE]) await sync(side);
+    mark(DESK, 1, 2);
+    await sync(DESK);
+    await sync(NOTE);
+    mark(NOTE, 1);
+    insert(NOTE);
+    await sync(NOTE);
+    await sync(MAC);
+    expect(marks(MAC)).toEqual({ 1: "101" });
+    for (const side of [NOTE, DESK, MAC, NOTE, DESK]) await sync(side);
+    expect([DESK, NOTE, MAC].map(marks)).toEqual(Array(3).fill({ 1: "101" }));
+  });
+
+  test("2台が互いの印を外し合っても、記録が入れ替わり続けない", async () => {
+    put(DESK, LEDGER, ledgerOf([]));
+    for (const side of [DESK, NOTE, DESK]) await sync(side);
+    put(NOTE, LEDGER, ledgerOf([post(2)]));
+    put(DESK, LEDGER, ledgerOf([post(3)]));
+    put(DESK, "本文/第2話.txt", SECOND.replace("諦めた", "やめた"));
+    await sync(DESK);
+    await sync(NOTE);
+    // 合わせて両方の印がそろったあと、ノートは2話の、デスクトップは3話の印を外す
+    put(NOTE, LEDGER, ledgerOf([post(3)]));
+    await sync(DESK);
+    put(DESK, LEDGER, ledgerOf([post(2)]));
+    for (let n = 0; n < 3; n++) for (const side of [DESK, NOTE]) await sync(side);
+    const before = [read(DESK, LEDGER), read(NOTE, LEDGER)];
+    for (const side of [DESK, NOTE, DESK]) await sync(side);
+    expect([read(DESK, LEDGER), read(NOTE, LEDGER)]).toEqual(before);
+    expect(marks(DESK)).toEqual(marks(NOTE));
+  });
+
+  test("3台で投稿先を選ぶとき、同じ中身の台は1つにまとめる", async () => {
+    const url = (n: number) => [{ ...SITES[0], newEpisodeUrl: `https://syosetu.com/usernoveldatamanage/top/ncode/${n}/noveltype/1/` }];
+    await sync(MAC);
+    for (const side of [DESK, NOTE]) await sync(side);
+    put(DESK, LEDGER, `${JSON.stringify({ schemaVersion: "1", sites: url(111), posts: [post(1), post(2)] }, null, 2)}\n`);
+    await sync(DESK);
+    await sync(MAC);
+    await sync(MAC);
+    insert(NOTE);
+    put(NOTE, LEDGER, `${JSON.stringify({ schemaVersion: "1", sites: url(222), posts: [post(1)] }, null, 2)}\n`);
+    const result = await sync(NOTE);
+    if (result.kind !== "done" || result.receive.kind !== "received") throw new Error("受け取れていない");
+    expect(result.receive.conflicts.map((one) => one.remotes.map((side) => side.devices.map((device) => device.deviceId)))).toEqual([[[DESK.device, MAC.device]]]);
+    expect(marks(NOTE)).toEqual({ 1: "101", 3: "102" });
+  });
+
   test("前のバージョンが同じ記録を両方に置いていて、並びだけ違うときは、番号を外して訊く側にする", async () => {
     mark(DESK, 1, 2);
     await sync(DESK);

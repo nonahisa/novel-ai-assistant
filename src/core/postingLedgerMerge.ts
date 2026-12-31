@@ -361,6 +361,8 @@ export async function mergePostingLedgers(texts: PostingTexts, trees: PostingTre
   const together = mergeRest(texts.path, base, ours, theirs) ?? (rules.keepOurRest ? ours : undefined);
   if (!together) return undefined;
   const now = texts.now === undefined ? undefined : readLedger(texts.now);
+  // いま置いてある物が読めなければ、上書きしない（作者が直している途中かもしれない）
+  if (texts.now !== undefined && !now) return undefined;
   // 合流の途中で順位や作品情報が書き足されていれば、いま置いてある物を採る
   const fields = ({ posts: _posts, revisions: _revisions, nothingPostedYet: _answer, ...held }: Json): Json => held;
   const written = now !== undefined && ![ours, theirs].some((side) => sameValue(fields(side), fields(now)));
@@ -507,7 +509,11 @@ export async function mergePostingLedgers(texts: PostingTexts, trees: PostingTre
   await add(listOf(ours.revisions).filter((one) => !wasRevised.some((held) => sameButPlace(held, one))), placeOurs);
 
   const revised = [...wasRevised, ...listOf(ours.revisions), ...listOf(theirs.revisions)];
-  revisions.push(...listOf(now?.revisions).filter((one) => !revised.some((held) => sameButPlace(held, one))));
+  for (const one of listOf(now?.revisions)) {
+    if (revised.some((held) => sameButPlace(held, one))) continue;
+    const place = placeNow && !isPart(one) ? await placeNow(pathOf(one)) : pathOf(one);
+    if (place !== null) revisions.push(place === undefined ? one : moved(one, place));
+  }
 
   // 「まだ1話も出していない」の答えは、両側が今もそう言い、印の無いサイトだけに残す
   const answerOf = (side: Json): Json | undefined => (isRecord(side.nothingPostedYet) ? side.nothingPostedYet : undefined);
@@ -525,6 +531,55 @@ export async function mergePostingLedgers(texts: PostingTexts, trees: PostingTre
   };
   const text = formatJsonForFile(value, detectJsonFileFormat(new TextEncoder().encode(texts.ours)));
   return readLedger(text) ? text : undefined;
+}
+
+/**
+ * 話だけが進んで記録を書けていない間に、作者が記録を直していた分を分ける（`PendingPosting`）。
+ *
+ * - `ours`：前からの印に、作者の直し（外した・欄を足した）を当てた物。話の名前は前の並びのまま
+ * - `added`：新しく付けた印だけの物。話の名前は、付けたときの並び
+ *
+ * 番号を直した印は、番号を外す。その名前に見えていたのは別の話で、どちらの話の番号のつもりかは言えない
+ */
+export function resumePosting(held: string, current: string): { ours: string; added: string } | undefined {
+  const [before, now] = [readLedger(held), readLedger(current)];
+  if (!before || !now) return undefined;
+  const left = listOf(now.posts);
+  const take = (test: (one: Json) => boolean): Json | undefined => {
+    const at = left.findIndex(test);
+    return at < 0 ? undefined : left.splice(at, 1)[0];
+  };
+  const isSame = (a: Json) => (b: Json): boolean =>
+    a.site === b.site && a.postedAt === b.postedAt && a.importedBaseline === b.importedBaseline && a.chapter === b.chapter && a.order === b.order;
+  // まとめて付けた印は日時が同じなので、変わっていない物・名前が同じ物から先に組にする
+  const olds = listOf(before.posts);
+  const pairs = new Map<Json, Json>();
+  const rules: ((old: Json) => (one: Json) => boolean)[] = [
+    (old) => (one) => sameValue(old, one),
+    (old) => (one) => isSame(old)(one) && old.siteEpisodeId !== undefined && old.siteEpisodeId === one.siteEpisodeId,
+    (old) => (one) => isSame(old)(one) && pathOf(old) === pathOf(one),
+    (old) => isSame(old),
+  ];
+  for (const rule of rules) {
+    for (const old of olds) {
+      const found = pairs.has(old) ? undefined : take(rule(old));
+      if (found) pairs.set(old, found);
+    }
+  }
+  const posts = olds.flatMap((old) => {
+    const found = pairs.get(old);
+    if (found === undefined) {
+      // 同じ名前の話を新しく投稿した。前の印を外したのではなく、差し込んだ話に付けて、置き場所が重なった
+      return left.some((one) => keyOf(one) === keyOf(old)) ? [old] : [];
+    }
+    const renumbered = old.siteEpisodeId !== undefined && found.siteEpisodeId !== old.siteEpisodeId;
+    return [moved(renumbered ? unplaced(found) : found, pathOf(old))];
+  });
+  const known = listOf(before.revisions);
+  return {
+    ours: JSON.stringify({ ...now, posts, ...(before.revisions === undefined ? {} : { revisions: known }) }),
+    added: JSON.stringify({ ...now, posts: left, revisions: listOf(now.revisions).filter((one) => !known.some((held) => sameButPlace(held, one))) }),
+  };
 }
 
 /** 2つの記録が、並びのほかは同じ中身か（書き直さなくてよいか） */

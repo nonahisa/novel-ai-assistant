@@ -19,6 +19,7 @@ import {
   isSendableSyncPath,
   joinDriveLineage,
   localDriveLineage,
+  mergeSameDriveLineage,
   parseDriveManifest,
   planDriveReceive,
   planDriveSend,
@@ -525,20 +526,24 @@ export async function receiveFromDrive(input: {
   notSent?: readonly string[];
   /** 控えをすぐ書く口。投稿の記録がどの並びの名前かを、**話を書き始める前に**残す */
   saveRecord?: (record: DriveSyncRecord) => Promise<void>;
+  /**
+   * ドライブを読まず、前の回の続き（`pendingPostings`）だけを手元で済ませる。もう1台が送り途中・目録が
+   * 読めない・もう無いとき、続きが残ったままだと、いつまでも送れない
+   */
+  resumeOnly?: boolean;
 }): Promise<DriveReceiveResult> {
   const { client, layout } = input;
-  // 前の回の続きが在れば、相手が居なくても進める（控えに残したままだと、いつまでも送れない）
-  const held = (input.record.pendingPostings?.size ?? 0) > 0;
 
   const arrived: LoadedPeer[] = [];
   const waiting: DriveNotArrived[] = [];
-  try {
+  if (!input.resumeOnly) try {
     const roots = await client.findFolders(MY_DRIVE, layout.rootFolderName ?? DRIVE_ROOT_FOLDER_NAME);
-    const works = roots.length === 0 ? [] : await client.findFolders(roots[0].id, layout.workFolderName);
-    if (works.length === 0 && !held) return { kind: "nothing_yet" };
+    if (roots.length === 0) return { kind: "nothing_yet" };
+    const works = await client.findFolders(roots[0].id, layout.workFolderName);
+    if (works.length === 0) return { kind: "nothing_yet" };
 
     const peerFolders = oldestByName(
-      (works.length === 0 ? [] : await client.listChildren(works[0].id)).filter(
+      (await client.listChildren(works[0].id)).filter(
         (entry) =>
           entry.mimeType === DRIVE_FOLDER_MIME &&
           isValidDeviceId(entry.name) &&
@@ -598,9 +603,9 @@ export async function receiveFromDrive(input: {
     if (error instanceof DriveApiError) return { kind: "failed", error };
     throw error;
   }
-  if (arrived.length === 0) {
-    if (waiting.length > 0) return { kind: "not_arrived", ...waiting[0], waiting };
-    if (!held) return { kind: "nothing_yet" };
+  if (arrived.length === 0 && !input.resumeOnly) {
+    if (waiting.length === 0) return { kind: "nothing_yet" };
+    return { kind: "not_arrived", ...waiting[0], waiting };
   }
 
   const localBytes = new Map<string, Uint8Array>();
@@ -1327,10 +1332,11 @@ async function settlePostings(input: {
       const text = await settleDrivePosting(job, merged, unsettled, contents, now);
       if (text === undefined) break;
       // 中身が今の物・もう1台の物と同じなら、そのまま使う（書き方だけの違いで、2台の間を往復させない）
-      const taken = ahead.find((one) => {
-        const round = job.rounds.find(({ peer }) => peer.manifest.files.get(job.path) === one);
-        return round !== undefined && samePostingLedger(round.texts.theirs, text);
-      });
+      let taken: DriveLineage | undefined;
+      for (const one of ahead) {
+        const theirs = await contents.bytesOf(one.hash);
+        if (theirs && samePostingLedger(decodeUtf8(theirs), text)) taken ??= one;
+      }
       const kept = current !== undefined && samePostingLedger(decodeUtf8(current), text);
       const bytes = kept ? current : ((taken && (await contents.bytesOf(taken.hash))) ?? new TextEncoder().encode(text));
       let hash = hashBytes(bytes);
@@ -1372,11 +1378,13 @@ async function settlePostings(input: {
         const own = same ? await contents.bytesOf(lineage.hash) : undefined;
         const side = own ?? new TextEncoder().encode(withPostingRest(text, texts.theirs) ?? texts.theirs);
         const sideHash = hashBytes(side);
-        sides.push({
-          lineage: sideHash === lineage.hash ? lineage : joinDriveLineage(lineage, [], sideHash),
-          devices: [{ deviceId: peer.deviceId, deviceName: peer.deviceName }],
-          bytes: side,
-        });
+        const device = { deviceId: peer.deviceId, deviceName: peer.deviceName };
+        const made = sideHash === lineage.hash ? lineage : joinDriveLineage(lineage, [], sideHash);
+        const twin = sides.find((one) => one.lineage.hash === sideHash);
+        if (twin) {
+          twin.lineage = mergeSameDriveLineage(twin.lineage, made);
+          twin.devices.push(device);
+        } else sides.push({ lineage: made, devices: [device], bytes: side });
       }
       if (sides.length > 0) {
         result.conflicts.push({
