@@ -309,6 +309,7 @@ export const COMMAND_COVERAGE: Readonly<Record<string, CommandCoverage>> = {
   "novelai.postNewEpisode": { class: "C4", label: "新話投稿", reason: "送信" },
   "novelai.postThisEpisode": { class: "C4", label: "この話の投稿", reason: "送信" },
   "novelai.configurePostingSites": { class: "C4", label: "投稿サイト設定", reason: "設定" },
+  "novelai.reviewPosted": { class: "C4", label: "投稿済みの見直し", reason: "作者の判断" },
   "novelai.recordRanking": { class: "C4", label: "ランキング記録", reason: "作者の判断" },
   "novelai.importReaderStats": { class: "C3", label: "読者反応自動取込" },
   "novelai.recordReaderStats": { class: "C4", label: "読者反応手動入力", reason: "作者の判断" },

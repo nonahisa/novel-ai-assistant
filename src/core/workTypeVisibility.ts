@@ -449,6 +449,7 @@ export const COMMAND_FEATURES: Readonly<Record<string, WorkFeature>> = {
   // 全話を1つの txt にまとめて投稿サイトへ渡す。投稿キットと同じく全タイプ
   "novelai.exportNeopageImport": "allTypes",
   "novelai.configurePostingSites": "allTypes",
+  "novelai.reviewPosted": "allTypes",
   // 順位はどのタイプの作品にも付く（SNS記事もメモ集も投稿できる）
   "novelai.recordRanking": "allTypes",
   // 読者の反応も同じ（設計書6.79.7）。PVやいいねは作品のタイプを選ばない

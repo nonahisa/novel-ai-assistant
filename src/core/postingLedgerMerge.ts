@@ -423,11 +423,23 @@ export async function mergePostingLedgers(texts: PostingTexts, trees: PostingTre
     storyFollower({ base: trees.theirs, other: trees.ours, read: trees.read, root: trees.base }),
   ];
   /**
+   * この印が、もう片側では別の話の名前に付いているだけか。まとめて付けた印は日時もサイトも同じなので、
+   * **こちらにも同じ話の印がある物は数えない**——数えると、外した印が隣の話の印を理由に戻る（6.68.11）
+   */
+  const movedElsewhere = (post: Json, ofOurs: boolean): boolean => {
+    const [marks, held] = ofOurs ? [other, mineAt] : [mine, otherAt];
+    return marks.some((one) => {
+      if (!sameEvent(one.post, post)) return false;
+      const key = placedKey(one);
+      return key === undefined || !held.has(key);
+    });
+  };
+  /**
    * もう片側が、話は残したまま投稿の印だけを外したか。**話ごと消しただけなら false**——作者がその話を残すと
    * 選べば、公開済みの話が「まだ」に見える
    */
   const takenOff = async (post: Json, place: string, ofOurs: boolean): Promise<boolean> => {
-    if (!untouched(post) || heldBy(ofOurs ? other : mine, post)) return false;
+    if (!untouched(post) || movedElsewhere(post, ofOurs)) return false;
     // 残ったのがもう片側の文そのものなら、その文の印は、もう片側の記録が知っている（消した所へ別の話を書いた）
     if (trees.merged.get(place) === (ofOurs ? trees.theirs : trees.ours).get(place)) return true;
     const [from, to] = ofOurs ? [trees.ours, trees.theirs] : [trees.theirs, trees.ours];

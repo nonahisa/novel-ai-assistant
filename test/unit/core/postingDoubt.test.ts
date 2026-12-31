@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { postingDoubt, postingGaps, type PostingPlace } from "../../../src/core/postingDoubt";
+import { postingDoubt, postingGaps, restsOnLine, type PostingPlace } from "../../../src/core/postingDoubt";
 import { emptyPostingLedger, type PostingLedger, type PostingRecord } from "../../../src/models/posting";
 
 /** 記録に無い話を「まだ出していない」と読んでよいか（設計書6.68.3 の7。作者の実機 2026-12-24） */
@@ -17,6 +17,19 @@ const ledger = (...posts: (string | Partial<PostingRecord>)[]): PostingLedger =>
 });
 const doubt = (held: PostingLedger, path: string, places = PLACES) =>
   postingDoubt(held, { episodePath: `本文/${path}` }, "kakuyomu", places);
+
+/** 1.37.2 までの間違った線は、正しい線と見分けられない。線に近い話では、呼ぶ側が1回だけ確かめる */
+test.each<[string, number[], number[], number, boolean]>([
+  ["線のすぐ次", [1, 2], [], 3, true],
+  ["第1話だけ投稿の記録があり、第2話が線", [2], [1], 3, true],
+  ["線のあと、1話だけ投稿した", [1], [2], 3, true],
+  ["線のあと、続けて3話を投稿した", [1], [2, 3, 4], 5, false],
+  ["線が無い", [], [1, 2], 3, false],
+  ["もう記録のある話", [1, 2], [], 2, false],
+])("%s", (_name, lines, reals, target, expected) => {
+  const held = ledger(...lines.map((n) => ({ episodePath: `本文/第${n}話.txt`, importedBaseline: true })), ...reals.map((n) => `第${n}話.txt`));
+  expect(restsOnLine(held, { episodePath: `本文/第${target}話.txt` }, "kakuyomu", PLACES)).toBe(expected);
+});
 
 describe("話ごとのファイル", () => {
   test("「もう出している」と答えて付けた記録は、次の話が未公開だという根拠にしない", () => {

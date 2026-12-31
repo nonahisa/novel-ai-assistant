@@ -24,6 +24,7 @@ const STOPS = [
   "src/features/importOutboxInbox.ts",
   "src/features/manuscriptEditor.ts",
   "src/features/photoTranscribe.ts",
+  "src/features/postedReview.ts",
   "src/features/postingKit.ts",
   "src/features/proposeChapters.ts",
   "src/features/wordDrop.ts",

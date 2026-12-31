@@ -78,6 +78,11 @@ function readWork(workId: string): WorkRecord {
   return { ...(time ? { time } : {}), handed };
 }
 
+/** 書く所はここ1つ（`mementoWrites.test.ts` が数える） */
+async function writeWork(workId: string, record: WorkRecord): Promise<void> {
+  await memory.update(PUBLISH_AT_KEY, { ...asRecord(memory.get<unknown>(PUBLISH_AT_KEY, {})), [workId]: record });
+}
+
 /** その作品で前に入れた時刻（`HH:MM`） */
 export function rememberedPublishTime(workId: string): string | undefined {
   return readWork(workId).time;
@@ -117,7 +122,7 @@ export async function rememberHandedPublishAt(
     handed: { ...record.handed, [site]: episodes },
   };
   try {
-    await memory.update(PUBLISH_AT_KEY, { ...asRecord(memory.get<unknown>(PUBLISH_AT_KEY, {})), [workId]: next });
+    await writeWork(workId, next);
   } catch (error) {
     logFailure("渡した公開日時の覚え", { サイト: site, 内容: error instanceof Error ? error.message : String(error) });
   }
@@ -177,5 +182,5 @@ export async function followPublishMemory(workId: string, moves: ReadonlyMap<str
     ])
   );
   if (JSON.stringify(handed) === JSON.stringify(record.handed)) return;
-  await memory.update(PUBLISH_AT_KEY, { ...asRecord(memory.get<unknown>(PUBLISH_AT_KEY, {})), [workId]: { ...record, handed } });
+  await writeWork(workId, { ...record, handed });
 }

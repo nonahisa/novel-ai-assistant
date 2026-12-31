@@ -1437,6 +1437,12 @@
         "category": "統合小説執筆環境"
       },
       {
+        "command": "novelai.reviewPosted",
+        "title": "投稿済みの見直し",
+        "icon": "$(checklist)",
+        "category": "統合小説執筆環境"
+      },
+      {
         "command": "novelai.recordRanking",
         "title": "ランキング記録",
         "icon": "$(graph)",
@@ -2295,6 +2301,10 @@
         },
         {
           "command": "novelai.configurePostingSites",
+          "when": "true"
+        },
+        {
+          "command": "novelai.reviewPosted",
           "when": "true"
         },
         {

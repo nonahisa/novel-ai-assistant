@@ -2155,6 +2155,19 @@ export const ACTION_TREE: readonly ActionGroup[] = [
           },
           {
             kind: "action",
+            command: "novelai.reviewPosted",
+            label: "投稿済みの見直し",
+            icon: "checklist",
+            requiresWork: true,
+            detail:
+              "話ごとの「投稿済み」の付け外し\n\n" +
+              "・投稿したときの本文が別の話と同じ印は、その話へ移す案を出す\n\n" +
+              "・変える前に、変わる話と起きることを確かめる\n\n" +
+              "・直前の1回は元に戻せる\n\n" +
+              "投稿サイトの話は変わらない。",
+          },
+          {
+            kind: "action",
             command: "novelai.configurePostingSites",
             label: "投稿サイト設定",
             icon: "settings-gear",
