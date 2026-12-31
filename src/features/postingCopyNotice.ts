@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { rememberLineChecked } from "./postingLineCheck";
 import * as path from "../core/paths";
 import { noteCopyMessage, type PostingConversion } from "../core/postingConvert";
 import { pathExists } from "../core/fileSystem";
@@ -191,26 +192,35 @@ async function openPageFor(
     );
     return;
   }
-  if (!(await copiedEpisodeDoubt(work, site, copied))) return openPostingPage(page.url);
+  const doubt = await copiedEpisodeDoubt(work, site, copied);
+  if (doubt === "none") return openPostingPage(page.url);
 
+  const canDraw = await canDrawPostedRange(work, copied);
   const picked = await showQuickPickKeepingFocus(
     [
-      { label: "$(edit) もう出している", detail: "この話を直す画面を開きます", posted: true },
-      ...((await canDrawPostedRange(work, copied))
+      ...(canDraw
         ? [
             {
-              label: "$(list-ordered) どの話まで出したかの一覧",
-              detail: "選んだ話までを、まとめて投稿済みとして記録します",
+              label: "$(list-ordered) もう公開している",
+              detail: "どの話まで公開したかを、次の一覧で選びます",
               range: true,
             },
           ]
         : []),
+      {
+        label: canDraw ? "$(edit) 記録せずに、この話を直す画面を開く" : "$(edit) もう公開している",
+        detail: "この話を直す画面を開きます",
+        posted: true,
+      },
       { label: "$(rocket) まだ出していない", detail: "新しい話の投稿ページを開きます", posted: false },
       cancelItem(),
     ],
     {
       title: `コピーした話を、${label}へもう出していますか`,
-      placeHolder: "投稿の記録からは分かりませんでした",
+      placeHolder:
+        doubt === "oldLine"
+          ? "まとめて付けた「投稿済み」が正しいかを、1回だけ確かめます"
+          : "投稿の記録からは分かりませんでした",
       ignoreFocusOut: true,
     }
   );
@@ -224,7 +234,10 @@ async function openPageFor(
     return;
   }
   if (!("posted" in picked)) return;
-  if (!picked.posted) return openPostingPage(page.url);
+  if (!picked.posted) {
+    if (doubt === "oldLine") await rememberLineChecked(work.id, [site]);
+    return openPostingPage(page.url);
+  }
   const revision = await revisionPageFor(work, site, copied);
   if (revision) return openPostingPage(revision.url);
   void vscode.window.showInformationMessage(

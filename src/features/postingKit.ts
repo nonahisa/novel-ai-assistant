@@ -4,6 +4,7 @@ import * as vscode from "vscode";
 import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import type { EpisodeFile, WorkEntry } from "../models/types";
 import { openSiteLink } from "./openSiteLink";
+import { isLineChecked, rememberLineChecked } from "./postingLineCheck";
 import {
   firstUnpostedEpisodePath,
   hasBodyHashFor,
@@ -54,7 +55,7 @@ import {
   type PostingUnknownValues,
 } from "../core/postingStore";
 import { episodePathFor } from "../core/bookStore";
-import { postingDoubt, postingGaps, postingPlacesOf, publishedByReaderStats } from "../core/postingDoubt";
+import { postingDoubt, postingGaps, postingPlacesOf, publishedByReaderStats, restsOnLineOnly } from "../core/postingDoubt";
 // 章の題は作品一覧と同じ源（章立ての台帳を話の並びで束ねたもの）から引く
 import { ChapterStore, ChapterStoreError } from "../core/chapterStore";
 import { chapterNameOfEpisode } from "../core/chapterGrouping";
@@ -636,7 +637,8 @@ async function settleDoubts(input: {
     const scan = await input.scan();
     const places = postingPlacesOf(work.folderPath, scan.episodes);
     const doubt = postingDoubt(ledger, postTarget, site, places);
-    if (doubt === "none") continue;
+    const oldLine = doubt === "none" && restsOnLineOnly(ledger, postTarget, site) && !isLineChecked(work.id, site);
+    if (doubt === "none" && !oldLine) continue;
 
     const single = scan.episodes.filter((episode) => episode.collectedCount === null);
     const inList = single.some((episode) => episode.filePath === target.filePath);
@@ -668,10 +670,16 @@ async function settleDoubts(input: {
       site,
       gapNames,
       inList,
-      publishedByReaderStats(ledger, postTarget, site, places)
+      oldLine
+        ? "まとめて付けた「投稿済み」が正しいかを、1回だけ確かめます"
+        : publishedByReaderStats(ledger, postTarget, site, places)
+          ? "投稿の記録はありませんが、読者の反応の話数では、もう公開されているようです"
+          : "投稿の記録からは分かりませんでした"
     );
     if (answer === undefined) return stop(`${undecided}もう一度投稿を始めて、選んでください。`);
     if (answer === "notYet") {
+      // 線のすぐ次の話への「まだ」だけが、線を確かめたことになる（離れた話への「まだ」は、線のことを言っていない）
+      if (oldLine) await rememberLineChecked(work.id, [site]);
       confirmed.add(key);
       continue;
     }
@@ -714,31 +722,32 @@ async function askPostedOnSite(
   gaps: readonly string[],
   /** 「どの話まで」の一覧へ行けるか（1ファイルに全話が入った原稿では、線を引けない） */
   canDrawRange: boolean,
-  /** 読者の反応が、この話まで届いているか */
-  seenByReaders: boolean
+  /** なぜ訊くか */
+  reason: string
 ): Promise<"posted" | "allGaps" | "range" | "notYet" | undefined> {
   const siteLabel = postingSiteInfo(site).label;
   const items = [
+    // 「もう公開している」なら、たいてい記録の抜けはこの話だけではない。先に、どこまで公開したかを選んでもらう
+    ...(canDrawRange
+      ? [
+          {
+            label: "$(list-ordered) もう公開している",
+            detail: "どの話まで公開したかを、次の一覧で選びます",
+            answer: "range" as const,
+          },
+        ]
+      : []),
     {
-      label: "$(edit) もう出している",
+      label: canDrawRange ? "$(edit) この話だけを投稿済みにする" : "$(edit) もう公開している",
       detail: "この話を投稿済みとして記録します",
       answer: "posted" as const,
     },
     ...(gaps.length > 1
       ? [
           {
-            label: `$(history) もう出している（記録の無い${gaps.length}話を、まとめて投稿済みにする）`,
+            label: `$(history) 記録の無い${gaps.length}話を、まとめて投稿済みにする`,
             detail: gaps.length <= 3 ? gaps.join("、") : `${gaps[0]} から ${gaps[gaps.length - 1]} まで`,
             answer: "allGaps" as const,
-          },
-        ]
-      : []),
-    ...(canDrawRange
-      ? [
-          {
-            label: "$(list-ordered) どの話まで出したかの一覧",
-            detail: "選んだ話までを、まとめて投稿済みとして記録します",
-            answer: "range" as const,
           },
         ]
       : []),
@@ -750,9 +759,7 @@ async function askPostedOnSite(
   ];
   const picked = await showQuickPickKeepingFocus([...items, cancelItem()], {
     title: `${label} を、${siteLabel}へもう出していますか`,
-    placeHolder: seenByReaders
-      ? "投稿の記録はありませんが、読者の反応の話数では、もう公開されているようです"
-      : "投稿の記録からは分かりませんでした",
+    placeHolder: reason,
     ignoreFocusOut: true,
   });
   if (!picked || isCancelItem(picked) || !("answer" in picked)) return undefined;
@@ -2394,31 +2401,24 @@ async function applyBaseline(
   /** 線を引くサイト。投稿を始めた回は、これから出す1つだけ（出していないサイトに「投稿済み」を付けない） */
   const sites = start ? [start.site] : ledger.sites.map((entry) => entry.site);
 
-  /*
-    **名指しした話が、選ぶとどう扱われるかを行に書く。** 線をその話の手前に引くか、その話まで
-    引くかで、新しい話のページと出し直しに分かれる。取り違えると未公開の話が「投稿済み」になる
-  */
   const posting = start && start.posting !== "oldest" ? start.posting : undefined;
   const postingAt = posting
     ? episodes.findIndex((episode) => episode.filePath === posting.filePath)
     : -1;
-  const fateOf = (upto: number): string => {
-    if (!posting || postingAt < 0) return "";
-    return `　→ ${episodeLabelOf(posting, format)}は${upto > postingAt ? "修正版の出し直し" : "新しい話"}として進みます`;
-  };
 
   const picked = await showQuickPickKeepingFocus(
     [
       // **新しい話を上に置く**（たいてい「最新話まで出した」が答えになる）
       ...[...episodes].reverse().map((episode, index) => ({
         label: `$(check) ${episodeLabelOf(episode, format)} まで投稿済み`,
-        detail: episode.fileName + fateOf(episodes.length - index),
+        // 選ぶとどちらへ進むかは書かない。「出し直しとして進みます」の行が、直したい話を選ぶ欄に見えた（2027-01-01）
+        detail: episode.fileName,
         // 逆順にしたので、元の並びでの位置に直す
         upto: episodes.length - index,
       })),
       {
         label: "$(circle-outline) 最初から（まだ1話も出していない）",
-        detail: "記録を入れません（この答えは覚えます）" + fateOf(0),
+        detail: "記録を入れません（この答えは覚えます）",
         upto: 0,
       },
       cancelItem(start ? undefined : "いま決めない"),
@@ -2434,6 +2434,7 @@ async function applyBaseline(
       */
       placeHolder:
         "一覧から選んでください（数字を打つと絞り込めます）。" +
+        `公開済みの、いちばん最後の話を選びます${posting ? "（いま直す話ではありません）" : ""}。` +
         (start
           ? `選んだ話までを、${postingSiteInfo(start.site).label}へ投稿済みとして記録します`
           : "選んだ話までを、登録したサイトすべてへ投稿済みとして記録します"),
@@ -2459,8 +2460,9 @@ async function applyBaseline(
   const alone = postingAt >= 0 && picked.upto === postingAt + 1 ? paths.splice(-1) : [];
   const next = withBaselinePosts(withBaselinePosts(ledger, paths, sites, now), alone, sites, now, true);
   const added = next.posts.length - ledger.posts.length;
+  if (added > 0 && !(await save(store, work, next, "投稿済みの基準線"))) return { kind: "failed" };
+  await rememberLineChecked(work.id, sites);
   if (added === 0) return { kind: "none" };
-  if (!(await save(store, work, next, "投稿済みの基準線"))) return { kind: "failed" };
 
   void vscode.window.showInformationMessage(
     `${episodeLabelOf(episodes[picked.upto - 1], format)} までを、` +

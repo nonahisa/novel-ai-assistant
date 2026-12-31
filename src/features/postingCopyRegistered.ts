@@ -1,5 +1,6 @@
 import { episodePathFor } from "../core/episodePath";
-import { postingDoubt, postingPlacesOf } from "../core/postingDoubt";
+import { postingDoubt, postingPlacesOf, restsOnLineOnly } from "../core/postingDoubt";
+import { isLineChecked } from "./postingLineCheck";
 import { scanWork } from "../core/scanner";
 import { PostingStore } from "../core/postingStore";
 import { logFailure, useLogFile } from "../core/logger";
@@ -109,7 +110,8 @@ export async function revisionPageFor(
 }
 
 /**
- * コピーした話を「まだ出していない」と言えるか（`postingDoubt`）。言えなければ真——開く前に訊く。
+ * コピーした話を「まだ出していない」と言えるか（`postingDoubt`）。`none` でなければ、開く前に訊く。
+ * `oldLine` は、根拠がまとめて付けた線だけで、まだ確かめていない（`restsOnLineOnly`）。
  *
  * 話の並びが要るので作品を走査する。**ボタンが押されたときだけ呼ぶ**（コピーのたびに全話を読まない）。
  * 読めないフォルダーがあれば並びを信じず、訊く側へ倒す
@@ -118,22 +120,23 @@ export async function copiedEpisodeDoubt(
   work: WorkEntry,
   site: PostingSiteId,
   copied: CopiedEpisode
-): Promise<boolean> {
+): Promise<"none" | "oldLine" | "unsure"> {
   const ledger = await readLedger(work);
   const target = targetOf(work, copied);
-  if (!ledger || !target) return true;
+  if (!ledger || !target) return "unsure";
   // 記録が1件も無いサイトは、並びを読まなくても決まる
   const quick = postingDoubt(ledger, target, site, []);
-  if (quick !== "unsure") return quick !== "none";
+  if (quick !== "unsure") return quick === "none" ? "none" : "unsure";
   try {
     const scan = await scanWork(work);
-    if ((scan.unreadableFolders ?? []).length > 0) return true;
+    if ((scan.unreadableFolders ?? []).length > 0) return "unsure";
     const places = postingPlacesOf(work.folderPath, scan.episodes);
-    return postingDoubt(ledger, target, site, places) !== "none";
+    if (postingDoubt(ledger, target, site, places) !== "none") return "unsure";
+    return restsOnLineOnly(ledger, target, site) && !isLineChecked(work.id, site) ? "oldLine" : "none";
   } catch (error) {
     useLogFile(work.folderPath);
     logFailure("投稿サイト用のコピー：話の並びの読み込み", { work: work.title, error });
-    return true;
+    return "unsure";
   }
 }
 

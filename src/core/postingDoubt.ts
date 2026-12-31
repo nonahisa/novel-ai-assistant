@@ -86,6 +86,16 @@ export function postingDoubt(
 }
 
 /**
+ * 「まだ出していない」と言える根拠が、まとめて付けた線だけか。1.37.2 までは、公開済みの最後の話でなく直しに来た話を
+ * 選んでも同じ形の線になったので、呼ぶ側が1回だけ確かめる。［投稿しました］の記録が1つでもあれば信じる
+ */
+export function restsOnLineOnly(ledger: PostingLedger, target: PostingEpisodeTarget, site: PostingSiteId): boolean {
+  if (isPosted(ledger, target, site)) return false;
+  const posts = ledger.posts.filter((post) => post.site === site);
+  return posts.length > 0 && posts.every((post) => post.importedBaseline === true);
+}
+
+/**
  * 読者の反応の話数からみて、この話はもう公開されていそうか。反応は公開した話にしか付かないので、記録の抜けに気づける。
  *
  * **サイトの話数は、手元の話数と同じとは限らない**（題に話数が無い作品では、プロローグも1話と数える）。
