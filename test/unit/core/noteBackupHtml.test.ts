@@ -91,15 +91,15 @@ describe("画像の札", () => {
   test("合うアドレスが届いていない札は、枚数を言う（変換の側の「画像」とは二重に言わない）", () => {
     const body = noteBackupBody('<p>前</p><img data-ref="1"><img data-ref="2"><p>後</p>', [A]);
     expect(body.text).toBe(`前\n\n![](${A.url})\n\n後`);
-    expect(body.problems).toEqual(["画像が1枚足りません（アドレスが届いていません）。"]);
+    expect(body.problems).toEqual(["画像が1枚足りません（アドレスを受信していません）。"]);
   });
 
   test("札の無い img は、書いてあるアドレスを使わない（約束に無い属性は読まない）", () => {
     const body = noteBackupBody('<p>前</p><img src="https://evil.example/x.png" onerror="alert(1)">', [A]);
     expect(body.text).toBe("前");
     expect(body.problems).toEqual([
-      "画像が1枚足りません（アドレスが届いていません）。",
-      "画像1枚は、本文のどこに置くかが分からないため入れていません。",
+      "画像が1枚足りません（アドレスを受信していません）。",
+      "画像1枚は、本文の位置を特定できないため入れていません。",
     ]);
   });
 });
@@ -109,7 +109,7 @@ describe("約束に無いもの・危ないもの", () => {
     const body = noteBackupBody("<div><p>朝の<u>駅</u></p><table><tr><td>表の字</td></tr></table></div>", []);
     expect(body.text).toContain("朝の駅");
     expect(body.text).toContain("表の字");
-    expect(body.problems).toEqual(["読めない書式（div・u・table・tr・td）は字だけにしました。"]);
+    expect(body.problems).toEqual(["対応していない書式（div・u・table・tr・td）は文字だけにしました。"]);
   });
 
   test("スクリプト・飾り・埋め込みの枠は、中身ごと捨てて言う", () => {
@@ -135,7 +135,7 @@ describe("約束に無いもの・危ないもの", () => {
   ])("リンクの飛び先が %s なら、字だけにして言う", (_name, href) => {
     const body = noteBackupBody(`<p>続きは<a href="${href.replace(/</gu, "&lt;")}">ここ</a>から</p>`, []);
     expect(body.text).toBe("続きはここから");
-    expect(body.problems).toEqual(["リンクは字だけにしました。"]);
+    expect(body.problems).toEqual(["リンクは文字だけにしました。"]);
   });
 
   test("出来事の属性や飾りの指定は、残すタグからも落とす", () => {

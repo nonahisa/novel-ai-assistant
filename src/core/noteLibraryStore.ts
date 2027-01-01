@@ -47,14 +47,14 @@ async function load<T extends JsonObject>(
   try {
     bytes = await readBytesIfExists(target);
   } catch (error) {
-    throw new NoteLibraryStoreError(`${label} を読めませんでした（${messageOf(error)}）。少し待ってから、もう一度お試しください。`);
+    throw new NoteLibraryStoreError(`${label} を読み込めませんでした（${messageOf(error)}）。少し待ってから、もう一度お試しください。`);
   }
   if (!bytes) return undefined;
   try {
     return { value: read(JSON.parse(new TextDecoder().decode(bytes))), bytes };
   } catch (error) {
     throw new NoteLibraryStoreError(
-      `${label} の中身を読めませんでした（${messageOf(error)}）。直してからもう一度お試しください（こちらでは書き換えません）。`
+      `${label} の内容を読み込めませんでした（${messageOf(error)}）。直してからもう一度お試しください（自動では書き換えません）。`
     );
   }
 }
@@ -86,7 +86,7 @@ async function update<T extends JsonObject>(
     }
     if (attempt > 0) {
       throw new NoteLibraryStoreError(
-        `${label} は書いていません。ほかの操作（同期など）が同時に書き換えています。少し待ってから、もう一度お試しください。`
+        `${label} は保存していません。ほかの操作（同期など）が同時に書き換えています。少し待ってから、もう一度お試しください。`
       );
     }
   }
@@ -169,7 +169,7 @@ async function jsonNames(folder: string): Promise<string[]> {
     entries = await vscode.workspace.fs.readDirectory(path.toUri(folder));
   } catch (error) {
     if (isNotFound(error)) return [];
-    throw new NoteLibraryStoreError(`「${NOTE_MAGAZINE_DIR}」フォルダーの中を読めませんでした（${messageOf(error)}）。`);
+    throw new NoteLibraryStoreError(`「${NOTE_MAGAZINE_DIR}」フォルダーの中を読み込めませんでした（${messageOf(error)}）。`);
   }
   return entries
     .filter(([name, type]) => type === vscode.FileType.File && /\.json$/iu.test(name))

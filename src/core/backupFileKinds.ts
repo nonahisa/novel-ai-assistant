@@ -30,7 +30,7 @@ export const BACKUP_DROP_MAX_BYTES = 64 * 1024 * 1024;
 /** 上限を超えたときの言い方 */
 export function tooLargeMessage(fileName: string): string {
   return (
-    `「${fileName}」は大きすぎるため受け取れませんでした` +
+    `「${fileName}」は大きすぎるため取り込めませんでした` +
     `（${Math.round(BACKUP_DROP_MAX_BYTES / 1024 / 1024)}MBまで）。` +
     "投稿サイトのバックアップかどうか、ご確認ください。"
   );

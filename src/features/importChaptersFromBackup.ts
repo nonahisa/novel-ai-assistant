@@ -88,7 +88,7 @@ export async function importChaptersFromBackup(work: WorkEntry): Promise<boolean
       {
         label: "バックアップのファイルから",
         description: "小説家になろう・アルファポリス",
-        detail: "ダウンロードしたバックアップ（ZIP／テキスト）の章の見出しを読みます。",
+        detail: "ダウンロードしたバックアップ（ZIP／テキスト）の章の見出しを読み込みます。",
         value: "file" as const,
       },
       {
@@ -96,14 +96,14 @@ export async function importChaptersFromBackup(work: WorkEntry): Promise<boolean
         description: "カクヨム",
         detail:
           "カクヨムのバックアップには章が入っていません。作品管理の画面で、" +
-          keysForHost("統合小説執筆環境ヘルパーの右クリック「章立てを統合小説執筆環境へ渡す」を押してから選んでください（クリップボードから読みます）。"),
+          keysForHost("統合小説執筆環境ヘルパーの右クリック「章立てを統合小説執筆環境へ渡す」を押してから選んでください（クリップボードから読み込みます）。"),
         value: "clipboard" as const,
       },
       cancelItem("取りやめる"),
     ],
     {
       title: `「${work.title}」に章立てを取り込む（原稿は書き換えません）`,
-      placeHolder: "章立てをどこから読みますか",
+      placeHolder: "章立ての読み込み元を選んでください",
       ignoreFocusOut: true,
     }
   );
@@ -204,7 +204,7 @@ export async function placeImportedChapters(
             .slice(0, 3)
             .map((chapter) => `「${chapter.name}」`)
             .join("")}${plan.chapters.length > 3 ? "ほか" : ""}）。` +
-          "章立ての記録に書いただけで、原稿は書き換えていません。",
+          "章立ての記録に保存しただけで、原稿は書き換えていません。",
       };
     }
     if (plan.kind === "insideCollected") {
@@ -221,14 +221,14 @@ export async function placeImportedChapters(
       created: 0,
       note:
         "バックアップに章の見出しはありますが、章立ては立てませんでした。" +
-        keysForHost("作品を右クリックして「章立て取込（バックアップから）」を選ぶと、理由を確かめられます。"),
+        keysForHost("作品を右クリックして「章立て取込（バックアップから）」を選ぶと、理由を確認できます。"),
     };
   } catch (error) {
     // **章が立たなくても、取り込みそのものは成り立っている**（下書きと同じ扱い）
     report("取り込んだ作品の章立て", work, error);
     return {
       created: 0,
-      note: "章立てを立てられませんでした（記録に理由を残しました）。「章立て取込（バックアップから）」でもう一度試せます。",
+      note: "章立てを立てられませんでした（記録に理由を残しました）。「章立て取込（バックアップから）」でもう一度お試しください。",
     };
   }
 }
@@ -275,7 +275,7 @@ async function outlineFromBackupFile(): Promise<OutlineSource | undefined> {
       詳細: error instanceof Error ? error.message : String(error),
     });
     void vscode.window.showErrorMessage(
-      `バックアップを読めませんでした：${error instanceof Error ? error.message : String(error)}`
+      `バックアップを読み込めませんでした：${error instanceof Error ? error.message : String(error)}`
     );
     return undefined;
   }
@@ -331,7 +331,7 @@ async function readChaptersClipboard(
       }`
     );
     void vscode.window.showWarningMessage(
-      "クリップボードを読めなかったため、章立てを取り込めませんでした。"
+      "クリップボードを読み込めなかったため、章立てを取り込めませんでした。"
     );
     return undefined;
   }
@@ -400,7 +400,7 @@ async function recordOutlineEpisodeIds(
       内容: error instanceof Error ? error.message : String(error),
     });
     void vscode.window.showWarningMessage(
-      `投稿の記録を読めなかったため、話の番号は記録しませんでした：${
+      `投稿の記録を読み込めなかったため、話の番号は記録しませんでした：${
         error instanceof Error ? error.message : String(error)
       }`
     );
@@ -458,8 +458,8 @@ async function recordOutlineEpisodeIds(
   );
 
   const notes: string[] = [];
-  if (plan.noPost > 0) notes.push(`投稿の記録が無い${plan.noPost}話`);
-  if (plan.unmatched > 0) notes.push(`手元の話と照らせなかった${plan.unmatched}話`);
+  if (plan.noPost > 0) notes.push(`投稿の記録がない${plan.noPost}話`);
+  if (plan.unmatched > 0) notes.push(`手元の話と照合できなかった${plan.unmatched}話`);
   if (plan.taken.length > 0) notes.push(`同じ番号が2つの話に付いていた${plan.taken.length}話`);
   if (droppedEpisodeIds > 0) notes.push(`番号の形が正しくなかった${droppedEpisodeIds}話`);
   const skipped = notes.length > 0 ? `（${notes.join("・")}は記録していません）` : "";
@@ -476,7 +476,7 @@ async function recordOutlineEpisodeIds(
   if (await queueUpdatesIfKitActive(work, [...updates, ...confirms])) {
     if (updates.length === 0) return false;
     void vscode.window.showInformationMessage(
-      `カクヨムの話の番号（${updates.length}話）を受け取りました。投稿キットの案内を終えるときに記録します${skipped}。`
+      `カクヨムの話の番号（${updates.length}話）を受信しました。投稿キットの案内を終えるときに記録します${skipped}。`
     );
     return false;
   }
@@ -506,9 +506,9 @@ async function recordOutlineEpisodeIds(
   const written = updates.length - applied.waiting.length;
   // 記録しなかった話があれば、消える知らせだけにせず残る知らせでも言う（黙って捨てない）
   notifyDone(
-    `「${work.title}」のカクヨムの話の番号を${written}話ぶん記録しました。` +
+    `「${work.title}」のカクヨムの話の番号を${written}話分記録しました。` +
       "修正版を出し直すとき、話の編集画面を直接開きます。",
-    notes.length > 0 ? [`カクヨムの話の番号を${written}話ぶん記録しました${skipped}。`] : []
+    notes.length > 0 ? [`カクヨムの話の番号を${written}話分記録しました${skipped}。`] : []
   );
   return true;
 }
@@ -605,9 +605,9 @@ async function chooseChapters(
         改題した話か、別の話かは作者にしか分からない。当てたあとは、ふだんの取り込みと
         同じ確認（章を立てる／既にある章立てとの違い）へ進む
       */
-      const acceptLabel = "話数で当てて取り込む";
+      const acceptLabel = "話数を基準に取り込む";
       const answer = await vscode.window.showWarningMessage(
-        "話数は合いますが、題が違う話があります。話数で当てて取り込みますか？",
+        "話数は合いますが、題が違う話があります。話数を基準に取り込みますか？",
         { modal: true, detail },
         acceptLabel,
         "取り込まない"
@@ -649,7 +649,7 @@ async function chooseChapters(
             canAdd
               ? `「${addLabel}」：いまの章は名前も含めてそのまま残り、バックアップにだけある章が加わります。`
               : "",
-            `「${replaceLabel}」：いまの章立てをバックアップのものに入れ替えます（話は消えません。この作品にだけある章は外れます）。`,
+            `「${replaceLabel}」：いまの章立てをバックアップのものに入れ替えます（話は消えません。この作品にだけある章は削除されます）。`,
           ]
             .filter((line) => line !== "")
             .join("\n"),
@@ -697,7 +697,7 @@ async function readLocalOutlineOrWarn(
   try {
     return await readLocalOutline(work);
   } catch (error) {
-    report("章立ての取り込み：手元の話を読めなかった", work, error);
+    report("章立ての取り込み：手元の話を読み込めなかった", work, error);
     void vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
     return undefined;
   }
@@ -742,7 +742,7 @@ async function askWork(works: readonly WorkEntry[]): Promise<WorkEntry | undefin
     {
       title: "章立てを取り込む作品（一覧から選びます）",
       placeHolder:
-        "カクヨムの章立てを、どの作品へ取り込みますか（投稿サイトの設定に作品IDを登録すると、次からは訊きません）",
+        "カクヨムの章立てを、どの作品へ取り込みますか（投稿サイトの設定に作品IDを登録すると、次からは確認しません）",
       ignoreFocusOut: true,
     }
   );

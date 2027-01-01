@@ -233,7 +233,7 @@ describe("訊かずにバックアップから登録した直後に、控えた�
     expect(notice).toContain("読者の反応（1画面）も取り込みました");
     expect(notice).not.toContain("貼り付けか手入力");
     // 登録の知らせとは別に、束の取り込みの知らせを重ねない
-    expect(infos.filter((message) => message.includes("控えておいた読者の反応を移しました"))).toEqual([]);
+    expect(infos.filter((message) => message.includes("保存しておいた読者の反応を移しました"))).toEqual([]);
 
     // 2作目：前回選んだ書庫へ、訊かずに作る
     const second = await own.importBytes(
@@ -254,7 +254,7 @@ describe("訊かずにバックアップから登録した直後に、控えた�
       { unattended: true }
     );
     const notice = infos.find((message) => message.startsWith("「苦手の流転」を登録しました"));
-    expect(notice).toContain("貼り付けか手入力で足せます");
+    expect(notice).toContain("貼り付けか手入力で追加できます");
     expect(notice).not.toContain("も取り込みました");
   });
 

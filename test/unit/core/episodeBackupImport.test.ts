@@ -127,9 +127,9 @@ describe("describeBackupImportChoices", () => {
       erasedChars: 0,
     });
     expect(lines[0]).toBe("取り込む元：星の街.zipの2話（13字）");
-    expect(lines[1]).toContain("［次の話として足す］第4〜5話として2話を足します");
+    expect(lines[1]).toContain("［次の話として足す］第4〜5話として2話を追加します");
     expect(lines[1]).toContain("3話");
-    expect(lines[2]).toContain("［最後に加える］最後の話のあとに第8〜9話として2話を足します");
+    expect(lines[2]).toContain("［最後に加える］最後の話のあとに第8〜9話として2話を追加します");
     expect(lines).toContain("　・第1話　転生前夜（8字）");
     expect(lines.join("\n")).not.toContain("上書き");
   });

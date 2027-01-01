@@ -253,7 +253,7 @@ describe("「バックアップから章立て」", () => {
     const renamed = outline().map((episode) =>
       episode.number === 3 ? { ...episode, label: "3話　嵐の晩", title: "嵐の晩" } : episode
     );
-    warningAnswer = "話数で当てて取り込む";
+    warningAnswer = "話数を基準に取り込む";
     answer = "章を立てる";
 
     expect(await applyChapterOutline(work, renamed, "カクヨムの作品管理の画面")).toBe(true);
@@ -261,7 +261,7 @@ describe("「バックアップから章立て」", () => {
     // 確かめる窓に、サイトの題と手元の題が並ぶ
     expect(warnings.join("")).toContain("3話　嵐の晩");
     expect(warnings.join("")).toContain("嵐の夜");
-    expect(warningButtons).toEqual(["話数で当てて取り込む", "取り込まない"]);
+    expect(warningButtons).toEqual(["話数を基準に取り込む", "取り込まない"]);
     expect(ledger()?.chapters).toEqual([
       { name: "第一章『岬』", startEpisodePath: "episode_0001.txt" },
       { name: "第二章『灯』", startEpisodePath: "episode_0003.txt" },

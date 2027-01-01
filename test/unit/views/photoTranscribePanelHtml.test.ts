@@ -47,7 +47,7 @@ describe("写真から原稿を起こす画面", () => {
 
   test("1行の中の繰り返しで止めたページに、向きの確認を出す（A17）", () => {
     expect(script()).toContain("message.repeatStopped");
-    expect(script()).toContain("同じ字が続いたので止めました。写真の向きをお確かめください。");
+    expect(script()).toContain("同じ文字が続いたため停止しました。写真の向きをご確認ください。");
   });
 
   test("写真の向きの印で自動で直したことを、写真の札に出す（6.117.3）", () => {

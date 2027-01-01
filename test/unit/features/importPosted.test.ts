@@ -285,7 +285,7 @@ describe("投稿キットの案内の途中で届く（『投稿しました』�
     writeLedger({});
     await abortAfterNumberArrives();
     expect(readLedger().posts).toEqual([]);
-    expect(informed.some((message) => message.includes("預かっておきます"))).toBe(true);
+    expect(informed.some((message) => message.includes("保留します"))).toBe(true);
     expect(storedPostingUpdatesOf(work.id)).toHaveLength(1);
   });
 
@@ -322,7 +322,7 @@ describe("投稿キットの案内の途中で届く（『投稿しました』�
     await settlePendingOnStartup(deps);
     expect(disk.get(ledgerPath)).toBe(before);
     expect(storedPostingUpdatesOf(work.id)).toEqual([]);
-    expect(warned.some((message) => message.includes("預かりから外しました"))).toBe(true);
+    expect(warned.some((message) => message.includes("反映せず、保留を解除しました"))).toBe(true);
   });
 
   test("（実機確認 379 の続き）開き直したあとに『投稿しました』で入った番号で、次の出し直しは話の編集画面を開く", async () => {
@@ -441,7 +441,7 @@ describe("ヘルパーから届いた番号で、出し直しの開く先が話�
     const first = stubQuickPick([(items) => items.find((item) => item.label === work.title)]);
     await importPostedFromHelper(deps);
     expect(first.map((pick) => pick.title)).toEqual(["なろうの小説番号 1234567 の作品（一覧から選びます）"]);
-    expect(informed.some((message) => message.includes("なろうの小説番号（1234567）を覚えました"))).toBe(true);
+    expect(informed.some((message) => message.includes("なろうの小説番号（1234567）を登録しました"))).toBe(true);
 
     // 2回目：同じ画面でもう一度押しても、訊かない
     env.clipboard.text = narouManagePage;

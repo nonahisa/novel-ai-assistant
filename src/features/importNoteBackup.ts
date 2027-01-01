@@ -170,7 +170,7 @@ export async function exclusively(task: () => Promise<void>): Promise<void> {
   }
   if (running) {
     void vscode.window.showInformationMessage(
-      "前の note の取り込みが終わっていません。窓が出ていれば答え、出ていなければ少し待ってから、もう一度アイコンを押してください。"
+      "前の note の取り込みが終わっていません。確認の画面が表示されていれば回答し、表示されていなければ少し待ってから、もう一度アイコンを押してください。"
     );
     return;
   }
@@ -186,7 +186,7 @@ export async function exclusively(task: () => Promise<void>): Promise<void> {
     // 知らない失敗は英語の生の文が混じるので、画面には出さない（ログには残す）
     const known = error instanceof NoteLibraryStoreError || error instanceof PostingStoreError;
     void vscode.window.showErrorMessage(
-      known ? error.message : "note のバックアップを取り込めませんでした。詳しくはログを見てください。"
+      known ? error.message : "note のバックアップを取り込めませんでした。詳しくはログを確認してください。"
     );
   } finally {
     running = false;
@@ -199,7 +199,7 @@ async function run(deps: NoteBackupImportDeps): Promise<void> {
     text = await vscode.env.clipboard.readText();
   } catch (error) {
     logLine(`note のバックアップを受け取るためにクリップボードを読めませんでした：${messageOf(error)}`);
-    throw new ImportStopped("クリップボードを読めなかったため、note のバックアップを取り込めませんでした。");
+    throw new ImportStopped("クリップボードを読み込めなかったため、note のバックアップを取り込めませんでした。");
   }
   const parsed = parseNoteBackupClipboard(text);
   if (!parsed.ok) {
@@ -220,7 +220,7 @@ async function run(deps: NoteBackupImportDeps): Promise<void> {
   if (works.length === 0) {
     throw new ImportStopped(
       "作品が1つも登録されていないため、note のバックアップを取り込めませんでした。" +
-        "「新規作品」か「フォルダー登録」で作品を1つ登録すると、その隣に note の記事の置き場を作れます。"
+        "「新規作品」か「フォルダー登録」で作品を1つ登録すると、その隣に note の記事の保存先を作成できます。"
     );
   }
   const loaded = await loadWorks(works);
@@ -337,7 +337,7 @@ async function maybeThere(filePath: string): Promise<boolean> {
 /** 投稿の記録を読めなかった作品の断り（そこに同じ記事があるかは確かめられていない） */
 function unreadableNote(loaded: readonly LoadedWork[]): string {
   const titles = loaded.filter((entry) => !entry.ledger).map((entry) => `「${entry.work.title}」`);
-  return titles.length > 0 ? `${titles.join("")}の投稿の記録を読めなかったため、そこに同じ記事があるかは確かめていません。` : "";
+  return titles.length > 0 ? `${titles.join("")}の投稿の記録を読み込めなかったため、そこに同じ記事があるかは確認していません。` : "";
 }
 
 /* ── 入れる作品を決める ───────────────────────────── */
@@ -354,7 +354,7 @@ export async function resolveAccountWork(
   deps: NoteBackupImportDeps
 ): Promise<LoadedWork | undefined> {
   if (account === undefined) {
-    return pickWork(loaded, "note のアカウント名を読めませんでした。どの作品に入れるかを選んでください");
+    return pickWork(loaded, "note のアカウント名を読み込めませんでした。どの作品に入れるかを選んでください");
   }
   const hits = accountWorks(account, loaded);
   if (hits.length === 1) return readable(hits[0]);
@@ -364,7 +364,7 @@ export async function resolveAccountWork(
   const unknown = loaded.find((entry) => entry.accountUnknown);
   if (unknown) {
     throw new ImportStopped(
-      `「${unknown.work.title}」の記録を読めないため、どの作品がアカウント「${account}」のものかを決められませんでした。` +
+      `「${unknown.work.title}」の記録を読み込めないため、どの作品がアカウント「${account}」のものかを決められませんでした。` +
         `取り込んでいません。${unknown.problem ?? ""}`
     );
   }
@@ -385,7 +385,7 @@ export function accountWorks(account: string | undefined, loaded: readonly Loade
 /** 入れる先に決まった作品。記録を読めないなら、書き換えずに止める */
 function readable(entry: LoadedWork): LoadedWork {
   if (entry.problem) {
-    throw new ImportStopped(`「${entry.work.title}」の記録を読めないため、取り込んでいません。${entry.problem}`);
+    throw new ImportStopped(`「${entry.work.title}」の記録を読み込めないため、取り込んでいません。${entry.problem}`);
   }
   return entry;
 }
@@ -411,7 +411,7 @@ async function askNewAccountWork(
   }
   items.push({ label: "$(folder-opened) ほかの作品へ追加", place: { kind: "other" } });
   const picked = await showQuickPickKeepingFocus([...items, cancelItem("取り込まずに終わる")], {
-    title: "note の記事の置き場",
+    title: "note の記事の保存先",
     placeHolder: `アカウント「${account}」の作品がまだありません`,
     ignoreFocusOut: true,
   });
@@ -424,7 +424,7 @@ async function askNewAccountWork(
     // ほかのアカウントの作品には入れない（混ざると、どちらの記事かを分けられない）
     return pickWork(
       loaded.filter((entry) => entry.account === undefined),
-      `アカウント「${account}」の記事を入れる作品を選んでください（次からは訊きません）`
+      `アカウント「${account}」の記事を入れる作品を選んでください（次からは確認しません）`
     );
   }
   const work =
@@ -455,7 +455,7 @@ async function folderExists(folderPath: string): Promise<boolean> {
     return true;
   } catch (error) {
     if (isNotFound(error)) return false;
-    throw new ImportStopped(`「${folderPath}」があるかを確かめられなかったため、取り込んでいません（${messageOf(error)}）。`);
+    throw new ImportStopped(`「${folderPath}」があるかを確認できなかったため、取り込んでいません（${messageOf(error)}）。`);
   }
 }
 
@@ -551,7 +551,7 @@ export async function importArticle(
       ? holders[0]
       : ofAccount.length === 1
         ? ofAccount[0]
-        : await pickWork(holders, "この記事の番号が、2つ以上の作品に記録されています。照らす作品を選んでください");
+        : await pickWork(holders, "この記事の番号が、2つ以上の作品に記録されています。照合する作品を選んでください");
   if (holders.length > 1 && !holder) return;
 
   if (holder) {
@@ -620,7 +620,7 @@ export async function reconcileHeld(
   const local = decodeBytes(bytes);
   if (local.hasConflictMarkers) {
     throw new ImportStopped(
-      `手元の「${name}」に、同期の食い違いの印（<<<<<<<）が残っているため、取り込んでいません。印を片づけてから、もう一度お試しください。`
+      `手元の「${name}」に、同期の食い違いの印（<<<<<<<）が残っているため、取り込んでいません。印を削除してから、もう一度お試しください。`
     );
   }
   // 題が空の封筒は「読めなかった」。手元の題を付けて比べ、置き換えても題を消さない
@@ -630,7 +630,7 @@ export async function reconcileHeld(
   // 手元は道・届いた本文はアドレスなので、控えの組でそろえてから比べる
   const sources = await articleImages(work, envelope.id);
   const inSources = (text: string) => withNoteImageSources(text, sources);
-  const lead = bound ? `手元の「${name}」と結びました。` : "";
+  const lead = bound ? `手元の「${name}」と関連付けました。` : "";
   const memoMarkers = resolveMemoMarkers((await readWorkConfig(work))?.memoMarkers);
   if (
     sameNoteText(inSources(withEmbedLinks(withoutNoteToc(local.text))), inSources(arrived)) ||
@@ -645,8 +645,8 @@ export async function reconcileHeld(
       problems: [kept, missedImagesNote([], cover.missed)],
       done:
         (bound
-          ? `「${title || name}」を手元の「${name}」と結びました（記事の番号だけを記録しました）。本文は変えていません。`
-          : `「${title || name}」は取り込み済みで、中身も同じでした。`) +
+          ? `「${title || name}」を手元の「${name}」と関連付けました（記事の番号だけを記録しました）。本文は変えていません。`
+          : `「${title || name}」は取り込み済みで、内容も同じでした。`) +
         savedImagesNote(0, cover.saved) +
         (left > 0 ? `本文の画像${left}枚は note のアドレスのままです。` : ""),
       ...(left > 0 ? { action: { label: SAVE_IMAGES, run: () => saveLeftImages(work, filePath, envelope.id, deps) } } : {}),
@@ -681,7 +681,7 @@ export async function reconcileHeld(
       kept +
         missedImagesNote([], cover.missed) +
         (bound
-          ? `「${title || name}」を手元の「${name}」と結びました。本文は手元のままです。`
+          ? `「${title || name}」を手元の「${name}」と関連付けました。本文は手元のままです。`
           : `「${title || name}」は手元のままにしました。`) +
         savedImagesNote(0, cover.saved)
     );
@@ -770,7 +770,7 @@ async function saveLeftImages(work: WorkEntry, filePath: string, id: string, dep
     const note = missedImagesNote(images.missed);
     const changedCount = count - images.missed.length;
     if (changedCount === 0) {
-      void vscode.window.showWarningMessage(note || `「${name}」に、note のアドレスのままの画像はもうありません。`);
+      void vscode.window.showWarningMessage(note || `「${name}」に、note のアドレスのままの画像はありません。`);
       return;
     }
     await writeArticle(filePath, images, local, (reason) => `「${name}」は書き換えていません。${SAVE_FAILURE[reason] ?? REPLACE_FAILURE[reason]}`);
@@ -780,7 +780,7 @@ async function saveLeftImages(work: WorkEntry, filePath: string, id: string, dep
     await changed(deps, work, { manuscripts: false });
     notify(work, filePath, deps, {
       problems: [note, kept],
-      done: `「${name}」の画像${changedCount}枚を保存し、本文を手元の画像に替えました。`,
+      done: `「${name}」の画像${changedCount}枚を保存し、本文の画像を、保存した画像に置き換えました。`,
     });
   } catch (error) {
     if (!(error instanceof ImportStopped)) throw error;
@@ -806,7 +806,7 @@ async function editableArticle(work: WorkEntry, filePath: string, name: string):
   }
   const local = decodeBytes(bytes);
   if (local.hasConflictMarkers) {
-    throw new ImportStopped(`「${name}」に、同期の食い違いの印（<<<<<<<）が残っているため、画像を保存していません。印を片づけてから、${again}`);
+    throw new ImportStopped(`「${name}」に、同期の食い違いの印（<<<<<<<）が残っているため、画像を保存していません。印を削除してから、${again}`);
   }
   return local;
 }
@@ -922,7 +922,7 @@ export async function findLocalArticles(
       memoMarkers = resolveMemoMarkers((await readWorkConfig(work))?.memoMarkers);
     } catch (error) {
       throw new ImportStopped(
-        `「${work.title}」の中を読めず、手元に同じ記事があるかを確かめられないため、取り込んでいません（${messageOf(error)}）。`
+        `「${work.title}」の中を読み込めず、手元に同じ記事があるかを確認できないため、取り込んでいません（${messageOf(error)}）。`
       );
     }
     const blocked = unreadableFolderStop("取り込んでいません", work, scan);
@@ -985,7 +985,7 @@ async function askLocalArticle(
         ? `${what}が手元にあります。この記事ですか？`
         : `${what}が手元に${found.length}つあります。どの記事ですか？`,
     placeHolder: [
-      `届いた記事：${envelope.title || "（題は読めませんでした）"}`,
+      `届いた記事：${envelope.title || "（題を読み込めませんでした）"}`,
       ...(envelope.date ? [`${noteDateKey(envelope.date)} 公開`] : []),
       // 手元の字数は題の行を含むので、届いたほうも同じ形（題＋本文）にして数える
       articleChars(noteArticleText(envelope.title, body.text)),
@@ -1037,13 +1037,13 @@ async function bindArticle(
   stopWhilePostingKitOpen(work);
   if (hasConflictMarkers(local.text)) {
     throw new ImportStopped(
-      `手元の「${local.name}」に、同期の食い違いの印（<<<<<<<）が残っているため、結んでいません。印を片づけてから、もう一度お試しください。`
+      `手元の「${local.name}」に、同期の食い違いの印（<<<<<<<）が残っているため、関連付けていません。印を削除してから、もう一度お試しください。`
     );
   }
   // 窓を見ている間に名前が変わっていれば、番号を書く前に止める。書くと、無いファイルに番号が付く
   if (!(await readManuscript(local.filePath, local.name))) {
     throw new ImportStopped(
-      `手元の「${local.name}」が見つからなくなったため、結んでいません（窓を見ている間に、名前が変わったか移されました）。もう一度アイコンを押すと、探し直します。`
+      `手元の「${local.name}」が見つからなくなったため、関連付けていません（確認の画面を表示している間に、名前か場所が変わりました）。もう一度アイコンを押すと、探し直します。`
     );
   }
   const store = new PostingStore(work);
@@ -1052,13 +1052,13 @@ async function bindArticle(
   await stopIfArrived(work, ledger, envelope.id, "結んでいません", episodePath);
   const other = ledger.posts.find((post) => post.site === SITE && post.episodePath === episodePath && post.siteEpisodeId);
   if (other && other.siteEpisodeId !== envelope.id) {
-    throw new ImportStopped(`手元の「${local.name}」には、別の記事の番号が付きました。結んでいません。もう一度アイコンを押してください。`);
+    throw new ImportStopped(`手元の「${local.name}」には、別の記事の番号が付きました。関連付けていません。もう一度アイコンを押してください。`);
   }
   const next = withArticleNumber(ledger, episodePath, envelope, false);
   try {
     await store.save(next);
   } catch (error) {
-    throw new ImportStopped(`手元の「${local.name}」と結べませんでした（${messageOf(error)}）。何も変えていません。`);
+    throw new ImportStopped(`手元の「${local.name}」と関連付けられませんでした（${messageOf(error)}）。何も変更していません。`);
   }
   logLine(`記事 ${envelope.id} を、手元の ${episodePath} と結びました。`);
   const record = next.posts.find((post) => post.site === SITE && post.siteEpisodeId === envelope.id);
@@ -1090,7 +1090,7 @@ async function stopIfArrived(
   const name = path.basename(filePath);
   if (!path.isPathInside(work.folderPath, filePath) || !(await readManuscript(filePath, name))) return;
   throw new ImportStopped(
-    `窓を見ている間に、同じ番号の記事「${name}」が「${work.title}」に届いたため、${notDone}。もう一度アイコンを押すと、届いた記事と比べます。`
+    `確認の画面を表示している間に、同じ番号の記事「${name}」が「${work.title}」に届いたため、${notDone}。もう一度アイコンを押すと、届いた記事と比べます。`
   );
 }
 
@@ -1153,14 +1153,14 @@ export async function placeArticle(
   if (hasNoteExportAddress(images.text)) {
     // ZIP の画像を置けなかった。仮のアドレスのまま入れると、note のどの画像だったかが分からなくなる
     await images.undo();
-    throw new ImportStopped(`「${envelope.title || fileName}」の画像を「画像」フォルダーに置けなかったため、取り込んでいません。`);
+    throw new ImportStopped(`「${envelope.title || fileName}」の画像を「画像」フォルダーに保存できなかったため、取り込んでいません。`);
   }
   try {
     await atomicWriteFile(filePath, utf8(images.text), { mode: "create" });
   } catch (error) {
     await images.undo();
     logFailure("note の記事の書き込み", { ファイル: filePath, 内容: messageOf(error) });
-    throw new ImportStopped(`「${fileName}」を書けなかったため、取り込んでいません。詳しくはログを見てください。`);
+    throw new ImportStopped(`「${fileName}」を保存できなかったため、取り込んでいません。詳しくはログを確認してください。`);
   }
 
   const label = envelope.title || fileName;
@@ -1172,8 +1172,8 @@ export async function placeArticle(
   } catch (error) {
     await changed(deps, work, { manuscripts: true });
     throw new ImportStopped(
-      `「${label}」の記事の番号を、投稿の記録に書けませんでした（${messageOf(error)}）。` +
-        `記事は「${fileName}」に置いてあります。もう一度アイコンを押すと、番号だけを記録します。`
+      `「${label}」の記事の番号を、投稿の記録に保存できませんでした（${messageOf(error)}）。` +
+        `記事は「${fileName}」に保存してあります。もう一度アイコンを押すと、番号だけを記録します。`
     );
   }
   const cover = await placeArrivedCover(work, filePath, read.cover);
@@ -1186,7 +1186,7 @@ export async function placeArticle(
       ...body.problems,
       memoLines,
       // 下書きに題が無いのはふつうのこと。知らせるほどではない
-      ...(envelope.title === "" && !draft ? ["題を読めなかったので、題の行は入れていません。"] : []),
+      ...(envelope.title === "" && !draft ? ["題を読み込めなかったため、題の行は入れていません。"] : []),
       note,
     ],
     done:
@@ -1244,7 +1244,7 @@ async function keepArticleDetails(
     return "";
   } catch (error) {
     logFailure("note の記事の控え", { 作品: work.title, 内容: messageOf(error) });
-    return `公開日時と扉絵のアドレスを控えられませんでした（${messageOf(error)}）。`;
+    return `公開日時と扉絵のアドレスを記録できませんでした（${messageOf(error)}）。`;
   }
 }
 
@@ -1261,7 +1261,7 @@ async function keepArticleImages(work: WorkEntry, id: string, images: ReadonlyMa
     return "";
   } catch (error) {
     logFailure("note の記事の画像の控え", { 作品: work.title, 内容: messageOf(error) });
-    return `保存した画像を控えられませんでした（${messageOf(error)}）。`;
+    return `保存した画像を記録できませんでした（${messageOf(error)}）。`;
   }
 }
 
@@ -1289,7 +1289,7 @@ async function namesIn(folder: string): Promise<string[]> {
     return entries.map(([name]) => name);
   } catch (error) {
     if (isNotFound(error)) return [];
-    throw new ImportStopped(`「${path.basename(folder)}」フォルダーの中を読めないため、取り込んでいません（${messageOf(error)}）。`);
+    throw new ImportStopped(`「${path.basename(folder)}」フォルダーの中を読み込めないため、取り込んでいません（${messageOf(error)}）。`);
   }
 }
 
@@ -1298,7 +1298,7 @@ export async function readManuscript(filePath: string, name: string): Promise<Ui
   try {
     return await readBytesIfExists(filePath);
   } catch (error) {
-    throw new ImportStopped(`手元の「${name}」を読めないため、取り込んでいません（${messageOf(error)}）。`);
+    throw new ImportStopped(`手元の「${name}」を読み込めないため、取り込んでいません（${messageOf(error)}）。`);
   }
 }
 
@@ -1352,14 +1352,14 @@ async function askDifference(input: {
                 detail:
                   arrivedCount < localCount
                     ? "届いた本文のほうが短いです。有料の記事では、無料の部分だけが届くことがあります"
-                    : "手元の文は原稿に残りません（控えには残ります）",
+                    : "手元の文は原稿に残りません（バックアップには残ります）",
                 action: "replace" as const,
               },
             ]
           : []),
       ],
       {
-        title: `「${input.title}」は、手元と中身が違います`,
+        title: `「${input.title}」は、手元と内容が違います`,
         placeHolder: `左が手元（${formatCount(localCount)}字）、右が届いた本文（${formatCount(arrivedCount)}字）です`,
         ignoreFocusOut: true,
       }
@@ -1411,7 +1411,7 @@ async function imagesForHeld(
   });
   if (hasNoteExportAddress(body.text)) {
     await body.undo();
-    throw new ImportStopped(`「${path.basename(filePath)}」の画像を「画像」フォルダーに置けなかったため、手元の記事は変えていません。`);
+    throw new ImportStopped(`「${path.basename(filePath)}」の画像を「画像」フォルダーに保存できなかったため、手元の記事は変更していません。`);
   }
   return { body, read };
 }
@@ -1437,7 +1437,7 @@ async function placeBeside(
     if (!bytes || !sameNoteText(inSources(decodeBytes(bytes).text), inSources(incoming.text))) continue;
     notify(work, path.join(folder, other), deps, {
       problems: [kept],
-      done: `${lead}届いた本文は、もう「${other}」に置いてあります。手元の「${name}」は変えていません。`,
+      done: `${lead}届いた本文は、すでに「${other}」に保存してあります。手元の「${name}」は変更していません。`,
     });
     return;
   }
@@ -1448,7 +1448,7 @@ async function placeBeside(
   } catch (error) {
     await images.body.undo();
     logFailure("届いた note の本文を別のファイルに置く", { ファイル: side, 内容: messageOf(error) });
-    throw new ImportStopped(`届いた本文を別のファイルに書けませんでした。手元の「${name}」は変えていません。詳しくはログを見てください。`);
+    throw new ImportStopped(`届いた本文を別のファイルに保存できませんでした。手元の「${name}」は変更していません。詳しくはログを確認してください。`);
   }
   const keptImages = await keepArticleImages(work, incoming.envelope.id, images.body.pairs);
   logLine(`届いた note の本文を ${path.basename(side)} に置きました（手元の ${name} は変えていません）。`);
@@ -1456,7 +1456,7 @@ async function placeBeside(
   notify(work, side, deps, {
     problems: [kept, keptImages, missedImagesNote(images.body.missed)],
     // 話が2つに数えられないよう、作品一覧には並ばない名前。黙っていると、どこへ行ったかを探すことになる
-    done: `${lead}届いた本文を「${path.basename(side)}」に置きました（作品一覧には並びません）。手元の「${name}」は変えていません。${savedImagesNote(images.body.pairs.size, false)}`,
+    done: `${lead}届いた本文を「${path.basename(side)}」に保存しました（作品一覧には並びません）。手元の「${name}」は変更していません。${savedImagesNote(images.body.pairs.size, false)}`,
   });
 }
 
@@ -1480,14 +1480,14 @@ async function replaceArticle(
   notify(work, filePath, deps, {
     problems: [...say.problems, kept, missedImagesNote(images.body.missed, cover.missed)],
     done:
-      `${say.lead}「${label}」を届いた本文に置き換えました。前の文は控えに残っています。` +
+      `${say.lead}「${label}」を届いた本文に置き換えました。前の文はバックアップに残っています。` +
       savedImagesNote(images.body.pairs.size, cover.saved),
   });
 }
 
 export const REPLACE_FAILURE: Readonly<Record<WriteTextFailureReason, string>> = {
   editor_locked: "編集部が校閲中の記事です。校閲が終わってから、もう一度お試しください。",
-  modified_externally: "違いを見ている間に、手元の記事が変わりました。もう一度アイコンを押すと、今の中身と比べます。",
+  modified_externally: "違いを見ている間に、手元の記事が変わりました。もう一度アイコンを押すと、今の内容と比べます。",
   path_conflict: "ほかのアプリがファイルを開いているか、書き込めない場所にあります。少し待ってから、もう一度お試しください。",
   conflict_markers: "届いた本文に、同期の食い違いの印と同じ行（<<<<<<< など）があります。",
   unsaved_changes: "手元の記事に、保存していない変更があります。保存してから、もう一度お試しください。",
@@ -1509,8 +1509,8 @@ async function importList(envelope: NoteBackupList, loaded: readonly LoadedWork[
   const written = await updateNoteArticles(entry.work, (current) => withNoteList(current, envelope));
   await finishRecords(entry.work, deps, [
     written
-      ? `note の記事の一覧（${envelope.articles.length}件）を「${entry.work.title}」に控えました。`
-      : `note の記事の一覧（${envelope.articles.length}件）は、前に控えたものと同じでした。`,
+      ? `note の記事の一覧（${envelope.articles.length}件）を「${entry.work.title}」に記録しました。`
+      : `note の記事の一覧（${envelope.articles.length}件）は、前に記録したものと同じでした。`,
     missingText(envelope.articles, loaded),
     unreadableNote(loaded),
   ]);
@@ -1527,17 +1527,17 @@ async function importMagazine(
   const written = await updateMagazines(entry.work, envelope.account, [
     { id: envelope.id, title: envelope.title, total: envelope.total, readAt: envelope.readAt, items: envelope.articles },
   ]);
-  const name = envelope.title ? `マガジン「${envelope.title}」` : "マガジン（題は読めませんでした）";
+  const name = envelope.title ? `マガジン「${envelope.title}」` : "マガジン（題を読み込めませんでした）";
   const count = envelope.articles.length;
   const partial = envelope.total !== undefined && envelope.total > count;
   await finishRecords(entry.work, deps, [
     partial
       ? `${name}は、${envelope.total}件のうち${count}件まで届きました。` +
-        "マガジンの画面を下まで送ってからもう一度アイコンを押すと、残りも入ります。"
+        "マガジンの画面を下までスクロールしてからもう一度アイコンを押すと、残りも入ります。"
       : "",
     written > 0
-      ? `${partial ? "届いた分の並び" : `${name}の並び（${count}件）`}を「${entry.work.title}」に控えました。`
-      : `${partial ? "届いた分の並び" : `${name}の並び（${count}件）`}は、前に控えたものと同じでした。`,
+      ? `${partial ? "届いた分の並び" : `${name}の並び（${count}件）`}を「${entry.work.title}」に記録しました。`
+      : `${partial ? "届いた分の並び" : `${name}の並び（${count}件）`}は、前に記録したものと同じでした。`,
     missingText(envelope.articles, loaded),
     unreadableNote(loaded),
   ]);
@@ -1563,8 +1563,8 @@ async function importMagazines(
   );
   await finishRecords(entry.work, deps, [
     written > 0
-      ? `マガジン${envelope.magazines.length}つの題を「${entry.work.title}」に控えました。`
-      : `マガジン${envelope.magazines.length}つの題は、前に控えたものと同じでした。`,
+      ? `マガジン${envelope.magazines.length}つの題を「${entry.work.title}」に記録しました。`
+      : `マガジン${envelope.magazines.length}つの題は、前に記録したものと同じでした。`,
     "中の記事の並びは、それぞれのマガジンの画面でアイコンを押すと入ります。",
   ]);
 }
@@ -1586,7 +1586,7 @@ function missingText(
 ): string {
   const missing = missingNoteArticles(items, heldArticleIds(loaded));
   return missing > 0
-    ? `まだ手元に無い記事が${missing}件あります。その記事の画面でアイコンを押すと取り込めます。`
+    ? `まだ手元にない記事が${missing}件あります。その記事の画面でアイコンを押すと取り込めます。`
     : "本人の記事は、どれも手元にあります。";
 }
 

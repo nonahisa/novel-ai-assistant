@@ -29,7 +29,7 @@ export interface PhotoSendConfirmInput {
 /** 確かめの窓の本文の末尾に添える、頼みの文 */
 function requestNote(request: string | undefined): string {
   const text = (request ?? "").replace(/\r\n?/g, "\n").trim();
-  return text === "" ? "" : `\n\nAIへの頼み（一緒に送ります）：\n${text}`;
+  return text === "" ? "" : `\n\nAIへの頼み（一緒に送信します）：\n${text}`;
 }
 
 export interface PhotoSendConfirm {
@@ -54,13 +54,13 @@ export function describePhotoSend(input: PhotoSendConfirmInput): PhotoSendConfir
   */
   if (isLocalProviderId(input.providerId)) {
     return {
-      message: `${count}を${ai}で読みます。`,
+      message: `${count}を${ai}で読み取ります。`,
       detail: "写真はこのパソコンの外へは出ません。" + requestNote(input.request),
       proceed: "書き起こす",
     };
   }
   return {
-    message: `${count}を${ai}へ送ります。`,
+    message: `${count}を${ai}へ送信します。`,
     detail:
       "写真は外のサービスに渡ります。" +
       (input.isPaid ? `\n${paidPriceLine()}` : "") +

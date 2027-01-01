@@ -58,7 +58,7 @@ describe("助言の文面", () => {
     expect(lines).toContain("UTF-8");
     expect(lines).toContain("半角の ? が9個");
     // **取りやめて書き出し直せる**ことを、取り込む前にだけ言う
-    expect(lines).toContain("取りやめ");
+    expect(lines).toContain("中止し");
   });
 
   it("半角 ? が1つも無ければ、件数の行は出さない", () => {
@@ -89,6 +89,6 @@ describe("助言の文面", () => {
     ).join("\n");
 
     expect(lines).toContain("Shift_JIS");
-    expect(lines).not.toContain("取りやめ");
+    expect(lines).not.toContain("中止し");
   });
 });

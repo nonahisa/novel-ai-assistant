@@ -143,8 +143,8 @@ export function parseNoteBackupClipboard(text: string): NoteBackupClipboardResul
       ok: false,
       kind: "invalid",
       reason:
-        "note のバックアップのデータが途中で切れているか、壊れています。" +
-        "note の画面で、統合小説執筆環境ヘルパーのボタンをもう一度押してください。",
+        "note のバックアップのデータが途中で切れているか、破損しています。" +
+        "note の画面で、統合小説執筆環境もう一度ヘルパーのボタンを押してください。",
     };
   }
   if (!isObject(value) || !(NOTE_BACKUP_MARKER in value)) return { ok: false, kind: "notFound" };
@@ -159,13 +159,13 @@ export function parseNoteBackupClipboard(text: string): NoteBackupClipboardResul
 function readEnvelope(value: Record<string, unknown>): NoteBackupEnvelope {
   if (value[NOTE_BACKUP_MARKER] !== NOTE_BACKUP_VERSION) {
     refuse(
-      `note のバックアップの形式のバージョンが、この拡張機能で読めるもの（${NOTE_BACKUP_VERSION}）と違います。` +
-        "統合小説執筆環境ヘルパーと統合小説執筆環境の両方を新しくしてから、もう一度お試しください。"
+      `note のバックアップの形式のバージョンが、この拡張機能で読み込めるもの（${NOTE_BACKUP_VERSION}）と違います。` +
+        "統合小説執筆環境ヘルパーと統合小説執筆環境の両方を更新してから、もう一度お試しください。"
     );
   }
   const { readAt, account } = value;
   if (typeof readAt !== "string" || !Number.isFinite(Date.parse(readAt))) {
-    refuse("note のバックアップの、読んだ時刻が読めませんでした。");
+    refuse("note のバックアップの、取得した時刻を読み込めませんでした。");
   }
   if (account !== undefined && (typeof account !== "string" || !NOTE_ACCOUNT.test(account))) {
     refuse("note のバックアップの、アカウント名の形が正しくありません。");

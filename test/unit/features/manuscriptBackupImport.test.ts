@@ -225,7 +225,7 @@ describe("原稿エディターのバックアップからの取り込み", () =
   test("保存の間に打った字が残っていたら取り込まない。保存できなかったとは言わない", async () => {
     const document = dirtyDocument("003.txt", "書きかけ\n", { write: true, more: "次の字" });
     expect(await importBackupIntoWork({ work, filePath: diskPath("003.txt"), scan: scanOf(FIVE), document })).toEqual({ changed: false });
-    expect(warnings.join("")).toContain("保存しているあいだに打った字");
+    expect(warnings.join("")).toContain("保存中に入力した文字");
     expect(warnings.join("")).not.toContain("保存できなかった");
     expect(asked).toEqual([]);
     expect(read("003.txt")).toBe("書きかけ\n");
@@ -246,11 +246,11 @@ describe("原稿エディターのバックアップからの取り込み", () =
       ["第3話　昼", true],
     ]);
     expect(asked).toHaveLength(1);
-    expect(asked[0].message).toBe("3話を足します。どこへ足しますか？");
+    expect(asked[0].message).toBe("3話を追加します。どこへ追加しますか？");
     expect(asked[0].titles).toEqual(["次の話として足す", "最後に加える", "やめる"]);
-    expect(asked[0].detail).toContain("第4〜6話として3話を足します");
+    expect(asked[0].detail).toContain("第4〜6話として3話を追加します");
     expect(asked[0].detail).toContain("（2話。番号が3つずつ後ろへずれます）");
-    expect(asked[0].detail).toContain("第6〜8話として3話を足します");
+    expect(asked[0].detail).toContain("第6〜8話として3話を追加します");
     // ［やめる］なら何も変わらない
     expect(result).toEqual({ changed: false });
     expect(manuscriptNames()).toEqual(FIVE);
@@ -272,7 +272,7 @@ describe("原稿エディターのバックアップからの取り込み", () =
     expect(manuscriptNames()).toEqual(
       ["001.txt", "002.txt", "003.txt", "004_転生前夜.txt", "005_朝.txt", "006_昼.txt", "007.txt", "008.txt"].sort()
     );
-    expect(infos.join("\n")).toContain("3話を、第4〜6話として足しました");
+    expect(infos.join("\n")).toContain("3話を、第4〜6話として追加しました");
     // 取り込み元は書き換えない
     expect(disk.get(zipPath)).toBe(ZIP);
   });
@@ -283,7 +283,7 @@ describe("原稿エディターのバックアップからの取り込み", () =
 
     const result = await importInto("003.txt");
 
-    expect(asked[0].message).toBe("2話を足します。どこへ足しますか？");
+    expect(asked[0].message).toBe("2話を追加します。どこへ追加しますか？");
     expect(result).toEqual({ changed: true, newFilePath: diskPath("006_転生前夜.txt") });
     expect(read("006_転生前夜.txt")).toBe("　夜が更けていく。\n");
     expect(read("007_昼.txt")).toBe("　昼になった。\n");
@@ -419,9 +419,9 @@ describe("原稿エディターのバックアップからの取り込み", () =
     expect(read("008.txt")).toBe("第005.txtの本文。\n");
     expect(read("004.txt")).toBe("第004.txtの本文。\n");
     expect(manuscriptNames().some((name) => name.includes("転生前夜"))).toBe(false);
-    expect(warnings.join("\n")).toContain("まだどこにも入れていません");
+    expect(warnings.join("\n")).toContain("まだどこにも取り込んでいません");
     // 何話ぶんもずらすときは空く番号が止まった所で変わるので、範囲を言い切らない
-    expect(warnings.join("\n")).toContain("「004.txt」の付け替えで止まりました");
+    expect(warnings.join("\n")).toContain("「004.txt」の付け替えで停止しました");
     expect(warnings.join("\n")).toContain("番号が空いています");
     expect(warnings.join("\n")).not.toContain("第4〜6話の番号");
   });
@@ -435,8 +435,8 @@ describe("原稿エディターのバックアップからの取り込み", () =
     expect(result).toEqual({ changed: true, newFilePath: diskPath("006_転生前夜.txt") });
     expect(read("006_転生前夜.txt")).toBe("　夜が更けていく。\n");
     expect(manuscriptNames().some((name) => name.startsWith("007"))).toBe(false);
-    expect(warnings.join("\n")).toContain("取り込みを中止しました。残りの2話は足していません。");
-    expect(warnings.join("\n")).toContain("足したのは1話です（006_転生前夜.txt）");
+    expect(warnings.join("\n")).toContain("取り込みを中止しました。残りの2話は追加していません。");
+    expect(warnings.join("\n")).toContain("追加したのは1話です（006_転生前夜.txt）");
     for (const name of FIVE) expect(read(name)).toBe(`第${name}の本文。\n`);
   });
 

@@ -48,7 +48,7 @@ export async function readPhotoRequest(work: WorkEntry): Promise<PhotoRequestFil
     return {
       ok: false,
       kind: "broken",
-      reason: `AIへの頼みのファイル（.aiwriter/${PHOTO_REQUEST_FILE_NAME}）を読めません（${detail}）。`,
+      reason: `AIへの頼みのファイル（.aiwriter/${PHOTO_REQUEST_FILE_NAME}）を読み込めません（${detail}）。`,
     };
   }
   return parsePhotoRequestFile(new TextDecoder().decode(bytes));
@@ -92,8 +92,8 @@ export async function savePhotoRequest(
       kind: "changed",
       reason:
         "この画面を開いたあとに、AIへの頼みのファイルが書き換わりました（別のパソコンからの同期など）。" +
-        "上書きして消さないよう、いまの欄の頼みは覚えていません（書き起こしには使えます）。" +
-        "画面を開き直すと、ファイルの頼みが入ります。",
+        "上書きを防ぐため、いまの欄の頼みは保存していません（書き起こしには使えます）。" +
+        "画面を開き直すと、ファイルの頼みが表示されます。",
     };
   }
 

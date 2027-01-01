@@ -154,7 +154,7 @@ export function describeMissingEpisodes(
   const listed = missing.slice(0, LISTED_TITLES).map((episode) => `　・${episode.label}`);
   const rest = missing.length - LISTED_TITLES;
   return [
-    `・手元に無い話：${missing.length}話。新しい話のファイルとして足します（既存の話には触りません）`,
+    `・手元にない話：${missing.length}話。新しい話のファイルとして追加します（既存の話は変更しません）`,
     ...listed,
     ...(rest > 0 ? [`　ほか${rest}話`] : []),
   ];

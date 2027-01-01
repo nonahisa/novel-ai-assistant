@@ -191,7 +191,7 @@ describe("取り込むテキストファイルの文字コード", () => {
   it("どの文字コードでも読めない（化ける）ものは取り込まず、理由を返す", () => {
     const result = decodeImportedText(new Uint8Array([0x82, 0xa0, 0xff, 0xff, 0x82]));
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.reason).toContain("文字コードを読み分けられませんでした");
+    if (!result.ok) expect(result.reason).toContain("文字コードを判別できませんでした");
   });
 
   it("文字でないもの（NUL）が入っていれば断る", () => {

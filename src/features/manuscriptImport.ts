@@ -181,8 +181,8 @@ export async function importIntoEpisode(input: {
       // 本文を書き換えるので、書けていても残りの字があれば進めない
       void vscode.window.showWarningMessage(
         written
-          ? "保存しているあいだに打った字が、まだ保存されていないため、取り込みをやめました（何も書いていません）。打ち終えてから、もう一度お試しください。"
-          : "開いている話を保存できなかったため、取り込みをやめました（何も書いていません）。保存してからもう一度お試しください。"
+          ? "保存中に入力した文字が、まだ保存されていないため、取り込みを中止しました（何も変更していません）。入力を終えてから、もう一度お試しください。"
+          : "開いている話を保存できなかったため、取り込みを中止しました（何も変更していません）。保存してからもう一度お試しください。"
       );
       return none;
     }
@@ -197,13 +197,13 @@ export async function importIntoEpisode(input: {
       詳細: messageOf(error),
     });
     void vscode.window.showErrorMessage(
-      `開いている話（${current.fileName}）を読めなかったため、取り込みをやめました：${messageOf(error)}`
+      `開いている話（${current.fileName}）を読み込めなかったため、取り込みを中止しました：${messageOf(error)}`
     );
     return none;
   }
   if (disk.hasConflictMarkers) {
     void vscode.window.showErrorMessage(
-      `開いている話（${current.fileName}）に同期の競合の印（<<<<<<< など）が残っているため、取り込みをやめました。先に、どちらの文を残すか選んで直してください。`
+      `開いている話（${current.fileName}）に同期の競合の印（<<<<<<< など）が残っているため、取り込みを中止しました。先に、どちらの文を残すか選んで直してください。`
     );
     return none;
   }
@@ -311,7 +311,7 @@ export async function importIntoEpisode(input: {
       case "last":
         if (!lastNaming.ok) {
           void vscode.window.showErrorMessage(
-            `最後の話のあとへ足せませんでした：${lastNaming.reason}`
+            `最後の話のあとへ追加できませんでした：${lastNaming.reason}`
           );
           return none;
         }
@@ -359,12 +359,12 @@ async function readImported(
   try {
     bytes = await vscode.workspace.fs.readFile(uri);
   } catch (error) {
-    return { ok: false, reason: `ファイルを読めませんでした（${messageOf(error)}）。` };
+    return { ok: false, reason: `ファイルを読み込めませんでした（${messageOf(error)}）。` };
   }
   if (bytes.length > IMPORT_MAX_BYTES) {
     return {
       ok: false,
-      reason: `大きすぎます（${Math.round(IMPORT_MAX_BYTES / 1024 / 1024)}MBまで）。1話ぶんのファイルを選んでください。`,
+      reason: `大きすぎます（${Math.round(IMPORT_MAX_BYTES / 1024 / 1024)}MBまで）。1話分のファイルを選んでください。`,
     };
   }
 
@@ -375,14 +375,14 @@ async function readImported(
     try {
       const doc = readWordManuscript(bytes, sourceName);
       text = doc.markdown;
-      if (doc.skipped.length > 0) notes.push(`入らなかったもの：${doc.skipped.join("、")}`);
+      if (doc.skipped.length > 0) notes.push(`取り込めなかったもの：${doc.skipped.join("、")}`);
       if (doc.notationClashLines.length > 0) {
         notes.push(`${NOTATION_CLASH_ADVICE}：${describeNotationClashLines(doc.notationClashLines)}`);
       }
     } catch (error) {
       return {
         ok: false,
-        reason: `Word の文書として読めませんでした（${messageOf(error)}）。`,
+        reason: `Word の文書として読み込めませんでした（${messageOf(error)}）。`,
       };
     }
   } else {
@@ -544,8 +544,8 @@ async function askTitle(title: string): Promise<boolean | undefined> {
     {
       modal: true,
       detail:
-        "［題にする］1行目を本文から外し、話の題にします（冒頭の欄に題の欄があればそこへ、" +
-        "無ければファイル名のサブタイトルにします）。\n［本文に入れる］1行目も本文として入れます。",
+        "［題にする］1行目を本文から取り除き、話の題にします（冒頭の欄に題の欄があればそこへ、" +
+        "なければファイル名のサブタイトルにします）。\n［本文に入れる］1行目も本文として入れます。",
     },
     ...items
   );
@@ -652,12 +652,12 @@ export async function writeIntoCurrent(input: {
   await reloadOpenDocumentAfterWrite(current.filePath, work);
   const head = input.overwrite
     ? `${current.fileName} の本文を、「${sourceName}」の文（${imported.chars}字）に置き換えました。` +
-      "書き換える前の本文は控え（.novelai-recovery）にあります。タイムラインの「書き換える前の控え」から戻せます。"
+      "書き換える前の本文はバックアップ（.novelai-recovery）にあります。タイムラインの「書き換える前の控え」から戻せます。"
     : `「${sourceName}」の文（${imported.chars}字）を ${current.fileName} の本文に入れました。`;
   logStep(`原稿エディター：${head}${result.recoveryPath ? `（控え：${result.recoveryPath}）` : ""}`);
   const notes = [...imported.notes];
   if (input.keptTitleInBody) {
-    notes.push("この話には題の置き場（冒頭の題の欄・サブタイトルの無いファイル名）が無いため、1行目は本文に入れました。");
+    notes.push("この話には題を入れる場所（冒頭の題の欄・サブタイトルのないファイル名）がないため、1行目は本文に入れました。");
   }
 
   if (input.title && input.titlePlace === "rename") {
@@ -711,8 +711,8 @@ function describeWriteFailure(
     case "modified_externally":
       return (
         head +
-        "読んだあとで、このファイルが外で書き換えられました（ほかのアプリや同期）。" +
-        "中身を確かめてから、もう一度お試しください。"
+        "読み込んだあとで、このファイルがほかのアプリや同期で変更されました。" +
+        "内容を確認してから、もう一度お試しください。"
       );
     case "conflict_markers":
       return head + "同期の競合の印（<<<<<<< など）があります。先に、どちらの文を残すか選んで直してください。";
@@ -721,7 +721,7 @@ function describeWriteFailure(
     case "encoding_error":
       return (
         head +
-        "この話の文字コードでは書けない文字が、取り込む文に入っています。" +
+        "この話の文字コードでは保存できない文字が、取り込む文に入っています。" +
         asSentence(result.detail) +
         // 文字コード変換の案内（作者の指示 2026-11-09）。ボタンは知らせを出す側が添える
         UTF8_CONVERT_HINT +
@@ -730,7 +730,7 @@ function describeWriteFailure(
     case "editor_locked":
       return head + (result.detail ?? "編集部が校閲中の話です。");
     case "path_conflict":
-      return head + `書き込めませんでした：${result.detail ?? ""}`;
+      return head + `保存できませんでした：${result.detail ?? ""}`;
   }
 }
 
@@ -756,7 +756,7 @@ async function addAsNext(input: {
   const bytes = encodeForNewFile(adapted, input.reference);
   if (!bytes) {
     void vscode.window.showErrorMessage(
-      `取り込んでいません。手元の原稿の文字コード（${input.reference.encoding}）では書けない文字が、取り込む文に入っています。`
+      `取り込んでいません。手元の原稿の文字コード（${input.reference.encoding}）では保存できない文字が、取り込む文に入っています。`
     );
     return { changed: false };
   }
@@ -785,9 +785,9 @@ async function addAsNext(input: {
     // どこまで済んだかは付け替えの知らせ（`reportRenumberOutcome`）が出している。
     // こちらは、取り込みがまだ入っていないことと、空いた番号を言う
     void vscode.window.showWarningMessage(
-      `「${sourceName}」はまだどこにも入れていません。話の番号を途中までずらしたところで止まりました` +
+      `「${sourceName}」はまだどこにも取り込んでいません。話の番号を途中までずらしたところで停止しました` +
         `（第${result.stoppedAt.rename.newNumber}話の番号が空いています）。本文は1文字も失われていません。` +
-        "作品一覧で並びを確かめ、止まった理由を取り除いてから、空いた番号の話を作るか、ずらした話の名前を戻してください。"
+        "作品一覧で並びを確認し、停止した原因を解消してから、空いた番号の話を作るか、ずらした話の名前を戻してください。"
     );
     return { changed: result.changed };
   }
@@ -795,7 +795,7 @@ async function addAsNext(input: {
 
   logStep(`原稿エディター：「${sourceName}」を第${pivot}話（${fileName}）として差し込みました`);
   void vscode.window.showInformationMessage(
-    [`「${sourceName}」を第${pivot}話（${fileName}）として足しました。`, ...imported.notes].join("\n")
+    [`「${sourceName}」を第${pivot}話（${fileName}）として追加しました。`, ...imported.notes].join("\n")
   );
   return { changed: true, newFilePath: result.newFilePath };
 }

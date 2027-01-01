@@ -83,7 +83,7 @@ async function associationPlace(work: WorkEntry, wanted: boolean): Promise<{ pat
       .filter((folder) => paths.isPathInside(fromUri(folder.uri), work.folderPath))
       // 入れ子で開いているときは、いちばん近いフォルダーから数える
       .sort((a, b) => fromUri(b.uri).length - fromUri(a.uri).length)[0];
-    if (!holder) return { reason: "作品が、いま開いているフォルダーの中に無いため" };
+    if (!holder) return { reason: "作品が、いま開いているフォルダーの中にないため" };
     const made = noteAssociationPattern({
       scheme: holder.uri.scheme,
       workspaceFolder: fromUri(holder.uri),
@@ -128,7 +128,7 @@ export async function applyNoteAssociation(work: WorkEntry, wanted: boolean): Pr
     return undefined;
   } catch (error) {
     log(`書けませんでした。何もしていません：${messageOf(error)}`);
-    return `設定を書けませんでした：${messageOf(error)}`;
+    return `設定を保存できませんでした：${messageOf(error)}`;
   }
 }
 

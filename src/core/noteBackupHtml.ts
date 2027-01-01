@@ -181,17 +181,17 @@ export function noteBackupBody(
   const read = noteHtmlToMarkdown(rebuilt.html);
   const problems: string[] = [];
   if (rebuilt.missingImages > 0) {
-    problems.push(`画像が${rebuilt.missingImages}枚足りません（アドレスが届いていません）。`);
+    problems.push(`画像が${rebuilt.missingImages}枚足りません（アドレスを受信していません）。`);
   }
   if (rebuilt.unplacedImages > 0) {
-    problems.push(`画像${rebuilt.unplacedImages}枚は、本文のどこに置くかが分からないため入れていません。`);
+    problems.push(`画像${rebuilt.unplacedImages}枚は、本文の位置を特定できないため入れていません。`);
   }
   // 画像の落ちは上で数えた。変換の側の「画像」は、同じ1枚をもう一度言うことになるので外す
   const lost = read.lost.filter((one) => one.kind !== "image").map((one) => one.name);
-  if (lost.length > 0) problems.push(`${lost.join("・")}は字だけにしました。`);
+  if (lost.length > 0) problems.push(`${lost.join("・")}は文字だけにしました。`);
   const dropped = rebuilt.removedTags.filter((name) => DROP_WITH_CONTENT.has(name));
   const plain = rebuilt.removedTags.filter((name) => !DROP_WITH_CONTENT.has(name));
-  if (plain.length > 0) problems.push(`読めない書式（${plain.join("・")}）は字だけにしました。`);
+  if (plain.length > 0) problems.push(`対応していない書式（${plain.join("・")}）は文字だけにしました。`);
   if (dropped.length > 0) problems.push(`本文でないもの（${dropped.join("・")}）は入れていません。`);
   return { text: read.text, problems, images: images.length - rebuilt.unplacedImages, broken: rebuilt.broken };
 }

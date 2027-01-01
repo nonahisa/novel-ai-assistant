@@ -82,7 +82,7 @@ export function parsePhotoTranscription(
     .map((one) => one.replace(/^[\s　]+|[\s　。、:：]+$/gu, ""))
     .filter((one) => one !== "");
   const parsed = parseObject(raw);
-  if (!parsed) return { ok: false, reason: "AIの答えを読み取れませんでした（JSONの形ではありません）。" };
+  if (!parsed) return { ok: false, reason: "AIの回答を読み取れませんでした（JSONの形ではありません）。" };
   if (!Array.isArray(parsed.lines)) {
     return { ok: false, reason: "AIの答えに行の並び（lines）がありません。" };
   }
@@ -151,7 +151,7 @@ export function parsePhotoTranscription(
 
 /** 1行の中の繰り返しで止めたときに、そのページへ出す言葉（A17） */
 export const INLINE_REPEAT_STOP_NOTE =
-  "同じ字が続いたので止めました。写真の向きをお確かめください。";
+  "同じ文字が続いたため停止しました。写真の向きをご確認ください。";
 
 /**
  * 答えを読む。**1行の中で同じ並びが続いていたら、1つ目の並びで切ってから読む**

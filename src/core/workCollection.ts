@@ -406,7 +406,7 @@ export function describeScan(scan: CollectionScan, root: string): string {
         `（それぞれの中に「${DEFAULT_MANUSCRIPT_DIR}」か「${DEFAULT_SETTINGS_DIR}」のフォルダーがある形）。`
       );
     case "unreadable":
-      return `「${name}」を読めませんでした: ${scan.detail}`;
+      return `「${name}」を読み込めませんでした: ${scan.detail}`;
     case "collection":
       return `${scan.works.length}件の作品が見つかりました。`;
     case "work_with_children":

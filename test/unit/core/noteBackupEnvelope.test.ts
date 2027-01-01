@@ -102,7 +102,7 @@ describe("封筒でないもの（クリップボードは作者の私物）", (
   });
 
   test("目印はあるが途中で切れているものは、壊れていると言う", () => {
-    expect(reasonOf(noteBackupSample("article").slice(0, 300))).toContain("壊れて");
+    expect(reasonOf(noteBackupSample("article").slice(0, 300))).toContain("破損して");
   });
 });
 

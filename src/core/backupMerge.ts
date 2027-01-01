@@ -757,17 +757,17 @@ export function describeMergePlan(
 
   const counts = describeReaderStatsCounts(plan.readerStats);
   const stats = [
-    counts.episodes > 0 ? `いいね${counts.episodes}話ぶん` : "",
+    counts.episodes > 0 ? `いいね${counts.episodes}話分` : "",
     counts.work ? "作品全体の評価" : "",
   ].filter((part) => part !== "");
   if (stats.length > 0) {
-    lines.push(`・読者の反応：${stats.join("と")}を投稿の記録へ足します（これまでの記録は消しません）`);
+    lines.push(`・読者の反応：${stats.join("と")}を投稿の記録へ追加します（これまでの記録は削除しません）`);
   } else if (plan.readerStatsBlocked) {
     lines.push(
-      "・読者の反応：投稿の記録（設定/投稿状態.json）を読めなかったため、足しません"
+      "・読者の反応：投稿の記録（設定/投稿状態.json）を読み込めなかったため、追加しません"
     );
   } else if (plan.readerStatsAlready > 0) {
-    lines.push("・読者の反応：前に取り込んだときと同じ数字なので、足しません");
+    lines.push("・読者の反応：前に取り込んだときと同じ数字のため、追加しません");
   } else {
     lines.push("・読者の反応：このバックアップには入っていません");
   }
@@ -801,7 +801,7 @@ export function describeMergePlan(
   } else if (plan.bodyDiffs.length > 0) {
     lines.push(
       `・本文の違い：${plan.bodyDiffs.length}話（${listEpisodes(plan.bodyDiffs)}）`,
-      "　原稿は書き換えません。どちらが新しいかは機械には分からないので、" +
+      "　原稿は書き換えません。どちらが新しいかは自動では判断できないため、" +
         "違いを「バックアップとの違い」に書き出します。"
     );
   } else {
@@ -823,11 +823,11 @@ export function describeMergePlan(
     );
   }
   if (plan.unreadable.length > 0) {
-    notes.push(`読めなかったファイルが${plan.unreadable.length}件あります。`);
+    notes.push(`読み込めなかったファイルが${plan.unreadable.length}件あります。`);
   }
   if (plan.undecidedEpisodes > 0) {
     notes.push(
-      `手元に見当たらない${plan.undecidedEpisodes}話は足しません。比べられなかったファイルの中にあるかもしれず、足すと同じ話が2つになるためです。`
+      `手元に見当たらない${plan.undecidedEpisodes}話は追加しません。比べられなかったファイルの中にある可能性があり、追加すると同じ話が2つになるためです。`
     );
   }
   return notes.length > 0 ? [...lines, "", ...notes] : lines;
@@ -838,12 +838,12 @@ function describeChapterPlan(plan: ChapterMergePlan): string {
     case "none":
       return "バックアップに章の見出しはありません";
     case "create":
-      return `${plan.chapters.length}個立てます（${listChapters(plan.chapters)}）。章立ての記録に書くだけで、原稿は書き換えません`;
+      return `${plan.chapters.length}個立てます（${listChapters(plan.chapters)}）。章立ての記録に保存するだけで、原稿は書き換えません`;
     case "existing":
       // 違いを見て選ぶ道は別の操作にある（残課題 B7。`importChaptersFromBackup.ts`）
-      return keysForHost(`章立ての記録に既に${plan.existingCount}個あるため、立てません（作者の章を上書きしないため。違いを見て足すときは、作品の右クリック「章立て取込（バックアップから）」）`);
+      return keysForHost(`章立ての記録に既に${plan.existingCount}個あるため、立てません（作者の章を上書きしないため。違いを見て追加するときは、作品の右クリック「章立て取込（バックアップから）」）`);
     case "unreadable":
-      return "章立ての記録を読めなかったため、立てません";
+      return "章立ての記録を読み込めなかったため、立てません";
     case "blocked": {
       const why = [
         plan.insideCollected > 0
@@ -902,13 +902,13 @@ export function summarizeMergeResult(input: {
         : "";
   const parts = [
     input.chapters > 0 ? `章${input.chapters}` : "",
-    input.likesEpisodes > 0 ? `いいね${input.likesEpisodes}話ぶん` : "",
+    input.likesEpisodes > 0 ? `いいね${input.likesEpisodes}話分` : "",
     input.workStats ? "作品全体の評価" : "",
     (input.addedEpisodes ?? 0) > 0 ? `新しい話${input.addedEpisodes}話` : "",
     input.bodyDiffs > 0 ? `本文の違い${input.bodyDiffs}話${bodyNote}` : "",
   ].filter((part) => part !== "");
   if (parts.length === 0) {
-    return `「${input.workTitle}」に足すものはありませんでした。`;
+    return `「${input.workTitle}」に追加するものはありませんでした。`;
   }
   return `「${input.workTitle}」へ取り込みました：${parts.join("・")}`;
 }
@@ -937,7 +937,7 @@ export function buildBackupDiffRecord(input: {
     `比べたバックアップ：${input.sourceName}`,
     "",
     "`-` の行が手元の原稿、`+` の行がバックアップです。",
-    "原稿は書き換えていません。どちらが新しいかは機械には分からないため、",
+    "原稿は書き換えていません。どちらが新しいかは自動では判断できないため、",
     "採るほうを選んでください（提案パネルに並んだ違いは、そこで1か所ずつ採れます）。",
     "",
   ];

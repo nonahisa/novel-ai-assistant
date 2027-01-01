@@ -50,7 +50,7 @@ export function decodePng(
     const length = readUint32(bytes, at);
     const type = latin1(bytes, at + 4, at + 8);
     if (at + 12 + length > bytes.length) {
-      throw new Error("PNG が途中で切れています（書きかけを読んだかもしれません）。");
+      throw new Error("PNG が途中で切れています（書き込みの途中で読み込んだ可能性があります）。");
     }
     const data = bytes.subarray(at + 8, at + 8 + length);
     if (type === "IHDR") {
@@ -61,12 +61,12 @@ export function decodePng(
       const interlace = data[12];
       if (bitDepth !== 8 || (colorType !== 2 && colorType !== 6) || interlace !== 0) {
         throw new Error(
-          `読めない形の PNG です（深さ ${bitDepth}・色の型 ${colorType}・飛び越し ${interlace}）。` +
-            "焼いた表紙（8ビットの RGB／RGBA）だけを読みます。"
+          `対応していない形式の PNG です（深さ ${bitDepth}・色の型 ${colorType}・飛び越し ${interlace}）。` +
+            "焼いた表紙（8ビットの RGB／RGBA）だけに対応しています。"
         );
       }
       if (width <= 0 || height <= 0 || width * height > MAX_PIXELS) {
-        throw new Error(`PNG の寸法が読めません（${width}×${height}）。`);
+        throw new Error(`PNG の寸法を読み込めません（${width}×${height}）。`);
       }
     } else if (type === "IDAT") {
       idat.push(data);
@@ -88,7 +88,7 @@ export function decodePng(
   const channels = colorType === 6 ? 4 : 3;
   const stride = width * channels;
   if (raw.length < (stride + 1) * height) {
-    throw new Error("PNG の画素が足りません（書きかけを読んだかもしれません）。");
+    throw new Error("PNG の画素が足りません（書き込みの途中で読み込んだ可能性があります）。");
   }
 
   const pixels = new Uint8Array(stride * height);
@@ -110,7 +110,7 @@ export function decodePng(
         const pc = Math.abs(p - upLeft);
         value += pa <= pb && pa <= pc ? left : pb <= pc ? up : upLeft;
       } else if (filter !== 0) {
-        throw new Error(`PNG の行の絞り方（${filter}）が読めません。`);
+        throw new Error(`PNG の行の絞り方（${filter}）を読み込めません。`);
       }
       pixels[y * stride + x] = value & 0xff;
     }

@@ -89,7 +89,7 @@ describe("パソコンの話を一時的に読めない・書けないときの�
     expect(text(FIRST)).toBe(BODY);
     expect(waiting()).toEqual(["a.json"]);
     expect(done()).toEqual([]);
-    expect(report.kept).toEqual([{ name: "a.json", reason: expect.stringContaining("読めませんでした") }]);
+    expect(report.kept).toEqual([{ name: "a.json", reason: expect.stringContaining("読み込めませんでした") }]);
 
     hooks.readFile = undefined;
     const again = await runInboxImport(work);
@@ -195,8 +195,8 @@ describe("パソコンの話を一時的に読めない・書けないときの�
     }) as unknown as typeof window.showWarningMessage;
     await importOutboxInbox(work);
     expect(shown).toHaveLength(1);
-    expect(shown[0]).toContain("1件は、パソコンの話を読み書きできないので、まだ入れていません（受け取り箱に残してあります）");
-    expect(shown[0]).toContain("「原稿箱取込」をもう一度");
+    expect(shown[0]).toContain("1件は、パソコンの話を読み書きできないため、まだ取り込んでいません（受け取り箱に残してあります）");
+    expect(shown[0]).toContain("もう一度「原稿箱取込」を押してください");
     expect(shown[0]).not.toContain("入れませんでした");
   });
 });

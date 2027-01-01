@@ -235,7 +235,7 @@ describe("いいね・評価", () => {
 
     expect(result.readerStats).toEqual([]);
     const text = describeMergePlan(result).join("\n");
-    expect(text).toContain("読めなかったため");
+    expect(text).toContain("読み込めなかったため");
     expect(text).not.toContain("読者の反応：このバックアップには入っていません");
   });
 
@@ -368,7 +368,7 @@ describe("本文の違い", () => {
     ]);
     const text = describeMergePlan(result).join("\n");
     expect(text).toContain(
-      "・手元に無い話：1話。新しい話のファイルとして足します（既存の話には触りません）\n　・3話　外へ"
+      "・手元にない話：1話。新しい話のファイルとして追加します（既存の話は変更しません）\n　・3話　外へ"
     );
     // 足すものがあるので、空の計画ではない
     expect(isEmptyMergePlan(result)).toBe(false);
@@ -422,8 +422,8 @@ describe("本文の違い", () => {
       expect(result.missingEpisodes).toEqual([]);
       expect(result.undecidedEpisodes).toBe(1);
       const text = describeMergePlan(result).join("\n");
-      expect(text).not.toContain("新しい話のファイルとして足します");
-      expect(text).toContain("手元に見当たらない1話は足しません");
+      expect(text).not.toContain("新しい話のファイルとして追加します");
+      expect(text).toContain("手元に見当たらない1話は追加しません");
     }
   });
 
@@ -492,7 +492,7 @@ describe("見せる言葉", () => {
         recorded: true,
       })
     ).toBe(
-      "「コールドスリープ」へ取り込みました：章7・いいね219話ぶん・本文の違い3話（記録に残しました。原稿は書き換えていません）"
+      "「コールドスリープ」へ取り込みました：章7・いいね219話分・本文の違い3話（記録に残しました。原稿は書き換えていません）"
     );
   });
 

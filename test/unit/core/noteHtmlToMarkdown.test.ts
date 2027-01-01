@@ -235,7 +235,7 @@ describe("直せない物の知らせ", () => {
       '<table><tr><td>あ</td></tr></table><p><em>い</em><img src="file:///C:/a.png"><iframe src="https://www.youtube.com/embed/x">中</iframe></p>'
     );
     expect(read.text).toBe("あ\n\nい");
-    expect(noteHtmlLostNotice(read.lost)).toBe("表・斜体は字だけにしました。画像・埋め込みは入れていません");
+    expect(noteHtmlLostNotice(read.lost)).toBe("表・斜体は文字だけにしました。画像・埋め込みは入れていません");
     expect(noteHtmlLostNotice([])).toBe("");
   });
 });

@@ -96,7 +96,7 @@ const BODY = String.raw`
     };
     const kept = names(false);
     const gone = names(true);
-    return [kept ? kept + "は字だけにしました" : "", gone ? gone + "は入れていません" : ""]
+    return [kept ? kept + "は文字だけにしました" : "", gone ? gone + "は入れていません" : ""]
       .filter(function (text) { return text !== ""; }).join("。");
   }
 

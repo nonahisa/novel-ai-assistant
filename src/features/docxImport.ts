@@ -62,7 +62,7 @@ export async function convertDocxToMarkdown(
     void vscode.window.showInformationMessage(
       `${folder} に変換できる .docx がありませんでした。` +
         (legacy > 0
-          ? `古い形式の .doc が${legacy}件ありますが、こちらは変換できません。` +
+          ? `古い形式の .doc が${legacy}件ありますが、この形式は変換できません。` +
             "Word で開いて「.docx」として保存し直してからお試しください。"
           : "")
     );
@@ -78,7 +78,7 @@ export async function convertDocxToMarkdown(
       detail: [
         `書き出し先：${folder}（同じフォルダーに .md を作ります）`,
         "",
-        "ルビは {漢字|かんじ}、傍点は {{強調}} として持ち帰ります。",
+        "ルビは {漢字|かんじ}、傍点は {{強調}} として取り込みます。",
         "元の .docx はそのまま残ります。",
         "同じ名前の .md がすでにあるものは、上書きせず別の名前で書き出します。",
         "",
@@ -283,9 +283,9 @@ async function createMarkdownFile(
         continue;
       }
       throw new Error(
-        `「${target}」へ書き出しましたが、置いたあとの中身を確かめられませんでした` +
+        `「${target}」へ書き出しましたが、書き出したあとの内容を確認できませんでした` +
           "（同じ本文の .md を2つ作らないため、別の名前では作り直していません）。" +
-          `ファイルを開いて中身をお確かめください：${error.message}`
+          `ファイルを開いて内容をご確認ください：${error.message}`
       );
     }
   }
@@ -353,7 +353,7 @@ async function reportResult(
     .filter((entry) => entry.skipped.length > 0)
     .map((entry) => `${entry.name}：${entry.skipped.join("、")}`);
   if (dropped.length > 0) {
-    notes.push(`入らなかったもの → ${summarize(dropped, " / ")}`);
+    notes.push(`取り込めなかったもの → ${summarize(dropped, " / ")}`);
   }
   // **入らなかったものとは別に言う**（残課題 F3）。字は .md に入っていて、
   // 気をつけるのはあとで投稿サイト向けに変換するときである。どの行かまで
@@ -373,7 +373,7 @@ async function reportResult(
   }
   if (legacy > 0) {
     notes.push(
-      `古い形式の .doc が${legacy}件ありますが、こちらは変換できません` +
+      `古い形式の .doc が${legacy}件ありますが、この形式は変換できません` +
         "（Word で .docx として保存し直してください）。"
     );
   }

@@ -192,7 +192,7 @@ describe("写真を送る形", () => {
     vi.stubGlobal("fetch", fetchMock);
     const error = await new SakuraProvider(context()).generate(params).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(AIError);
-    expect((error as AIError).message).toContain("写真を送れません");
+    expect((error as AIError).message).toContain("写真を送信できません");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

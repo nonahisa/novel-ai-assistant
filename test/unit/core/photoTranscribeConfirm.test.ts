@@ -19,7 +19,7 @@ describe("写真を送る前の確かめ", () => {
   test("クラウドへは、枚数とAIの名前と「外のサービスに渡ります」を出す", () => {
     const confirm = describePhotoSend({ ...base, providerId: "claude" });
     expect(confirm.message).toBe(
-      "この写真 3枚を『Claude（クラウド・有料）（claude-opus-5-5）』へ送ります。"
+      "この写真 3枚を『Claude（クラウド・有料）（claude-opus-5-5）』へ送信します。"
     );
     expect(confirm.detail).toContain("写真は外のサービスに渡ります。");
     expect(confirm.detail).toContain("料金：送るたびに、使った量だけかかります");
@@ -49,7 +49,7 @@ describe("写真を送る前の確かめ", () => {
       model: "gemma4:26b",
       isPaid: false,
     });
-    expect(confirm.message).toBe("この写真 3枚を『Ollama（ローカル）（gemma4:26b）』で読みます。");
+    expect(confirm.message).toBe("この写真 3枚を『Ollama（ローカル）（gemma4:26b）』で読み取ります。");
     expect(confirm.detail).toBe("写真はこのパソコンの外へは出ません。");
     expect(confirm.detail).not.toContain("外のサービス");
   });
@@ -72,13 +72,13 @@ describe("作者からの頼みも、送る前に見せる（6.117.7）", () => 
   test("クラウドへ送るとき、頼みの文を本文の末尾に出す（改行もそのまま）", () => {
     const confirm = describePhotoSend({ ...base, providerId: "claude", request: "旧字体はそのまま\nルビは（）に" });
     expect(confirm.detail).toBe(
-      "写真は外のサービスに渡ります。\n料金：送るたびに、使った量だけかかります\n\nAIへの頼み（一緒に送ります）：\n旧字体はそのまま\nルビは（）に"
+      "写真は外のサービスに渡ります。\n料金：送るたびに、使った量だけかかります\n\nAIへの頼み（一緒に送信します）：\n旧字体はそのまま\nルビは（）に"
     );
   });
 
   test("手元のAIでも頼みを出す", () => {
     const confirm = describePhotoSend({ ...base, providerId: "ollama", isPaid: false, request: "旧字体はそのまま" });
-    expect(confirm.detail).toBe("写真はこのパソコンの外へは出ません。\n\nAIへの頼み（一緒に送ります）：\n旧字体はそのまま");
+    expect(confirm.detail).toBe("写真はこのパソコンの外へは出ません。\n\nAIへの頼み（一緒に送信します）：\n旧字体はそのまま");
   });
 
   test("頼みが空なら何も足さない", () => {
