@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { helperGuideText, withHelperMark } from "../../../src/core/helperGuide";
+import { helperGuideText, withHelperMark, withoutHelperMark } from "../../../src/core/helperGuide";
 import { openForHelper } from "../../../src/features/openForHelper";
 import { env, window } from "../support/vscodeStub";
 
@@ -63,6 +63,11 @@ describe("ヘルパーの案内", () => {
 
   test("もう # の付いた URL には足さない", () => {
     expect(withHelperMark("https://example.com/a#b")).toBe("https://example.com/a#b");
+  });
+
+  test("登録するときは印だけを落とし、ほかの # は残す", () => {
+    expect(withoutHelperMark(withHelperMark(URLS.kakuyomu))).toBe(URLS.kakuyomu);
+    expect(withoutHelperMark("https://example.com/a#b")).toBe("https://example.com/a#b");
   });
 
   test("案内に、コピーした物と、作者が押す物が入る", () => {

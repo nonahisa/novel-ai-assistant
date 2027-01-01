@@ -32,6 +32,12 @@ export function withHelperMark(url: string): string {
   return url.includes("#") ? url : `${url}#${HELPER_GUIDE_MARK}`;
 }
 
+/** 印を落とす。開いた画面のアドレスを、作者がそのまま投稿先へ登録することがある。ほかの `#` は触らない */
+export function withoutHelperMark(url: string): string {
+  const mark = `#${HELPER_GUIDE_MARK}`;
+  return url.endsWith(mark) ? url.slice(0, -mark.length) : url;
+}
+
 /** 窓の文。`screen` は開く画面の名前、`contents` はコピーしたもの、`own` は作者が押すもの */
 export function helperGuideText(input: {
   site: string;

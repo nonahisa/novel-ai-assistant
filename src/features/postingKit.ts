@@ -3,6 +3,7 @@ import type { MemoMarkers } from "../core/memoMarkers";
 import * as vscode from "vscode";
 import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import type { EpisodeFile, WorkEntry } from "../models/types";
+import { withoutHelperMark } from "../core/helperGuide";
 import { openForHelper } from "./openForHelper";
 import { openSiteLink } from "./openSiteLink";
 import { longNarouRubyNotice } from "../core/narouRuby";
@@ -1949,7 +1950,7 @@ async function askSites(
     if (url === undefined) return undefined;
     // **作品情報の持ち越しは要らない**（6.68.5）。作品情報は台帳直下の
     // `siteProfiles` にあり、サイトの一覧を置き換えても動かない
-    entries.push({ site: item.site, newEpisodeUrl: url.trim() });
+    entries.push({ site: item.site, newEpisodeUrl: withoutHelperMark(url.trim()) });
   }
   return entries;
 }
