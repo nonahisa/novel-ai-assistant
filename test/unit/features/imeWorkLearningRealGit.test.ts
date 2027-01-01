@@ -32,7 +32,7 @@ const fileOf = (device: string) => `.aiwriter/ime/${device}.jsonl`;
 const withUid = (uid: string): string => JSON.stringify({ ...(JSON.parse(config("もと")) as object), workUid: uid });
 
 /** 1台分の係。窓の答えと、出た窓を持つ */
-function machineOf(device: string, works: WorkEntry[], supported = true) {
+function machineOf(device: string, works: WorkEntry[], supported = true, realRepo = false) {
   const engine = new FakeWorkLearningEngine(device, supported);
   const memory = new Map<string, unknown>();
   const shown: string[] = [];
@@ -49,7 +49,7 @@ function machineOf(device: string, works: WorkEntry[], supported = true) {
     state: { get: <T,>(key: string) => memory.get(key) as T | undefined, update: async (key, value) => void memory.set(key, value) },
     works: () => works,
     token: async (ask) => (ask ? (world.token = "サインインした") : world.token),
-    repoOf: async () => ({ owner: "me", repo: "novels" }),
+    ...(realRepo ? {} : { repoOf: async () => ({ owner: "me", repo: "novels" }) }),
     check: async () => {
       world.checked++;
       return world.repo;
@@ -306,6 +306,41 @@ describe.each(PLACE_SHAPES)("学習した文字変換の同期（%s・本物の 
     expect(subjects.length).toBeGreaterThan(0);
     expect(subjects).not.toContain("学習した文字変換の同期");
     expect(two.here.git("log", "-1", "--format=%s").trim()).toBe("学習した文字変換の同期");
+  });
+
+  onlyLibrary("受け取りに1度失敗しても、次の回に渡し直す", async () => {
+    there.on();
+    there.engine.learn(UID, "凪");
+    await there.learning.afterPush(two.there.root);
+    here.on();
+    here.engine.failing = "sync-in";
+    await write("一");
+    expect(here.engine.words(UID)).toEqual([]);
+    here.engine.failing = undefined;
+    await here.learning.receiveAll();
+    expect(here.engine.words(UID)).toEqual(["凪"]);
+  });
+
+  onlyLibrary("送り先を本物の設定から読む。読む側と送る側が同じ github.com のときだけ、公開範囲を訊く", async () => {
+    here = machineOf(HERE, two.works, true, true);
+    setWorkLearningHooks(here.learning);
+    here.on();
+    here.engine.learn(UID, "風見");
+    // この試験の置き場は github.com ではない
+    await write("一");
+    expect(two.remoteText(EPISODE)).toBe(episode("一"));
+    expect(learningInRemote()).toEqual([]);
+    expect(here.world.checked).toBe(0);
+    // 窓を開いても、送信はしない（作り物の番地へはつながない）
+    const bare = two.here.git("remote", "get-url", "origin").trim();
+    two.here.git("remote", "set-url", "origin", "https://github.com/me/novels.git");
+    await here.learning.open(two.work);
+    two.here.git("remote", "set-url", "--push", "origin", bare);
+    await here.learning.open(two.work);
+    two.here.git("remote", "set-url", "--push", "origin", "https://github.com/me/other.git");
+    await here.learning.open(two.work);
+    expect(here.shown).toEqual(["show:private:false", "show:local:false", "show:local:false"]);
+    expect(here.world.checked).toBe(1);
   });
 
   onlyLibrary("学習の記録を .gitignore で外してあれば、送らない", async () => {

@@ -36,7 +36,7 @@ import type { WorkLearningHooks } from "./workLearningHooks";
  * 中身を合わせるのは IME のエンジンで、ここは運ぶだけ。Google ドライブで運ぶ道（`imeLearningSync.ts`）とは別。
  *
  * - **入り切りはこのパソコンごと**（はじめは切）。切の間は、書かない・読まない・GitHub に公開範囲を訊かない
- *   （例外は、もう記録の在る作品が公開・共有に変わったときの知らせだけ）
+ *   （例外は2つ。もう記録の在る作品が公開・共有に変わったかと、まだ訊いていない間に、訊いてよい作品があるか）
  * - **エンジンが対応していない間は、何も出さず、何もしない**
  * - 送るのは原稿の送信が通ったあと。**原稿の送信が無ければ送らない**（学習だけの記録を作らない。書いていた時刻が細かく残るため）
  * - どこで失敗しても、原稿の同期の結果は変えない
@@ -166,10 +166,12 @@ export class ImeWorkLearning implements WorkLearningHooks {
       const files = await this.recordedIn(root, places);
       const recorded = places.filter((place) => files.some((file) => this.belongs(file.path, place)));
       if (recorded.length === 0 && !mayAsk) continue;
+      const ready = (await Promise.all(places.map((place) => this.uidOf(place)))).some(Boolean);
+      // 番号のある作品が無ければ訊けないので、GitHub にも訊かない
+      if (recorded.length === 0 && !ready) continue;
       const status = await this.statusOf(recorded[0] ?? places[0]);
       if (recorded.length > 0) await this.noticeExposed(root, recorded, status);
-      if (!mayAsk || (status !== "private" && status !== "no_uid")) continue;
-      if (!(await Promise.all(places.map((place) => this.uidOf(place)))).some(Boolean)) continue;
+      if (!mayAsk || !ready || (status !== "private" && status !== "no_uid")) continue;
       mayAsk = false;
       if (await this.windows.ask()) await this.turnOn();
       else await this.write("off");
@@ -240,15 +242,16 @@ export class ImeWorkLearning implements WorkLearningHooks {
           const shown = await this.run(["cat-file", "blob", oid], root, 30_000, { asBytes: true, maxOutput: LEDGER_MAX_OUTPUT });
           if (shown.code !== 0) throw new Error(shown.stderr.trim());
           const copy = readWorkLearning(bytesOfOutput(shown.stdout));
+          // 読めない中身は、変わるまで試し直さない（同期のたびに同じ失敗を残さない）。エンジンの失敗は、次の回に試し直す
+          if (typeof copy === "string" || copy.device !== device) this.seen.add(key);
           if (typeof copy === "string") throw new Error(copy);
           if (copy.device !== device) throw new Error("ファイルの名前と端末の番号が違います");
           await this.deps.engine.importWork(uid, device, copy.text);
+          this.seen.add(key);
         } catch (error) {
           // 1つ読めなくても、ほかの端末の分は足す
           logFailure("学習した文字変換の同期（読み込み）", { ファイル: at, 詳細: messageOf(error) });
         }
-        // 読めない中身は、変わるまで試し直さない（同期のたびに同じ失敗を残さない）。起動し直せば、もう一度試す
-        this.seen.add(key);
       }
     }
   }

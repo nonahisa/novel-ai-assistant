@@ -7081,7 +7081,7 @@ export async function activate(
     registerCommand("novelai.imeWorkLearning", async (node?: WorkNode) => {
       // メニューには出していない間も、ほかの道から呼ばれうる。理由を出して止める
       if (!workLearning || !(await workLearning.available())) {
-        void vscode.window.showInformationMessage("学習した文字変換の同期には、Rittoku IME 0.14.0 以降が必要です。");
+        void vscode.window.showInformationMessage("学習した文字変換の同期には、この機能に対応した Rittoku IME が必要です。");
         return;
       }
       const work = await resolveWork(node, registry, { title: "学習した文字変換を同期する作品を選択" });

@@ -12,6 +12,7 @@ import {
   WAIT_LIMIT_MS,
   type AutoResendSettings,
 } from "../../../src/features/autoResend";
+import { setWorkLearningHooks } from "../../../src/features/workLearningHooks";
 import type { GitCommandRunner, GitSyncStatus } from "../../../src/core/git";
 import type { GitSyncMonitorLike } from "../../../src/features/gitSyncStub";
 import type { WorkEntry } from "../../../src/models/types";
@@ -191,6 +192,31 @@ beforeEach(() => {
     showInformationMessage: record,
     showWarningMessage: record,
     showErrorMessage: record,
+  });
+});
+
+describe("学習した文字変換の同期（設計書5.5.23）", () => {
+  test("送り直しが通ったときだけ、その置き場で続きを呼ぶ。続きが失敗しても、送れたことは変わらない", async () => {
+    const roots: string[] = [];
+    setWorkLearningHooks({
+      afterPush: async (root) => {
+        roots.push(root);
+        throw new Error("作り物の失敗");
+      },
+      afterSync: async () => undefined,
+    });
+    try {
+      const resender = makeResender();
+      await resender.attempt("interval");
+      expect(roots).toEqual([]);
+      repo.online = true;
+      clock += 10 * 60_000;
+      const outcome = await resender.attempt("interval");
+      expect(roots).toEqual([library]);
+      expect(outcome?.sent).toHaveLength(1);
+    } finally {
+      setWorkLearningHooks(undefined);
+    }
   });
 });
 
