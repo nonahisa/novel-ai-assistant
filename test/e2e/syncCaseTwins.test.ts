@@ -113,7 +113,8 @@ async function saveAndSync(session: E2ESession): Promise<string> {
   let said = "";
   await waitUntil(
     async () => {
-      said = (await notificationTexts(page)).join("\n");
+      // 終わらなかったときは、右下でなく真ん中の窓に出る
+      said = [...(await notificationTexts(page)), (await dialogText(page)) ?? ""].join("\n");
       return /済ませました|完了しました|最後まで通りませんでした|完了しませんでした/.test(said);
     },
     "同期の終わりの知らせが出る",
@@ -121,6 +122,10 @@ async function saveAndSync(session: E2ESession): Promise<string> {
   ).catch(async (error: unknown) => {
     throw new Error(`${String(error)}（${await describeNotices(session)}）`);
   });
+  if ((await dialogText(page)) !== undefined) {
+    await page.keyboard.press("Escape");
+    await waitUntil(async () => (await dialogText(page)) === undefined, "終わりの窓が閉じる", 10_000);
+  }
   await clearNotifications(page);
   return said;
 }
