@@ -336,7 +336,7 @@ describe("投稿キットの案内の途中で届く（『投稿しました』�
     env.opened.length = 0;
     stubQuickPick([(items) => items, (items) => items.find((item) => item.answer === "skip")]);
     await postNewEpisode(work, {} as unknown as AIRegistry, scanned[1]);
-    expect(env.opened).toEqual(["https://kakuyomu.jp/my/works/16816927859/episodes/16816927859000000123"]);
+    expect(env.opened).toEqual(["https://kakuyomu.jp/my/works/16816927859/episodes/16816927859000000123#novelai-helper"]);
   });
 });
 
@@ -378,10 +378,10 @@ describe("ヘルパーから届いた番号で、出し直しの開く先が話�
       () => undefined,
     ]);
     await postNewEpisode(work, {} as unknown as AIRegistry, scanned[1]);
-    expect(env.opened).toEqual([kakuyomuUrl]);
+    expect(env.opened).toEqual([`${kakuyomuUrl}#novelai-helper`]);
 
     const opened = await reviseAndCollectOpened(scanned[1]);
-    expect(opened).toEqual(["https://kakuyomu.jp/my/works/16816927859/episodes/16816927859000000123"]);
+    expect(opened).toEqual(["https://kakuyomu.jp/my/works/16816927859/episodes/16816927859000000123#novelai-helper"]);
     expect(opened).not.toContain("https://kakuyomu.jp/my/works/16816927859");
   });
 
@@ -396,7 +396,7 @@ describe("ヘルパーから届いた番号で、出し直しの開く先が話�
       "第13話のカクヨムの話の番号（16816927859000000123）を記録しました。修正版を出し直すとき、話の編集画面を直接開きます。"
     );
     expect(await reviseAndCollectOpened(scanned[1])).toEqual([
-      "https://kakuyomu.jp/my/works/16816927859/episodes/16816927859000000123",
+      "https://kakuyomu.jp/my/works/16816927859/episodes/16816927859000000123#novelai-helper",
     ]);
   });
 
