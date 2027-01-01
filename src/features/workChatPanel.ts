@@ -1054,7 +1054,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
     if (!findAction(command)?.requiresWork) return undefined;
     const answered = this.registry.list().find((work) => work.id === answeredWorkId);
     if (!answered) return undefined;
-    return `この答えは「${answered.title}」についてのものです。光らせた操作は、いま選んでいる「${now.title}」で動きます。`;
+    return `この回答は「${answered.title}」についてのものです。光らせた操作は、いま選んでいる「${now.title}」で動きます。`;
   }
 
   /**
@@ -1881,7 +1881,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
       this.postAll({
         type: "note",
         // ［バックアップを渡す］はしまった（隠し機能、2026-09-24）。いまある手だけを言う
-        message: "落とされたファイルの中身を受け取れませんでした。Shiftを押しながら落とし直してください。",
+        message: "ドロップしたファイルの内容を読み込めませんでした。Shiftを押しながら、もう一度ドロップしてください。",
       });
       return;
     }
@@ -1909,7 +1909,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
       );
       this.postAll({
         type: "note",
-        message: "落とされたファイルの場所を読めませんでした。Shiftを押しながら落とし直してください。",
+        message: "ドロップしたファイルの場所を読み込めませんでした。Shiftを押しながら、もう一度ドロップしてください。",
       });
       return;
     }
@@ -1962,7 +1962,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
       });
       this.postAll({
         type: "note",
-        message: `「${fileName}」を読めませんでした。`,
+        message: `「${fileName}」を読み込めませんでした。`,
       });
       return;
     }
@@ -1986,7 +1986,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
     if (this.receivingBackup) {
       this.postAll({
         type: "note",
-        message: "ひとつ前のバックアップを確かめている最中です。終わってからもう一度渡してください。",
+        message: "ひとつ前のバックアップを確認しています。完了後に、もう一度お試しください。",
       });
       return;
     }
@@ -1994,7 +1994,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
     try {
       this.postAll({
         type: "note",
-        message: `「${fileName}」を受け取りました。どの作品のものか確かめています…`,
+        message: `「${fileName}」を読み込みました。どの作品のものか確認しています…`,
       });
       const { receiveBackup } = await import("./backupDrop.js");
       const result = await receiveBackup(
@@ -2007,7 +2007,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
         }
       );
       if (!result) {
-        this.postAll({ type: "note", message: "バックアップの取り込みを取りやめました。" });
+        this.postAll({ type: "note", message: "バックアップの取り込みを中止しました。" });
         return;
       }
       if (result.recordPath) this.lastBackupRecord = result.recordPath;
@@ -2073,7 +2073,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
       label: context
         ? describeChatTarget(context.kind, context.work.title, context.label)
         : selected
-          ? `${selected.title}（作品の資料を読めませんでした）`
+          ? `${selected.title}（作品の資料を読み込めませんでした）`
           : "左のメニューか作品一覧で作品を選んでください",
       provider: resolved
         ? `${resolved.provider.displayName}（${resolved.model}）`
@@ -2142,7 +2142,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
       // 画面で指す案内が要る**のに、ここは手順の判定より前で抜けていたので
       // 一度も出なかった（失敗の道に誘いを足した 0.75.12 の積み残し）
       this.postError(
-        "AIに接続できないため、相談を送りませんでした。" +
+        "AIに接続できないため、相談を送信しませんでした。" +
           "AIを起動してから、もう一度お試しください。",
         undefined,
         this.tourOffer(this.procedureKeyFor(question, help))
@@ -2163,9 +2163,9 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
         actionLabel: "AIへの相談",
         remember: { id: "ai.paid.workChat" },
         model: resolved.model,
-        sends: "問いと、これまでのやり取り・作品の資料",
+        sends: "質問と、これまでの会話・作品の資料",
         more: [
-          "会話が続くほど、これまでのやり取りも一緒に送るため入力が長くなります。",
+          "会話が長くなるほど、送信量が増えます（これまでの会話も送信するため）。",
           "（この確認はこの会話で一度だけです。「最初から」を押すと再び確認します）",
         ],
       });
@@ -2451,9 +2451,9 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
           result.truncated
             ? truncatedOutputAdvice(outputLimit, result)
             : answer.source === "raw"
-              ? "AIの返事を読み取れませんでした（形式が崩れています）。" +
+              ? "AIの回答を読み取れませんでした（形式が正しくありません）。" +
                 truncatedOutputAdvice(outputLimit, result)
-              : "返事が空でした。もう一度お試しください。",
+              : "AIから回答がありませんでした。もう一度お試しください。",
           undefined,
           // 答えが無くても、手順の当たりは生きている（下の catch と同じ理由）
           this.tourOffer(procedureKey)
@@ -2601,7 +2601,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
         this.postAll({
           type: "note",
           message:
-            "この返事は途中で切れています（読み取れたところまでを出しました）。" +
+            "この回答は途中で終了しています（読み取れたところまでを表示しました）。" +
             truncatedOutputAdvice(outputLimit, result),
         });
       }
@@ -2851,7 +2851,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
         });
         if (outcome !== "written") {
           this.postError(
-            "待ち時間を書き込めませんでした。" +
+            "待ち時間を保存できませんでした。" +
               "メニューの「環境設定 → 初回設定 → AIチューニング」から設定してください。"
           );
           return;
@@ -2869,7 +2869,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
         type: "note",
         message:
           `${action.providerName}のタイムアウトを${action.seconds}秒にしました。` +
-          "もう一度お尋ねください。",
+          "もう一度質問してください。",
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -3043,7 +3043,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
   private async reloadRecord(id: string): Promise<void> {
     const staged = this.pendingReloads.get(id);
     if (!staged) {
-      this.postError("この提案はもう使えません。もう一度聞いてください。");
+      this.postError("この提案はもう使えません。もう一度質問してください。");
       return;
     }
     this.pendingReloads.delete(id);
@@ -3108,7 +3108,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
   private async showLocation(id: string): Promise<void> {
     const staged = this.pendingLocates.get(id);
     if (!staged) {
-      this.postError("この提案はもう使えません。もう一度聞いてください。");
+      this.postError("この提案はもう使えません。もう一度質問してください。");
       return;
     }
 
@@ -3231,7 +3231,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
         id,
         message:
           `${path.basename(target)} を開けませんでした。` +
-          "ファイルが移動・改名されているかもしれません。",
+          "ファイルが移動・改名された可能性があります。",
       });
     }
   }
@@ -3366,7 +3366,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
   private async runFeature(id: string): Promise<void> {
     const staged = this.pendingRuns.get(id);
     if (!staged) {
-      this.postError("この提案はもう使えません。もう一度聞いてください。");
+      this.postError("この提案はもう使えません。もう一度質問してください。");
       return;
     }
     this.pendingRuns.delete(id);
@@ -3412,7 +3412,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
   private async applyStagedEdit(id: string): Promise<void> {
     const staged = this.pendingEdits.get(id);
     if (!staged) {
-      this.postError("この書き込みはもう使えません。もう一度聞いてください。");
+      this.postError("この書き込みはもう使えません。もう一度質問してください。");
       return;
     }
     this.pendingEdits.delete(id);
@@ -3451,7 +3451,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
       });
       // 押されたボタンが無いので、会話の場へ赤い文字で出す
       this.postError(
-        `${where.file} の「${where.item}」を書き込めませんでした: ${message}`
+        `${where.file} の「${where.item}」を保存できませんでした: ${message}`
       );
     }
   }
@@ -3481,8 +3481,8 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
           type: "undoFailed",
           id,
           message:
-            `${where.file} の「${where.item}」は、書いたあとに変わっています。` +
-            "取り消すと、そちらの変更が消えてしまうので止めました。",
+            `${where.file} の「${where.item}」は、保存したあとに変更されています。` +
+            "取り消すと、その変更が消えるため中止しました。",
         });
         return;
       }
@@ -3512,7 +3512,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
           id,
           message:
             `${where.file} の「${where.item}」を元へ戻せませんでした。` +
-            "ファイルを開いて確かめてください。",
+            "ファイルを開いて確認してください。",
         });
         return;
       }
@@ -3942,19 +3942,19 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
   ): Promise<boolean> {
     if (!(await this.ensureChatVisible())) {
       void vscode.window.showInformationMessage(
-        "相談パネルを開けませんでした。左の「AIに相談」を開いてから、もう一度押してください。"
+        "相談パネルを開けませんでした。左の「AIに相談」を開いてから、もう一度お試しください。"
       );
       return false;
     }
     if (this.tail.pending) {
       void vscode.window.showInformationMessage(
-        "相談パネルがいま別の問いに答えています。答えが出てから、もう一度押してください。"
+        "相談パネルが別の質問に回答しています。回答が終わってから、もう一度お試しください。"
       );
       return false;
     }
     if (this.plotDialogue) {
       void vscode.window.showInformationMessage(
-        "相談パネルは対話式プロット作成の途中です。「最初から」を押してから、もう一度押してください。"
+        "相談パネルは対話式プロット作成の途中です。「最初から」を押してから、もう一度お試しください。"
       );
       return false;
     }
@@ -4450,7 +4450,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
       this.postPlotAnswer(
         dialogue,
         fixedPoint
-          ? `${result.failure}\n【${fixedPoint.topic}】について思いついたことを書けば、その答えにします。下のボタンも押せます。`
+          ? `${result.failure}\n【${fixedPoint.topic}】について思いついたことを書けば、その回答にします。下のボタンも押せます。`
           : `${result.failure}\n思いついたことを書き足すか、下のボタンを押してください。`,
         authorText
       );
@@ -4603,8 +4603,8 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
     }
     if (!(await confirmProviderReachable(resolved.provider, spec.label, resolved.model))) {
       this.postError(
-        "AIに接続できないため、問いを出せませんでした。" +
-          "AIを起動してから、もう一度送ってください（書いた答えは覚えています）。"
+        "AIに接続できないため、質問を表示できませんでした。" +
+          "AIを起動してから、もう一度送信してください（書いた回答は残っています）。"
       );
       return undefined;
     }
@@ -4615,9 +4615,9 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
         actionLabel: spec.label,
         remember: { id: "ai.paid.workChat" },
         model: resolved.model,
-        sends: "これまでのやり取りと作品の資料",
+        sends: "これまでの会話と作品の資料",
         more: [
-          "問いを1つ出すたびにAIを1回呼びます（受け取れなかったときは、もう1回頼み直します）。",
+          "質問を1つ表示するたびにAIを1回呼び出します（回答を読み取れなかったときは、もう1回呼び出します）。",
           "（この確認はこの会話で一度だけです。「最初から」を押すと再び確認します）",
         ],
       });
@@ -4824,7 +4824,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
     } catch (error) {
       this.postError(
         `${error instanceof Error ? error.message : String(error)}\n` +
-          "決まったことは次のとおりです。手で書き足すこともできます。\n" +
+          "決まったことは次のとおりです。手動で書き足すこともできます。\n" +
           [...contents]
             .map(([section, content]) => {
               const heading = PLOT_SECTIONS.find((item) => item.key === section)?.heading;
@@ -4839,7 +4839,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
     if (plan.write.length === 0 && plan.kept.length === 0) {
       this.postAll({
         type: "note",
-        message: "書き足すことはありません（もう plot.md に入っています）。",
+        message: "書き足すことはありません（すでに plot.md に入っています）。",
       });
       return;
     }
@@ -4864,7 +4864,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
       this.postAll({
         type: "note",
         message:
-          "次の項目は作者の書いた文があるので、上書きしませんでした。必要なら手で書き足してください。\n" +
+          "次の項目は作者の書いた文があるため、上書きしませんでした。必要なら手動で書き足してください。\n" +
           plan.kept.map((item) => `【${item.heading}】${item.content}`).join("\n"),
       });
     }
@@ -5348,7 +5348,7 @@ export function workChatTimeoutAdvice(input: {
     sentChars > 0 &&
     historyChars / sentChars >= HISTORY_SHARE_FOR_CLEAR;
   const clearHistory =
-    "「最初から」を押して会話を空にすると、そのぶんを送らずに済みます。";
+    "「最初から」を押して会話を空にすると、その分の送信を省けます。";
 
   /*
     **Node の上限（300秒の壁）で切れたときは、延ばす話を一切しない**（作者の裁定
@@ -5361,15 +5361,15 @@ export function workChatTimeoutAdvice(input: {
   if (input.fetchCeiling) {
     if (historyHeavy) {
       return (
-        `この相談で送った量は${formatChars(sentChars)}字で、` +
-        `そのうち${formatChars(historyChars)}字はこれまでのやり取りです。` +
+        `この相談で送信した量は${formatChars(sentChars)}字で、` +
+        `そのうち${formatChars(historyChars)}字はこれまでの会話です。` +
         clearHistory
       );
     }
     return (
       (sentChars !== undefined && sentChars > 0
-        ? `この相談で送った量は${formatChars(sentChars)}字です。`
-        : "") + "質問を短く分けて、もう一度送ってください。"
+        ? `この相談で送信した量は${formatChars(sentChars)}字です。`
+        : "") + "質問を短く分けて、もう一度送信してください。"
     );
   }
 
@@ -5379,7 +5379,7 @@ export function workChatTimeoutAdvice(input: {
 
   if (!atCeiling) {
     return input.canRaise
-      ? "待ち時間を延ばすと届くことがあります。下のボタンを押すと延ばせます。"
+      ? "待ち時間を延ばすと回答が届くことがあります。下のボタンを押すと延ばせます。"
       : "拡張機能の設定で、お使いのAIの「タイムアウト」の秒数を延ばしてください。";
   }
 
@@ -5396,7 +5396,7 @@ export function workChatTimeoutAdvice(input: {
       : undefined;
   const sentAmount =
     sentChars !== undefined && sentChars > 0
-      ? `この相談で送った量は${formatChars(sentChars)}字`
+      ? `この相談で送信した量は${formatChars(sentChars)}字`
       : undefined;
   /*
     **秒数は、実際に待った秒数で言う**（同じ裁定）。設定に上限より長い値が
@@ -5419,7 +5419,7 @@ export function workChatTimeoutAdvice(input: {
   if (historyHeavy) {
     return (
       head +
-      `そのうち${formatChars(historyChars)}字はこれまでのやり取りです。` +
+      `そのうち${formatChars(historyChars)}字はこれまでの会話です。` +
       clearHistory
     );
   }
@@ -5427,13 +5427,13 @@ export function workChatTimeoutAdvice(input: {
     return (
       head +
       `設定の「${ceiling.setting}」で、上限を最大${ceiling.maxSeconds}秒まで延ばせます` +
-      "（延ばしたあとにもう一度時間切れになると、待ち時間を延ばすボタンが出ます）。"
+      "（延ばしたあとにもう一度時間切れになると、待ち時間を延ばすボタンが表示されます）。"
     );
   }
   return (
     head +
     "このAIでは、この量の相談が待ち時間のうちに終わりません。" +
-    "より速いAIを選んでください（パネルの上に出ているAIの名前を押すと、" +
+    "より速いAIを選んでください（パネルの上に表示されているAIの名前を押すと、" +
     "AIの設定を開けます）。"
   );
 }

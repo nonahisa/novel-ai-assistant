@@ -51,7 +51,7 @@ const RUN_NOW_ANSWER = chatAnswer({ reply: REPLY, run: RUN_KIND, runNow: true })
 
 /** 会話に出る1行（製品の文言をそのまま使う。手で写すと、文言を直したときに食い違う） */
 const RUN_NOW_NOTE = chatRunNowMessage("checkNotation", false, "表記ゆれを検知する");
-const RUN_NOW_HEAD = "頼まれたので「表記ゆれを検知する」を動かします";
+const RUN_NOW_HEAD = "ご依頼の「表記ゆれを検知する」を実行します";
 /** 組を選ぶ画面の題の書き出し（詳細メニューと同じ novelai.checkNotation が走ると出る） */
 const NOTATION_PICK_TITLE = "表記ゆれが 1 組見つかりました";
 

@@ -241,8 +241,8 @@ export async function applyChatToSettings(
     calls: 1,
     sends: "いま画面にある会話と、人物の名前の一覧",
     more: [
-      "会話から、作者が決めた人物の設定を拾い出します。",
-      "拾ったあと、資料へ直接書くか承認待ちに積むかを選べます（選ぶまで資料は変わりません）。",
+      "会話から、作者が決めた人物の設定を抽出します。",
+      "抽出したあと、資料へ直接保存するか承認待ちに積むかを選べます（選ぶまで資料は変わりません）。",
     ],
   });
   if (!ok) return { ...EMPTY, failed: true };
@@ -281,7 +281,7 @@ export async function applyChatToSettings(
     // **中止できるようにする**（設計書6.43）。相談の会話を丸ごと送るので
     // 数十秒かかることがあり、有料AIではその間ずっと課金される
     outcome = await withCancellableProgress(
-      "相談から決まったことを拾っています",
+      "相談から決まったことを抽出しています",
       async (_progress, token) => {
         const controller = new AbortController();
         token.onCancellationRequested(() => controller.abort());
@@ -385,7 +385,7 @@ export async function applyChatToSettings(
     });
     // **覚え書きを残さない。** もう一度押せば、同じ会話をやり直せる
     void vscode.window.showWarningMessage(
-      "AIの答えを読み取れませんでした。もう一度試せます。"
+      "AIの回答を読み取れませんでした。もう一度お試しください。"
     );
     return { ...EMPTY, failed: true };
   }
@@ -552,7 +552,7 @@ async function askWriteMode(
   }
   if (summary.toPending > 0) {
     lines.push(
-      `直接は書けないため承認待ちへ回す：${summary.toPending}件（名前を直す案・作者が確定させた人物など）`
+      `直接は保存できないため承認待ちへ回す：${summary.toPending}件（名前を直す案・作者が確定させた人物など）`
     );
   }
   const answer = await vscode.window.showInformationMessage(
@@ -562,7 +562,7 @@ async function askWriteMode(
       detail:
         `${lines.join("\n")}\n\n` +
         "「承認待ちに積む」を選ぶと、これまでどおり「設定資料更新分反映」で" +
-        "1件ずつ確かめてから入ります。作者のメモ・書き出し用の注記は書き換えません。",
+        "1件ずつ確認してから反映します。作者のメモ・書き出し用の注記は書き換えません。",
     },
     DIRECT_LABEL,
     PENDING_LABEL
@@ -730,13 +730,13 @@ export function describeDirectWrite(
   }
   if (written.fellBack.length > 0) {
     parts.push(
-      `${written.fellBack.join("、")}は書けなかったため承認待ちへ回しました（詳しくはログ）。`
+      `${written.fellBack.join("、")}は保存できなかったため承認待ちへ回しました（詳しくはログ）。`
     );
   }
   if (pendingCount > 0) {
-    parts.push(`直接は書けない${pendingCount}件は承認待ちに積みました。`);
+    parts.push(`直接は保存できない${pendingCount}件は承認待ちに積みました。`);
   }
-  return parts.length > 0 ? parts.join("") : "資料へ書くものはありませんでした。";
+  return parts.length > 0 ? parts.join("") : "資料へ保存するものはありませんでした。";
 }
 
 /**
@@ -756,11 +756,11 @@ function describeNotes(result: ChatSettingsSyncResult): string[] {
   ).length;
   if (ungrounded > 0) {
     lines.push(
-      `${ungrounded}件は、根拠が確認できず見送りました（会話に無い引用でした）。`
+      `${ungrounded}件は、根拠が確認できず見送りました（会話にない引用でした）。`
     );
   }
   if (placeholder > 0) {
-    lines.push(`${placeholder}件は、中身が空だったため見送りました。`);
+    lines.push(`${placeholder}件は、内容が空だったため見送りました。`);
   }
 
   // 突き合わせで積まなかったもの。**言い方はプロットからの反映と揃える**
@@ -769,7 +769,7 @@ function describeNotes(result: ChatSettingsSyncResult): string[] {
 
   if (result.dropped > 0) {
     lines.push(
-      `会話が長いため、古い発言${result.dropped}件は送っていません。`
+      `会話が長いため、古い発言${result.dropped}件は送信していません。`
     );
   }
   return lines;

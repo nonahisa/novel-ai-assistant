@@ -51,7 +51,7 @@ const ANSWER = chatAnswer({ reply: REPLY });
 /** 答えを待つ間に作品を選び直す回の問い */
 const LATE_QUESTION = "食い違いを探すには、何を押しますか？";
 const LATE_REPLY = "偽のAIの2つめの答えです：「矛盾検知」を押してください。";
-const OTHER_WORK_NOTE = `この答えは「${OTHER_TITLE}」についてのものです。光らせた操作は、いま選んでいる「${E2E_WORK_TITLE}」で動きます。`;
+const OTHER_WORK_NOTE = `この回答は「${OTHER_TITLE}」についてのものです。光らせた操作は、いま選んでいる「${E2E_WORK_TITLE}」で動きます。`;
 const GATE_TITLE = "「矛盾検知」には「設定資料」が要ります";
 
 function isSearchTermsRequest(request: FakeOllamaRequest): boolean {

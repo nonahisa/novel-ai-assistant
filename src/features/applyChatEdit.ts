@@ -198,8 +198,8 @@ async function applyToEpisodeSynopsis(
   */
   if (content === "") {
     throw new Error(
-      `第${chapter}話のあらすじは空にできません（あらすじの記録が読めなくなるため）。` +
-        "手で書き換えてください。"
+      `第${chapter}話のあらすじは空にできません（あらすじの記録を読み込めなくなるため）。` +
+        "手動で書き換えてください。"
     );
   }
 
@@ -243,7 +243,7 @@ async function refreshSynopsisDocAfterEpisodeEdit(work: WorkEntry): Promise<void
   // 未保存は書く口でも断られるが、先に見て作者向けの言い方で知らせる
   if (hasUnsavedOpenDocument(target)) {
     void vscode.window.showWarningMessage(
-      `${SYNOPSIS_LABEL}に保存していない変更があるので、各話あらすじの部分を作り直していません。` +
+      `${SYNOPSIS_LABEL}に保存していない変更があるため、各話あらすじの部分を作り直していません。` +
         `保存してから［${REGENERATE_SYNOPSIS_DOC_COMMAND}］で作り直せます。`
     );
     return;

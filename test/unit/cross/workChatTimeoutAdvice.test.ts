@@ -122,7 +122,7 @@ describe("相談の時間切れの案内は、そのAIの上限で言う", () =>
     expect(text).not.toContain("）（");
     expect(text).toContain(
       "設定どおり900秒待ちましたが、返りませんでした" +
-        "（ふだんの上限600秒より長い設定で、この相談で送った量は30,000字）。"
+        "（ふだんの上限600秒より長い設定で、この相談で送信した量は30,000字）。"
     );
     // 送った量が分からなければ、上限の括弧だけで閉じる
     const unknown = workChatTimeoutAdvice({
@@ -154,15 +154,15 @@ describe("相談の時間切れの案内は、そのAIの上限で言う", () =>
     };
     const light = workChatTimeoutAdvice({ ...base, sentChars: 30000, historyChars: 0 });
     expect(light).toBe(
-      "この相談で送った量は30,000字です。質問を短く分けて、もう一度送ってください。"
+      "この相談で送信した量は30,000字です。質問を短く分けて、もう一度送信してください。"
     );
     const heavy = workChatTimeoutAdvice({ ...base, sentChars: 30000, historyChars: 12000 });
     expect(heavy).toBe(
-      "この相談で送った量は30,000字で、そのうち12,000字はこれまでのやり取りです。" +
-        "「最初から」を押して会話を空にすると、そのぶんを送らずに済みます。"
+      "この相談で送信した量は30,000字で、そのうち12,000字はこれまでの会話です。" +
+        "「最初から」を押して会話を空にすると、その分の送信を省けます。"
     );
     const unknown = workChatTimeoutAdvice(base);
-    expect(unknown).toBe("質問を短く分けて、もう一度送ってください。");
+    expect(unknown).toBe("質問を短く分けて、もう一度送信してください。");
     for (const text of [light, heavy, unknown]) {
       expect(text).not.toContain("延ば");
       expect(text).not.toContain("900秒");

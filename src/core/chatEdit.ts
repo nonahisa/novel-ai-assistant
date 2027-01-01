@@ -183,7 +183,7 @@ export function describeChatEditRejection(reason: ChatEditRejection): string {
     case "too_long":
       return `一度に書き込める長さ（${MAX_CONTENT_CHARS}字）を超えています。`;
     case "placeholder_content":
-      return "AIの書き込みが「ここに〜が入ります」のような案内だけだったので、書きませんでした。";
+      return "AIの書き込みが「ここに〜が入ります」のような案内だけだったため、保存しませんでした。";
   }
 }
 
@@ -390,13 +390,13 @@ export function chatRunNowMessage(
   editorMode: boolean,
   label: string
 ): string {
-  const head = `頼まれたので「${label}」を動かします（確認が出たら答えてください）。`;
+  const head = `ご依頼の「${label}」を実行します（確認が表示されたら回答してください）。`;
   const where = DETECTION_KINDS.has(kind)
     ? editorMode
       ? "結果は提案パネルに出ます。"
       : "結果は校正・メモパネルに出ます。"
     : "";
-  return `${head}${where}もう一度動かすときは、答えの下のボタンを押してください。`;
+  return `${head}${where}もう一度実行するときは、回答の下のボタンを押してください。`;
 }
 
 /** 起動したい機能の指定を、許可した一覧と突き合わせる */

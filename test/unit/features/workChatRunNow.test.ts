@@ -133,7 +133,7 @@ function reply(text: string, run: unknown, runNow: unknown): string {
 }
 
 /** 動かしたことを示す1行（`chatRunNowMessage`） */
-const RUN_NOW_NOTE = "頼まれたので";
+const RUN_NOW_NOTE = "ご依頼の";
 
 const originalConfig = workspace.getConfiguration;
 beforeEach(async () => {

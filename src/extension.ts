@@ -2971,7 +2971,7 @@ export async function activate(
     importEpisode: async (document, source) => {
       if (isEditorMode()) {
         void vscode.window.showInformationMessage(
-          "編集者モードでは本文へ取り込めません（編集部は本文を書き換えず、提案として置きます）。"
+          "編集者モードでは本文へ取り込めません（編集部は本文を書き換えず、提案として追加します）。"
         );
         return undefined;
       }
@@ -3041,7 +3041,7 @@ export async function activate(
         // 押したときの字がファイルに入っていればよい。保存の間に打ち足した字は、次に刷るときに入る
         if (!(await saveDocument(document)).written) {
           void vscode.window.showWarningMessage(
-            "開いている話を保存できなかったため、PDF にするのをやめました。保存してからもう一度お試しください。"
+            "開いている話を保存できなかったため、PDF の作成を中止しました。保存してからもう一度お試しください。"
           );
           return;
         }
@@ -6162,7 +6162,7 @@ export async function activate(
           // 索引づくりの「動いている」札を持ったままになる
           whenNoticePicked(
             vscode.window.showInformationMessage(
-              "意味検索が「切」になっています。切のままでも相談は語句一致で場面を探すので、索引は要りません。",
+              "意味検索が「切」になっています。切のままでも相談は語句一致で場面を探すため、索引は不要です。",
               open
             ),
             async (picked) => {
@@ -6180,7 +6180,7 @@ export async function activate(
         const head = result.cancelled ? "途中まで保存しました" : "索引ができました";
         vscode.window.showInformationMessage(
           `${head}：新しく${result.built}件、そのまま使えたもの${result.reused}件、` +
-            `古くなって消したもの${result.removed}件（全${result.total}件・` +
+            `古くなって削除したもの${result.removed}件（全${result.total}件・` +
             `${result.seconds.toFixed(0)}秒・${size}MB）`
         );
       }
@@ -6198,7 +6198,7 @@ export async function activate(
         const open = "準備を開く";
         whenNoticePicked(
           vscode.window.showInformationMessage(
-            "意味検索が「切」になっています。切のままでも相談は語句一致で場面を探すので、索引は要りません。",
+            "意味検索が「切」になっています。切のままでも相談は語句一致で場面を探すため、索引は不要です。",
             open
           ),
           async (picked) => {
@@ -11475,15 +11475,15 @@ function notifyRunCompletion(options: {
       ? "時間切れが起きています。「AIチューニングを実行」で、" +
         "このモデルに合った待ち時間を測れます" +
         (options.isPaid === true
-          ? "（AIを呼ぶので料金がかかります）。"
+          ? "（AIを呼び出すため料金がかかります）。"
           : options.isPaid === false
-            ? "（AIを呼びますが、このAIは無料です）。"
-            : "（AIを呼びます。有料のAIでは料金がかかります）。")
+            ? "（AIを呼び出しますが、このAIは無料です）。"
+            : "（AIを呼び出します。有料のAIでは料金がかかります）。")
       : "";
     // 壁で切れた分には、延ばす案内もチューニングの誘いも出さない。
     // 効く操作の文は相談の時間切れ（`recoveryForAIError`）と同じものを使う
     const ceilingNote = step.ceiling
-      ? "VS Code の通信の上限（約300秒）で切れた部分があります。" +
+      ? "VS Code の通信の上限（約300秒）で時間切れになった部分があります。" +
         "この上限は待ち時間の設定を延ばしても変わりません。" +
         FETCH_CEILING_RECOVERY
       : "";
@@ -11492,8 +11492,8 @@ function notifyRunCompletion(options: {
       .showWarningMessage(
         `${options.headline}は一部を処理できませんでした（${total}${options.failedCount}件が失敗）。` +
           `${summary}。` +
-          "失敗した部分は見ていないので、そこに何かあっても出ていません。" +
-          "ログで理由を確かめ、もう一度実行してください（成功した部分は再利用されます）。" +
+          "失敗した部分は確認していないため、そこに何かあっても表示されていません。" +
+          "ログで理由を確認し、もう一度実行してください（成功した部分は再利用されます）。" +
           step.note +
           ceilingNote +
           tuningNote,
