@@ -102,6 +102,11 @@ export interface ActionItem {
    */
   browserOnly?: boolean;
   /**
+   * 対応する Rittoku IME があるパソコンでだけ出す操作か（学習した文字変換の同期。設計書5.5.23）。
+   * IME の無い人・前のバージョンの人には、押しても使えない理由しか出せないので並べない
+   */
+  needsWorkLearning?: boolean;
+  /**
    * メニューの分類には並べないが、**実体はここに置いたままにする**操作か
    * （設計書6.56.3）。
    *
@@ -563,6 +568,20 @@ export const ACTION_TREE: readonly ActionGroup[] = [
               "この作品をそろえる先（GitHub か Google ドライブ）の切り替え\n\n" +
               "・Google ドライブの作品では、［保存・同期］が「送る → 受け取る」になる\n\n" +
               "・送っていない変更・選んでいない食い違い・保存していないファイルがあると切り替えない",
+          },
+          {
+            kind: "action",
+            command: "novelai.imeWorkLearning",
+            label: "学習した文字変換の同期",
+            icon: "sync",
+            requiresWork: true,
+            needsWorkLearning: true,
+            detail:
+              "学習した文字変換を、ほかのパソコンやスマホと同期する\n\n" +
+              "・同期するのは、Rittoku IME が執筆中に学習した変換\n\n" +
+              "・あなただけが閲覧できる非公開の GitHub の作品に限り、原稿と一緒に記録する\n\n" +
+              "・同期の開始と停止は、このパソコンごと\n\n" +
+              "・GitHub の記録の削除も、ここから",
           },
           {
             kind: "action",
@@ -3195,6 +3214,16 @@ export const ACTION_TREE: readonly ActionGroup[] = [
  */
 export const REQUIRES_WORK_HINT = "作品を登録すると使えます";
 
+/** 対応する Rittoku IME があるか。`extension.ts` が確かめてから入れる。入れない所（MCP・試験）では無いものとして扱う */
+let workLearningAvailable = false;
+
+/** 変わったら true（メニューを作り直す） */
+export function setWorkLearningAvailable(available: boolean): boolean {
+  const changed = workLearningAvailable !== available;
+  workLearningAvailable = available;
+  return changed;
+}
+
 /**
  * その操作を、いまの環境の操作メニューに出すか。
  *
@@ -3208,6 +3237,7 @@ export function isItemVisibleInRuntime(
 ): boolean {
   // 外部プロセスを起動できる＝手元のVS Code
   if (item.browserOnly && runtimeAllowsProcesses) return false;
+  if (item.needsWorkLearning && !workLearningAvailable) return false;
   // **ブラウザ版で使えない操作は隠す**（作者の裁定、2026-10-31「ブラウザー版も
   // 隠す」。設計書5.8.5）。押せなくして理由を出す受け皿（`isActionEnabled`・
   // `explainDisabled`）は、キー割り当てなどから直に呼ばれたときのために残す

@@ -579,7 +579,7 @@ VS Code の設定の同期を入れていると、別の機械で登録した作
 | `novelai.noteEditor.titleToFileName` | `ask` | 原稿（note）で、記事の題（頭の `# 題`）をファイル名へ反映する。`ask` は、題とファイル名が違うまま Ctrl+S か［保存］（同期している作品では［保存・同期］）で保存したとき、新しい名前を見せて確認します。`auto` は確認せずに変え、元の名前と新しい名前を知らせます。`off` は何もしません。日付や話数の部分は変わりません。自動保存では動きません |
 | `novelai.noteEditor.keyPriority` | `note` | 原稿（note）で、note の書式のキーと VS Code のキーが同じときに使うほう。`vscode` にすると書式のキーは効かず、VS Code の操作が動きます。書式は上の列のボタンで付けられます |
 | `novelai.compositionLine` | `left` | 縦書きで変換中の字に付く線を、行の左右どちらに出すか。右はテスト中 |
-| `novelai.googleDrive.syncImeLearning` | `false` | 送り先が Google ドライブの作品があるとき、Rittoku IME の学習も Google ドライブでそろえる。送るのは学習の写しだけ |
+| `novelai.googleDrive.syncImeLearning` | `false` | 送り先が Google ドライブの作品があるとき、Rittoku IME の学習も Google ドライブで同期する。「学習した文字変換の同期」を入にしている間は、GitHub だけで同期する |
 | `novelai.ime.notifyCurrentWork` | `true` | Rittoku IME へいまの作品を知らせ、作品ごとの辞書に切り替える。Rittoku IME が入っている PC でだけ働く |
 | `novelai.readAloud.aivisSpeechUrl` | `http://127.0.0.1:10101` | 人物の声で朗読するときの AivisSpeech の接続先。この PC の外のホストを書くと、本文がそのホストへ送られます（最初に確認を出します）。試作・テスト中 |
 | `novelai.readAloud.voicevoxUrl` | `http://127.0.0.1:50021` | 人物の声で朗読するときの VOICEVOX の接続先。この PC の外のホストを書くと、本文がそのホストへ送られます（最初に確認を出します）。試作・テスト中 |

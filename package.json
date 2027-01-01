@@ -1152,6 +1152,12 @@
         "icon": "$(arrow-swap)"
       },
       {
+        "command": "novelai.imeWorkLearning",
+        "title": "学習した文字変換の同期",
+        "category": "統合小説執筆環境",
+        "icon": "$(sync)"
+      },
+      {
         "command": "novelai.googleDriveSetup",
         "title": "Google接続設定",
         "category": "統合小説執筆環境",
@@ -2474,6 +2480,10 @@
           "when": "!novelai.processesBlocked"
         },
         {
+          "command": "novelai.imeWorkLearning",
+          "when": "novelai.imeWorkLearning && !novelai.processesBlocked && !novelai.editorMode"
+        },
+        {
           "command": "novelai.googleDriveSetup",
           "when": "!novelai.processesBlocked"
         },
@@ -2619,7 +2629,7 @@
         "novelai.googleDrive.syncImeLearning": {
           "type": "boolean",
           "default": false,
-          "markdownDescription": "送り先が Google ドライブの作品があるとき、Rittoku IME の学習も Google ドライブでそろえる。\n\n・Rittoku IME のエンジンが入っている PC でだけ働く\n・送るのは学習の写しだけ（打った文は送らない）\n・オンのあいだは、IME の同期のアプリはこの PC からは送らない"
+          "markdownDescription": "送り先が Google ドライブの作品があるとき、Rittoku IME の学習も Google ドライブで同期する。\n\n・Rittoku IME のエンジンが入っている PC でだけ働く\n・送るのは学習の写しだけ（打った文は送らない）\n・オンのあいだは、IME の同期のアプリはこの PC からは送らない\n・「学習した文字変換の同期」を入にしている間は、GitHub だけで同期し、Google ドライブには送らない"
         },
         "novelai.ime.notifyCurrentWork": {
           "type": "boolean",

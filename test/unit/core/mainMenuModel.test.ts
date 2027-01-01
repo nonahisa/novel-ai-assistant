@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { ACTION_TREE, allActions, commandsHiddenForMode, findAction } from "../../../src/core/actionTree";
+import { ACTION_TREE, allActions, commandsHiddenForMode, findAction, setWorkLearningAvailable } from "../../../src/core/actionTree";
 import type { WorkMode } from "../../../src/core/editorMode";
 import {
   buildMenuCategories,
@@ -44,9 +44,21 @@ describe("今のメニューから、入口が消えない", () => {
   test("詳細メニューに出ていた操作は、どれも、作品を選んでいるときか、いないときに並ぶ", () => {
     const byMode = commandsHiddenForMode("author");
     const before = allActions().filter(
-      (item) => !item.hiddenFromActionList && !item.browserOnly && !byMode.has(item.command)
+      (item) => !item.hiddenFromActionList && !item.browserOnly && !item.needsWorkLearning && !byMode.has(item.command)
     );
     expect(before.filter((item) => !either.has(item.command)).map((item) => item.label)).toEqual([]);
+  });
+
+  test("学習した文字変換の同期は、対応する Rittoku IME があるときだけ、作品を選んでいる間に並ぶ（設計書5.5.23）", () => {
+    const shown = () => commandsOf(input()).includes("novelai.imeWorkLearning");
+    expect(shown()).toBe(false);
+    try {
+      expect(setWorkLearningAvailable(true)).toBe(true);
+      expect(shown()).toBe(true);
+      expect(commandsOf(closed())).not.toContain("novelai.imeWorkLearning");
+    } finally {
+      setWorkLearningAvailable(false);
+    }
   });
 
   test("印があっても並べる操作は、段だけにあった物に限る（詳細メニューから外した物を戻さない）", () => {

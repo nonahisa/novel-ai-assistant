@@ -240,6 +240,8 @@ export const SYNC_BUSY_COMMANDS: readonly string[] = [
   "novelai.shareWithEditor",
   "novelai.finishReviewAndReturn",
   "novelai.revokeEditorAccess",
+  // GitHub の記録の削除が、送信と同じ道を通る（設計書5.5.23）
+  "novelai.imeWorkLearning",
 ];
 
 export function isSyncBusyCommand(id: string): boolean {

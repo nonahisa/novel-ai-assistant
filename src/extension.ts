@@ -181,7 +181,7 @@ import { exportEpub } from "./features/exportEpub";
 import { openEpubEditorPanel, openEpubEditors } from "./features/epubEditorPanel";
 import { manageCustomFields } from "./features/manageCustomFields";
 import { TermHighlighter } from "./views/termHighlight";
-import { findAction } from "./core/actionTree";
+import { findAction, setWorkLearningAvailable } from "./core/actionTree";
 import { ActionCounts } from "./core/actionCounts";
 import { searchMenu } from "./core/mainMenuModel";
 import { MAIN_MENU_VIEW_ID, MainMenuPanel } from "./features/mainMenuPanel";
@@ -3314,6 +3314,8 @@ export async function activate(
     return driveDepsPromise;
   };
   /** ［保存・同期］の Google ドライブの分（作品の「送る → 受け取る」と、IME の学習） */
+  /** 学習した文字変換を GitHub で運ぶ係（設計書5.5.23）。対応する Rittoku IME があるパソコンでだけ働く */
+  let workLearning: import("./features/imeWorkLearning").ImeWorkLearning | undefined;
   /** 送り先が Google ドライブの作品があるか（部品を読む前に、globalState だけで見る） */
   const hasDriveWorks = (): boolean => {
     const table = readDestinations(verifiedState(context.globalState));
@@ -3335,7 +3337,10 @@ export async function activate(
       // 開いている作品だけの同期（設計書6.124.4）では、作品の外の IME の学習は回さない
       if (!onlyWork && (await deps.auth.isLoggedIn())) {
         const ime = await import("./features/imeLearningSync.js");
-        await ime.syncImeLearning({
+        // GitHub で運んでいる間は、同じ学習をドライブでも運ばない（作者の決定 D0112：はじめは GitHub）
+        if (ime.imeLearningSyncEnabled() && (await workLearning?.active())) {
+          logLine("学習した文字変換は GitHub で同期しているので、Google ドライブでは運びません");
+        } else await ime.syncImeLearning({
           client: deps.auth.driveClient(),
           version: String(context.extension.packageJSON.version),
         });
@@ -4945,6 +4950,44 @@ export async function activate(
   // 「よく使う語を選ぶ」を品書きへ出す鍵。出し始める（定数が true）まで立てない
   if (IME_FREQUENT_WORDS_ENABLED) {
     void vscode.commands.executeCommand("setContext", "novelai.imeFrequentWords", true);
+  }
+
+  // ─── 学習した文字変換の同期（設計書5.5.23。T0057） ───
+  // 対応する Rittoku IME があると分かるまでは、メニューにも出さない。リモートの拡張機能からは手元の IME に届かない
+  if (canRunProcesses() && !vscode.env.remoteName) {
+    const { ImeWorkLearning } = await import("./features/imeWorkLearning.js");
+    const { createWorkLearningEngine } = await import("./features/imeWorkLearningEngine.js");
+    const { setWorkLearningHooks } = await import("./features/workLearningHooks.js");
+    const learning = new ImeWorkLearning({
+      engine: createWorkLearningEngine(),
+      state: verifiedState(context.globalState),
+      works: () => registry.list().filter((work) => !isDriveDestinationWork(work)),
+      token: async (ask) => {
+        if (ask) return (await import("./core/gitSetup.js")).ensureGithubAuthToken();
+        // 同期の途中でサインインの窓を出さない
+        return (await vscode.authentication.getSession("github", ["repo"], { silent: true }))?.accessToken;
+      },
+    });
+    workLearning = learning;
+    setWorkLearningHooks(learning);
+    const refreshWorkLearning = async (): Promise<void> => {
+      const available = await learning.available();
+      if (setWorkLearningAvailable(available)) {
+        void vscode.commands.executeCommand("setContext", "novelai.imeWorkLearning", available);
+        void mainMenu.refresh();
+      }
+      if (available) await learning.receiveAll();
+    };
+    const refreshQuietly = (): void =>
+      void refreshWorkLearning().catch((error: unknown) =>
+        logFailure("学習した文字変換の同期", { 詳細: error instanceof Error ? error.message : String(error) })
+      );
+    // 取り込み・同期・開いたときの点検で、ほかの端末の分が届いたかもしれない
+    const arrived = gitSync.onDidChangeRepositoryContents?.(refreshQuietly);
+    if (arrived) context.subscriptions.push(arrived);
+    context.subscriptions.push(new vscode.Disposable(() => setWorkLearningHooks(undefined)));
+    // 起動の道を塞がない（エンジンの確かめは、プロセスを1つ起こす）
+    refreshQuietly();
   }
 
   // つながりの切れた原稿エディター（拡張機能ホストの起動し直し）を見つけて、
@@ -7034,7 +7077,16 @@ export async function activate(
         // 選び終えたら、Rittoku IME 向けの辞書を書き直す
         if (changed) imeLink?.dictionaryExported(work);
       }
-    )
+    ),
+    registerCommand("novelai.imeWorkLearning", async (node?: WorkNode) => {
+      // メニューには出していない間も、ほかの道から呼ばれうる。理由を出して止める
+      if (!workLearning || !(await workLearning.available())) {
+        void vscode.window.showInformationMessage("学習した文字変換の同期には、Rittoku IME 0.14.0 以降が必要です。");
+        return;
+      }
+      const work = await resolveWork(node, registry, { title: "学習した文字変換を同期する作品を選択" });
+      if (work) await workLearning.open(work);
+    })
   );
 
   context.subscriptions.push(
@@ -10906,7 +10958,8 @@ export async function activate(
     // 送り手の印は、Google ドライブの作品がありログインしているときだけ（送れないのに書くと、
     // IME の同期のアプリが送るのをやめて誰も送らなくなる。設計書5.10.8）
     const writeSender = async () => {
-      if (!hasDriveWorks()) return;
+      // GitHub で運んでいる間は、ドライブへは送らない（上の `runDriveSync`）
+      if (!hasDriveWorks() || (await workLearning?.active())) return;
       const ime = await import("./features/imeLearningSync.js");
       await ime.refreshImeSender(version, async () => (await driveDeps())?.auth.isLoggedIn() ?? false);
     };

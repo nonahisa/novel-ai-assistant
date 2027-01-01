@@ -92,7 +92,8 @@ describe("メニューから作る（手で書き写さない）", () => {
 
     for (const action of hidden) {
       expect(
-        action.browserOnly,
+        // 対応する Rittoku IME があるパソコンでだけ出す操作（設計書5.5.23）は、無い間はマニュアルにも出さない
+        action.browserOnly || action.needsWorkLearning,
         `${action.command} が理由なく落ちている`
       ).toBeTruthy();
     }
