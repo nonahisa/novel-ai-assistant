@@ -266,3 +266,37 @@ describe("字下げが半角の空白", () => {
     expect(indentFindings(" 雨が上がった。\n", md)).toHaveLength(1);
   });
 });
+
+/** かなから離れる濁点（作者の決定 D0312、受付 T0100）。濁点は見分けにくいので符号で書く */
+describe("離れる濁点", () => {
+  const WIDE = "\u309b";
+  const HALF = "\uff9e";
+  const JOINED = "\u3099";
+  const found = (text: string) =>
+    checkWritingStyle(makeChunk(text))
+      .filter((f) => f.reason.includes("濁点"))
+      .map((f) => [f.line, f.target, f.suggestion]);
+
+  test("濁点の字が無いかなは、くっつく濁点の形を案に出す", () => {
+    expect(found(`「え${WIDE}……」\n「ア${HALF}」`)).toEqual([
+      [1, "え" + WIDE, "え" + JOINED],
+      [2, "ア" + HALF, "ア" + JOINED],
+    ]);
+  });
+
+  test("濁点の字があるかなは、その1字を案に出す", () => {
+    expect(found(`か${WIDE}く${HALF}う${WIDE}ウ${WIDE}は${WIDE}ゝ${WIDE}`).map((one) => one[2])).toEqual(["が", "ぐ", "ゔ", "ヴ", "ば", "ゞ"]);
+  });
+
+  test("続けて書いても1つずつ指し、当てると全部が直る", () => {
+    const line = `「え${WIDE}え${WIDE}え${WIDE}」`;
+    const issues = checkWritingStyle(makeChunk(line)).filter((f) => f.reason.includes("濁点"));
+    expect(issues).toHaveLength(3);
+    const places = issues.map((f) => line.indexOf(f.original) + (f.targetOffset ?? f.original.indexOf(f.target)));
+    expect(places).toEqual([1, 3, 5]);
+  });
+
+  test("指摘しない：くっつく濁点・はじめから1字の濁点・半角のかな・かなの後ろでない濁点", () => {
+    expect(found(`え${JOINED}が、ｶ${HALF}ｷﾞ。${WIDE}${WIDE}漢${WIDE}ー${WIDE}`)).toEqual([]);
+  });
+});

@@ -6,7 +6,7 @@ import { escapeRegExp } from "./regexEscape";
 
 /**
  * 文章作法のチェック（三点リーダー・ダッシュの偶数使用、鉤括弧内文末の句点、
- * 感嘆符・疑問符後の空白、半角の空白の字下げ）。
+ * 感嘆符・疑問符後の空白、半角の空白の字下げ、かなから離れる濁点）。
  *
  * 縦書き原稿の伝統的な作法だが、Web小説では人に強制すべきものではない
  * （参考：https://creative-story.net/rule-novel/ 、作者の指摘）。
@@ -54,6 +54,16 @@ const REASON_MARK_SPACING =
 const REASON_HALF_WIDTH_INDENT =
   "文章作法：字下げが半角の空白になっています。全角の空白で字下げする書き方が一般的です。意図的な表現であれば無視してください。";
 
+/** 離れる濁点（U+309B 全角と、U+FF9E 半角）。前の字とは別の1字なので、1マス取る。**見分けにくいので符号で書く** */
+const DETACHED_DAKUTEN = String.fromCodePoint(0x309b, 0xff9e);
+/** くっつく濁点（U+3099。結合文字）。前の字と合わせて1字になる */
+const COMBINING_DAKUTEN = String.fromCodePoint(0x3099);
+/**
+ * 全角のかなのすぐ後ろの、離れる濁点。**半角のかな（ｶﾞ）は見ない**——半角では離して書くのが正しい形。
+ * 濁点だけを並べた表現（「゛゛゛」）も、前がかなでないので見ない
+ */
+const KANA_WITH_DETACHED_DAKUTEN = new RegExp(`([ぁ-ゖゝァ-ヺヽ])[${DETACHED_DAKUTEN}]`, "gu");
+
 /** original に含める前後の文字数。target を一意に特定しやすくする程度でよい */
 const CONTEXT_RADIUS = 8;
 
@@ -68,6 +78,7 @@ export function checkWritingStyle(chunk: Chunk): AcceptedTypoIssue[] {
     findings.push(...findClosingQuotePeriods(lineText, lineNumber));
     findings.push(...findMissingSpaceAfterMark(lineText, lineNumber));
     findings.push(...findHalfWidthIndent(lineText, lineNumber, markdown));
+    findings.push(...findDetachedDakuten(lineText, lineNumber));
   });
   return findings;
 }
@@ -306,4 +317,32 @@ function findHalfWidthIndent(line: string, lineNumber: number, markdown: boolean
       confidence: "medium",
     },
   ];
+}
+
+/**
+ * かなのすぐ後ろの、離れる濁点「゛」を見る（作者の決定 D0312、2027-01-01「含まれていた場合に校正で見つけられるように
+ * しましょう」）。横書きでは付いて見えるが、縦書きでは濁点だけが次のマスへ離れる。
+ *
+ * 濁点の字があるかな（か → が）はその字へ、無いかな（え・あ・ん）はくっつく濁点の形へ。どちらになるかは
+ * Unicode の合成（NFC）に任せ、表を持たない
+ */
+function findDetachedDakuten(line: string, lineNumber: number): AcceptedTypoIssue[] {
+  const findings: AcceptedTypoIssue[] = [];
+  for (const match of line.matchAll(KANA_WITH_DETACHED_DAKUTEN)) {
+    const target = match[0];
+    const suggestion = (match[1] + COMBINING_DAKUTEN).normalize("NFC");
+    const why =
+      [...suggestion].length === 1
+        ? `「${suggestion}」の1字にすると、離れません。`
+        : `くっつく濁点の「${suggestion}」にすると、前の字と合わせて1字になります（1マスに重なるかは、書体によります）。`;
+    findings.push({
+      line: lineNumber,
+      ...targetAround(line, match.index, match.index + target.length, suggestion),
+      target,
+      suggestion,
+      reason: `文章作法：濁点「゛」がかなと別の字になっていて、縦書きでは次のマスへ離れます。${why}意図的な表現であれば無視してください。`,
+      confidence: "medium",
+    });
+  }
+  return findings;
 }
