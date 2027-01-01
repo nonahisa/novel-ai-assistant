@@ -1,10 +1,11 @@
 /**
  * 原稿エディターで打って保存していない間に、外（ほかの編集ソフト・同期のソフト）が同じ話を書き換えたあと、
- * Ctrl+S を押しても、外の変更も打った字も失わない（原稿を壊さない。設計書6.25.9）。
+ * Ctrl+S を押しても、外の変更も打った字も失わない（原稿を壊さない。設計書6.25.7）。
  *
  * Ctrl+S は、製品の保存と VS Code 本体の保存の両方に届く。どちらも VS Code の書く口を通り、外で変わっていれば断られる
  * ——ただし VS Code（1.141.0）は、更新時刻が新しくても**大きさが同じなら変わっていないとみなして書く**。原稿では
- * 「雨」を「雪」に直すだけで大きさが同じになるので、分けて見る。
+ * 「雨」を「雪」に直すだけで大きさが同じになるので、分けて見る。その版は保存の前に控え、保存のあとで知らせる。
+ * 控えるために見てから VS Code が書くまでの、わずかな間に外が変わった分は守れない（ここでも見ていない）。
  *
  * 作者の原稿は使わない。AI・GitHub は呼ばない。
  */
@@ -68,9 +69,12 @@ test("大きさの同じ外の変更も、Ctrl+S で失われない（ファイ�
   await withVsCode("外の変更（大きさが同じ）", [{ name: EPISODE, text: TEXT }], async (session) => {
     const outside = TEXT.replace("雨", "雪");
     expect(Buffer.byteLength(outside), "大きさが同じ").toBe(Buffer.byteLength(TEXT));
+    const { page } = session;
     const { frame, now } = await typeThenChangedOutside(session, outside);
     expect(await composeText(frame), "打った字が画面に残る").toContain(TYPED);
+    const told = (await notificationTexts(page)).filter((text) => text.includes("ほかのソフトが書き換えた"));
     expect(now.includes("雪の降る駅") || (await recoveries(session)).includes(outside), `外の変更が、ファイルにも控えにも無い：${JSON.stringify(now)}`).toBe(true);
+    expect(told, "控えたことを知らせる").toHaveLength(1);
   });
 }, 180_000);
 
@@ -81,7 +85,7 @@ test("ふつうの保存と、外の変更を読み直したあとの保存で�
     const fileHas = (text: string) => async (): Promise<boolean> => lf(await readFile(file, "utf8").catch(() => "")).includes(text);
     const quiet = async (when: string): Promise<void> => {
       await page.waitForTimeout(1_500);
-      expect((await notificationTexts(page)).filter((text) => text.includes("書き換えられていました")), when).toEqual([]);
+      expect((await notificationTexts(page)).filter((text) => text.includes("ほかのソフトが書き換えた")), when).toEqual([]);
       expect(await recoveries(session), when).toEqual([]);
     };
     const frame = await openEpisode(page, EPISODE, "二の行。");

@@ -7,7 +7,7 @@ import { realDiskFs, type RealDiskHooks } from "../support/realDiskFs";
 import { Uri, window, workspace } from "../support/vscodeStub";
 
 /**
- * 保存していない文字がある間に外で書き換えられた原稿を、保存で消える前に控えて知らせる（受付 T0108。設計書6.25.9）。
+ * 保存していない文字がある間に外で書き換えられた原稿を、保存で消える前に控えて知らせる（受付 T0108。設計書6.25.7）。
  *
  * 保存は VS Code 1.141.0 の書く口と同じ決まりで真似る：時刻が新しく、かつ大きさが違うときだけ断る。
  */
@@ -62,14 +62,14 @@ const reload = async (): Promise<void> => {
   await settle();
 };
 /** 保存する。断られたら false */
-async function save(options: { tellLate?: boolean; replaced?: string } = {}): Promise<boolean> {
+async function save(options: { tellLate?: boolean; replaced?: string; overwrite?: boolean } = {}): Promise<boolean> {
   const waits: Promise<unknown>[] = [];
   on.onWillSaveTextDocument({ document, waitUntil: (one: Promise<unknown>) => void waits.push(one) });
   await Promise.all(waits);
   // 保存の直前の置き換え（Shift_JIS で書けない字を〓にする）
   if (options.replaced !== undefined) document.text = options.replaced;
   const now = await nodeFs.stat(file);
-  if (now.mtimeMs > known.mtime && now.size !== known.size) return false;
+  if (!options.overwrite && now.mtimeMs > known.mtime && now.size !== known.size) return false;
   await write(document.text);
   await remember();
   document.isDirty = false;
@@ -136,6 +136,7 @@ describe("外の版が保存で消えるとき、控えて知らせる", () => {
     expect(await nodeFs.readFile(file, "utf8")).toBe(TYPED);
     expect(await copies()).toEqual([OUTSIDE]);
     expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(/^ほかのソフトが書き換えた内容を、控えに残しました。「第1話\.txt」には、いま保存した内容が入っています。/u);
     expect(warnings[0]).toContain("［控えを開く］");
     expect(warnings[0]).toContain("タイムラインの「書き換える前の控え」");
     // 次の保存では、もう言わない
@@ -188,7 +189,7 @@ describe("外の版が保存で消えるとき、控えて知らせる", () => {
     expect(await save()).toBe(true);
     expect(await nodeFs.readFile(file, "utf8")).toBe(TYPED);
     expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain("控えも残せませんでした");
+    expect(warnings[0]).toMatch(/^ほかのソフトが書き換えた内容を、控えに残せませんでした。/u);
   });
 
   test("控えに時間がかかっても、保存は0.5秒ほどで進み、控えは残る", async () => {
@@ -202,6 +203,58 @@ describe("外の版が保存で消えるとき、控えて知らせる", () => {
     await settle(2_500);
     expect(await copies()).toEqual([OUTSIDE]);
     expect(warnings).toHaveLength(1);
+  });
+});
+
+describe("VS Code が断る書き換え（時刻が新しく、大きさも違う）", () => {
+  const outside = `${OUTSIDE}三の行。\n`;
+
+  test("断られた保存では何も言わない。作者が［上書き］を選んだら、控えて知らせる", async () => {
+    type(TYPED);
+    await write(outside);
+    expect(await save()).toBe(false);
+    expect(await nodeFs.readFile(file, "utf8")).toBe(outside);
+    expect(warnings).toEqual([]);
+    expect(await save({ overwrite: true })).toBe(true);
+    expect(await copies()).toEqual([outside]);
+    expect(warnings).toHaveLength(1);
+  });
+
+  test("断られたあとに読み直したら、次の保存でも何も言わない", async () => {
+    type(TYPED);
+    await write(outside);
+    await save();
+    await reload();
+    type(`${outside}続き`);
+    expect(await save()).toBe(true);
+    expect(warnings).toEqual([]);
+  });
+});
+
+describe("外で書き換えられたが、中身を確かめられない", () => {
+  afterEach(async () => {
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(/^ほかのソフトが書き換えた可能性がありますが、内容を確認できず、控えに残せませんでした。/u);
+    expect(await copies()).toEqual([]);
+    expect((await nodeFs.readFile(file, "utf8")).includes("〓")).toBe(true);
+  });
+
+  test("読めない", async () => {
+    type(TEXT.replace("二", "三"));
+    await write(OUTSIDE);
+    hooks.readFile = () => {
+      throw new Error("使用中");
+    };
+    await save({ replaced: TEXT.replace("二", "〓") });
+  });
+
+  test("読むのが遅く、保存が先に進んだ。自分の書いた中身を、外の版として控えない", async () => {
+    type(TEXT.replace("二", "三"));
+    await write(OUTSIDE);
+    hooks.readFile = () => settle(900);
+    await save({ tellLate: true, replaced: TEXT.replace("二", "〓") });
+    on.onDidSaveTextDocument(document);
+    await settle(1_500);
   });
 });
 
@@ -250,21 +303,6 @@ describe("何も言わない・控えない", () => {
     await save();
   });
 
-  test("大きさが違い時刻も新しければ、VS Code が断るので任せる", async () => {
-    type(TYPED);
-    await write(`${OUTSIDE}三の行。\n`);
-    expect(await save()).toBe(false);
-    expect(await nodeFs.readFile(file, "utf8")).toBe(`${OUTSIDE}三の行。\n`);
-  });
-
-  test("読むのが遅く保存が先に進んだら、自分の書いた中身を外の版と取り違えない", async () => {
-    type(TEXT.replace("二", "三"));
-    await write(TEXT);
-    hooks.readFile = () => settle(900);
-    await save({ tellLate: true, replaced: TEXT.replace("二", "〓") });
-    on.onDidSaveTextDocument(document);
-    await settle(1_500);
-  });
 });
 
 test("長い原稿（300万字）でも、ふつうの保存を待たせない", async () => {

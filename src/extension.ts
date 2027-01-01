@@ -1617,7 +1617,7 @@ export async function activate(
   // 作者が VS Code で打って保存する道でも、Shift_JIS の話の「〜」などを黙って置き換える
   // （0.148.1。設計書5.4.2。VS Code は符号の無い字を「?」にして書くため）
   context.subscriptions.push(installShiftJisSaveGuard(registry));
-  // 保存していない間に、外で書き換えられた本文を、気づかずに保存で消す前に控える（受付 T0108。設計書6.25.9）
+  // 保存していない間に、外で書き換えられた本文を、気づかずに保存で消す前に控える（受付 T0108。設計書6.25.7）
   context.subscriptions.push(watchOutsideChanges({ workOf: (filePath) => workOfPath(registry, filePath) }));
 
   // 投稿状態の台帳に、この版が知らない値（連載の状態など）があったら一度だけ知らせる
