@@ -871,6 +871,461 @@
         ]
       },
       "side": "conflict"
+    },
+    {
+      "name": "開く画面を片側だけが選んだなら、その側",
+      "swap": false,
+      "base": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "ours": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "manuscriptFace": {
+          "face": "vertical",
+          "chosenAt": "2027-01-01T10:00:00.000Z"
+        },
+        "noteArticles": false
+      },
+      "theirs": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "side": "ours",
+      "value": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "manuscriptFace": {
+          "face": "vertical",
+          "chosenAt": "2027-01-01T10:00:00.000Z"
+        },
+        "noteArticles": false
+      }
+    },
+    {
+      "name": "開く画面を片側が選び、片側がほかの欄を変えたなら、両方とも残す",
+      "swap": true,
+      "base": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "ours": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "manuscriptFace": {
+          "face": "vertical",
+          "chosenAt": "2027-01-01T10:00:00.000Z"
+        },
+        "noteArticles": false
+      },
+      "theirs": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "kind": "essay"
+      },
+      "side": "merged",
+      "value": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "manuscriptFace": {
+          "face": "vertical",
+          "chosenAt": "2027-01-01T10:00:00.000Z"
+        },
+        "noteArticles": false,
+        "kind": "essay"
+      }
+    },
+    {
+      "name": "開く画面を両側が違うように選んだら、訊かずに、選んだ時刻の新しいほう。note の記事の印も付いて行く",
+      "swap": false,
+      "base": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "ours": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "manuscriptFace": {
+          "face": "note",
+          "chosenAt": "2027-01-01T10:00:00.000Z"
+        },
+        "noteArticles": true
+      },
+      "theirs": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "manuscriptFace": {
+          "face": "vertical",
+          "chosenAt": "2027-01-01T11:00:00.000Z"
+        },
+        "noteArticles": false
+      },
+      "side": "theirs",
+      "value": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "manuscriptFace": {
+          "face": "vertical",
+          "chosenAt": "2027-01-01T11:00:00.000Z"
+        },
+        "noteArticles": false
+      }
+    },
+    {
+      "name": "（入れ替え）この端末のほうが新しければ、この端末の側",
+      "swap": false,
+      "base": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "ours": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "manuscriptFace": {
+          "face": "vertical",
+          "chosenAt": "2027-01-01T11:00:00.000Z"
+        },
+        "noteArticles": false
+      },
+      "theirs": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "manuscriptFace": {
+          "face": "note",
+          "chosenAt": "2027-01-01T10:00:00.000Z"
+        },
+        "noteArticles": true
+      },
+      "side": "ours",
+      "value": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "manuscriptFace": {
+          "face": "vertical",
+          "chosenAt": "2027-01-01T11:00:00.000Z"
+        },
+        "noteArticles": false
+      }
+    },
+    {
+      "name": "開く画面を選んだ時刻が同じなら、もう1台の側",
+      "swap": false,
+      "base": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "ours": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "manuscriptFace": {
+          "face": "vertical",
+          "chosenAt": "2027-01-01T10:00:00.000Z"
+        },
+        "noteArticles": false
+      },
+      "theirs": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "manuscriptFace": {
+          "face": "horizontal",
+          "chosenAt": "2027-01-01T10:00:00.000Z"
+        },
+        "noteArticles": false
+      },
+      "side": "theirs",
+      "value": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "manuscriptFace": {
+          "face": "horizontal",
+          "chosenAt": "2027-01-01T10:00:00.000Z"
+        },
+        "noteArticles": false
+      }
+    },
+    {
+      "name": "開く画面を選んだ時刻を読めなければ、もう1台の側",
+      "swap": false,
+      "base": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "ours": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "manuscriptFace": {
+          "face": "vertical",
+          "chosenAt": "2027-01-01T11:00:00.000Z"
+        },
+        "noteArticles": false
+      },
+      "theirs": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "manuscriptFace": {
+          "face": "horizontal",
+          "chosenAt": "きのう"
+        },
+        "noteArticles": false
+      },
+      "side": "theirs",
+      "value": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "manuscriptFace": {
+          "face": "horizontal",
+          "chosenAt": "きのう"
+        },
+        "noteArticles": false
+      }
+    },
+    {
+      "name": "前のバージョンで note の記事を「はい」にしてあり、片側だけが画面を選び直したなら、その側",
+      "swap": true,
+      "base": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "noteArticles": true
+      },
+      "ours": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "manuscriptFace": {
+          "face": "vertical",
+          "chosenAt": "2027-01-01T10:00:00.000Z"
+        },
+        "noteArticles": false
+      },
+      "theirs": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "noteArticles": true,
+        "kind": "essay"
+      },
+      "side": "merged",
+      "value": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "manuscriptFace": {
+          "face": "vertical",
+          "chosenAt": "2027-01-01T10:00:00.000Z"
+        },
+        "noteArticles": false,
+        "kind": "essay"
+      }
+    },
+    {
+      "name": "片側が画面を選び、片側の前のバージョンが note の記事を「はい」にしたなら、画面を選んだ側",
+      "swap": false,
+      "base": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "ours": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "manuscriptFace": {
+          "face": "vertical",
+          "chosenAt": "2027-01-01T10:00:00.000Z"
+        },
+        "noteArticles": false
+      },
+      "theirs": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "noteArticles": true
+      },
+      "side": "ours",
+      "value": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "manuscriptFace": {
+          "face": "vertical",
+          "chosenAt": "2027-01-01T10:00:00.000Z"
+        },
+        "noteArticles": false
+      }
+    },
+    {
+      "name": "片側が画面の選択を取り消し、片側が選び直したなら、選んだ側",
+      "swap": false,
+      "base": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "manuscriptFace": {
+          "face": "note",
+          "chosenAt": "2027-01-01T10:00:00.000Z"
+        },
+        "noteArticles": true
+      },
+      "ours": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "theirs": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "manuscriptFace": {
+          "face": "vertical",
+          "chosenAt": "2027-01-01T11:00:00.000Z"
+        },
+        "noteArticles": false
+      },
+      "side": "theirs",
+      "value": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "manuscriptFace": {
+          "face": "vertical",
+          "chosenAt": "2027-01-01T11:00:00.000Z"
+        },
+        "noteArticles": false
+      }
+    },
+    {
+      "name": "知らない画面（新しいバージョンが足したもの）と食い違ったら、意味を決めつけずに訊く",
+      "swap": true,
+      "base": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "ours": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "manuscriptFace": {
+          "face": "vertical",
+          "chosenAt": "2027-01-01T10:00:00.000Z"
+        },
+        "noteArticles": false
+      },
+      "theirs": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "manuscriptFace": {
+          "face": "reader",
+          "chosenAt": "2027-01-01T11:00:00.000Z"
+        },
+        "noteArticles": false
+      },
+      "side": "conflict"
     }
   ]
 }

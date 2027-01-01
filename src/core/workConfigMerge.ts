@@ -2,6 +2,7 @@ import { isRecord } from "./isRecord";
 import { parseRecord, sameValue, timeOf } from "./jsonCompare";
 import { detectJsonFileFormat, formatJsonForFile } from "./jsonFileFormat";
 import type { KeyedListDecision } from "./keyedListMerge";
+import { parseManuscriptFace } from "./manuscriptFace";
 
 /**
  * 2台が別々に書き換えた作品の設定（`.aiwriter/config.json`）を、欄ごとに合わせる（設計書5.5.18）。
@@ -52,6 +53,7 @@ const FIELD_LABELS: Readonly<Record<string, string>> = {
   pdfExport: "PDF出力の前回の設定",
   memoMarkers: "メモの印",
   noteArticles: "note の記事",
+  manuscriptFace: "原稿を開く画面",
 };
 
 /** 作品の設定か（git が返す道。区切りは `/` でも円記号でもよい） */
@@ -87,7 +89,7 @@ export function decideWorkConfig(input: {
     };
   }
 
-  const merged = mergeConfigFields(base ?? {}, ours, theirs);
+  const merged = withManuscriptFace(mergeConfigFields(base ?? {}, ours, theirs), base ?? {}, ours, theirs);
   if (merged.conflicts.length > 0) {
     const labels = merged.conflicts.map((key) => FIELD_LABELS[key] ?? key);
     return {
@@ -111,6 +113,76 @@ export function decideWorkConfig(input: {
     ),
     reason: "作品の設定を、両方の変更とも合わせました",
   };
+}
+
+/** 開く画面を決める2つの欄。別々に合わせると「縦書を選んだのに note で開く」になるので、1組で決める */
+const FACE_FIELDS = ["manuscriptFace", "noteArticles"] as const;
+
+/**
+ * 原稿を開く画面（設計書6.25.5）を合わせる。**訊かない**——画面の向きのために同期を止めない（選び直しも1回で済む）。
+ *
+ * - 片側だけが選んだ：その側
+ * - 両側が違う画面を選んだ：選んだ時刻の新しいほう。時刻を読めない・同じなら、もう1台の側
+ * - 前の欄 `noteArticles` は、勝った側に付いて行く
+ *
+ * どちらの側にも画面の記録が無い間（前のバージョンどうし）は、欄ごとの決まりのまま
+ */
+function withManuscriptFace(
+  merged: { value: Record<string, unknown>; conflicts: string[] },
+  base: Record<string, unknown>,
+  ours: Record<string, unknown>,
+  theirs: Record<string, unknown>
+): { value: Record<string, unknown>; conflicts: string[] } {
+  const ourChoice = parseManuscriptFace(ours.manuscriptFace);
+  const theirChoice = parseManuscriptFace(theirs.manuscriptFace);
+  // 知らない画面（新しいバージョンが足したもの）は、意味を知らないので欄ごとの決まりに任せる
+  const unknown = (side: Record<string, unknown>, choice: unknown): boolean =>
+    side.manuscriptFace !== undefined && choice === undefined;
+  if ((!ourChoice && !theirChoice) || unknown(ours, ourChoice) || unknown(theirs, theirChoice)) return merged;
+
+  const winner = pickFaceSide(
+    { side: ours, at: timeOf(ourChoice?.chosenAt), chosen: ourChoice !== undefined },
+    { side: theirs, at: timeOf(theirChoice?.chosenAt), chosen: theirChoice !== undefined },
+    base
+  );
+  // 画面の記録が同じなら、違いは前のバージョンのパソコンが変えた noteArticles だけ。欄ごとの決まりで足りる
+  if (!winner) return merged;
+  const value = { ...merged.value };
+  for (const key of FACE_FIELDS) {
+    if (winner[key] === undefined) delete value[key];
+    else value[key] = winner[key];
+  }
+  return { value, conflicts: merged.conflicts.filter((key) => !(FACE_FIELDS as readonly string[]).includes(key)) };
+}
+
+interface FaceSide {
+  side: Record<string, unknown>;
+  at: number | undefined;
+  chosen: boolean;
+}
+
+/** 勝った側。画面の記録が両側で同じなら undefined */
+function pickFaceSide(ours: FaceSide, theirs: FaceSide, base: Record<string, unknown>): Record<string, unknown> | undefined {
+  const same = (left: Record<string, unknown>, right: Record<string, unknown>): boolean =>
+    sameValue(left.manuscriptFace, right.manuscriptFace);
+  if (same(ours.side, theirs.side)) {
+    // 画面の記録が同じなら、違うのは前のバージョンのパソコンが変えた noteArticles だけ。画面のことでは訊かない
+    return bothChanged("noteArticles", base, ours.side, theirs.side) ? theirs.side : undefined;
+  }
+  if (same(base, ours.side)) return theirs.side;
+  if (same(base, theirs.side)) return ours.side;
+  // 片側が［元に戻す］で記録を消し、もう片側が選んだなら、選んだ側
+  if (ours.chosen !== theirs.chosen) return ours.chosen ? ours.side : theirs.side;
+  return ours.at !== undefined && theirs.at !== undefined && ours.at > theirs.at ? ours.side : theirs.side;
+}
+
+function bothChanged(
+  key: string,
+  base: Record<string, unknown>,
+  ours: Record<string, unknown>,
+  theirs: Record<string, unknown>
+): boolean {
+  return !sameValue(ours[key], theirs[key]) && !sameValue(base[key], ours[key]) && !sameValue(base[key], theirs[key]);
 }
 
 /**

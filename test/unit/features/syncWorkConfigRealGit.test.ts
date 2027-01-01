@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { runGit } from "../../../src/core/git";
+import { readRememberedFace } from "../../../src/core/manuscriptFaceStore";
 import { readWorkConfig, type WorkRegistry } from "../../../src/core/workRegistry";
 import { ConflictContentProvider, useConflictProvider } from "../../../src/features/resolveConflicts";
 import { syncAllWorks } from "../../../src/features/syncAllWorks";
@@ -74,6 +75,31 @@ describe.each(PLACE_SHAPES)("作品の設定と、更新時刻の無い一覧（
     expect(two.remoteText(CONFIG)).toBe(two.here.read(CONFIG));
     expect(screen.text()).not.toContain("衝突はありませんでした");
     expect(screen.text()).toContain("設定資料など 1件は自動で合わせました");
+  });
+
+  test("開く画面を2台が違うように選んでいたら、訊かずに新しいほうが残って送られる（台帳 D0289）", async () => {
+    startFrom(CONFIG, configWith({}));
+    const note = { manuscriptFace: { face: "note", chosenAt: "2027-01-01T10:00:00.000Z" }, noteArticles: true };
+    const vertical = { manuscriptFace: { face: "vertical", chosenAt: "2027-01-01T11:00:00.000Z" }, noteArticles: false };
+    two.sendFromThere({ [CONFIG]: configWith({ ...note, announce: { hashtags: ["創作"], workUrl: "" } }) });
+    two.here.write(CONFIG, configWith(vertical));
+    await sync();
+
+    expect(screen.quickPicks).toEqual([]);
+    expect(fields(two.here.read(CONFIG))).toMatchObject({ ...vertical, announce: { hashtags: ["創作"] } });
+    expect(two.remoteText(CONFIG)).toBe(two.here.read(CONFIG));
+  });
+
+  test("もう1台だけが開く画面を選んでいたら、その画面が届く", async () => {
+    startFrom(CONFIG, configWith({}));
+    const note = { manuscriptFace: { face: "note", chosenAt: "2027-01-01T10:00:00.000Z" }, noteArticles: true };
+    two.sendFromThere({ [CONFIG]: configWith(note) });
+    two.here.write(CONFIG, configWith({ memoMarkers: ["slash"] }));
+    await sync();
+
+    expect(screen.quickPicks).toEqual([]);
+    expect(fields(two.remoteText(CONFIG))).toMatchObject({ ...note, memoMarkers: ["slash"] });
+    expect(await readRememberedFace(two.work)).toBe("note");
   });
 
   test("同じ欄を違うように変えていたら、決めずに訊き、選んだほうが送られる", async () => {
