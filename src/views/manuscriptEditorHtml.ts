@@ -5399,6 +5399,18 @@ ${SAVE_STATE_SOURCE}
   /* counts:end */
 
   /*
+    **焦点が画面の外枠に残っているか。** この画面の知らせは、VS Code の外枠（同じ出どころの親の枠）から届く。
+    外枠にも無ければ、作者がコマンドパレットなどへ移っている。そこから取り返すと、パレットが閉じ、
+    パレットへ打った字が原稿に入る。確かめられないときも取らない（押し直せば打てる。原稿は汚さない）
+  */
+  const outerHoldsFocus = function (outer) {
+    try {
+      return Boolean(outer && outer !== window && outer.document.hasFocus());
+    } catch (error) {
+      return false;
+    }
+  };
+  /*
     **打鍵がこの画面に入る間だけ「持っている」と知らせる。** 持っている画面を拡張機能が前に出し直すと、
     焦点がいったん外枠へ移り、その間の打鍵が消える（features/manuscriptEditor.ts の bringManuscriptForward）
   */
@@ -7150,7 +7162,10 @@ ${RESUME_WRITING_LABEL ? `
       // 入っていれば触らない。カーソルは動かさない
       const was = document.activeElement;
       const nowhere = !was || was === document.body;
-      if (nowhere || !document.hasFocus()) {
+      const away = !document.hasFocus();
+      if (away && !outerHoldsFocus(event.source)) {
+        vscode.postMessage({ type: "log", text: "原稿エディタ：前に出したあと、焦点は画面の外へ移っていたので、そのままにしました" });
+      } else if (nowhere || away) {
         vscode.postMessage({ type: "log", text: "原稿エディタ：前に出したあと、焦点が本文に戻っていなかったので戻しました" });
         (nowhere ? (rlOn ? rline : composeOn ? compose : write) : was).focus();
       }
