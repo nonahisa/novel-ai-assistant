@@ -78,8 +78,19 @@ test(".txt の記事 →「note の画面で書く」→ note の画面。字と
       await shootNoteFace(page, "4-替える前に確かめる窓");
       await pressDialogButton(page, "替えて開く");
 
-      const note = await frontFrameShowing(page, "朝の記事です", "原稿（note）が前に出る", 20_000);
-      await waitWith(session, async () => (await isNote(note)) === true, "note の画面で開く");
+      // 替える前の面も同じ字を出しているので、1枚をつかんだまま待たず、そのとき前にある面を見る
+      await waitWith(
+        session,
+        async () => {
+          const frame = await frontFrameShowing(page, "朝の記事です", "原稿（note）が前に出る", 5_000).catch(() => undefined);
+          return frame !== undefined && (await isNote(frame)) === true;
+        },
+        "note の画面で開く"
+      );
+      // 閉じた面が「開いている原稿」に残ると、note の面を2枚目と数える（2027-01-02 に 1.40.0 の開発中で起きた）
+      const log = await readFile(path.join(session.workFolder, ".aiwriter", "logs", "actions.log"), "utf8").catch(() => "");
+      console.log(`noteFaceSwitch：同じ原稿の面がもう1枚：${(log.match(/同じ原稿の面がもう1枚開かれました/gu) ?? []).length}回`);
+      expect(log, "面を2枚と数えない").not.toContain("同じ原稿の面がもう1枚開かれました");
       await waitWith(session, async () => (await notificationTexts(page)).some((text) => text.includes("これから note で開きます")), "作品の開く画面が替わったことを知らせる");
       await shootNoteFace(page, "5-noteの画面で開いた所");
 

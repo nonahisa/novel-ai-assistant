@@ -1264,7 +1264,29 @@ async function closeOtherFacesOf(filePath: string, viewType: string): Promise<vo
     (document) => manuscriptLedgerKey(document.uri) === key && hasUnsavedEdits(document)
   );
   if (unsaved) return;
+  /*
+    この短い間に打った字が、まだ画面にだけあるかもしれない。打つのを止めてもらい、残っていれば閉じない。
+    まだ何も届いていない画面は立ち上がりの途中で、打てていないので待たない
+  */
+  const faces = openManuscripts
+    .all(key)
+    .filter((face) => face.panel.viewType !== viewType && face.status.lastHeardAt !== undefined);
+  const held = await Promise.all(
+    faces.map(async (face) => (await face.rename.hold()) !== undefined && (await face.rename.block()))
+  );
+  const typed = vscode.workspace.textDocuments.some(
+    (document) => manuscriptLedgerKey(document.uri) === key && hasUnsavedEdits(document)
+  );
+  if (typed || held.includes(false)) {
+    for (const face of faces) {
+      face.rename.settleMove(undefined);
+      face.rename.release();
+    }
+    return;
+  }
   for (const tab of others()) await vscode.window.tabGroups.close(tab);
+  // 止める直前に送られた字が後から届いたら、開き直す画面の原稿へ回す
+  for (const face of faces) face.rename.settleMove(filePath);
 }
 
 /**
@@ -2972,6 +2994,11 @@ export class ManuscriptEditorProvider
     resolvedManuscriptKeys.add(manuscriptLedgerKey(document.uri));
     // 作者が「エディターを再度開く」で選んだ画面かは、来た時点の控えで見分ける。これも最初の await より前に
     let arrival: FaceArrival | undefined = faceArrived(manuscriptLedgerKey(document.uri), this.viewType);
+    // 下の待ちの間に閉じられることがある（名前が変わって VS Code が移した画面を、製品がすぐ閉じる）
+    let closedEarly = false;
+    const closing = panel.onDidDispose(() => {
+      closedEarly = true;
+    });
     /*
       **note の面は、作品フォルダーの中の画像を読めるようにする**（入口「原稿（note）」。
       設計書6.69）。読める場所は作品フォルダーだけに絞る（原稿に書いた道ひとつで、手元の
@@ -3006,6 +3033,15 @@ export class ManuscriptEditorProvider
     const scriptSurface = this.viewType === MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE;
     // 作品のメモの印を読んでおく（以後は `memoMarkersOf` が覚えを引く。設計書6.40.8）
     await this.loadMemoMarkers(document);
+    /** この作品で作者が選んだ画面（設計書6.25.5）。変わったら `onRememberedFace` で届く */
+    const faceWork = this.deps.workOf(fromUri(document.uri));
+    let remembered: ManuscriptFace | undefined = faceWork && (await rememberedFaceOrUnset(faceWork));
+    closing.dispose();
+    if (closedEarly) return;
+    /*
+      **ここから、受け口と「閉じたら台帳から外す」を付け終わるまで `await` を挟まない**（設計書6.25.11）。挟むと、
+      その間に閉じた画面が「開いている原稿」に残り、画面の最初の知らせも取りこぼす（1.40.0 の開発中に起きた）
+    */
     panel.webview.html = buildManuscriptEditorHtml(
       createNonce(),
       panel.webview.cspSource,
@@ -3061,9 +3097,6 @@ export class ManuscriptEditorProvider
       変えたらその場で新しい種類に合わせる（`refreshKind`）。
     */
     let measureKind = kind;
-    /** この作品で作者が選んだ画面（設計書6.25.5）。変わったら `onRememberedFace` で届く */
-    const faceWork = this.deps.workOf(fromUri(document.uri));
-    let remembered: ManuscriptFace | undefined = faceWork && (await rememberedFaceOrUnset(faceWork));
     /** 縦書・横書の画面だけに効く。note は横書きだけ、脚本の向きは種類の記録が持つ */
     const directionOfWork = (): boolean | undefined =>
       noteSurface || scriptSurface ? undefined : rememberedDirection(remembered, measureKind);
