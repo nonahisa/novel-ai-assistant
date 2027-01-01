@@ -47,10 +47,21 @@ test.skipIf(process.platform === "darwin")("スクロールバーを押して面
     throw new Error(`${String(error)}（流れた量 ${await scrolled()}）`);
   });
   const before = await scrolled();
-  await h.page.mouse.click(box.x + box.width / 4, box.y + box.height - box.bar / 2);
-  // 流れ始めるまでの間は機械しだい（遅いノートPCで300ミリ秒を越えた。2027-01-01）
-  await waitUntil(async () => (await scrolled()) !== before, "帯を押すと面が流れる", 10_000).catch(async (error: unknown) => {
-    throw new Error(`${String(error)}（押す前 ${before}・いま ${await scrolled()}・欄 ${JSON.stringify(box)}・いまの欄 ${JSON.stringify(await boxOf(h))}）`);
+  // 面を描き終える前の帯は、押した知らせは届いても、ブラウザが流さない（すぐ押すと20回中6回。2コマ待つと0回。2027-01-01）
+  await h.view.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  let pressed = 0;
+  let pressedAt = 0;
+  await waitUntil(async () => {
+    if ((await scrolled()) !== before) return true;
+    // 遅い機械では2コマでも足りないことがある。流れないままなら、作者と同じようにもう一度押す
+    if (Date.now() - pressedAt > 1_500) {
+      pressedAt = Date.now();
+      pressed++;
+      await h.page.mouse.click(box.x + box.width / 4, box.y + box.height - box.bar / 2);
+    }
+    return false;
+  }, "帯を押すと面が流れる", 10_000).catch(async (error: unknown) => {
+    throw new Error(`${String(error)}（押した数 ${pressed}・押す前 ${before}・いま ${await scrolled()}・欄 ${JSON.stringify(box)}・いまの欄 ${JSON.stringify(await boxOf(h))}）`);
   });
   await h.page.keyboard.press("b");
   expect(await h.doc()).toBe(`b${TEXT}`);
