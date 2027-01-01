@@ -14,6 +14,7 @@
  *                                                          scrollbars: true で、スクロールバーの帯を出す（ふだんは出ない）
  *                                                          clipboard: true で、写す（execCommand の copy）を作り物に替える（HARNESS.clip に入る。HARNESS.clipFails = true で
  *                                                          写せないふり）。**写す試験では必ず付ける**——付けないと、作者のクリップボードを書き換える
+ *                                                          mac: true で、Mac のふり（navigator.platform。⌘ のキーの受け方を見る）
  *   await p.page.evaluate(() => window.composeSelect(3, 5)); // 本文の中の位置で選ぶ
  *   await p.ime("書く");                                     // 模した変換
  *   console.log(await p.doc());                              // 文書へ送られた本文
@@ -66,6 +67,7 @@ export async function open(text, opts = {}) {
   await page.exposeFunction("HARNESS_ASK", (m) => { const out = []; answerNoteFormat(m, (r) => out.push(r), (t) => out.push({ type: "x", t })); return out; });
   let html = buildManuscriptEditorHtml("N", "'self'", undefined, { ...(opts.note ? { noteSurface: true } : {}), ...(opts.script ? { scriptSurface: true } : {}) });
   const boot = `<script nonce="N">
+  ${opts.mac ? 'Object.defineProperty(navigator, "platform", { get: () => "MacIntel" });' : ""}
   window.HARNESS = { doc: ${JSON.stringify(text)}, logs: [], count: 0, windowKeys: [], sent: [], images: {}, editDelay: ${opts.editDelay ?? 0} };
   function say(m) { return new Promise((done) => setTimeout(() => { window.dispatchEvent(new MessageEvent("message", { data: m, source: ${opts.webviewFrames === true} ? window.parent : null })); done(); }, 5)); }
   function update(seq) { say({ type: "update", ...(${JSON.stringify(opts.compositionLine ?? "")} ? { compositionLine: ${JSON.stringify(opts.compositionLine ?? "")} } : {}), text: HARNESS.doc, handledSeq: seq, noteLike: ${opts.note === true}, notation: "curly", marks: "", terms: [], hasTerms: false, colors: {}, noteImages: HARNESS.images, noteCover: "", noteTitle: { from: ${opts.titleFrom ?? 0}, hint: "" }, editorMode: false, initialAppearance: HARNESS.count++ === 0 ? { vertical: ${opts.vertical === true}, size: 16, compose: ${opts.compose !== false} } : undefined }); }

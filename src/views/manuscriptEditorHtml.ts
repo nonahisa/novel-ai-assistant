@@ -9459,6 +9459,55 @@ ${EDITOR_COMPOSE_RULES_SOURCE}${noteComposeSource}
   });
   /* lineBoundary:end */
 
+  /* macCommandArrow:start */
+  /*
+    ── Mac の ⌘＋矢印（2027-01-01 に本物の打鍵で確かめた。設計書6.25.9） ──
+    **縦書きの編集欄では、ブラウザが4つとも動かさない**（打鍵は届くが、編集の命令が起きない。横書きでは動く）。
+    縦書きは自前で動かす。行き先は右の線の欄（rlKeyKind）と同じで、↑↓ が話の端、←→ が行の端。
+    組んで書く面の ←→ は横書きでも自前で受ける。ブラウザに任せると、End と同じくルビの直後で止まる
+  */
+  function macCommandArrow(event) {
+    if (!RL_MAC || composing || event.isComposing || event.keyCode === 229) return false;
+    if (!event.metaKey || event.ctrlKey || event.altKey) return false;
+    return COMPOSE_ARROW_KEYS[event.key] === true;
+  }
+
+  compose.addEventListener("keydown", function (event) {
+    if (!macCommandArrow(event)) return;
+    const toEnd = event.key === "ArrowDown" || event.key === "ArrowRight";
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      if (composeMoveToLineBoundary(toEnd, event.shiftKey === true)) event.preventDefault();
+      return;
+    }
+    if (vertical === false) return;
+    const selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0 || !compose.contains(selection.focusNode)) return;
+    const at = toEnd ? composeTextNow().length : 0;
+    const point = composeOffsetToPoint(composeCurrentAtoms(), at);
+    if (!point) return;
+    event.preventDefault();
+    if (event.shiftKey) selection.extend(point.node, point.offset);
+    else selection.collapse(point.node, point.offset);
+    composeNudgeIntoView(at);
+  });
+
+  write.addEventListener("keydown", function (event) {
+    if (vertical === false || !macCommandArrow(event)) return;
+    const selection = window.getSelection();
+    if (!selection) return;
+    event.preventDefault();
+    const toEnd = event.key === "ArrowDown" || event.key === "ArrowRight";
+    const ofText = event.key === "ArrowUp" || event.key === "ArrowDown";
+    selection.modify(
+      event.shiftKey ? "extend" : "move",
+      toEnd ? "forward" : "backward",
+      ofText ? "documentboundary" : "lineboundary"
+    );
+    // 自前で動かしたので、ブラウザは送ってくれない（縦書きは左へ進むので、終わりは負の向き）
+    if (ofText) write.scrollLeft = toEnd ? -write.scrollWidth : 0;
+  });
+  /* macCommandArrow:end */
+
   /* lastLineNewline:start */
   /*
     ── 最後の行で「次の行へ進むキー」を押したら、改行を1つ足す（作者の依頼、2026-11-15。設計書6.25） ──
