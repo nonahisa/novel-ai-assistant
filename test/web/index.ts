@@ -322,7 +322,8 @@ export async function run(): Promise<void> {
     assert(registered !== undefined, "作品が登録されていないため確かめられません");
     await runCommand("novelai.openSettingsPanel");
     await waitForWebviewTab(SETTINGS_VIEW_TYPE);
-    await expectWebviewContent("設定資料", "左の一覧から選んでください。");
+    // 試しの作品には資料が無い。読む画面（設計書6.125）が、次にすることを出す
+    await expectWebviewContent("設定資料", "メニューの「資料管理 → 資料抽出」で作れます。");
   });
 
   /** 本文を置いた列。提案パネル・執筆統計の置き場所の基準にする */
