@@ -13,7 +13,7 @@ import {
   MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE as SCRIPT,
   MANUSCRIPT_EDITOR_VIEW_TYPE as VERTICAL,
 } from "../../../src/core/manuscriptViewTypes";
-import { announceManuscriptFace, chooseManuscriptFace, onRememberedFace, refreshRememberedFace } from "../../../src/features/manuscriptFaceChoice";
+import { announceManuscriptFace, chooseManuscriptFace, explainManuscriptFace, onRememberedFace, refreshRememberedFace } from "../../../src/features/manuscriptFaceChoice";
 import { openingViewTypeOf, setOpeningKindAppearance } from "../../../src/features/openingFace";
 
 /**
@@ -130,6 +130,20 @@ describe("記録と知らせ", () => {
     announceManuscriptFace(work, "note", {});
     expect(shown.at(-1)?.[0]).toBe("「作品」は、これから note で開きます。");
     listening.dispose();
+  });
+
+  test("メニューから外した「note の記事」がパレットから呼ばれたら、いまの画面と替え方を1文で示す。何も書かない", async () => {
+    const shown: string[] = [];
+    window.showInformationMessage = (async (text: string) => void shown.push(text)) as unknown as typeof window.showInformationMessage;
+    const work = makeWork("日々", { noteArticles: true });
+    const before = readFileSync(configOf(work.folderPath), "utf8");
+    await explainManuscriptFace(work);
+    await explainManuscriptFace(makeWork("氷の街"));
+    expect(shown).toEqual([
+      "「日々」の原稿は note で開きます。変更するときは、原稿を開き、VS Code の「エディターを再度開く」で画面を選択してください。",
+      "「氷の街」の原稿を開く画面は、まだ選択していません。選択するときは、原稿を開き、VS Code の「エディターを再度開く」で画面を選択してください。",
+    ]);
+    expect(readFileSync(configOf(work.folderPath), "utf8")).toBe(before);
   });
 
   test("設定ファイルの無い作品では、書かずに知らせも出さない（種類の記録に従う）", async () => {

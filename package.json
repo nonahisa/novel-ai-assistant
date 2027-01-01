@@ -492,7 +492,7 @@
       },
       {
         "command": "novelai.setNoteWork",
-        "title": "note の記事（はい・いいえ）",
+        "title": "原稿を開く画面の案内",
         "category": "統合小説執筆環境",
         "icon": "$(browser)"
       },
@@ -2543,7 +2543,7 @@
         "novelai.manuscriptEditor.vertical": {
           "type": "boolean",
           "default": true,
-          "description": "「原稿エディターで開く」で開いた原稿を、はじめから縦書きにする。\n\n・上の列の［表示］で切り替えると、作品の種類（小説・台本など）ごとに、この PC に覚える\n・覚えたあとは、ここよりそちらを優先"
+          "description": "「原稿エディターで開く」で開いた原稿を、はじめから縦書きにする。\n\n・原稿の画面で縦書き・横書きを選択した作品は、ここより選択した画面を優先\n・まだ選択していない作品は、同じ種類（小説・台本など）で最後に選択した向きを優先"
         },
         "novelai.manuscriptEditor.fontFamily": {
           "type": "string",

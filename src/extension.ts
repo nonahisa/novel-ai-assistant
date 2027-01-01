@@ -47,12 +47,12 @@ import {
 import { KindAppearanceStore } from "./core/kindAppearance";
 import { manuscriptViewTypeFor } from "./core/manuscriptViewTypes";
 import { rememberedFaceOrUnset } from "./core/manuscriptFaceStore";
-import { refreshRememberedFace } from "./features/manuscriptFaceChoice";
+import { explainManuscriptFace, refreshRememberedFace } from "./features/manuscriptFaceChoice";
 import { openingViewTypeOf, setOpeningKindAppearance } from "./features/openingFace";
 import { watchReplacedFaces } from "./features/reopenedFace";
 import { newEpisodeNameFor } from "./core/noteWork";
 import { switchNoteFace } from "./features/noteFaceSwitch";
-import { noteWorkForNewEpisode, setNoteWork, syncNoteAssociations } from "./features/noteWork";
+import { noteWorkForNewEpisode, syncNoteAssociations } from "./features/noteWork";
 import { nextEpisodeFileNameLike } from "./core/episodeRenumber";
 import { WorkFolderWatchers } from "./features/workFolderWatch";
 import { followManuscriptEdit } from "./features/manuscriptEditFollow";
@@ -5783,10 +5783,8 @@ export async function activate(
       async (node?: WorkNode) => {
         const work = await resolveWork(node, registry);
         if (!work) return CHECK_CANCELLED;
-        // note の記事の作品かを変える（設計書6.69）。いまある話の名前と本文は変えない
-        if (!(await setNoteWork(work))) return CHECK_CANCELLED;
-        treeProvider.refresh(work.id);
-        await refreshManuscriptKinds();
+        // メニューから外した（台帳 D0286）。キー割り当てとパレットから呼ばれたら、いまの画面と替え方を示すだけ
+        await explainManuscriptFace(work);
         return CHECK_COMPLETED;
       }
     ),

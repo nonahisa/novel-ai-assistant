@@ -5,14 +5,11 @@ import { isNoteFolderName, noteAssociationPattern, planNoteAssociation } from ".
 import { readNoteWork, writeNoteWork } from "../core/noteWorkStore";
 import * as paths from "../core/paths";
 import { fromUri } from "../core/paths";
-import { WorkConfigMissingError } from "../core/workKindStore";
 import { readWorkConfig, workPaths } from "../core/workRegistry";
-import { cancelItem, isCancelItem } from "../views/dialogs";
-import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 
 /**
- * 「この作品は note の記事」の印を訊く・変える・VS Code の割り当てへ写す
- * （作者の頼み 2026-12-26、台帳 D0081。設計書6.69）。
+ * 新規投稿のときに note の記事の作品かを訊き、note の画面で開く作品を VS Code の割り当てへ写す
+ * （作者の頼み 2026-12-26、台帳 D0081。設計書6.69）。画面をあとから替えるのは「エディターを再度開く」（6.25.5）。
  */
 
 const YES = "はい";
@@ -76,66 +73,6 @@ export async function noteWorkForNewEpisode(
   const known = await readNoteWork(work);
   if (known !== undefined || !isNoteFolderName(work.folderPath)) return known;
   return (await askAndSave(work)) ?? "cancelled";
-}
-
-/**
- * 印をあとから変える（詳細メニューの「作品別設定」）。
- *
- * @returns 変えたら true
- */
-export async function setNoteWork(work: WorkEntry): Promise<boolean> {
-  let current: boolean | undefined;
-  try {
-    current = await readNoteWork(work);
-  } catch (error) {
-    // 壊れた設定は直さずに止める（実装ルール2）
-    void vscode.window.showErrorMessage(`note の記事の設定を選べませんでした。${messageOf(error)}`);
-    return false;
-  }
-  const item = (label: string, value: boolean, detail: string) => ({
-    label,
-    value: value as boolean | undefined,
-    description: value === current ? "いまの設定" : undefined,
-    detail,
-  });
-  const picked = await showQuickPickKeepingFocus(
-    [
-      item(YES, true, "新しい投稿を note の画面で書き、記事を note の画面で開く"),
-      item(NO, false, "新しい話を、ふつうの原稿の画面で書く"),
-      { ...cancelItem(), value: undefined } as never,
-    ],
-    {
-      title: `「${work.title}」は note の記事の作品か`,
-      placeHolder: "いまある話の名前と本文は変えません",
-      ignoreFocusOut: true,
-    }
-  );
-  if (!picked || isCancelItem(picked) || picked.value === undefined || picked.value === current) return false;
-  const written = await saveNoteWork(work, picked.value);
-  if (!written.saved) return false;
-  void vscode.window.showInformationMessage(
-    picked.value
-      ? `「${work.title}」を note の記事の作品にしました。新しい投稿は note の画面で開きます。` +
-          "いまある話は、開いてから［表示］の［note の画面で書く］で替えられます。" +
-          (written.reason === undefined ? "" : notFromFileList(written.reason))
-      : `「${work.title}」を note の記事の作品から外しました。いまある話の名前と本文は変えていません。`
-  );
-  return true;
-}
-
-async function saveNoteWork(work: WorkEntry, value: boolean): Promise<{ saved: boolean; reason?: string }> {
-  try {
-    await writeNoteWork(work, value);
-  } catch (error) {
-    void vscode.window.showErrorMessage(
-      `note の記事の設定を保存できませんでした。${messageOf(error)}` +
-        (error instanceof WorkConfigMissingError
-          ? "作品一覧でこの作品の登録を解除し、同じフォルダーを登録し直すと作られます（本文と設定資料のファイルはそのまま残ります）。"
-          : "")
-    );
-    return { saved: false };
-  }
-  return { saved: true, reason: await applyNoteAssociation(work, value) };
 }
 
 /** 割り当ての鍵。足せない作品なら、そのわけ */

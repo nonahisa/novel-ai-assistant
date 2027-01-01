@@ -79,6 +79,28 @@ export function chooseManuscriptFace(
   });
 }
 
+/**
+ * いまの画面と替え方を1文で示す（コマンド `novelai.setNoteWork`）。
+ *
+ * ［作品別設定］の［note の記事］は 1.40.0 で無くした（作者の決定、台帳 D0286）。コマンドは、キー割り当てを
+ * 外さないために残してある
+ */
+export async function explainManuscriptFace(work: WorkEntry): Promise<void> {
+  const face = await rememberedFaceOrUnset(work);
+  const now =
+    face === undefined
+      ? "の原稿を開く画面は、まだ選択していません。選択"
+      : `の原稿は${faceName(face)}で開きます。変更`;
+  void vscode.window.showInformationMessage(
+    `「${work.title}」${now}するときは、原稿を開き、VS Code の「エディターを再度開く」で画面を選択してください。`
+  );
+}
+
+/** 文の中に置く画面の名前（英字の note は前後を空ける） */
+function faceName(face: ManuscriptFace): string {
+  return face === "note" ? " note " : MANUSCRIPT_FACE_LABELS[face];
+}
+
 const UNDO = "元に戻す";
 
 /**
@@ -93,9 +115,8 @@ export function announceManuscriptFace(
   before: ManuscriptFaceFields,
   undoKind?: () => Promise<unknown> | undefined
 ): void {
-  const name = face === "note" ? " note " : MANUSCRIPT_FACE_LABELS[face];
   whenNoticePicked(
-    vscode.window.showInformationMessage(`「${work.title}」は、これから${name}で開きます。`, UNDO),
+    vscode.window.showInformationMessage(`「${work.title}」は、これから${faceName(face)}で開きます。`, UNDO),
     async (picked) => {
       if (picked !== UNDO) return;
       await inFaceTurn(work, async () => {
