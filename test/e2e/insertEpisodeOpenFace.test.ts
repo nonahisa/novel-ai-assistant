@@ -11,7 +11,7 @@
  * 題の無い名前（`002.txt`）は、別の話が空けた名前へ移るので、別に見る。話の名前を変える道（標準の文字の画面）と、付け替えの
  * 途中で一覧の古い行を押した場合も見る。AI・GitHub は呼ばない。
  */
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, test } from "vitest";
@@ -186,7 +186,7 @@ test("標準の文字の画面で開いている話の名前を変えても、�
   );
 }, 180_000);
 
-test("話数を付け替えている途中に一覧の古い行を押しても、前の名前で本文を書ける画面は残らない", async () => {
+test("付け替えのあとに前の名前で開いても、本文を書ける画面にはならない", async () => {
   await withVsCode(
     "付け替えの途中で古い行を押す",
     EPISODES,
@@ -218,26 +218,103 @@ test("話数を付け替えている途中に一覧の古い行を押しても�
       // ここでタブが出なければ、この試験は害の有無を見ていない
       console.log(`T0107：古い名前のタブ：${tabNamesInclude(tabs, OLD_NAME) ? "開いた" : "開かなかった"}（${tabs.join(" / ")}）`);
       console.log(`T0107：古い名前のタブが見えた回数 ${seen}/15、終わりに残ったか ${tabNamesInclude(tabs, OLD_NAME)}`);
-      if (tabNamesInclude(tabs, OLD_NAME)) {
-        // 「開けませんでした」の画面なら、書けないので害は無い。本文が出ていて書けるときだけ、打って保存してみる
-        await activateTab(page, OLD_NAME);
-        await page.waitForTimeout(1_500);
-        let typed = 0;
-        for (const frame of await manuscriptFrames(page)) {
-          if (!(await frameLayer(page, frame).catch(() => undefined))?.inFront) continue;
-          if ((await frame.locator("#compose").count()) === 0) continue;
-          await frame.locator("#compose").click({ timeout: 5_000 }).catch(() => undefined);
-          await page.keyboard.insertText(TYPED);
-          await page.waitForTimeout(500);
-          await page.keyboard.press("ControlOrMeta+KeyS");
-          typed++;
-        }
-        console.log(`T0107：古い名前の画面で打って保存した回数 ${typed}`);
+      /*
+        ここで見るのは「書けない」ことだけ。**打って保存していないので、保存の守りは見ていない**——それは下の
+        「前の名前のファイルが外から戻って、また消えた」の2件で見る
+      */
+      let writable = 0;
+      for (const frame of await manuscriptFrames(page)) {
+        if (!(await frameLayer(page, frame).catch(() => undefined))?.inFront) continue;
+        if ((await frame.locator("#compose").count().catch(() => 0)) > 0) writable++;
+      }
+      if (tabNamesInclude(await activeTabNames(page), OLD_NAME)) {
+        expect(writable, "前の名前で、本文を書ける画面が出た").toBe(0);
+        expect(await page.locator(".editor-group-container.active .monaco-editor .view-lines").count(), "前の名前で、文字を書ける画面が出た").toBe(0);
       }
       await holdsFor(async () => !(await names(session)).includes(OLD_NAME), `前の名前のファイルができないまま（タブ：${tabs.join(" / ")}）`, 4_000);
       expect(await names(session)).toHaveLength(4);
     },
     LAUNCH
+  );
+}, 180_000);
+
+/*
+  保存の守り（`features/movedManuscripts.ts`）が働く場面。製品が名前を変えただけでは、前の名前の書ける画面は残らなかった
+  （上の4件）。**前の名前のファイルが外から一度戻り（同期など）、開いて打っている間にまた消えた**ときは、VS Code が
+  消えたファイルのタブを閉じないので、前の名前の画面が未保存の字を抱えて残る
+*/
+const RETURNED = "外から戻った本文。";
+/** 前の名前のファイルを外から戻し、開いて打ち、外から消す。前の名前の画面が未保存で残った所まで */
+async function typeInReturnedThenRemoved(session: E2ESession, open: () => Promise<void>): Promise<void> {
+  const { page } = session;
+  const old = path.join(session.manuscriptFolder, OLD_NAME);
+  await insertBeforeSecond(session);
+  await waitUntil(async () => tabNamesInclude(await activeTabNames(page), "第2話_割り込み.txt"), "挿入した話が前に出る", 30_000);
+  await writeFile(old, `${RETURNED}\n`, "utf8");
+  await open();
+  await waitUntil(() => tabIsDirty(page, OLD_NAME), "未保存の印が付く", 15_000);
+  await rm(old);
+  // 消えたことが VS Code に届くのを待つ。タブが残らなければ、守りの働く場面になっていない
+  await page.waitForTimeout(4_000);
+  expect(tabNamesInclude(await activeTabNames(page), OLD_NAME), "前の名前の画面が残っていない（守りを確かめられない）").toBe(true);
+  expect(await tabIsDirty(page, OLD_NAME), "未保存の字が残っていない（守りを確かめられない）").toBe(true);
+}
+
+test("前の名前のファイルが外から戻って、また消えた：原稿エディターの保存は止まり、字は画面に残る", async () => {
+  await withVsCode(
+    "前の名前からの保存を止める",
+    EPISODES,
+    async (session) => {
+      const { page } = session;
+      let frame: Frame | undefined;
+      await typeInReturnedThenRemoved(session, async () => {
+        frame = await openEpisode(page, OLD_NAME, RETURNED);
+        await placeCaretAfter(frame, RETURNED);
+        await page.keyboard.insertText(TYPED);
+      });
+      const before = await textOf(session, NEW_NAME);
+      await placeCaretAfter(frame!, TYPED);
+      await page.keyboard.press("ControlOrMeta+KeyS");
+      await waitUntil(
+        async () => (await frame!.locator("body").innerText()).includes(`この話のファイル名は「${NEW_NAME}」に変わっていて`),
+        "保存を止めて、新しい名前を知らせる",
+        20_000
+      );
+      await holdsFor(async () => !(await names(session)).includes(OLD_NAME), "前の名前のファイルができないまま", 4_000);
+      expect(await composeText(frame!), "打った字が画面に残る").toContain(TYPED);
+      expect(await textOf(session, NEW_NAME), "新しい名前のほうは変わらない").toBe(before);
+      console.log("T0107：守り（原稿エディターの保存を止める）が働いた");
+    },
+    LAUNCH
+  );
+}, 180_000);
+
+test("前の名前のファイルが外から戻って、また消えた：止められない保存では、2つになったと知らせて、どちらも消さない", async () => {
+  await withVsCode(
+    "前の名前へ保存されたら知らせる",
+    EPISODES,
+    async (session) => {
+      const { page } = session;
+      await typeInReturnedThenRemoved(session, async () => {
+        await quickOpen(page, OLD_NAME);
+        await waitUntil(async () => (await textEditorVisibleText(page)).includes(RETURNED), "文字の画面に本文が出る", 15_000);
+        await focusTextEditor(page);
+        await page.keyboard.press("ControlOrMeta+Home");
+        await page.keyboard.insertText(TYPED);
+      });
+      const before = await textOf(session, NEW_NAME);
+      await focusTextEditor(page);
+      await page.keyboard.press("ControlOrMeta+KeyS");
+      await waitUntil(async () => (await textOf(session, OLD_NAME)).includes(TYPED), "VS Code が前の名前のファイルを作る（製品では止められない）", 15_000);
+      await waitUntil(
+        async () => (await notificationTexts(page)).some((text) => text.includes("同じ話が2つのファイルにあります") && text.includes(OLD_NAME) && text.includes(NEW_NAME)),
+        "2つになったことを知らせる",
+        15_000
+      );
+      expect(await textOf(session, NEW_NAME), "新しい名前のほうは変わらない").toBe(before);
+      console.log("T0107：守り（2つになった知らせ）が働いた");
+    },
+    AS_TEXT_LAUNCH
   );
 }, 180_000);
 
