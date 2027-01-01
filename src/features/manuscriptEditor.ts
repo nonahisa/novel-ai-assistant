@@ -7,7 +7,7 @@ import {
   describeCurrentFont,
   listChoices,
 } from "../core/manuscriptFonts";
-import { markFontFor, tightenDashesFor } from "../core/markFont";
+import { markFontFor, rlineBarFontFor, tightenDashesFor } from "../core/markFont";
 import { cancelItem, isCancelItem } from "../views/dialogs";
 import * as paths from "../core/paths";
 import { fromUri } from "../core/paths";
@@ -6990,6 +6990,8 @@ function readAppearance(fontOfKind: string | undefined): {
    * ——判定は `core/markFont.ts` が持つ
    */
   markFontFamily: string;
+  /** 右傍線の入力欄の「―」だけに当てる書体。替えなければ空（`rlineBarFontFor`） */
+  rlineBarFontFamily: string;
   /** 読み上げの速さの既定（設計書6.42）。列で変えたぶんは書き戻さない */
   readAloudRate: number;
   /**
@@ -7010,9 +7012,11 @@ function readAppearance(fontOfKind: string | undefined): {
   const editorFontFamily = vscode.workspace
     .getConfiguration("editor")
     .get<string>("fontFamily", "");
+  const markFontFamily = markFontFor(fontFamily, editorFontFamily);
   return {
     fontFamily,
-    markFontFamily: markFontFor(fontFamily, editorFontFamily),
+    markFontFamily,
+    rlineBarFontFamily: rlineBarFontFor(markFontFamily),
     readAloudRate: clampReadAloudRate(
       config.get<number>("manuscriptEditor.readAloudRate", 1)
     ),

@@ -894,8 +894,15 @@ body.vertical #compose .ellipsis {
    **右傍線の入力欄（#rline）は、三点リーダもダッシュも書体だけを替える**（rl-mark）。
    1字ずつの箱で場所を読む欄なので、箱を回す・まとめて伸ばす組みは持ち込まない（箱にすると
    行頭に「…」が来るようになり、付箋の黄色と変換中の線がその字だけ細く・横向きになる）。
-   印の書体は縦用の字形を持つので、縦書きのこの欄では書体だけで行の中央に立ち、線もつながる。
+   印の書体は縦用の字形を持つので、縦書きのこの欄では書体だけで行の中央に立つ。1字ずつの箱では切れる書体のときは、「―」だけ別の書体にする（.rl-bar）。
    Mac の標準の書体に残る切れ目（上の「詰める」）は、この欄ではそのまま */
+/* 1字ずつの箱では切れる書体のときだけ、和文の「―」を繋がる書体にする（core/markFont.ts の rlineBarFontFor）。
+   変数が無ければ、下の .rl-mark と同じ書体になる */
+#rline .rl-mark.rl-bar {
+  font-family: var(--novelai-rline-bar-font, var(--novelai-mark-font, var(--novelai-font, "Meiryo"))),
+    var(--novelai-mark-font, var(--novelai-font, "Meiryo", "Hiragino Kaku Gothic ProN")),
+    "Yu Mincho", "YuMincho", "Hiragino Mincho ProN", "MS Mincho", serif;
+}
 #rline .rl-mark,
 #compose .dash {
   font-family: var(--novelai-mark-font, var(--novelai-font, "Meiryo", "Hiragino Kaku Gothic ProN")),
@@ -2047,14 +2054,6 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
     return dictationCaretAtPress !== null
       ? dictationCaretAtPress
       : dictationCaretNow();
-  }
-
-  /**
-   * 右傍線の欄へ焦点を入れる。**rline.focus() を直に呼ばない**——この欄はブラウザのカーソルを持たないので、
-   * 画面が話の頭まで流れる（作者の報告 2027-01-01。コピー・切り取りで飛んだ）。見せたい所へは呼ぶ側が流す
-   */
-  function rlFocus() {
-    rline.focus({ preventScroll: true });
   }
 
   /** 押したあとは本文へ戻す。1回ごとに手で選び直させない */
@@ -7028,6 +7027,13 @@ ${RESUME_WRITING_LABEL ? `
           document.documentElement.style.removeProperty("--novelai-mark-font");
         }
       }
+      if (typeof message.rlineBarFontFamily === "string") {
+        if (message.rlineBarFontFamily) {
+          document.documentElement.style.setProperty("--novelai-rline-bar-font", message.rlineBarFontFamily);
+        } else {
+          document.documentElement.style.removeProperty("--novelai-rline-bar-font");
+        }
+      }
       if (message.colors) {
         for (const key of Object.keys(message.colors)) {
           document.documentElement.style.setProperty(
@@ -11150,6 +11156,15 @@ ${IME_ENTER_GUARD_SOURCE}
   */
 ${RIGHT_IME_LINE_SOURCE}
   const rline = document.getElementById("rline");
+
+  /**
+   * 右傍線の欄へ焦点を入れる。**rline.focus() を直に呼ばない**——この欄はブラウザのカーソルを持たないので、
+   * 画面が話の頭まで流れる（作者の報告 2027-01-01。コピー・切り取りで飛んだ）。見せたい所へは呼ぶ側が流す
+   */
+  function rlFocus() {
+    rline.focus({ preventScroll: true });
+  }
+
   /** 設定「変換中の線」（"left"／"right"。本文の便に添えて届く） */
   let rlSetting = "left";
   /** 右の入力欄を出しているか */

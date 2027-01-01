@@ -243,7 +243,9 @@ describe("字の描き方", () => {
 
   it("三点リーダとダッシュに、書体を替える印を付ける。変換中の線とも一緒に付く", () => {
     const html = api.rlRenderHtml(state("…\u2015\u2014あ", 4), []);
-    for (const i of [0, 1, 2]) expect(char(html, i)).toContain('class="rl-mark"');
+    for (const i of [0, 2]) expect(char(html, i)).toContain('class="rl-mark"');
+    // 和文のダッシュだけは、1字ずつの箱で切れない書体を当てる印も
+    expect(char(html, 1)).toContain('class="rl-mark rl-bar"');
     expect(char(html, 3)).not.toContain("class");
     const typing = api.rlRenderHtml(
       state("…あ", 1, { composing: true, formats: [{ start: 0, end: 1, style: "solid", thickness: "thin" }] }),

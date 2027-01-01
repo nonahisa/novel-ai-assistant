@@ -189,6 +189,22 @@ export function markFontFor(
 }
 
 /**
+ * 右傍線の入力欄（`#rline`）で、和文のダッシュ「―」（U+2015）だけに当てる書体。替えなくてよければ空文字。
+ *
+ * Noto の和文書体は、2本を1つの箱に組めば繋がるが、この欄は1字ずつの箱なので境目に4〜6画素の切れ目が出る
+ * （作者の報告 2027-01-01「ダッシュが切れてますね」。測った値は設計書6.25.2 の表）。組んで書く面は今のまま。
+ * **欧文の U+2014 は替えない**——BIZ UD 系では字送りが半分になり、線が縮む。「…」も作者の書体のまま。
+ *
+ * @param markFont `markFontFor` の答え
+ */
+export function rlineBarFontFor(markFont: string): string {
+  const head = firstFamily(markFont);
+  if (/^notosans(cjk)?jp/.test(head)) return '"BIZ UDGothic", "Meiryo"';
+  if (/^notoserif(cjk)?jp/.test(head)) return '"BIZ UDMincho"';
+  return "";
+}
+
+/**
  * 原稿エディターで、続くダッシュ「――」の字の間を詰めて線を重ねるか
  * （作者の答え 2026-12-06「字の間を詰めて直す」。設計書6.34.5）。
  *

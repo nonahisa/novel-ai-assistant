@@ -210,7 +210,7 @@ function rlCanCombine(state, run) {
  * data-n はその字数にする——押した所も隣の列へ渡る先も、箱を1つの字として数えるので、中には止まらない。
  * memos は付箋の行の範囲（前から順。省けば無し）。中の字に rl-memo を、行の頭の字には色の丸を出す
  * rl-memo-head とタグの色のクラス（head）を付ける。
- * 三点リーダとダッシュには、書体を替える印（rl-mark）を付ける。
+ * 三点リーダとダッシュには、書体を替える印（rl-mark）を付ける。和文のダッシュには rl-bar も（1字ずつの箱で切れる書体があるため）。
  * 選んでいる範囲の字には rl-sel を付ける（ブラウザの選択は使わない。この欄の選択は EditContext のもの）。
  * chunks は組んで見せるルビ・傍点（前から順。rlChunksOf）。**記法の字は描かず、親文字の箱に受け持たせる**：
  * 頭の箱（data-i は塊の頭）が親文字より前の印を、終わりの箱（data-n）が親文字より後ろの印と読みを持つ。
@@ -277,6 +277,7 @@ function rlRenderHtml(state, runs, memos, chunks) {
       if (picked) cls += cls ? ' rl-sel' : 'rl-sel';
       if (chunk !== null && !chunk.ruby) cls += cls ? ' rl-em' : 'rl-em';
       if (ch === '…' || ch === '\\u2014' || ch === '\\u2015') cls += cls ? ' rl-mark' : 'rl-mark';
+      if (ch === '\\u2015') cls += ' rl-bar';
       if (m < notes.length && notes[m].start <= i) {
         cls += cls ? ' rl-memo' : 'rl-memo';
         if (notes[m].start === i && notes[m].head) cls += ' rl-memo-head ' + notes[m].head;
