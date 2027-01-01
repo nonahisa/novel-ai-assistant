@@ -1,39 +1,16 @@
 import { describe, expect, test } from "vitest";
 import "../support/sweepTimeout";
-import { screenLiterals } from "../support/screenLiterals";
-import { srcSources } from "../support/srcSources";
+import { checkCasual, findCasual } from "../support/casualWording";
 
 /**
  * 同期・GitHub・Google ドライブ・編集者との受け渡しの文に、くだけた言い方を戻さない
- * （作者の決定 D0334・D0336・D0342、2027-01-01）。
+ * （作者の決定 D0334・D0336・D0342、2027-01-01）。言葉の表は `support/casualWording.ts`。
  *
- * 言い換えの表は `~/.claude/dev-helper/data/手順/画面の言葉の表_モバイル版_20270101.md`。
  * コメントやログでは今も使っている言い方なので、書いた本人は画面へ出したことに気づかない。
  *
  * **ボタンと一覧の項目の名前は、ここでは直していない**（作者が別の表で見てから替える）。
  * 替えたら `NAMES` から消す——当たらなくなった行が残っていると、下の試験が落ちる。
  */
-const CASUAL: ReadonlyArray<readonly [word: RegExp, instead: string]> = [
-  [/取り寄せ/, "ダウンロード・追加"],
-  [/確かめ/, "確認"],
-  [/もう一度押し/, "もう一度お試しください（名前を言うなら ［○○］を押してください）"],
-  [/ネットにつなが|(GitHub|ドライブ)とつなが|つながって(いま|から)/, "接続"],
-  [/機械/, "端末・パソコン"],
-  [/台帳|目録|系譜/, "記録・ファイルの一覧・変更の履歴"],
-  [/(?<!読み込)読め(な|ま|ず)/, "読み込めません"],
-  [/書けません/, "保存できません"],
-  [/招[くいけ]/, "招待"],
-  [/断られ/, "拒否されました・許可されませんでした"],
-  [/そろえ|そろって|揃/, "同期・統一"],
-  [/無くな/, "見つからない・削除された"],
-  [/同じ(所|ところ)/, "同じ箇所"],
-  [/写し|写[すせ]/, "コピー"],
-  [/控え/, "バックアップ・同期の記録"],
-  [/置き場(?!所)/, "保存先・リポジトリ"],
-  [/送りました|送れませ|送れなかった|送っていません|受け取りました|受け取れませ|受け取れなかった/, "送信・受信"],
-  [/ので、/, "ため、"],
-  [/済んでから/, "完了後に"],
-];
 
 /** 見るファイル（`src/` からの道）。文を借りている先も入れる */
 const SCOPE =
@@ -73,45 +50,12 @@ const ALLOWED: ReadonlyArray<readonly [file: string, snippet: string, reason: st
   ["features/shareWithEditor.ts", "写し直す前", "バックアップのフォルダーの名前"],
 ];
 
-interface Found {
-  readonly file: string;
-  readonly line: number;
-  readonly text: string;
-}
-
-function findCasual(file: string, fullPath: string, body: string): Found[] {
-  return screenLiterals(fullPath, body)
-    .filter((one) => CASUAL.some(([word]) => word.test(one.text)))
-    .map((one) => ({ file, line: one.line, text: one.text }));
-}
-
-const isName = (found: Found, [file, name]: readonly [string, string]): boolean =>
-  found.file === file && found.text === name;
-const isAllowed = (found: Found, [file, snippet]: readonly [string, string, string]): boolean =>
-  found.file === file && found.text.includes(snippet);
-
 describe("同期と受け渡しの文に、くだけた言い方が無い", () => {
   test("画面に出る文は、一般のアプリの言葉で書く", () => {
-    const sources = srcSources().filter(({ file }) => SCOPE.test(file));
-    // 名前を変えたファイルが、黙って見られなくなるのを防ぐ
-    expect(sources.length).toBeGreaterThanOrEqual(60);
-
-    const findings = sources
-      .filter(({ file }) => !SKIPPED.some(([skipped]) => skipped === file))
-      .flatMap(({ file, fullPath, body }) => findCasual(file, fullPath, body));
-    const left = findings
-      .filter((found) => !NAMES.some((one) => isName(found, one)) && !ALLOWED.some((one) => isAllowed(found, one)))
-      .map((found) => {
-        const instead = CASUAL.filter(([word]) => word.test(found.text)).map(([, words]) => words);
-        return `${found.file}:${found.line} ${found.text.trim()} → ${instead.join("／")}`;
-      });
-    expect(left).toEqual([]);
-
-    const unused = [
-      ...NAMES.filter((one) => !findings.some((found) => isName(found, one))),
-      ...ALLOWED.filter((one) => !findings.some((found) => isAllowed(found, one))),
-    ];
-    expect(unused, "もう無い名前や文を、許したままにしない").toEqual([]);
+    const checked = checkCasual({ scope: SCOPE, skipped: SKIPPED, names: NAMES, allowed: ALLOWED });
+    expect(checked.files).toBeGreaterThanOrEqual(60);
+    expect(checked.left).toEqual([]);
+    expect(checked.unused, "もう無い名前や文を、許したままにしない").toEqual([]);
   });
 
   test("くだけた言い方は拾い、直した言い方とログは拾わない", () => {
