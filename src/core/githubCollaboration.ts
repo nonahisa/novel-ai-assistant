@@ -326,6 +326,24 @@ export async function fetchRepositoryPrivacy(
   return { ok: true, isPrivate: value };
 }
 
+/**
+ * リポジトリについて GitHub に訊く（読むだけ）。`path` はリポジトリより後ろ。
+ * 学習した文字変換を記録してよいかの確かめ（`imeWorkLearning.ts`）が使う
+ */
+export async function readGithubJson(
+  token: string,
+  ref: GithubRepoRef,
+  path: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<{ ok: true; body: unknown } | { ok: false; detail: string }> {
+  // 覚えた古い答え（公開にする前・招待する前）で決めない
+  const fresh: typeof fetch = (input, init) => fetchImpl(input, { ...init, cache: "no-store" });
+  const result = await callGithub(token, "GET", `${repoEndpoint(ref)}${path}`, fresh);
+  if (!result.ok) return { ok: false, detail: result.detail };
+  // 移した先へ回された・中身の無い成功は、確かめたことにしない
+  return result.status === 200 ? { ok: true, body: result.body } : { ok: false, detail: `HTTP ${result.status}` };
+}
+
 /** 自分宛ての招待の1件 */
 export interface RepositoryInvitation {
   id: number;

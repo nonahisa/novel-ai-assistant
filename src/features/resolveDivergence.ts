@@ -5,6 +5,7 @@ import type { WorkRegistry } from "../core/workRegistry";
 import {
   fetchRemote,
   isAutoWrittenLine,
+  settleLearningFiles,
   keepSideOfConflict,
   LEDGER_MAX_OUTPUT,
   parseStatusPorcelainPaths,
@@ -63,6 +64,7 @@ import { planPostings } from "../core/postingLedgerGit";
 import { POSTINGS_MERGED } from "../core/postingLedgerMerge";
 import { placeMergedSettings, placePostings, POSTINGS_NOT_SETTLED, settlePostingsBeforeRecord } from "./postingPlace";
 import { isNotFound } from "../core/fileRead";
+import { isLearningPath } from "../core/imeWorkLearningPaths";
 import {
   logFailure,
   logStep,
@@ -751,6 +753,8 @@ async function foldChecked(
   }
 
   report("同期しています…");
+  // 学習した文字変換の記録が手元で変わっていると、git が合流ごと断る。元に戻しておく
+  await settleLearningFiles(root, run);
   // **確定させずに畳む。** 検査に落ちたときに戻せるようにするため
   const merged = await run(
     // 作者の設定（merge.autoStash）で、合わせている間に保存した文が退避されないようにする（早送りと同じ）
@@ -1337,6 +1341,17 @@ export async function settleByRule(
   const stages = classified.autoWritten.length > 0 ? await readUnmergedStages(root, run) : undefined;
   for (const file of classified.autoWritten) {
     const known = stages?.get(file);
+    // 学習した文字変換の記録は、もう1台の側を残す（消してあれば消す。設計書5.5.23）。作者には訊かない
+    if (isLearningPath(file)) {
+      const theirs = gitSide("theirs");
+      const absent = known !== undefined && !known.has(theirs === "theirs" ? 3 : 2);
+      const settled = absent
+        ? (await settleAsRemoved(root, file, run)).ok
+        : await keepSideOfConflict(root, file, theirs, run);
+      if (!settled) return { ...outcome, failed: `${file} を確定できませんでした` };
+      outcome.resolved.push(file);
+      continue;
+    }
     const absentHere = known !== undefined && !known.has(options.fromStash ? 3 : 2);
     // 「消した」と読むのは、2台が分かれる前にあったものだけ。無かったものは、もう1台が新しく足した
     const kept =

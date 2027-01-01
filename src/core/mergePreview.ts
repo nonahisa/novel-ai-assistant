@@ -13,6 +13,8 @@
  * 実際に走らせるのは `features/resolveDivergence.ts`。
  */
 
+import { isLearningPath } from "./imeWorkLearningPaths";
+
 export type MergePreviewKind =
   /** 衝突なく畳める */
   | "clean"
@@ -94,6 +96,7 @@ function readConflictMessages(stdout: string): { pairs: RenamedApart[]; elsewher
  * |---|---|---|
  * | `.aiwriter/stats/` | 畳める | 端末ごとのファイル。読み込むときに合算する（5.5.6） |
  * | `.aiwriter/cache/` | 畳める | 作り直せる |
+ * | `.aiwriter/ime/` | 畳める | 学習した文字変換の記録。1台が1ファイルだけを書く。**もう1台の側を残す**（5.5.23） |
  * | `.aiwriter/config.json` | **畳めない** | 告知のハッシュタグ・シリーズ・種類・メモの印など、作者が決めた値が入っている。欄ごとに合わせる（`workConfigMerge.ts`。2026-12-24） |
  * | `.aiwriter/history/`・提案・ロック | **両方の行を残す** | 追記型なので、両方の行を残せば正しい記録になる（`editHistory.ts`）。見分けるのは `isAppendOnlyPath` |
  * | `.aiwriter/pending-characters/`・`pending-settings/` | 畳める | **AIの提案で、まだ資料になっていない。** 再抽出で作り直せる（5.5.18。`pending-settings/` は人物以外の承認待ち、2026-09-23〜） |
@@ -124,6 +127,8 @@ export function isAutoWrittenPath(filePath: string): boolean {
   return (
     /(^|\/)\.aiwriter\/stats\//.test(normalized) ||
     /(^|\/)\.aiwriter\/cache\//.test(normalized) ||
+    // 学習した文字変換の記録。**残すのはもう1台の側**（`settleByRule`）。元はそれぞれの端末の IME が持つ
+    isLearningPath(normalized) ||
     /(^|\/)\.aiwriter\/pending-characters\//.test(normalized) ||
     // 人物以外の承認待ち（2026-09-23〜）。置き場を分けただけで、
     // まだ資料になっていない提案であることは人物と同じ

@@ -100,7 +100,8 @@ describe("リポジトリを作る", () => {
 
     await commitAll("C:/work", "初回コミット: 作品", run);
 
-    expect(run.calls[0]).toEqual(["add", "-A"]);
+    // 学習した文字変換の記録だけは外す（設計書5.5.23）
+    expect(run.calls[0]).toEqual(["add", "-A", "--", ":/", ":(top,exclude,glob)**/.aiwriter/ime/**"]);
     expect(run.calls[1]).toEqual(["diff", "--cached", "--quiet"]);
     expect(run.calls[2]).toEqual(["commit", "-m", "初回コミット: 作品"]);
   });

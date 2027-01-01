@@ -46,7 +46,7 @@ describe("git が消えたと言う道を、1つずつ調べる", () => {
     const { run, calls } = gitWithDeleted([["本文/第1話.txt"]]);
     expect(await findUnreadablePaths("C:/書庫", run, states({}))).toEqual({ ok: true, value: [] });
     await commitAll("C:/書庫", "記録", run, { stateOf: states({}) });
-    expect(calls).toContain("add -A");
+    expect(calls.some((line) => line.startsWith("add -A"))).toBe(true);
   });
 
   test("書き戻しの最中の一瞬だけ無かった話は、待って見直すと在るので、止めない", async () => {

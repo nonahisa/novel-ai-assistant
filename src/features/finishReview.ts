@@ -21,6 +21,7 @@ import {
   editingQueueKey,
   LEDGER_DIRECTORY,
 } from "../core/editingRepo";
+import { LEARNING_EXCLUDE } from "../core/imeWorkLearningPaths";
 import { runSerialized } from "../core/ledgerQueue";
 import { pushWasRejected, reconcileDiverged } from "./shareWithEditor";
 import { logFailure, logStep, useLogFile } from "../core/logger";
@@ -288,7 +289,8 @@ async function commitLedger(
   const staged = await runGitForPaths(
     run,
     ["add", "-A"],
-    [LEDGER_DIRECTORY],
+    // 学習した文字変換の記録は出さない（設計書5.5.23）
+    [LEDGER_DIRECTORY, LEARNING_EXCLUDE],
     work.folderPath,
     15_000
   );
@@ -314,7 +316,7 @@ async function commitLedger(
     const committed = await commitPaths(
       run,
       message,
-      [LEDGER_DIRECTORY],
+      [LEDGER_DIRECTORY, LEARNING_EXCLUDE],
       work.folderPath,
       15_000
     );

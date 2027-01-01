@@ -116,7 +116,7 @@ describe("過去の版へ戻す", () => {
     );
 
     expect(result.ok).toBe(true);
-    expect(writes(run)[0]).toEqual(["checkout", "abc123", "--", ".", ":(exclude,glob)**/.gitignore", ":(exclude,literal).aiwriter/stats"]);
+    expect(writes(run)[0]).toEqual(["checkout", "abc123", "--", ".", ":(exclude,glob)**/.gitignore", ":(exclude,literal).aiwriter/stats", ":(exclude,literal).aiwriter/ime"]);
     expect(writes(run)[1]).toEqual([
       "rm",
       "--quiet",

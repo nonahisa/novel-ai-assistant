@@ -1,3 +1,5 @@
+import { LEARNING_DIRECTORY } from "./imeWorkLearningPaths";
+
 /**
  * 拡張機能が勝手に書き換えるので、同期の件数に数えないもの（設計書5.5.13）。
  *
@@ -15,8 +17,11 @@
  *
  * GitHub（`git.ts`）と Google ドライブ（`driveWorkSync.ts`）が同じものを使う。
  * 写しを置いていたころ、ドライブの知らせだけが記録まで数えていた（2026-12-10）。
+ *
+ * **学習した文字変換の記録（`.aiwriter/ime/`）も数えない**（設計書5.5.23）。こちらは記録にも入れない
+ * ——`commitAll` が外し、送信のあとに名指しした分だけが出る。
  */
-export const AUTO_WRITTEN_PATHS = [".aiwriter/stats/"] as const;
+export const AUTO_WRITTEN_PATHS = [".aiwriter/stats/", LEARNING_DIRECTORY] as const;
 
 /** パス（または git の1行）が、件数に数えないものを指しているか。区切りは `/` で渡す */
 export function mentionsAutoWrittenPath(text: string): boolean {

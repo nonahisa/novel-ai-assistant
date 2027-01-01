@@ -1,4 +1,5 @@
 import { AUTO_WRITTEN_PATHS } from "./autoWrittenPaths";
+import { isLearningSubject } from "./imeWorkLearningPaths";
 import { runGit, runGitForPaths, WORKTREE_WRITE_TIMEOUT_MS, type GitCommandRunner } from "./git";
 import { IGNORED_CHECK_FAILED, isSameFile, readIgnoredCollisions } from "./ignoredCollisions";
 
@@ -37,10 +38,12 @@ export async function listCommits(
   limit: number = HISTORY_LIMIT,
   run: GitCommandRunner = runGit
 ): Promise<CommitEntry[]> {
+  const wanted = Math.max(1, Math.floor(limit));
   const result = await run(
     [
       "log",
-      `--max-count=${Math.max(1, Math.floor(limit))}`,
+      // 学習した文字変換の記録は原稿の送信につき1つまで続く（設計書5.5.23）。原稿の変わらない行は一覧に出さないので、倍まで読む
+      `--max-count=${wanted * 2}`,
       `--format=%H${FIELD_SEPARATOR}%h${FIELD_SEPARATOR}%ad${FIELD_SEPARATOR}%s`,
       "--date=format:%Y-%m-%d %H:%M",
     ],
@@ -48,7 +51,9 @@ export async function listCommits(
     LOCAL_TIMEOUT_MS
   );
   if (result.code !== 0) return [];
-  return parseCommitLog(result.stdout);
+  return parseCommitLog(result.stdout)
+    .filter((entry) => !isLearningSubject(entry.subject))
+    .slice(0, wanted);
 }
 
 export function parseCommitLog(stdout: string): CommitEntry[] {

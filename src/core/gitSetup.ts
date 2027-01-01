@@ -18,6 +18,7 @@ import { describeNewMarkerLines, describeUndecidedText } from "./conflictFile";
 import { indexLockedText } from "./gitFailureReason";
 import { isSameFile, nameOnDisk } from "./ignoredCollisions";
 import { logFailure } from "./logger";
+import { isLearningPath, LEARNING_EXCLUDE } from "./imeWorkLearningPaths";
 
 /**
  * GitHub同期を**始める**ための操作。
@@ -189,7 +190,9 @@ export async function countTrackableFiles(
     LOCAL_TIMEOUT_MS
   );
   if (result.code !== 0) return 0;
-  return result.stdout.split("\n").filter((line) => line.trim().length > 0)
+  // 学習した文字変換の記録は、記録に入れない（`commitAll`）ので数えない。数えると「記録するものがある」と出続ける。
+  // 行は「XY 道」。日本語の道は引用符で囲まれるので、道の中身は行のまま見る
+  return result.stdout.split("\n").filter((line) => line.trim().length > 0 && !isLearningPath(line.slice(3).replace(/^"/, "")))
     .length;
 }
 
@@ -256,7 +259,9 @@ export async function commitAll(
     (await unstage(cwd, run, stoppedBy, before)) ? result : { ...result, detail: withIndexLeft(result.detail), indexLeft: true };
   // 画像や音声の大きいファイルをまとめて足すと、15秒では終わらない。途中で切ると `index.lock` が残り、
   // 以後ずっと記録できなくなる（2026-12-24 に再現）。通信をしない命令なので、長めに待つ
-  const added = await run(["add", "-A"], cwd, WORKTREE_WRITE_TIMEOUT_MS);
+  // **学習した文字変換の記録は外す**（設計書5.5.23）。作品のフォルダーに在るだけで出ていくと、公開の置き場へ
+  // 移した・編集者へ渡した作品から漏れる。道を渡すと範囲がいまのフォルダーの下になるので、根から（`:/`）と書く
+  const added = await run(["add", "-A", "--", ":/", LEARNING_EXCLUDE], cwd, WORKTREE_WRITE_TIMEOUT_MS);
   if (added.code !== 0) {
     // 別の git が使っている途中なら、わけはそちら（案内は呼び手が出す）
     const tooLong = indexLockedText(added.stderr) ? [] : await findTooLongPaths(cwd, run);

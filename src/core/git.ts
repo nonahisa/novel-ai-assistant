@@ -6,6 +6,7 @@ import { execFile } from "node:child_process";
 // そろえていた（`locationCompare.ts` の冒頭に経緯がある）
 import { mentionsAutoWrittenPath } from "./autoWrittenPaths";
 import { GIT_END_PATTERN, GIT_START_PATTERN } from "./conflictMarkers";
+import { isLearningPath, LEARNING_ONLY } from "./imeWorkLearningPaths";
 import { isSameLocation } from "./locationCompare";
 // 一巡の使い回し（`SyncStatusBatch`）の鍵。見張り側（`rootKey`）と同じ正規化で
 // そろえ、区切りや大小文字の違いで同じ置き場を割らない
@@ -51,6 +52,11 @@ export interface GitRunOptions {
    * 原稿を別のファイルへ写すときに使う（字に直すと、元の文字コードと改行へ戻せない）
    */
   asBytes?: boolean;
+  /**
+   * いつもの索引の代わりに使う、一時の索引のファイル。作業の木と索引を動かさずに記録を組む
+   * （`imeWorkLearningCommit.ts`）ためだけに使う
+   */
+  indexFile?: string;
 }
 
 /** テストで差し替えるための実行口 */
@@ -134,6 +140,7 @@ const runGitOnce: GitCommandRunner = (args, cwd, timeoutMs, options) =>
           // 答えは変わらない
           GIT_OPTIONAL_LOCKS: "0",
           ...(readsPathsLiterally(args, options?.input) ? { GIT_LITERAL_PATHSPECS: "1" } : {}),
+          ...(options?.indexFile ? { GIT_INDEX_FILE: options.indexFile } : {}),
         },
         // 巨大な出力でメモリを食わないよう上限を置く
         maxBuffer: options?.maxOutput ?? 4 * 1024 * 1024,
@@ -983,7 +990,11 @@ export async function pullFastForward(
   const checked = await checkIgnoredFiles(cwd, incoming.target, run);
   if (!checked.ok) return checked;
 
-  const result = await mergeFastForward(cwd, incoming.target, checked, run);
+  let result = await mergeFastForward(cwd, incoming.target, checked, run);
+  // 学習した文字変換の記録だけが手元で変わっていて断られたなら、戻してからもう一度（数には出ないので、ここでしか分からない）
+  if (result.code > 0 && (await settleLearningFiles(cwd, run))) {
+    result = await mergeFastForward(cwd, incoming.target, checked, run);
+  }
   if (result.code === 0) return { ok: true };
 
   const after = await readSyncStatus(cwd, run);
@@ -1038,7 +1049,12 @@ export async function fastForwardKeepingEdits(
 
   let merged: GitCommandResult | undefined;
   for (let attempt = 0; attempt < 2; attempt++) {
-    const overlap = await readIncomingOverlap(cwd, target, run);
+    let overlap = await readIncomingOverlap(cwd, target, run);
+    // 学習した文字変換の記録は、手元の変わりを残さない。重なりに数えて記録へ進むと、記録には入らないので抜け出せない
+    if (overlap?.some(isLearningPath)) {
+      await settleLearningFiles(cwd, run);
+      overlap = overlap.filter((file) => !isLearningPath(file));
+    }
     if (overlap === undefined || overlap.length > 0) {
       return { ok: false, failure: { kind: "overlapped", files: overlap ?? [] } };
     }
@@ -1061,6 +1077,31 @@ export async function fastForwardKeepingEdits(
     return { ok: false, failure: { kind: "diverged" } };
   }
   return failed(merged ? describeFailure(merged) : "取り込めませんでした");
+}
+
+/**
+ * 作業の木の、**学習した文字変換の記録だけ**を、最後の記録のとおりに戻す（設計書5.5.23）。戻したものがあれば true。
+ *
+ * このファイルは製品が直に書かず（記録から展開されるだけ）、元は IME が持っている。手元で消えた・変わった形は
+ * 途中で切れた取り込みなどの跡で、残すと git が取り込みを断り続ける。**ほかのファイルには触らない**
+ */
+export async function settleLearningFiles(cwd: string, run: GitCommandRunner = runGit): Promise<boolean> {
+  const status = await run(
+    ["status", "--porcelain", "-z", "--untracked-files=all", "--", LEARNING_ONLY],
+    cwd,
+    LOCAL_TIMEOUT_MS
+  );
+  const changed = status.code === 0 ? parseStatusPorcelainPaths(status.stdout).filter(isLearningPath) : [];
+  for (const file of changed) {
+    const only = `:(top,literal)${file}`;
+    const restored = await run(["checkout", "-q", "HEAD", "--", only], cwd, LOCAL_TIMEOUT_MS);
+    // 最後の記録に無いもの（作業の木にだけ在る）。同じ名前が届くと上書きを断られるので外す
+    if (restored.code !== 0) {
+      await run(["rm", "--cached", "-q", "--ignore-unmatch", "--", only], cwd, LOCAL_TIMEOUT_MS);
+      await run(["clean", "-f", "-q", "--", only], cwd, LOCAL_TIMEOUT_MS);
+    }
+  }
+  return changed.length > 0;
 }
 
 /** 取り寄せて、GitHub の側の先頭の記録を返す（作業中のファイルには触らない） */

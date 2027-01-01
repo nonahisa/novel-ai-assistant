@@ -96,7 +96,8 @@ export const SKIPPED_ENTRIES = [
  * **設定ファイル（`config.json`）は写す。** これが無いと作品として
  * 認識されない。キャッシュと記録は再び作れるので置いていく。
  */
-export const SKIPPED_AIWRITER_ENTRIES = ["cache", "logs"] as const;
+// `ime` は学習した文字変換の記録。移した先は別の置き場なので持っていかない（設計書5.5.23）。元は IME が持っている
+export const SKIPPED_AIWRITER_ENTRIES = ["cache", "logs", "ime"] as const;
 
 export function shouldSkip(relativePath: string): boolean {
   const parts = relativePath.split(/[\\/]/).filter((part) => part.length > 0);
