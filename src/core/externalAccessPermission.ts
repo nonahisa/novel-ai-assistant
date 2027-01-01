@@ -521,7 +521,7 @@ export function describeExternalAccessPermission(
   // 「全部」で通らない鍵があることを、全部を許した接続元がいるときに言う
   // （言わないと、全部を許したのに相談ログが読めないのを不具合と読む）
   const separateNote = permission.clients.some((client) => client.tools.includes(ALL_TOOLS))
-    ? "相談ログ・ログ・編集履歴は別に許可が要ります（全部の機能には含みません）。"
+    ? "相談ログ・ログ・編集履歴は別に許可が必要です（全部の機能には含みません）。"
     : "";
   return `外部AI（MCP）の利用：${parts.join("、")}。ほかの接続元・機能は拒否です。${separateNote}`;
 }

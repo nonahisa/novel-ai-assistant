@@ -4076,7 +4076,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     if (!registerForeshadow) {
       // 押したのに無反応だと「壊れている」としか見えない
       void vscode.window.showWarningMessage(
-        "伏線の登録が繋がっていません。矛盾検知をやり直してください。"
+        "伏線の登録を実行できませんでした。矛盾検知をやり直してください。"
       );
       return;
     }
@@ -6036,7 +6036,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     if (update.status !== "pending" && update.status !== "failed") return;
     const { dismissRecordUpdate } = this.bucketAt(scope);
     if (!dismissRecordUpdate) {
-      this.markStatus(update, "failed", "見送りの処理が繋がっていません。");
+      this.markStatus(update, "failed", "見送りを実行できませんでした。");
       return;
     }
     const outcome = await dismissRecordUpdate(update.id);

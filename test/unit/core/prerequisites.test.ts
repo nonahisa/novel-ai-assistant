@@ -276,9 +276,9 @@ describe("前提の1行", () => {
   it("代わりの道があれば添える", () => {
     expect(
       prerequisiteNote({ needs: ["settings"], alternativeLabel: "別の道" })
-    ).toBe("先に「設定資料」が要ります。無いときは「別の道」で代われます。");
+    ).toBe("先に「設定資料」が必要です。無いときは「別の道」で代われます。");
     expect(prerequisiteNote({ needs: ["plot"] })).toBe(
-      "先に「プロット」が要ります。"
+      "先に「プロット」が必要です。"
     );
     expect(prerequisiteNote({ needs: [] })).toBe("");
   });
@@ -308,10 +308,10 @@ describe("前提の1行", () => {
 
   it("マニュアルにも出る", () => {
     const manual = buildUserManual();
-    expect(manual).toContain("先に「設定資料」が要ります。");
-    expect(manual).toContain("先に「プロット」が要ります。");
-    expect(manual).toContain("先に「各話あらすじ」が要ります。");
-    expect(manual).toContain("先に「単話プロット」が要ります。");
+    expect(manual).toContain("先に「設定資料」が必要です。");
+    expect(manual).toContain("先に「プロット」が必要です。");
+    expect(manual).toContain("先に「各話あらすじ」が必要です。");
+    expect(manual).toContain("先に「単話プロット」が必要です。");
   });
 });
 

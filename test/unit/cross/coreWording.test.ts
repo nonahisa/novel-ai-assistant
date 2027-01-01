@@ -1,8 +1,7 @@
-import { readFileSync } from "node:fs";
-import * as path from "node:path";
 import { describe, expect, test } from "vitest";
 import "../support/sweepTimeout";
 import { checkCasual } from "../support/casualWording";
+import { POSTING_AI_SCOPES, SYNC_SCOPE } from "../support/wordingScopes";
 
 /**
  * `src/core/` の残り全部の文に、くだけた言い方を戻さない
@@ -15,16 +14,12 @@ import { checkCasual } from "../support/casualWording";
  * **ボタンと一覧の項目の名前は、ここでも直していない**（作者が別の表で見てから替える）。
  */
 
-/** 前の2つの見張りが持つ、core のファイルの並び。写しを作らず、試験のソースから読む */
-function watchedElsewhere(test: string): string[] {
-  const source = readFileSync(path.resolve(__dirname, test), "utf8");
-  return [...source.matchAll(/core\\\/(\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))/g)].map((found) => found[1]);
-}
-const ELSEWHERE = [...watchedElsewhere("syncWording.test.ts"), ...watchedElsewhere("postingAiWording.test.ts")];
+/** 前の2つの見張りの範囲。どれも `^` から `$` までの形なので、つないで先読みに使える */
+const ELSEWHERE = [SYNC_SCOPE, ...POSTING_AI_SCOPES.map(([, files]) => files)].map((files) => files.source).join("|");
 
 /** ほかの見張りの分と、生成した写し（`core/data/`）を除いた core のファイル。`names` を渡すと、さらに絞る */
 function coreFiles(names = "[\\w/]+"): RegExp {
-  return new RegExp(`^core/(?!data/|(?:${ELSEWHERE.join("|")})\\.ts$)(?:${names})\\.ts$`);
+  return new RegExp(`^(?!${ELSEWHERE})core/(?!data/)(?:${names})\\.ts$`);
 }
 
 /** まとまり。どれにも入らないファイルは、最後の「そのほか」が見る */
@@ -135,9 +130,7 @@ const ALLOWED: ReadonlyArray<readonly [file: string, snippet: string, reason: st
 describe("core の残りの文に、くだけた言い方が無い", () => {
   const check = (scope: RegExp) => checkCasual({ scope, skipped: SKIPPED, names: NAMES, allowed: ALLOWED });
 
-  test("前の2つの見張りの範囲を読み取れている", () => {
-    // 同期が1つ、投稿・書き出し・取り込み・AI・相談が5つ。読み違えると、見る範囲が黙って変わる
-    expect(ELSEWHERE).toHaveLength(6);
+  test("前の2つの見張りの範囲を除けている", () => {
     expect(coreFiles().test("core/gitSync.ts"), "同期の見張りの分").toBe(false);
     expect(coreFiles().test("core/chatNote.ts"), "相談の見張りの分").toBe(false);
     expect(coreFiles().test("core/data/helpFaq.ts"), "生成した写し").toBe(false);

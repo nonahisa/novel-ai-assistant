@@ -2186,7 +2186,7 @@ export async function recordRanking(
 
   void vscode.window.showInformationMessage(
     `${info.label} ${board} ${rank}位 を記録しました。` +
-      `執筆統計の「${readerSiteTabLabel(info.id)}」で履歴を見られます。`
+      `執筆統計の「${readerSiteTabLabel(info.id)}」で履歴を確認できます。`
   );
   return { changed: true };
 }

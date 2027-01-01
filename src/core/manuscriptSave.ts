@@ -194,10 +194,10 @@ export async function runSaveRequest(seq: number, steps: SaveSteps): Promise<Sav
   const fail = (reason: string): SaveResult => ({ type: "saveResult", seq, ok: false, reason });
   const waited = await steps.waitApplied(seq);
   if (waited === "rejected") {
-    return fail("打った字を原稿へ入れられませんでした（その字はまだ保存されていません）");
+    return fail("入力した文字を原稿へ入れられませんでした（その文字はまだ保存されていません）");
   }
   if (waited === "timeout") {
-    return fail("打った字を原稿へ入れ終わる前に時間切れになりました（その字はまだ保存されていません）");
+    return fail("入力した文字を原稿へ入れ終わる前に時間切れになりました（その文字はまだ保存されていません）");
   }
   const dirtyBefore = steps.isDirty();
   // 待っている間に作者が続きを打つことがある。確かめるのは「頼まれたときの本文」
@@ -216,7 +216,7 @@ export async function runSaveRequest(seq: number, steps: SaveSteps): Promise<Sav
     if (!steps.isDirty() && steps.appliedButNeverSaved?.()) {
       // 当てた字が未保存にもならず、保存も断られた（読み取り専用の原稿）。待っても変わらない
       return fail(
-        "打った字が保存されていません（原稿が読み取り専用などで、VS Code が保存しない状態です）。" +
+        "入力した文字が保存されていません（原稿が読み取り専用などで、VS Code が保存しない状態です）。" +
           "［本文をコピー］で、別の場所に保存してください"
       );
     }

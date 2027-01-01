@@ -263,7 +263,7 @@ export function prerequisiteNote(input: {
   const names = needs
     .map((kind) => `「${prerequisiteInfo(kind).label}」`)
     .join("と");
-  const head = `先に${names}が要ります。`;
+  const head = `先に${names}が必要です。`;
   return input.alternativeLabel
     ? `${head}無いときは「${input.alternativeLabel}」で代われます。`
     : head;

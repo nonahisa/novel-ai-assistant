@@ -124,7 +124,7 @@ describe("手順書きの中身", () => {
     );
     const text = renderProcedure(consistency!, lookup);
 
-    expect(text).toContain("先に「設定資料」が要ります。");
+    expect(text).toContain("先に「設定資料」が必要です。");
     // 代わりの道も、名前を木から引いて出す
     expect(text).toContain("矛盾検知（事実の照合）");
   });

@@ -2524,7 +2524,7 @@
           "type": "object",
           "default": {},
           "scope": "machine",
-          "markdownDescription": "「以降は訊かない」にした確認と、そのときの答え。\n\n・ここで直接消せる\n・取り返しのつかない操作は覚えない（GitHubへの送信・まとめて同期・人物の統合・削除）\n\n[確認省略解除](command:novelai.manageConfirmSkips)"
+          "markdownDescription": "「以降は訊かない」にした確認と、そのときの答え。\n\n・ここで直接消せる\n・取り返しのつかない操作は記録しない（GitHubへの送信・まとめて同期・人物の統合・削除）\n\n[確認省略解除](command:novelai.manageConfirmSkips)"
         },
         "novelai.typoLearning.collect": {
           "type": "boolean",
@@ -2629,7 +2629,7 @@
         "novelai.googleDrive.syncImeLearning": {
           "type": "boolean",
           "default": false,
-          "markdownDescription": "送り先が Google ドライブの作品があるとき、Rittoku IME の学習も Google ドライブで同期する。\n\n・Rittoku IME のエンジンが入っている PC でだけ働く\n・送るのは学習の写しだけ（打った文は送らない）\n・オンのあいだは、IME の同期のアプリはこの PC からは送らない\n・「学習した文字変換の同期」を入にしている間は、GitHub だけで同期し、Google ドライブには送らない"
+          "markdownDescription": "送り先が Google ドライブの作品があるとき、Rittoku IME の学習も Google ドライブで同期する。\n\n・Rittoku IME のエンジンが入っている PC でだけ働く\n・送るのは学習の記録のコピーだけ（入力した文は送らない）\n・オンのあいだは、IME の同期のアプリはこの PC からは送らない\n・「学習した文字変換の同期」を入にしている間は、GitHub だけで同期し、Google ドライブには送らない"
         },
         "novelai.ime.notifyCurrentWork": {
           "type": "boolean",
@@ -2669,7 +2669,7 @@
         "novelai.ijiDokun.onlyMixed": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "異字同訓は、作品の中で字が混ざっている語だけをAIに訊く。\n\n・「聞く」しか書いていない作品では「聴く」を勧めない\n・切ると、いつも同じ字で書いている語も訊く（送る量が増える）\n・［この字で通す］にした字は、切っても訊かない\n・MCP の `novel.run` では切れない（いつも入）"
+          "markdownDescription": "異字同訓は、作品の中で字が混ざっている語だけをAIに問い合わせる。\n\n・「聞く」しか書いていない作品では「聴く」を勧めない\n・切ると、いつも同じ字で書いている語も問い合わせる（送る量が増える）\n・［この字で通す］にした字は、切っても問い合わせない\n・MCP の `novel.run` では切れない（いつも入）"
         },
         "novelai.proposals.showInBottomPanel": {
           "type": "boolean",
@@ -2819,7 +2819,7 @@
         "novelai.readerStats.importOnFocus": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "VS Code に戻ったとき、統合小説執筆環境ヘルパーがコピーした読者の反応がクリップボードにあれば、取り込むかを訊く。\n\n・同じデータでは1度しか訊かない（取り込み済みのものは訊かない）\n・読者の反応でないものは読み流す（記録にも残さない）\n・ブラウザ版では働かない"
+          "markdownDescription": "VS Code に戻ったとき、統合小説執筆環境ヘルパーがコピーした読者の反応がクリップボードにあれば、取り込むかを確認する。\n\n・同じデータでは1度しか確認しない（取り込み済みのものは確認しない）\n・読者の反応でないものは読み流す（記録にも残さない）\n・ブラウザ版では働かない"
         },
         "novelai.ownWorks.downloadFolder": {
           "type": "string",
@@ -3074,7 +3074,7 @@
         "novelai.vectorSearch.useInChecks": {
           "type": "boolean",
           "default": false,
-          "markdownDescription": "矛盾検知と伏線回収確認にも「意味検索」を使う。\n\n・矛盾検知：名前の出てくる前の場面に加えて、意味の近い前の場面も渡す\n・伏線回収確認：伏線ごとに、意味の近い箇所だけを照らす（送る回数が減る。近さの上位に入らない箇所での回収は見逃す）\n・入れると、処理済みの結果を使えず送り直しになることがある\n・「ベクトル検索準備」と「検索索引作成／更新」が済んでいる作品だけで効く"
+          "markdownDescription": "矛盾検知と伏線回収確認にも「意味検索」を使う。\n\n・矛盾検知：名前の出てくる前の場面に加えて、意味の近い前の場面も渡す\n・伏線回収確認：伏線ごとに、意味の近い箇所だけを照合する（送る回数が減る。近さの上位に入らない箇所での回収は見逃す）\n・入れると、処理済みの結果を使えず送り直しになることがある\n・「ベクトル検索準備」と「検索索引作成／更新」が済んでいる作品だけで効く"
         },
         "novelai.chatLog.enabled": {
           "type": "boolean",

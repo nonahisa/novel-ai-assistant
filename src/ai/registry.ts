@@ -655,7 +655,7 @@ async function pickProviderAndModelInWindow(
     */
     if (providerPick.providerId === "vscode-lm") {
       const action = await vscode.window.showWarningMessage(
-        "VS Code に繋がっているAIが見つかりませんでした。",
+        "VS Code に接続しているAIが見つかりませんでした。",
         {
           modal: true,
           detail:
