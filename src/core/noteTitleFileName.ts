@@ -299,8 +299,11 @@ export function twoFilesNotice(input: {
   newTime: string;
   /** 古い名前の画面に、保存していない字も残っている */
   unsaved: boolean;
+  /** いま古い名前の画面から保存した。入力した文字がどちらに入ったかを先に言う */
+  savedToOld?: boolean;
 }): string {
   return (
+    (input.savedToOld ? `いま保存した内容は、前の名前の「${input.oldName}」に入りました。` : "") +
     `同じ話が2つのファイルにあります：「${input.newName}」（更新 ${input.newTime}）と「${input.oldName}」（更新 ${input.oldTime}）。` +
     "中を見比べて、残すほうを決めてください。" +
     (input.unsaved ? `「${input.oldName}」の画面には、保存していない字も残っています。` : "")
