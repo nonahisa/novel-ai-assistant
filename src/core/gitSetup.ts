@@ -11,7 +11,8 @@ import {
 import { isBaselineOnlyStatsChange } from "./writingStatsFiles";
 import { githubComRepoRef } from "./githubRepoRef";
 import { isRecord } from "./isRecord";
-import { findMassDeletion, findNewMarkers, findUnreadableFolders, findUnreadablePaths, readRepoTop, type EntryStateOf } from "./recordGuard";
+import { findMassDeletion, findNewMarkers, findUnreadableFolders, findUnreadablePaths, type EntryStateOf } from "./recordGuard";
+import { readRepoTop } from "./repoTop";
 import { massDeletionUnasked, unreadableStopped, MASS_DELETION_UNKNOWN } from "./massDeleteText";
 import { hasUnseenDeletion, massDeletionPaths, type MassDeletion } from "./massDelete";
 import { describeNewMarkerLines, describeUndecidedText } from "./conflictFile";

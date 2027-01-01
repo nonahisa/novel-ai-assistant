@@ -11,7 +11,7 @@ import {
   parseStatusPorcelainPaths,
   type GitCommandRunner,
 } from "../core/git";
-import { readRepoTop } from "../core/recordGuard";
+import { readRepoTop } from "../core/repoTop";
 import { dropFromIndex, putBack, readVanishingTwins, TWINS_NOT_SETTLED } from "../core/caseTwins";
 import { findDifferentFrom, findUnrecordedOverwrites, IGNORED_CHECK_FAILED, readIgnoredCollisions } from "../core/ignoredCollisions";
 import { describeIgnoredCollision, describeUnrecordedCollision } from "../core/syncEntryNames";

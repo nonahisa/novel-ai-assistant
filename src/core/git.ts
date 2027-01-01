@@ -14,7 +14,7 @@ import { folderKeyForComparison } from "./pathText";
 import { isPushRejected, pickGitFailureReason } from "./gitFailureReason";
 import { IGNORED_CHECK_FAILED, readIgnoredCollisions } from "./ignoredCollisions";
 import { learnRealPlaces } from "./realPlace";
-import { readRepoTop } from "./recordGuard";
+import { readRepoTop } from "./repoTop";
 
 /**
  * gitコマンドの薄い層。

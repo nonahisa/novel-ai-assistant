@@ -12,7 +12,8 @@ import {
   type SendPlace,
 } from "../core/massDeleteText";
 import { normalizeForComparison } from "../core/paths";
-import { findMassDeletion, readRepoTop } from "../core/recordGuard";
+import { findMassDeletion } from "../core/recordGuard";
+import { readRepoTop } from "../core/repoTop";
 import { POSTINGS_NOT_SETTLED, settlePostingsBeforeRecord } from "./postingPlace";
 import { parkStrandedDraft } from "./strandedDraftNotice";
 

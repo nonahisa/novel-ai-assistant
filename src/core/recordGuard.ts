@@ -7,6 +7,7 @@ import { fileReader, isFileAbsent } from "./fileRead";
 import type { GitCommandRunner } from "./git";
 import { mapLimit } from "./mapLimit";
 import { massDeletion, withoutRewritten, type MassDeletion } from "./massDelete";
+import { readRepoTop } from "./repoTop";
 
 /**
  * 「読めない」を「消した」と記録・送信しないための守り（設計書5.5.22。2026-12-24）。
@@ -70,12 +71,6 @@ export async function findUnreadablePaths(
     if (attempt > 0) return { ok: true, value: doubtful };
     await new Promise((resolve) => setTimeout(resolve, RECHECK_MS));
   }
-}
-
-/** 置き場の根。読めなければ渡された場所のまま */
-export async function readRepoTop(cwd: string, run: GitCommandRunner): Promise<string> {
-  const top = await run(["rev-parse", "--show-toplevel"], cwd, TIMEOUT_MS);
-  return top.code === 0 && top.stdout.trim() !== "" ? top.stdout.trim() : cwd;
 }
 
 /**
