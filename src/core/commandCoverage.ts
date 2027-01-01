@@ -185,6 +185,7 @@ export const COMMAND_COVERAGE: Readonly<Record<string, CommandCoverage>> = {
   "novelai.openSettingsPanel": { class: "A", label: "設定資料集閲覧", via: "novel.read kind: settings" },
   "novelai.showSettingsForTerm": { class: "A", label: "設定情報を表示", via: "novel.read kind: settings（term）" },
   "novelai.openRelationGraph": { class: "A", label: "人物相関図", via: "novel.read kind: relations" },
+  "novelai.openSpeakers": { class: "C3", label: "台詞の話者" },
   "novelai.openLocationSketch": { class: "A", label: "場所の略図", via: "novel.read kind: locations" },
   "novelai.openChronicle": { class: "A", label: "年表", via: "novel.read kind: chronicle" },
   "novelai.editTimeline": { class: "C4", label: "作中時期・別筋登録", reason: "作者の判断" },

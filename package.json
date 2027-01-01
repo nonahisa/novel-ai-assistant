@@ -853,6 +853,12 @@
         "icon": "$(type-hierarchy)"
       },
       {
+        "command": "novelai.openSpeakers",
+        "title": "台詞の話者",
+        "category": "統合小説執筆環境",
+        "icon": "$(comment-discussion)"
+      },
+      {
         "command": "novelai.openLocationSketch",
         "title": "場所の略図",
         "category": "統合小説執筆環境",

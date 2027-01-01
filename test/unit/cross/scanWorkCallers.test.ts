@@ -60,6 +60,7 @@ const ANNOUNCES = [
   "src/features/generateBlurb.ts",
   "src/features/generatePlot.ts",
   "src/features/parenRubyPanel.ts",
+  "src/features/speakerListPanel.ts",
   "src/features/generateSynopses.ts",
   "src/features/manuscriptChunks.ts",
   "src/features/nameCheck.ts",

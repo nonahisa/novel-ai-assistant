@@ -508,6 +508,7 @@ import {
 } from "./features/allWorksWritingStatsPanel";
 import { openSchedulePanel, refreshSchedulePanel, watchWorkloadSettings } from "./features/schedulePanel";
 import { openParenRubyPanel } from "./features/parenRubyPanel";
+import { openSpeakerListPanel } from "./features/speakerListPanel";
 import { openWorksInfoFromHelper, openWorksInfoPanel, type WorksInfoPanelDeps } from "./features/worksInfoPanel";
 import { isWebRuntime } from "./core/runtime";
 import { importHolidays } from "./features/holidayImport";
@@ -10389,6 +10390,15 @@ export async function activate(
       const work = await resolveWork(node, registry);
       if (!work) return;
       await openParenRubyPanel(context, work, {
+        revealInManuscript: (filePath, line) => manuscriptProvider.revealLine(filePath, line),
+      });
+    }),
+    // 台詞の話者（設計書6.42.6）
+    registerCommand("novelai.openSpeakers", async (node?: WorkNode) => {
+      const work = await resolveWork(node, registry);
+      if (!work) return;
+      await openSpeakerListPanel(context, work, {
+        registry: aiRegistry,
         revealInManuscript: (filePath, line) => manuscriptProvider.revealLine(filePath, line),
       });
     }),
