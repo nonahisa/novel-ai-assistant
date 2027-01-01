@@ -1,7 +1,6 @@
 import * as vscode from "vscode";
 import * as paths from "../core/paths";
 import { keepRecoveryCopy, pruneManagedRecoveries } from "../core/atomicWrite";
-import { hasUnsavedEdits } from "../core/documentDirty";
 import { toLf } from "../core/eolSpace";
 import { workLog } from "../core/logger";
 import { decodeBytes } from "../core/textDecode";
@@ -26,6 +25,8 @@ import { SUPPORTED_EXTENSIONS, type WorkEntry } from "../models/types";
 /** 保存を待たせる上限。VS Code の持ち時間は全体で1.5秒で、Shift_JIS の置き換えもその枠を使う */
 const WAIT_MS = 500;
 const OPEN_KEEP = "控えを開く";
+/** 1回の保存の間に控える中身の数。断られた保存では書き終わりの知らせが来ないので、溜め続けない */
+const SAVING_TEXTS = 8;
 
 /** 外の版のこと。`sure` は、中身が違うと確かめられたか */
 interface Note {
@@ -61,27 +62,45 @@ export function watchOutsideChanges(deps: OutsideChangeDeps): vscode.Disposable 
   /** 直前の保存で書こうとした中身。書き終わりの知らせが遅れても、自分が書いた分を外の変更と取り違えない */
   const writing = new Map<string, string>();
 
+  /** 保存の始まりから書き終わりまでに、画面に在った中身（打ち足し・保存の直前の置き換えを含む）。書かれたのは、このどれか */
+  const saving = new Map<string, string[]>();
+  /** 書き終わりの知らせを受けた文書の版。同じ版の「未保存でなくなった」では覚え直さない */
+  const savedVersion = new Map<string, number>();
+  /** 比べる元が無いまま保存したことを、もうログに書いた */
+  const unknownTold = new Set<string>();
+
   /**
-   * いまのファイルの中身を「最後に読んだ中身」にする。**保存を待たせない所でだけ呼ぶ。**
+   * いまのファイルの中身を「最後に読んだ中身」にする。**画面に在った中身（`shown`）のどれかと同じときだけ。**
+   * 保存を待たせない所でだけ呼ぶ。
    *
-   * 保存のあとでなければ、画面の中身と同じときだけ覚える。打った字を取り消すと、外の版を読み直さないまま
-   * 未保存でなくなることがあり、そこで外の版を覚えると、次の保存で消えるのに気づけない
+   * **「未保存でない」を、読み直した証拠にしない。** 打った最初の1字は、未保存の印が付く前に届く。打った字を
+   * 取り消したときは、外の版を読み直さないまま未保存でなくなる。合わなければ、前に覚えた中身をそのまま使う
    */
-  const look = (document: vscode.TextDocument, saved: boolean): void => {
+  const look = (document: vscode.TextDocument, shown: readonly string[], saved = false): void => {
     // どの作品かは保存のときに見る。起動のときに戻ったタブは、作品の一覧を読み終える前に開く
     if (!readable(document)) return;
     const key = keyOf(document);
     const uri = document.uri;
-    const shown = saved ? undefined : toLf(document.getText());
+    // 保存のあとの覚え直しの途中で次の字が来ても、順に済ませる（追い越すと、古い中身のまま次の保存が来る）
+    const previous = looking.get(key);
     const run = (async () => {
       try {
+        await previous;
         const stat = await vscode.workspace.fs.stat(uri);
+        const before = seen.get(key);
+        // 打つたびに読まない。ファイルが動いていなければ、覚えた中身のまま
+        if (!saved && before && stat.mtime === before.mtime && stat.size === before.size) return;
         const text = toLf(decodeBytes(await vscode.workspace.fs.readFile(uri)).text);
-        if (shown === undefined || shown === text) seen.set(key, { mtime: stat.mtime, size: stat.size, text });
-        else if (seen.get(key)?.text !== shown) seen.delete(key);
+        if (shown.includes(text)) {
+          seen.set(key, { mtime: stat.mtime, size: stat.size, text });
+          unknownTold.delete(key);
+        } else if (saved) {
+          // 書いたあと、ここで読むまでの間に外で書き換わったか、VS Code と違う読み方をした。外の版を覚えると、次の
+          // 保存で消えるのに気づけない。前の中身のままだと、自分の書いた分を外の版と取り違える。分からないことにする
+          seen.delete(key);
+        }
       } catch {
-        // 分からないままにする。比べられないときは、何もしない
-        seen.delete(key);
+        if (saved) seen.delete(key);
       }
     })();
     looking.set(key, run);
@@ -108,7 +127,14 @@ export function watchOutsideChanges(deps: OutsideChangeDeps): vscode.Disposable 
     const key = keyOf(document);
     await looking.get(key);
     const before = seen.get(key);
-    if (!before) return undefined;
+    if (!before) {
+      // 守れていないことが、あとから分かるように残す（働いていなくても、画面には何も出ないため）
+      if (!unknownTold.has(key)) {
+        unknownTold.add(key);
+        failed(document, "外での書き換えを確認できませんでした", new Error("比べる元の中身を覚えていません"));
+      }
+      return undefined;
+    }
     const stat = await vscode.workspace.fs.stat(document.uri);
     if (stat.size === before.size && stat.mtime === before.mtime) return undefined;
     let bytes: Uint8Array;
@@ -162,20 +188,31 @@ export function watchOutsideChanges(deps: OutsideChangeDeps): vscode.Disposable 
       });
   };
 
-  for (const document of vscode.workspace.textDocuments) if (!hasUnsavedEdits(document)) look(document, false);
+  const lookNow = (document: vscode.TextDocument): void => {
+    if (!document.isDirty && readable(document)) look(document, [toLf(document.getText())]);
+  };
+  for (const document of vscode.workspace.textDocuments) lookNow(document);
 
   const watching = [
-    vscode.workspace.onDidOpenTextDocument((document) => {
-      if (!hasUnsavedEdits(document)) look(document, false);
-    }),
-    // 未保存でないのに中身が変わった＝VS Code がファイルを読み直した（同期・製品が書いた分もここを通る）
+    vscode.workspace.onDidOpenTextDocument(lookNow),
+    // VS Code がファイルを読み直した（同期・製品が書いた分もここを通る）か、打たれたか。どちらかは中身で見分ける。
+    // 読み直しは、未保存の印が下りる前に中身が届くこともあるので、印だけの知らせ（中身が空）でも見る
     vscode.workspace.onDidChangeTextDocument((event) => {
-      if (event.contentChanges.length > 0 && !hasUnsavedEdits(event.document)) look(event.document, false);
+      const { document } = event;
+      if (!readable(document)) return;
+      const key = keyOf(document);
+      const texts = saving.get(key);
+      if (texts && event.contentChanges.length > 0 && texts.length < SAVING_TEXTS) texts.push(toLf(document.getText()));
+      if (document.isDirty) return;
+      // 保存では、印の下りた知らせのすぐあとに書き終わりの知らせが来る。そちらに任せる
+      void Promise.resolve().then(() => {
+        if (savedVersion.get(key) !== document.version && !document.isClosed) lookNow(document);
+      });
     }),
     vscode.workspace.onDidCloseTextDocument((document) => {
       seen.delete(keyOf(document));
-      pending.delete(keyOf(document));
-      writing.delete(keyOf(document));
+      for (const map of [pending, writing, saving, savedVersion]) map.delete(keyOf(document));
+      unknownTold.delete(keyOf(document));
     }),
     vscode.workspace.onWillSaveTextDocument((event) => {
       const { document } = event;
@@ -184,6 +221,7 @@ export function watchOutsideChanges(deps: OutsideChangeDeps): vscode.Disposable 
       const text = toLf(document.getText());
       const written = writing.get(key);
       writing.set(key, text);
+      saving.set(key, [text]);
       let waiting = true;
       const work = keepIfReplaced(document, text, written, () => waiting).catch((error: unknown) =>
         failed(document, "外での書き換えを確認できませんでした", error)
@@ -201,7 +239,9 @@ export function watchOutsideChanges(deps: OutsideChangeDeps): vscode.Disposable 
     vscode.workspace.onDidSaveTextDocument((document) => {
       if (!watched(document)) return;
       const key = keyOf(document);
-      look(document, true);
+      savedVersion.set(key, document.version);
+      look(document, [...(saving.get(key) ?? []), toLf(document.getText())], true);
+      saving.delete(key);
       // 控えが保存のあとまでかかることがある。済んでから知らせる
       const work = pending.get(key);
       pending.delete(key);
