@@ -289,13 +289,15 @@ export function applyNoteFormat(
     case "strike":
       return (from === to && toggleAtCaret(text, from, "ns", pairs)) || wrapSelection(text, from, to, "~~");
     case "link": {
-      const label = text.slice(from, to);
+      // 2行以上は `noteFormatRefusal` が断っている
+      const span = inlineSpans(text, from, to)[0] ?? { start: from, end: from };
+      const label = text.slice(span.start, span.end);
       const head = `[${label}](`;
       const target = "https://";
-      const next = text.slice(0, from) + head + target + ")" + text.slice(to);
+      const next = text.slice(0, span.start) + head + target + ")" + text.slice(span.end);
       // 字を選んでいれば飛び先の所を選び、選んでいなければ字を入れる所へ
       if (label === "") return { text: next, start: from + 1, end: from + 1 };
-      const at = from + head.length;
+      const at = span.start + head.length;
       return { text: next, start: at, end: at + target.length };
     }
     case "code":
@@ -313,7 +315,7 @@ const INLINE_ACTIONS: readonly NoteFormatRequest[] = ["link", "bold", "strike"];
 const IMAGE_SAFE_ACTIONS: readonly NoteFormatRequest[] = ["code", "rule", "toc", "headingOff"];
 
 /**
- * 画像の行のために付けられない書式なら、画面に出す理由。付けられるなら undefined。
+ * 付けられない書式なら、画面に出す理由（画像の行と、2行以上を選んだリンク）。付けられるなら undefined。
  *
  * 画像だけの行に字を足すと、画像の行でなくなって絵が記法の字に戻る（作者の実機 2026-12-30）。
  * 字を囲む書式は画像の行に少しでもかかれば断り、行の書式は、選んだ所が画像の行だけのときに断る
@@ -330,7 +332,9 @@ export function noteFormatRefusal(
   const to = clampIndex(Math.max(start, end), text);
   const { head, tail } = lineSpan(text, from, to);
   const lines = text.slice(head, tail).split("\n");
-  if (!lines.some(isImageLine)) return undefined;
+  if (!lines.some(isImageLine)) {
+    return action === "link" && inlineSpans(text, from, to).length > 1 ? "リンクは、1行の中の文字だけに付けられます" : undefined;
+  }
   const inline = INLINE_ACTIONS.includes(action);
   if (!inline && !lines.every(isUnformattedLine)) return undefined;
   if (action === "link") return "画像にはリンクを付けられません";
@@ -597,27 +601,61 @@ function toggleAtCaret(
   return emptied ? { text: text.slice(0, head) + text.slice(tail), start: head, end: head } : undefined;
 }
 
+/**
+ * 選んだ字を、文の中の書式を付ける区切りに分ける（1行に1つ）。太字・取り消し線・リンクは1行の中で閉じないと書式と
+ * 読まれず、記号が字として見える。行の終わりの改行ごと選ぶ（3回押し・Shift+↓）と、次の行までまたがっていた
+ * （2027-01-02）。行の頭の印と、端の空白・空の行は入れない
+ */
+function inlineSpans(text: string, from: number, to: number): { start: number; end: number }[] {
+  const spans: { start: number; end: number }[] = [];
+  const lines = text.split("\n");
+  const literal = literalRows(lines);
+  let head = 0;
+  for (const [row, line] of lines.entries()) {
+    if (head > to) break;
+    const mark = literal.has(row) ? undefined : LINE_MARKS.map((pattern) => pattern.exec(line)?.[0].length).find((length) => length !== undefined);
+    const start = Math.max(from, head + (mark ?? 0));
+    const picked = text.slice(start, Math.min(to, head + line.length));
+    if (start < to && picked.trim() !== "") {
+      const at = start + picked.length - picked.trimStart().length;
+      spans.push({ start: at, end: at + picked.trim().length });
+    }
+    head += line.length + 1;
+  }
+  return spans;
+}
+
+const LINE_MARKS = [HEADING_PREFIX, QUOTE_PREFIX, BULLET_PREFIX, NUMBER_PREFIX];
+
 function wrapSelection(text: string, from: number, to: number, mark: string): NoteFormatResult {
-  const before = text.slice(Math.max(0, from - mark.length), from);
-  const after = text.slice(to, to + mark.length);
-  // 囲んである所を押したら外す
-  if (from < to && before === mark && after === mark) {
-    return {
-      text: text.slice(0, from - mark.length) + text.slice(from, to) + text.slice(to + mark.length),
-      start: from - mark.length,
-      end: to - mark.length,
-    };
+  const spans = from === to ? [{ start: from, end: to }] : inlineSpans(text, from, to);
+  if (spans.length === 0) return { text, start: from, end: to };
+  const size = mark.length;
+  // 囲みの中身。記号ごと選んでも、中身だけを選んでも、片方の記号だけが入っていても同じに読む
+  const bodies = spans.map(({ start, end }) => {
+    const inner = text.slice(start, end);
+    const head = inner.startsWith(mark) ? start + size : start;
+    const tail = inner.endsWith(mark) ? end - size : end;
+    const wrapped = head < tail && text.slice(Math.max(0, head - size), head) === mark && text.slice(tail, tail + size) === mark;
+    return wrapped ? { start: head, end: tail, wrapped } : { start, end, wrapped };
+  });
+  // 全部に付いていれば外す。混ざっていれば、付いていない所にだけ付ける
+  const off = bodies.every((body) => body.wrapped);
+  let next = "";
+  let at = 0;
+  let first: number | undefined;
+  let last = 0;
+  for (const { start, end, wrapped } of bodies) {
+    const outer = wrapped && off ? size : 0;
+    const add = wrapped ? "" : mark;
+    next += text.slice(at, start - outer) + add;
+    first ??= next.length;
+    next += text.slice(start, end);
+    last = next.length;
+    next += add;
+    at = end + outer;
   }
-  const inner = text.slice(from, to);
-  if (inner.startsWith(mark) && inner.endsWith(mark) && inner.length >= mark.length * 2) {
-    const bare = inner.slice(mark.length, inner.length - mark.length);
-    return { text: text.slice(0, from) + bare + text.slice(to), start: from, end: from + bare.length };
-  }
-  return {
-    text: text.slice(0, from) + mark + inner + mark + text.slice(to),
-    start: from + mark.length,
-    end: to + mark.length,
-  };
+  return { text: next + text.slice(at), start: first ?? from, end: last };
 }
 
 function codeFence(text: string, from: number, to: number): NoteFormatResult {
