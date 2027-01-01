@@ -894,8 +894,15 @@ body.vertical #compose .ellipsis {
    **右傍線の入力欄（#rline）は、三点リーダもダッシュも書体だけを替える**（rl-mark）。
    1字ずつの箱で場所を読む欄なので、箱を回す・まとめて伸ばす組みは持ち込まない（箱にすると
    行頭に「…」が来るようになり、付箋の黄色と変換中の線がその字だけ細く・横向きになる）。
-   印の書体は縦用の字形を持つので、縦書きのこの欄では書体だけで行の中央に立ち、線もつながる。
+   印の書体は縦用の字形を持つので、縦書きのこの欄では書体だけで行の中央に立つ。1字ずつの箱では切れる書体のときは、「―」だけ別の書体にする（.rl-bar）。
    Mac の標準の書体に残る切れ目（上の「詰める」）は、この欄ではそのまま */
+/* 1字ずつの箱では切れる書体のときだけ、和文の「―」を繋がる書体にする（core/markFont.ts の rlineBarFontFor）。
+   変数が無ければ、下の .rl-mark と同じ書体になる */
+#rline .rl-mark.rl-bar {
+  font-family: var(--novelai-rline-bar-font, var(--novelai-mark-font, var(--novelai-font, "Meiryo"))),
+    var(--novelai-mark-font, var(--novelai-font, "Meiryo", "Hiragino Kaku Gothic ProN")),
+    "Yu Mincho", "YuMincho", "Hiragino Mincho ProN", "MS Mincho", serif;
+}
 #rline .rl-mark,
 #compose .dash {
   font-family: var(--novelai-mark-font, var(--novelai-font, "Meiryo", "Hiragino Kaku Gothic ProN")),
@@ -2057,7 +2064,7 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
       if (typeof at === "number") composeRestoreCaret({ start: at, end: at });
     } else if (rlOn) {
       // カーソルは欄が覚えている。焦点を戻さないと、声の字の入る先が無い
-      rline.focus();
+      rlFocus();
     } else {
       write.focus();
     }
@@ -5944,7 +5951,7 @@ ${SAVE_STATE_SOURCE}
         return;
       }
       rlAdoptWrite();
-      rline.focus();
+      rlFocus();
       rlSession.select(at.start, at.end);
       rlSession.key("delete");
       return;
@@ -6986,6 +6993,13 @@ ${RESUME_WRITING_LABEL ? `
           document.documentElement.style.removeProperty("--novelai-mark-font");
         }
       }
+      if (typeof message.rlineBarFontFamily === "string") {
+        if (message.rlineBarFontFamily) {
+          document.documentElement.style.setProperty("--novelai-rline-bar-font", message.rlineBarFontFamily);
+        } else {
+          document.documentElement.style.removeProperty("--novelai-rline-bar-font");
+        }
+      }
       if (message.colors) {
         for (const key of Object.keys(message.colors)) {
           document.documentElement.style.setProperty(
@@ -7167,7 +7181,9 @@ ${RESUME_WRITING_LABEL ? `
         vscode.postMessage({ type: "log", text: "原稿エディタ：前に出したあと、焦点は画面の外へ移っていたので、そのままにしました" });
       } else if (nowhere || away) {
         vscode.postMessage({ type: "log", text: "原稿エディタ：前に出したあと、焦点が本文に戻っていなかったので戻しました" });
-        (nowhere ? (rlOn ? rline : composeOn ? compose : write) : was).focus();
+        const back = nowhere ? (rlOn ? rline : composeOn ? compose : write) : was;
+        if (back === rline) rlFocus();
+        else back.focus();
       }
     } else if (message.type === "revealLine") {
       revealLine(message.line, message.caret);
@@ -10968,7 +10984,7 @@ ${LAST_LINE_NEWLINE_SOURCE}
       // 見つけた語の頭にカーソルを置き、語をしばらく光らせる（選ばない。続けて打った字と替わらないように）
       rlMoveWhenSettled(function () {
         if (hit) rlLandOn(hit.start, hit.end, hit.start);
-        else rline.focus();
+        else rlFocus();
       });
       return;
     }
@@ -11057,6 +11073,15 @@ ${IME_ENTER_GUARD_SOURCE}
   */
 ${RIGHT_IME_LINE_SOURCE}
   const rline = document.getElementById("rline");
+
+  /**
+   * 右傍線の欄へ焦点を入れる。**rline.focus() を直に呼ばない**——この欄はブラウザのカーソルを持たないので、
+   * 画面が話の頭まで流れる（作者の報告 2027-01-01。コピー・切り取りで飛んだ）。見せたい所へは呼ぶ側が流す
+   */
+  function rlFocus() {
+    rline.focus({ preventScroll: true });
+  }
+
   /** 設定「変換中の線」（"left"／"right"。本文の便に添えて届く） */
   let rlSetting = "left";
   /** 右の入力欄を出しているか */
@@ -11301,7 +11326,7 @@ ${RIGHT_IME_LINE_SOURCE}
   /** 焦点を入れてカーソルを at に置き、start〜end を見せて、しばらく光らせる（飛ぶ・探すを閉じたとき） */
   function rlLandOn(start, end, at) {
     revealFlashClear();
-    rline.focus();
+    rlFocus();
     rlSession.moveCaret(at);
     // 読み上げ・探すの印を出しているあいだは借りない（打つ面と同じ）
     if (!aloudOn && !findIsOpen) revealFlashRlineOn(start, end);
@@ -11373,7 +11398,7 @@ ${RIGHT_IME_LINE_SOURCE}
       note.textContent =
         notDone || "変換の途中なので、その場所へ移っていません。変換を確定してから、もう一度お試しください";
       const focused = document.activeElement;
-      if (rlOn && (!focused || focused === document.body)) rline.focus();
+      if (rlOn && (!focused || focused === document.body)) rlFocus();
     }, RL_MOVE_WAIT_MS);
   }
 
@@ -11384,7 +11409,7 @@ ${RIGHT_IME_LINE_SOURCE}
    */
   function rlPasteWhenSettled(plain, wanted) {
     rlMoveWhenSettled(function () {
-      rline.focus();
+      rlFocus();
       const now = rlSession.state();
       if (wanted.at && now.text === wanted.before) rlSession.select(wanted.at.start, wanted.at.end);
       else rlSession.moveCaret(rlRangeOf(now).end);
@@ -11686,7 +11711,7 @@ ${RIGHT_IME_LINE_SOURCE}
     rlOn = true;
     document.body.classList.add("rline");
     rlMount(write.value, Math.max(0, Math.min(write.value.length, at)));
-    rline.focus();
+    rlFocus();
     rlRevealCaret();
     vscode.postMessage({
       type: "log",
@@ -12017,7 +12042,7 @@ ${RIGHT_IME_LINE_SOURCE}
   /** 知らせ（copy・cut）を使わずに写す。写せたら true。焦点は欄へ戻す */
   function rlCopyText(text) {
     const copied = copyTextDirect(text);
-    rline.focus();
+    rlFocus();
     return copied;
   }
 
@@ -12073,7 +12098,7 @@ ${RIGHT_IME_LINE_SOURCE}
     const before = rlSession.state().text;
     const spot = rlOutside(rlCaretFromPoint(rlReadBoxes(), event.clientX, event.clientY, vertical !== false));
     rlMoveWhenSettled(function () {
-      rline.focus();
+      rlFocus();
       // 変換を確定して字が増減していたら、落とした点の字について行く
       if (spot !== undefined) rlSession.moveCaret(caretAcross(before, rlSession.state().text, spot));
       rlSession.insert(plain.replace(/\\r\\n?/g, "\\n"));

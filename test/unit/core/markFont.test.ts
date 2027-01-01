@@ -3,6 +3,7 @@ import {
   MARK_FONT_GOTHIC,
   MARK_FONT_MINCHO,
   markFontFor,
+  rlineBarFontFor,
   tightenDashesFor,
 } from "../../../src/core/markFont";
 import { MANUSCRIPT_FONTS } from "../../../src/core/manuscriptFonts";
@@ -145,6 +146,19 @@ describe("綴りの揺れ", () => {
     expect(markFontFor('"BIZ UDMincho", "Yu Mincho", serif')).toBe(
       '"BIZ UDMincho", "Yu Mincho", serif'
     );
+  });
+});
+
+describe("rlineBarFontFor（右傍線の欄の「―」だけの書体。設計書6.25.2）", () => {
+  it("1字ずつの箱で切れる Noto だけ、同じ系統の繋がる書体にする", () => {
+    expect(rlineBarFontFor('"Noto Sans JP", sans-serif')).toContain("BIZ UDGothic");
+    expect(rlineBarFontFor('"Noto Serif JP", serif')).toContain("BIZ UDMincho");
+  });
+
+  it("ほかの書体と、既定のときは替えない", () => {
+    for (const font of ['"Meiryo", sans-serif', '"BIZ UDMincho", serif', markFontFor('"Yu Mincho"'), ""]) {
+      expect(rlineBarFontFor(font)).toBe("");
+    }
   });
 });
 
