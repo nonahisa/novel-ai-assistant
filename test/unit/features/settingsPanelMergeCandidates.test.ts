@@ -260,7 +260,7 @@ describe("［別人］", () => {
     // 承認待ちの更新案は人物まるごとの写しなので、残すと別人の記録が巻き戻る（6.5.8 と同じ）
     expect(discarded).toEqual(["char_005", "char_006"]);
     const resolved = posted.find((message) => message.type === "mergeResolved");
-    expect(resolved?.band).toContain("「近所のおばあさん」と「ばあさん」を別人として覚えました");
+    expect(resolved?.band).toContain("「近所のおばあさん」と「ばあさん」を別人として記録しました");
     expect(inner.mergeCandidateViews()).toHaveLength(2);
   });
 

@@ -6301,7 +6301,7 @@ export class ManuscriptEditorProvider
     if (message.start < 0) {
       void vscode.window.showInformationMessage(
         `${label}は「書く」面で入れてください。` +
-          "読む面の選択は、組み立てた表示の上のもののため、" +
+          "読む面では、組み立てた表示の上で選択しているため、" +
           "本文のどこを指しているかを確認できません。"
       );
       return;

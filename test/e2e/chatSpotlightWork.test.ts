@@ -52,7 +52,7 @@ const ANSWER = chatAnswer({ reply: REPLY });
 const LATE_QUESTION = "食い違いを探すには、何を押しますか？";
 const LATE_REPLY = "偽のAIの2つめの答えです：「矛盾検知」を押してください。";
 const OTHER_WORK_NOTE = `この回答は「${OTHER_TITLE}」についてのものです。光らせた操作は、いま選んでいる「${E2E_WORK_TITLE}」で動きます。`;
-const GATE_TITLE = "「矛盾検知」には「設定資料」が要ります";
+const GATE_TITLE = "「矛盾検知」には「設定資料」が必要です";
 
 function isSearchTermsRequest(request: FakeOllamaRequest): boolean {
   return request.system.includes(SEARCH_TERMS_SYSTEM_PROMPT.split("\n")[0]) || request.user.startsWith("次の質問に合う場面を");

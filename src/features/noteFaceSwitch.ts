@@ -234,11 +234,11 @@ async function confirmConversion(from: string, to: string, text: string): Promis
     {
       modal: true,
       detail: [
-        `note の画面で開けるのは「.md」のファイルだけのため、「${paths.basename(from)}」を「${paths.basename(to)}」に替えます。本文は1字も変えません。`,
+        `note の画面では「.md」のファイルしか開けないため、「${paths.basename(from)}」を「${paths.basename(to)}」に替えます。本文は1字も変えません。`,
         ...(notation > 0
           ? [
               `ルビ・傍点の記号（${notation}か所）もそのまま残り、note の画面では記号のまま見えます。` +
-                "「.md」のままのため、ふつうの原稿の画面へ戻しても、｜漢字《かんじ》のように記号のまま見えます。",
+                "ファイルは「.md」のまま変わらないため、ふつうの原稿の画面へ戻しても、｜漢字《かんじ》のように記号のまま見えます。",
             ]
           : []),
         "替える前の本文は、同じ場所の .novelai-recovery にバックアップします。",

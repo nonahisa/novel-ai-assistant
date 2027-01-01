@@ -73,7 +73,7 @@ describe("投稿サイトルビ取込の相手", () => {
     expect(body).toBe("｜漢字《かんじ》を読む");
     expect(said).toHaveLength(1);
     expect(said[0].modal).toBe(false);
-    for (const word of ["第1話.md", "「雨の駅」", "「月の舟」", "もう一度押してください"]) expect(said[0].message).toContain(word);
+    for (const word of ["第1話.md", "「雨の駅」", "「月の舟」", "もう一度お試しください"]) expect(said[0].message).toContain(word);
   });
 
   test(".txt でも、.md にする窓を出す前に止める（名前を変えるのも書き換え）", async () => {

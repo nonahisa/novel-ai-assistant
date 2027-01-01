@@ -2241,7 +2241,7 @@ ${settingsReaderMarkup}
     const block = document.createElement("div");
     block.className = "note";
     const head = document.createElement("div");
-    head.textContent = "「" + one.name + "」の、まだ保存していない文字があります。資料が削除されたか、" +
+    head.textContent = "「" + one.name + "」の、まだ保存していない文字があります。資料が見つからなくなったか、" +
       "番号が別の資料のものになったため、欄には戻せません。必要な文字は、コピーしてから片づけてください。";
     block.appendChild(head);
     const answers = one.chatLog.filter(function (turn) { return turn.role === "assistant"; });
@@ -3361,7 +3361,7 @@ ${settingsReaderMarkup}
     hint.textContent = proposal.placeable
       ? "この記録のものではないと判断された記述です。行き先を選ぶと、そちらへ入ります。" +
         "「破棄」を押すとこの一覧も消えます（もう一度「AIで再読込」を押せば作り直せます）。"
-      : "この記録のものではないと判断された記述です。行き先を選べるのは登場人物だけのため、" +
+      : "この記録のものではないと判断された記述です。登場人物のほかは行き先を選べないため、" +
         "ここでは内容の確認だけできます。";
     box.appendChild(hint);
 

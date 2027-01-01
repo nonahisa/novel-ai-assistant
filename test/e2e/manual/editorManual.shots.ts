@@ -250,7 +250,7 @@ test("編集者向けの手順書の画面ショットを撮る", async () => {
           { locator: okButton, label: "［OK］" },
         ], [quickWidget(page)]);
         await okButton.click();
-        await waitUntil(async () => ((await quickPickTitle(page)) ?? "").includes("どちらに揃えますか"), "揃え先を訊かれる", 15_000);
+        await waitUntil(async () => ((await quickPickTitle(page)) ?? "").includes("どちらに統一しますか"), "揃え先を訊かれる", 15_000);
         await page.waitForTimeout(500);
         const forms = await quickPickRows(page);
         const form = forms.find((row) => row.label.includes("「ください」に揃える"));

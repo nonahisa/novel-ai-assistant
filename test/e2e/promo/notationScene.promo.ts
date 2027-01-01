@@ -57,7 +57,7 @@ test("表記ゆれ検知の広報素材を撮る", async () => {
       await toggleQuickPickRow(page, target);
       await page.waitForTimeout(1_500);
       await acceptQuickPick(page);
-      await waitUntil(async () => ((await quickPickTitle(page)) ?? "").includes("どちらに揃えますか"), "揃え先を訊かれる", 15_000);
+      await waitUntil(async () => ((await quickPickTitle(page)) ?? "").includes("どちらに統一しますか"), "揃え先を訊かれる", 15_000);
       await caption("どちらに揃えるかを選ぶ");
       await page.waitForTimeout(1_500);
       const choices = await quickPickRows(page);

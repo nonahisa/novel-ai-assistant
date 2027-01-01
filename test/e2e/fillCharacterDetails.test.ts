@@ -74,7 +74,7 @@ test("読み・容姿の補完：根拠のある案だけが並び、選んだ�
         "処理量の確認の窓が出る",
         60_000
       );
-      expect((await quickPickRows(page)).map((row) => row.label).join("\n")).toContain("AI に3回訊きます");
+      expect((await quickPickRows(page)).map((row) => row.label).join("\n")).toContain("AI に3回問い合わせます");
       await pickQuickPickRow(page, "実行");
       await pressNoticeButton(page, "案を見て選ぶ", 90_000).catch((error: unknown) => {
         throw new Error(`${String(error)}（${describeFakeRequests(fake!.requests)}）`);

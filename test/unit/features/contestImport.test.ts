@@ -211,7 +211,7 @@ describe("取り込み", () => {
     const inbox = memory.get<{ name: string }[]>(CONTEST_INBOX_KEY, []);
     expect(inbox.map((entry) => entry.name)).toEqual(["第3回 みずうみ文学賞", "ラジオ風短編賞"]);
     expect(informed[0]).toContain("公募を2件読みました");
-    expect(informed[0]).toContain("締切を読めなかったもの 1件");
+    expect(informed[0]).toContain("締切を読み取れなかったもの 1件");
   });
 
   test("公募の一覧でないクリップボードは取り込まず、貼り付け方を案内する", async () => {
@@ -250,15 +250,15 @@ describe("取り込み", () => {
     await importContestsFromClipboard(deps(), "uri");
 
     expect(memory.values.has(CONTEST_INBOX_KEY)).toBe(false);
-    expect(warned[0]).toContain("1件も読めませんでした");
-    expect(warned[0]).toContain("読めなかったもの 2件");
+    expect(warned[0]).toContain("1件も読み取れませんでした");
+    expect(warned[0]).toContain("読み取れなかったもの 2件");
     expect(warned[0]).toContain("貼り付けて取り込む");
     expect(informed).toEqual([]);
   });
 
   test("読めた件数と読めなかった件数を1つの文で言う", () => {
     expect(importSummary(3, 2, [], 1)).toBe(
-      "公募を3件読みました（公募として読めなかったもの 2件）。締切の過ぎた1件は除きました。"
+      "公募を3件読みました（公募として読み取れなかったもの 2件）。締切の過ぎた1件は除きました。"
     );
   });
 });

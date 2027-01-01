@@ -364,7 +364,7 @@ async function announceApplied(
   const active = vscode.window.activeTextEditor?.document.uri;
   if (!active || active.toString() !== target.toString()) {
     void vscode.window.showWarningMessage(
-      "いま開いているのは別の文書のため、元に戻しませんでした。" +
+      "いま別の文書を開いているため、元に戻しませんでした。" +
         keysForHost("元の文書を開いて Ctrl+Z を押してください。")
     );
     return;

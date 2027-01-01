@@ -227,7 +227,7 @@ test("未回収2件の台帳で「伏線回収確認」を走らせると、検�
             // 処理量の確認（上の選ぶ画面）。文の頭は題に、残りは行に入る（`views/notify.ts` の `askInTopPicker`）
             const rows = await quickPickRows(page);
             const words = [title, ...rows.map((row) => row.label)].join(" ");
-            if (rows.some((row) => row.label === "実行") && words.includes("伏線の回収を確かめます")) {
+            if (rows.some((row) => row.label === "実行") && words.includes("伏線の回収を確認します")) {
               await pickQuickPickRow(page, "実行");
             }
           }

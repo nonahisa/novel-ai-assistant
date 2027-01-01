@@ -66,7 +66,7 @@ describe.each(PLACE_SHAPES)("話数の付け替えの前の確かめ（%s・本�
     two.here.git("remote", "set-url", "origin", nodePath.join(two.here.root, "無い場所"));
     const before = names();
     expect(await operate("挿入")).toBe(false);
-    expect(screen.text()).toContain("確かめられませんでした");
+    expect(screen.text()).toContain("確認できませんでした");
     expect(names()).toEqual(before);
   });
 

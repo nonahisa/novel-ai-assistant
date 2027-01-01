@@ -66,7 +66,7 @@ describe("設定資料集の作り直しと、作者の書いた文書", () => {
     await generateSettingsDocs(work, { silent: true });
 
     expect(await readFile(docFile, "utf8")).toBe(AUTHOR_TEXT);
-    expect(warnings.join("\n")).toContain("作者が書いたファイルのようなので");
+    expect(warnings.join("\n")).toContain("作者が書いたファイルの可能性があるため");
   });
 
   test("読めないままなら、上書きせずに、書いていないことを知らせる", async () => {
@@ -77,7 +77,7 @@ describe("設定資料集の作り直しと、作者の書いた文書", () => {
 
     expect(await readFile(docFile, "utf8")).toBe(AUTHOR_TEXT);
     expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain("設定/characters.md を読めない");
+    expect(warnings[0]).toContain("設定/characters.md を読み込めない");
     expect(warnings[0]).toContain("元のまま");
   });
 

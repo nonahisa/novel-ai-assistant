@@ -118,7 +118,7 @@ describe("confirmRun：推し量った作品は、覚えていても訊く", () 
       expect(text.startsWith(`作品：${WORK.title}`)).toBe(true);
       expect(text).toContain("いま選んでいる作品");
       // 長い一言は窓の幅で折り返されるので、改行を除いて探す
-      expect(text.replace(/\n/g, "")).toContain("推し量ったので、確かめています");
+      expect(text.replace(/\n/g, "")).toContain("推定したため、確認しています");
       expect(text).toContain("15 チャンクを処理します。");
       // もう覚えてあるので「以降は訊かない」は並べない（押しても何も変わらない）
       expect(buttons).toEqual(["実行"]);

@@ -195,7 +195,7 @@ async function createTimepoint(
     title: `時期を作る（2/${steps}）　作中の日時（省略できます）`,
     placeHolder: "例: 四月 / 王暦312年春",
     prompt:
-      "暦のある作品だけで構いません。年表に必要なのは順序だけのため、" +
+      "暦のある作品だけで構いません。年表に必要なのは順序だけです。" +
       "分からなければ空のままにしてください。",
   });
   if (absolute === undefined) return undefined;

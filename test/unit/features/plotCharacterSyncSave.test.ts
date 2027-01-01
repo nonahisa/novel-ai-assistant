@@ -201,7 +201,7 @@ describe("plot.md の保存で人物の更新案を積む", () => {
     const result = await syncPlotCharacters(work);
 
     expect(result.unparsed).toBe(1);
-    expect(announced.join("")).toContain("1行は読めませんでした");
+    expect(announced.join("")).toContain("1行は読み取れませんでした");
   });
 
   test("資料にまだ無い名前は、新規の人物案として積む", async () => {

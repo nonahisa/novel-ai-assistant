@@ -3551,7 +3551,7 @@ export class SettingsPanel {
     const created = planMisattributedRecord(entry, this.characters);
     await this.characterStore.saveOrUpdate(created);
     return (
-      `「${created.name}」を新しく作成しました。中身はこの1項目だけのため、` +
+      `「${created.name}」を新しく作成しました。中身はこの1項目だけです。` +
       "「設定資料を抽出」をもう一度実行すると本文から入ります。"
     );
   }
@@ -3966,7 +3966,7 @@ export class SettingsPanel {
     await this.reloadAfterSave(
       "character",
       record.id,
-      `「${alias}」を別の人物として分けました。中身は空のため、` +
+      `「${alias}」を別の人物として分けました。中身は空です。` +
         "「設定資料を抽出」をもう一度実行すると本文から入ります。"
     );
   }

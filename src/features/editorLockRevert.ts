@@ -76,6 +76,6 @@ export class LockedPlainEditReverter {
     const last = this.notifiedAt.get(uri);
     if (last !== undefined && now - last < LOCKED_EDIT_NOTICE_INTERVAL_MS) return;
     this.notifiedAt.set(uri, now);
-    this.deps.notify(`「${fileName}」は編集者が校閲中のため、編集できません（${detail}）。入力した文字は一時保存しました。`, uri);
+    this.deps.notify(`「${fileName}」は編集者が校閲中のため、編集できません（${detail}）。入力した文字は原稿に入れず、一時保存しました。`, uri);
   }
 }
