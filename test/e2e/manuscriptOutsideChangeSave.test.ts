@@ -73,3 +73,33 @@ test("大きさの同じ外の変更も、Ctrl+S で失われない（ファイ�
     expect(now.includes("雪の降る駅") || (await recoveries(session)).includes(outside), `外の変更が、ファイルにも控えにも無い：${JSON.stringify(now)}`).toBe(true);
   });
 }, 180_000);
+
+test("ふつうの保存と、外の変更を読み直したあとの保存では、何も知らせず、控えも作らない", async () => {
+  await withVsCode("外の変更（知らせない）", [{ name: EPISODE, text: TEXT }], async (session) => {
+    const { page } = session;
+    const file = path.join(session.manuscriptFolder, EPISODE);
+    const fileHas = (text: string) => async (): Promise<boolean> => lf(await readFile(file, "utf8").catch(() => "")).includes(text);
+    const quiet = async (when: string): Promise<void> => {
+      await page.waitForTimeout(1_500);
+      expect((await notificationTexts(page)).filter((text) => text.includes("書き換えられていました")), when).toEqual([]);
+      expect(await recoveries(session), when).toEqual([]);
+    };
+    const frame = await openEpisode(page, EPISODE, "二の行。");
+    await placeCaretAfter(frame, "二の行。");
+    for (const typed of ["一回目", "二回目"]) {
+      await page.keyboard.insertText(typed);
+      await page.keyboard.press("ControlOrMeta+KeyS");
+      await waitUntil(fileHas(typed), `${typed}がファイルに入る`, 15_000);
+      await quiet(`${typed}の保存`);
+    }
+    // 未保存の字が無いときの外の変更は、VS Code が読み直す
+    await writeFile(file, (await readFile(file, "utf8")).replace("雨", "雪"), "utf8");
+    await waitUntil(async () => (await composeText(frame)).includes("雪の降る駅"), "外の変更が画面に出る", 20_000);
+    await placeCaretAfter(frame, "二回目");
+    await page.keyboard.insertText("三回目");
+    await page.keyboard.press("ControlOrMeta+KeyS");
+    await waitUntil(fileHas("三回目"), "三回目がファイルに入る", 15_000);
+    await quiet("読み直したあとの保存");
+    expect(lf(await readFile(file, "utf8"))).toBe("雪の降る駅。\n二の行。一回目二回目三回目\n終わりの行。\n");
+  });
+}, 180_000);
