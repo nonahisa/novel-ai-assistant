@@ -156,7 +156,7 @@ describe("題と話の数", () => {
     await exportNeopageImport(work, [work.folderPath]);
     expect(exported().match(/【エピソードタイトル】/g)?.length).toBe(2);
     const done = shown.find((message) => message.includes("1つのファイルにしました")) ?? "";
-    expect(done.startsWith("本文が無いため入れなかった話が1件あります（第3話_メモだけ.md）")).toBe(true);
+    expect(done.startsWith("本文がないため含めなかった話が1件あります（第3話_メモだけ.md）")).toBe(true);
   });
 });
 

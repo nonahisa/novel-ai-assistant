@@ -121,7 +121,7 @@ export async function exportEpub(work: WorkEntry): Promise<void> {
 
   const droppedNote =
     conflicted.length > 0
-      ? `\nどちらの文を残すか決まっていない${conflicted.length}件は外しました（${conflicted.join(
+      ? `\nどちらの文を残すか決まっていない${conflicted.length}件は除外しました（${conflicted.join(
           "、"
         )}）。`
       : "";
@@ -221,8 +221,8 @@ async function composeEpubExport(work: WorkEntry): Promise<EpubExportOutcome> {
       ok: false,
       level: "error",
       message:
-        `設定/${BOOK_DIR}/${BOOK_FILE} を読めませんでした。${message}` +
-        "　直してからもう一度お試しください（こちらでは書き換えません）。",
+        `設定/${BOOK_DIR}/${BOOK_FILE} を読み込めませんでした。${message}` +
+        "　直してからもう一度お試しください（自動では書き換えません）。",
     };
   }
 
@@ -271,7 +271,7 @@ async function composeEpubExport(work: WorkEntry): Promise<EpubExportOutcome> {
     useLogFile(work.folderPath);
     logFailure("EPUBの章立て", { 作品: work.title, 内容: message });
     notices.push(
-      `章立ての記録を読めなかったので、目次は話数の並びでまとめました（${message}）`
+      `章立ての記録を読み込めなかったため、目次は話数の並びでまとめました（${message}）`
     );
   }
   const groupLabels = episodeGroupLabels(
@@ -294,7 +294,7 @@ async function composeEpubExport(work: WorkEntry): Promise<EpubExportOutcome> {
       return {
         ok: false,
         level: "error",
-        message: `${episode.fileName} を読めませんでした。${message}`,
+        message: `${episode.fileName} を読み込めませんでした。${message}`,
       };
     }
     const heading = bookHeading(episode, format);
@@ -509,8 +509,8 @@ function coverFailureMessage(
     内容: message,
   });
   return (
-    `${label}の画像を読めませんでした。${message}` +
-    `　設定/${BOOK_DIR}/${BOOK_FILE} の ${field} を確かめてください。`
+    `${label}の画像を読み込めませんでした。${message}` +
+    `　設定/${BOOK_DIR}/${BOOK_FILE} の ${field} を確認してください。`
   );
 }
 
@@ -675,7 +675,7 @@ async function readAfterword(
     const message = error instanceof Error ? error.message : String(error);
     useLogFile(work.folderPath);
     logFailure("あとがきの読み込み", { 作品: work.title, 内容: message });
-    notices.push(`${where} を読めませんでした。あとがきの面は入れていません。`);
+    notices.push(`${where} を読み込めませんでした。あとがきの面は入れていません。`);
     return null;
   }
 
@@ -689,7 +689,7 @@ async function readAfterword(
 
   if (countParagraphs(file.text, await readMemoMarkers(work)) === 0) {
     notices.push(
-      `${where} にまだ本文がないので、あとがきの面は入れていません。`
+      `${where} にまだ本文がないため、あとがきの面は入れていません。`
     );
     return null;
   }
@@ -718,7 +718,7 @@ async function collectCharacters(
     useLogFile(work.folderPath);
     logFailure("登場人物一覧の読み込み", { 作品: work.title, 内容: message });
     notices.push(
-      `登場人物の設定を読めませんでした（${message}）。登場人物一覧は入れていません。`
+      `登場人物の設定を読み込めませんでした（${message}）。登場人物一覧は入れていません。`
     );
     return [];
   }
@@ -726,7 +726,7 @@ async function collectCharacters(
   // 壊れた人物ファイルは `loadAll` が読み飛ばす。**黙って減らさない**
   if (loaded.errors.length > 0) {
     notices.push(
-      `登場人物の設定のうち${loaded.errors.length}件は読めなかったので、一覧から外れています` +
+      `登場人物の設定のうち${loaded.errors.length}件は読み込めなかったため、一覧に含まれていません` +
         `（${loaded.errors.map((entry) => entry.file).join("、")}）。`
     );
   }
@@ -734,8 +734,8 @@ async function collectCharacters(
   const selected = selectBookCharacters(loaded.characters);
   if (selected.length === 0) {
     notices.push(
-      "登場人物一覧に載せられる人物が居ませんでした" +
-        "（載るのは「登場済み・モブでない・公開」の人物だけです）。"
+      "登場人物一覧に掲載できる人物がいませんでした" +
+        "（対象は「登場済み・モブでない・公開」の人物に限ります）。"
     );
     return [];
   }
@@ -813,7 +813,7 @@ async function readCharacterIcon(
       内容: message,
     });
     notices.push(
-      `人物イラスト「${iconPath}」を読めませんでした。この人物は名前だけにしました。`
+      `人物イラスト「${iconPath}」を読み込めませんでした。この人物は名前だけにしました。`
     );
     icons.set(iconPath, null);
     return null;
@@ -861,7 +861,7 @@ async function collectOrnaments(
     useLogFile(work.folderPath);
     logFailure("飾りの読み込み", { 作品: work.title, 内容: message });
     notices.push(
-      "飾りのフォルダーを読めませんでした。組み込みの飾りだけで組んでいます。"
+      "飾りのフォルダーを読み込めませんでした。組み込みの飾りだけで組んでいます。"
     );
     return BUILTIN_ORNAMENTS;
   }
@@ -922,7 +922,7 @@ async function readFont(
       内容: message,
     });
     notices.push(
-      `${label}「${relativePath}」を読めませんでした。この書体は組み込んでいません。`
+      `${label}「${relativePath}」を読み込めませんでした。この書体は組み込んでいません。`
     );
     return null;
   }
@@ -998,7 +998,7 @@ async function readWorkImage(input: {
       内容: message,
     });
     input.notes.push(
-      `${input.label}の画像「${input.imagePath}」を読めませんでした。${input.skipped}`
+      `${input.label}の画像「${input.imagePath}」を読み込めませんでした。${input.skipped}`
     );
     input.images.set(input.imagePath, null);
     return null;

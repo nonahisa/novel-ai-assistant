@@ -52,13 +52,13 @@ import type { MemoMarkers } from "./sceneMemo";
 /** ヘルパーへ渡すときだけ出る注意（字のコピーでは note が Markdown として読むので起きない） */
 export const NOTE_ENVELOPE_NOTICES = {
   strike:
-    "取り消し線はヘルパー経由では入りません（印を外して字だけにしました。要るときは note で文字を選んで取り消し線を付けてください）",
-  link: "https:// で始まらないリンクは、字だけにしました（リンクにはなりません）",
+    "取り消し線はヘルパー経由では入りません（印を削除して文字だけにしました。必要なときは note で文字を選んで取り消し線を付けてください）",
+  link: "https:// で始まらないリンクは、文字だけにしました（リンクにはなりません）",
   // 本物の note がヘルパーから入れ子を受けるかは、まだ確かめていない
-  nestedList: "字下げした箇条書きがあります。note で段が崩れることがあるので、note の画面で段を確かめてください",
+  nestedList: "字下げした箇条書きがあります。note で段が崩れることがあるため、note の画面で段を確認してください",
   // 投稿ヘルパーは 1.5.0 まで、番号の始まり（`start`）を落とす
   numberStart:
-    "番号つきの箇条書きに、1以外の番号から始まる所があります。note に入れると1に戻ることがあるので、note の画面で番号を確かめてください",
+    "番号つきの箇条書きに、1以外の番号から始まる箇所があります。note に入れると1に戻ることがあるため、note の画面で番号を確認してください",
 } as const;
 
 /** 本文に置いた画像（画像だけの行）1つ。出てきた順に並ぶ */
@@ -85,9 +85,9 @@ export interface NoteImageSkip {
 
 /** 理由の言い方（言葉の定義はここだけ） */
 const SKIP_REASON_TEXT: Record<NoteImageSkipReason, string> = {
-  inline: "文の途中にあります（画像だけの行にすると載せられます）",
+  inline: "文の途中にあります（画像だけの行にすると含められます）",
   outside: "作品フォルダーの中のファイルではありません",
-  missing: "ファイルが見つからないか、読めません",
+  missing: "ファイルが見つからないか、読み込めません",
   format: "JPEG・PNG・GIF ではありません",
   tooLarge: "1枚10MBを超えています",
   tooMany: "20枚を超えた分です",
@@ -407,7 +407,7 @@ export function noteEnvelopeNotice(input: {
       })
       .join("／");
     parts.push(
-      `画像${input.skipped.length}枚はヘルパーへ渡す形に載せませんでした。` +
+      `画像${input.skipped.length}枚はヘルパーへ渡す形に含めませんでした。` +
         `本文の【画像：…】の行の位置へ、note の画面でアップロードしてください（${list}）。`
     );
   }

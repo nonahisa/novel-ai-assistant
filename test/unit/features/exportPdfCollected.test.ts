@@ -327,7 +327,7 @@ describe("上下の余白に刷るものを選ぶ", () => {
 
     const placePick = picks.find((pick) => pick.items.some((item) => "place" in item));
     const center = placePick?.items.find((item) => item.label === "ヘッダー中央");
-    expect(center?.description).toBe("いまは話の見出し（置くと、そちらは刷らなくなります）");
+    expect(center?.description).toBe("いまは話の見出し（配置すると、そちらは印刷されなくなります）");
     const margins = exportedMargins() as { odd: { top: Record<string, string> } };
     expect(margins.odd.top).toEqual({ left: "none", center: "title", right: "page" });
   });
@@ -352,7 +352,7 @@ describe("上下の余白に刷るものを選ぶ", () => {
     await exportPdf(work);
 
     const placePick = picks.find((pick) => pick.items.some((item) => "place" in item));
-    expect(placePick?.title).toBe("奇数ページの「ページ番号」をどこに置きますか");
+    expect(placePick?.title).toBe("奇数ページの「ページ番号」をどこに配置しますか");
     expect(placePick?.items.map((item) => item.label)).toEqual([
       "ヘッダー左",
       "ヘッダー中央",
@@ -658,7 +658,7 @@ describe("未解決の競合は外す（設計書のとおり。実機確認リ�
     // 開けた側（成功）の案内に、外した理由とファイル名が添わる
     expect(
       shown.some((message) =>
-        message.includes("どちらの文を残すか決まっていない1件は外しました（第2話.txt）")
+        message.includes("どちらの文を残すか決まっていない1件は除外しました（第2話.txt）")
       )
     ).toBe(true);
   });
@@ -774,5 +774,6 @@ describe(".mdと.txtが混ざっても両方組まれる（実機確認リスト
 // 2026-12-26 に案内帯の一文（ブラウザの種類やバージョン）を直したので取り直した（その文を戻すと前の値に戻ることを確かめた）
 // 1.40.0 で面に割る台本の字の割り方（重なる濁点は前の字と1つ）を変えたので取り直した（台本を戻すと前の値に戻ることを確かめた）
 // 0.148.0 で画面だけの案内帯の書体に "Hiragino Sans" を足したので取り直した（その1語を戻すと前の値に戻ることを確かめた。紙に刷る部分は変わらない）
+// 1.40.0 で画面だけの案内帯の文（「刷られます」→「印刷されます」の2か所。D0334）を直したので取り直した（その字を戻すと前の値に戻ることを確かめた）
 const GOLDEN =
-  "cc46b50f622fc5e6e9139060bb3a36e69662352997392e1e91782f8e56c5e891";
+  "f5311488f9947417b967b71956a95c69a5a2021835a04956aee23036c5fd82f6";

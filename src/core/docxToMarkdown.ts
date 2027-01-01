@@ -89,7 +89,7 @@ export function docxToMarkdown(bytes: Uint8Array): DocxConversion {
     });
   } catch {
     throw new Error(
-      "Word の文書（.docx）として開けませんでした。壊れているか、.docx ではない可能性があります。"
+      "Word の文書（.docx）として開けませんでした。破損しているか、.docx ではない可能性があります。"
     );
   }
 
@@ -136,7 +136,7 @@ export function docxToMarkdown(bytes: Uint8Array): DocxConversion {
   */
   if (!conversion.markdown.trim()) {
     throw new Error(
-      "本文の文字が取れませんでした。テキストボックスの中の文字は取り込めません。"
+      "本文の文字を読み取れませんでした。テキストボックスの中の文字は取り込めません。"
     );
   }
   return conversion;
@@ -493,7 +493,7 @@ export function describeNotationClashLines(lines: readonly number[]): string {
  */
 export const NOTATION_CLASH_ADVICE =
   "本文の { } | がルビ・傍点の書き方と同じ形になっています。" +
-  "投稿サイト向けに変換すると記法として読まれ、字が消えます（本文はそのままです）";
+  "投稿サイト向けに変換すると記法として扱われ、文字が消えます（本文は変更していません）";
 
 /** 正規表現が読めた範囲を「始まり:終わり」の形で並べる */
 function spansOf(line: string, pattern: RegExp): string[] {
@@ -779,7 +779,7 @@ class DocumentBuilder implements XmlSink {
       skipped.push(`画像 ${this.images}件（.md には入りません）`);
     }
     if (this.tableCount > 0) {
-      skipped.push(`表 ${this.tableCount}件（行ごとの文字にほどきました）`);
+      skipped.push(`表 ${this.tableCount}件（行ごとの文字に変換しました）`);
     }
     if (this.footnotes > 0) {
       skipped.push(`脚注 ${this.footnotes}件（.md には入りません）`);

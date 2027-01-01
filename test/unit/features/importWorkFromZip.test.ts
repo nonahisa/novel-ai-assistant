@@ -503,8 +503,8 @@ describe("ZIPから作品を取り込む", () => {
     it("紹介文の下書きを置けなければ、知らせと記録で言う（原稿は入っている）", async () => {
       const { fs, notice, record } = await importRefusing("synopsis.md");
       expect(fs.placed().some((file) => file.startsWith(MANUSCRIPT))).toBe(true);
-      expect(notice).toContain("置けなかった下書き");
-      expect(record).toContain("紹介文の下書きを置けませんでした");
+      expect(notice).toContain("保存できなかった下書き");
+      expect(record).toContain("紹介文の下書きを保存できませんでした");
     });
 
     it("投稿の記録を作れなければ、「カクヨムの作品として下ごしらえしました」と言わない", async () => {
@@ -1016,7 +1016,7 @@ describe("アルファポリスのバックアップ（.txt）から取り込む
     expect(confirm.detail).toContain("Shift_JIS");
     expect(confirm.detail).toContain("UTF-8");
     expect(confirm.detail).toContain("半角の ? が2個");
-    expect(confirm.detail).toContain("取りやめ");
+    expect(confirm.detail).toContain("中止し");
 
     // 完了のお知らせ。**見出しだけ**を出し、中身は取り込みの記録に残す
     const done = notices[notices.length - 1];

@@ -94,7 +94,7 @@ function wholePages(graph: RelationGraph, alone: number, grouped: boolean): Arra
     };
     const note =
       alone > 0 && index === parts.length - 1
-        ? text(AREA.x, PRINT_PAGE.height - 26, `関係の記録が無い人（${alone}人）は省いています`, 12, { anchor: "start", soft: true })
+        ? text(AREA.x, PRINT_PAGE.height - 26, `関係の記録がない人（${alone}人）は省いています`, 12, { anchor: "start", soft: true })
         : "";
     return {
       title: parts.length > 1 ? `人物相関図　全体（${index + 1}／${parts.length}）` : "人物相関図　全体",

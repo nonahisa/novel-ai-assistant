@@ -423,7 +423,7 @@ describe("左の設定の欄", () => {
   });
 
   it("飾りを増やせることと、取り込めなかった理由を出す場所がある", () => {
-    expect(html).toContain("設定/書籍/飾り/ に .svg を置くと選べます。");
+    expect(html).toContain("設定/書籍/飾り/ に .svg を保存すると選べます。");
     expect(html).toContain('class="note error ornament-reject"');
     expect(script).toContain("ornamentNotice");
   });

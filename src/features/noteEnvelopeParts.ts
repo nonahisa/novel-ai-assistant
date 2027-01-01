@@ -86,7 +86,7 @@ export async function noteEnvelopeParts(input: {
       images: [],
       skippedImages: candidates.length,
       notice:
-        "本文が長すぎるため、見出しや太字などの書式と画像を付けずに、字だけで渡す形にしました。",
+        "本文が長すぎるため、見出しや太字などの書式と画像を付けずに、文字だけで渡す形にしました。",
     };
   }
   const notice = noteEnvelopeNotice({ skipped, notices: built.notices });

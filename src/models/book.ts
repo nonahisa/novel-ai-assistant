@@ -1443,7 +1443,7 @@ function assertBlockCounts(blocks: readonly BookBlock[]): void {
 
   if (blocks.some((block) => block.type === "body" && isBookBlockSuspended(block))) {
     throw new Error(
-      "blocks の本文（body）は保留にできません（本文の無い本になります）。"
+      "blocks の本文（body）は保留にできません（本文のない本になります）。"
     );
   }
   if (count("body") !== 1) {

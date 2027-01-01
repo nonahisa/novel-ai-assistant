@@ -91,7 +91,7 @@ export async function readOrnamentFolder(
       text = (await readTextFile(path.join(folderPath, name))).text;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      rejected.push({ id, reason: `読めませんでした。${message}` });
+      rejected.push({ id, reason: `読み込めませんでした。${message}` });
       continue;
     }
 

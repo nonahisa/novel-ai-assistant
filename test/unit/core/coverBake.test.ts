@@ -74,7 +74,7 @@ describe("焼いた画像のdataURLを検める", () => {
 
   test("base64が壊れていたら、分かる言葉で断る", () => {
     const broken = "data:image/png;base64,これは base64 ではありません";
-    expect(() => decodePngDataUrl(broken)).toThrow(/壊れ/);
+    expect(() => decodePngDataUrl(broken)).toThrow(/破損/);
   });
 
   test("PNGの印で始まっていないものは受け取らない", () => {

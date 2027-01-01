@@ -371,7 +371,7 @@ export function fontMediaType(fileName: string, label = "書体"): string {
 
 export function buildEpub(book: EpubBook): Uint8Array {
   if (book.chapters.length === 0) {
-    throw new Error("本文が1話もないので、本を組めませんでした。");
+    throw new Error("本文が1話もないため、本を組めませんでした。");
   }
 
   const config = book.config;
