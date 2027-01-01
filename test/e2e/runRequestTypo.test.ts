@@ -250,7 +250,7 @@ test("外部AIの誤字脱字の依頼は、確認に作品・対象・手元の
         expect(confirm, "確認に作品名が無い").toContain(`作品：${E2E_WORK_TITLE}`);
         expect(confirm, "確認に対象が無い").toContain("対象：");
         expect(confirm, "確認に使うAIとモデルが無い").toMatch(new RegExp(`使うAI：.*（${FAKE_OLLAMA_MODEL.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}）`));
-        expect(confirm, "確認に送る量が無い").toMatch(/送る量：本文 約[\d,]+字（1話）/);
+        expect(confirm, "確認に送る量が無い").toMatch(/送信する量：本文 約[\d,]+字（1話）/);
         expect(confirm, "手元のAIなのに無料の行が無い").toContain("料金：無料");
         expect(confirm, "手元のAIなのに料金の断りが出た").not.toContain("トークンを消費し");
         expect(fake.requests.length - from, `確認の前に AI が呼ばれました（${describeFakeRequests(fake.requests, from)}）`).toBe(0);

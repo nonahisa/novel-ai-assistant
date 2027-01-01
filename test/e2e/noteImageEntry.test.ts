@@ -166,7 +166,12 @@ test("製品の外で扉絵を置く・置き換えると、開き直さなく�
       expect((await coverShown(frame)).width).toBe(0);
       await mkdir(path.dirname(coverOf(session)), { recursive: true });
       await writeFile(coverOf(session), png(1280, 670, [200, 40, 40]));
-      await waitUntil(async () => (await coverShown(frame)).width === 1280, "外から置いた扉絵が枠に出る", 20_000);
+      await waitUntil(async () => (await coverShown(frame)).width === 1280, "外から置いた扉絵が枠に出る", 20_000).catch(async (error: unknown) => {
+        // まとめて流したときだけ、まれに出ない（2027-01-02）。知らせを取りこぼしたのか、絵を出せないのかを分けて残す
+        await writeFile(coverOf(session), png(1280, 670, [200, 40, 40]));
+        const again = await waitUntil(async () => (await coverShown(frame)).width === 1280, "置き直すと出る", 10_000).then(() => "出た（初めの知らせを取りこぼした）", () => "出ない");
+        throw new Error(`${String(error)}（同じ絵を置き直すと：${again}）`);
+      });
       const before = (await coverShown(frame)).src;
       await writeFile(coverOf(session), png(1280, 670, [40, 200, 40]));
       await waitUntil(

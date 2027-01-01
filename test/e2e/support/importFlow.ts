@@ -90,6 +90,8 @@ export async function pickFileInDialog(page: Page, dialogTitle: string, file: st
     if ((await dialogPath(page)) === file) break;
   }
   for (let attempt = 0; attempt < 3 && ((await quickPickTitle(page)) ?? "").includes(dialogTitle); attempt++) {
+    // 決めても閉じず、打った道が消えていることがある（2027-01-02、写真を選ぶ窓が「0 Selected」のまま）。入れ直してから決める
+    if (attempt > 0 && (await dialogPath(page)) !== file) await fillInput(page, file);
     await page.keyboard.press("Enter");
     await waitUntil(async () => !((await quickPickTitle(page)) ?? "").includes(dialogTitle), "ファイルを選ぶ窓が閉じる", 3_000).catch(() => undefined);
   }

@@ -184,6 +184,10 @@ test("なろうで、もう出した話の手前の話を出すと、割り込�
         expect(await inputValue(page)).toBe("2");
         expect(await clipboard(session), "確かめる前にコピーした").toBe(MARK);
         await page.keyboard.press("Enter");
+        // なろうは、ブラウザを開く前にヘルパーのアイコンの案内を出す（T0105。カクヨムは出さない）
+        const guide = "小説家になろうの投稿画面を開きます";
+        await waitUntil(async () => (await dialogText(page))?.includes(guide) === true, "投稿画面を開く前の案内が出る", 30_000);
+        await pressDialogButton(page, "開く");
         await waitGuide(page, "小説家になろう");
         expect(await envelope(session)).toMatchObject({ "novelai-post": 2, site: "narou", insertAt: 2 });
         await closeGuide(page);
