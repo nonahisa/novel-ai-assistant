@@ -23,12 +23,16 @@ import {
   checkForeshadowStatus,
   describeLedgerProposal,
   planChapterProposal,
+  planPostingInfoProposal,
   planScheduleStepProposal,
 } from "../../core/ledgerProposalPlan";
+import { siteProfile } from "../../models/posting";
+import { readCompletionOrNull, readPostingSiteId, WORK_INFO_FIELDS, type WorkInfoSitePatch } from "../../models/postingInfoPatch";
 import { GOALS_CONTEST_SCHEDULE_ID } from "../../core/scheduleTemplates";
 import { hashText } from "../../core/hash";
 import { decodeBytes } from "../../core/textDecode";
 import { getExternalClientName } from "./accessLog";
+import { readPostingLedgerFs } from "./postingLedgerFile";
 import {
   McpToolError,
   SETTINGS_SUBDIRS,
@@ -57,7 +61,7 @@ import {
  * 許可の鍵は `novel.propose`（設定資料の案と同じ）。置くだけで、原稿は外へ出ない。
  */
 
-export const LEDGER_PROPOSE_KINDS = ["chapter", "foreshadow", "schedule"] as const;
+export const LEDGER_PROPOSE_KINDS = ["chapter", "foreshadow", "schedule", "postingInfo"] as const;
 export type LedgerProposeKind = (typeof LEDGER_PROPOSE_KINDS)[number];
 
 /** 名前の長さの歯止め。章名・伏線の名・段の名は一覧の見出しになる */
@@ -98,6 +102,18 @@ export const LEDGER_PROPOSE_INPUT = {
       afterStep: z.string().optional().describe("schedule：足す段をこの段（id か名前）の後ろへ（省くと最後）"),
       days: z.number().int().optional().describe("schedule：所要日数"),
       due: z.string().nullable().optional().describe("schedule：期日 YYYY-MM-DD（null で逆算に戻す）"),
+      site: z
+        .string()
+        .optional()
+        .describe("postingInfo：投稿先（narou・kakuyomu・alphapolis・note・neopage）。変える欄だけを一緒に渡す"),
+      workUrl: z.string().optional().describe("postingInfo：読者が見る作品ページのURL（そのサイトのものだけ）"),
+      workId: z.string().optional().describe("postingInfo：サイトの中の作品の番号"),
+      genre: z.string().optional().describe("postingInfo：ジャンル"),
+      tags: z.array(z.string()).optional().describe("postingInfo：タグの全部（足すときも、残すタグを含めて渡す）"),
+      completion: z
+        .string()
+        .optional()
+        .describe("postingInfo：作品の状態（ongoing・completed・hiatus）。site を渡さないときだけ"),
     })
     .optional()
     .describe("kind: chapter・foreshadow・schedule のときの中身"),
@@ -174,7 +190,7 @@ export function ledgerPropose(input: LedgerProposeInput): LedgerProposeResult {
     changes: view.changes,
     source: "external",
     nextStep:
-      "作者が VS Code の提案パネル（「章・伏線・予定の案」）で採否を決めます。採るまで台帳は変わりません。",
+      "作者が VS Code の提案パネル（「章・伏線・予定・作品情報の案」）で採否を決めます。採るまで台帳は変わりません。",
   };
 }
 
@@ -194,6 +210,8 @@ function buildProposal(
         : foreshadowAddProposal(folder, ledger);
     case "schedule":
       return scheduleProposal(folder, ledger, now);
+    case "postingInfo":
+      return postingInfoProposal(folder, ledger, now);
   }
 }
 
@@ -317,6 +335,42 @@ function assertQuoteInBody(folder: string, quote: string, field: string): void {
   throw new McpToolError(
     `ledger.${field} の「${quote.slice(0, 40)}」が本文に見つかりません。本文の一続きの引用を渡してください（つなぎ合わせた引用は通しません）。`
   );
+}
+
+/* ── 作品情報 ─────────────────────────────────────── */
+
+function postingInfoProposal(folder: string, ledger: LedgerInput, now: Date): { proposal: LedgerProposal; key: string } {
+  const held = readPostingLedgerFs(folder);
+  const given = WORK_INFO_FIELDS.filter((field) => ledger[field] !== undefined);
+  let proposal: Extract<LedgerProposal, { type: "postingInfo" | "workCompletion" }>;
+  if (ledger.site === undefined) {
+    const to = readCompletionOrNull(ledger.completion);
+    if (!to || given.length > 0) {
+      throw new McpToolError(
+        "作品情報の案には、ledger.site（投稿先）と変える欄（workUrl・workId・genre・tags）か、ledger.completion（ongoing・completed・hiatus）だけを渡してください。"
+      );
+    }
+    proposal = { type: "workCompletion", from: held.completion?.value ?? null, to };
+  } else {
+    const site = readPostingSiteId(ledger.site);
+    if (!site) throw new McpToolError(`ledger.site「${ledger.site}」は知らない投稿先です。`);
+    if (ledger.completion !== undefined) {
+      throw new McpToolError("completion は作品の状態です。site を渡さずに、別の案として置いてください。");
+    }
+    const profile = siteProfile(held, site);
+    const patch: WorkInfoSitePatch = {};
+    for (const field of given) {
+      const from = field === "tags" ? (profile?.tags ?? []).join(" ") : profile?.[field] ?? "";
+      const to = field === "tags" ? (ledger.tags ?? []).join(" ") : (ledger[field] ?? "").trim();
+      if (from !== to) patch[field] = { from, to };
+    }
+    if (Object.keys(patch).length === 0) throw new McpToolError("いまの作品情報と同じです。変える欄がありません。");
+    proposal = { type: "postingInfo", site, patch };
+  }
+  const planned = planPostingInfoProposal(held, proposal, now.toISOString());
+  if (!planned.ok) throw new McpToolError(planned.reason.replace(/^保存していません。/, ""));
+  if (planned.value === held) throw new McpToolError("いまの作品情報と同じです。変える欄がありません。");
+  return { proposal, key: proposal.type === "postingInfo" ? `postingInfo:${proposal.site}` : "workCompletion" };
 }
 
 /* ── 予定の段 ─────────────────────────────────────── */

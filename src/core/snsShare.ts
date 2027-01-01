@@ -79,11 +79,13 @@ export function workListUrl(
         : undefined;
     case "alphapolis":
     case "note":
+    case "neopage":
       /*
         **合成しない。** アルファポリスの読者向けの作品ページは
         `/novel/{作者ID}/{作品ID}` で、作品IDの欄（9桁の作品IDだけ）からは
         URLを組めない（2026-11-01 に確かめた）。noteには「作品」の
-        単位が無い（記事とマガジン）。どちらも台帳の作品ページURLに頼る。
+        単位が無い（記事とマガジン）。ネオページは読者向けのページの形が
+        分かっていない。どれも台帳の作品ページURLに頼る。
       */
       return undefined;
   }

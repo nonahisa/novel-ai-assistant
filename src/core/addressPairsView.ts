@@ -151,7 +151,7 @@ interface ScopedPairs {
  * 第10話の会話を書くときにも並ぶ。範囲を持たない呼び方は落とさない
  * （`useCoversChapter` が「使っている」と読む）。
  */
-function narrow(
+export function narrowToChapter(
   pairs: readonly AddressPair[],
   chapter: number,
   characters: readonly Character[]
@@ -191,8 +191,8 @@ function scopePairs(
     };
   }
   return {
-    usable: narrow(all.usable, chapter, characters),
-    needsCheck: narrow(all.needsCheck, chapter, characters),
+    usable: narrowToChapter(all.usable, chapter, characters),
+    needsCheck: narrowToChapter(all.needsCheck, chapter, characters),
     filtered: true,
     rangeText: "",
     before: all,

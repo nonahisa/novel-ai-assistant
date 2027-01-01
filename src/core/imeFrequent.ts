@@ -1,4 +1,4 @@
-import { INTERNAL_RUBY_SOURCE, findRuby, fromSiteNotation } from "./ruby";
+import { INTERNAL_RUBY_SOURCE, findRuby, fromSiteNotation, stripRuby } from "./ruby";
 import { deriveReading, toDictionaryReading } from "./reading";
 import * as path from "./pathText";
 import { acceptManuscriptEntry, isKnownNonManuscript } from "./manuscriptFolderRule";
@@ -105,6 +105,45 @@ export function countFrequentWords(
     }
   }
   return result.sort(compareFrequent);
+}
+
+/**
+ * 表記ごとに、本文に出る回数を数える（重ならない一致。0回の語も入る）。
+ *
+ * ルビと傍点の記法は外してから数える。名前の途中にルビがあっても（｜月島《つきしま》灯）、
+ * 1つの語として見つけるため。
+ *
+ * **本文は1回だけなめる。** 語ごとに全文を探すと、80万字・1,000語の作品で保存のたびに
+ * 0.25秒止まった（2026-12-31 実測）。
+ */
+export function countSurfaces(
+  bodies: readonly string[],
+  surfaces: readonly string[]
+): Map<string, number> {
+  const text = bodies.map((raw) => stripRuby(fromSiteNotation(raw))).join("\n");
+  const words = [...new Set(surfaces)].filter((surface) => surface !== "").map((surface) => ({ surface, count: 0, next: 0 }));
+  /** 頭の2字 → その2字で始まる語（1字の語は、その1字だけを鍵にする） */
+  const byHead = new Map<number, typeof words>();
+  for (const word of words) {
+    const first = word.surface.charCodeAt(0);
+    const head = word.surface.length === 1 ? first : (first + 1) * 0x10000 + word.surface.charCodeAt(1);
+    const same = byHead.get(head);
+    if (same) same.push(word);
+    else byHead.set(head, [word]);
+  }
+  const countAt = (at: number, head: number): void => {
+    for (const word of byHead.get(head) ?? []) {
+      if (at < word.next || !text.startsWith(word.surface, at)) continue;
+      word.count++;
+      word.next = at + word.surface.length;
+    }
+  };
+  for (let at = 0; at < text.length; at++) {
+    const first = text.charCodeAt(at);
+    countAt(at, first);
+    if (at + 1 < text.length) countAt(at, (first + 1) * 0x10000 + text.charCodeAt(at + 1));
+  }
+  return new Map(words.map((word) => [word.surface, word.count]));
 }
 
 /**

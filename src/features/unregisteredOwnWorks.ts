@@ -32,6 +32,7 @@ import {
   hiddenUnregisteredOwnWorks,
   narouBackupIdFrom,
   unhideUnregisteredOwnWork,
+  noteSeenOwnWorks,
   noteUnregisteredOwnWorks,
   ownWorkCandidates,
   ownWorkKey,
@@ -225,6 +226,13 @@ export class UnregisteredOwnWorks implements vscode.Disposable {
       useLogFile(undefined);
       logFailure("未登録の自分の作品の読者の反応を控える", { 詳細: messageOf(error) });
     }
+  }
+
+  /** ヘルパーの一覧から、作者が枠へ並べると決めた作品を覚える（設計書6.68.10）。失敗は呼ぶ側へ投げる */
+  async noteListed(seen: Parameters<typeof noteSeenOwnWorks>[1]): Promise<void> {
+    const list = this.list();
+    const next = noteSeenOwnWorks(list, seen);
+    if (next !== list) await this.save(next);
   }
 
   /**

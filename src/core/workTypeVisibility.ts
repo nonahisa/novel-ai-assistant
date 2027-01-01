@@ -331,6 +331,7 @@ export const COMMAND_FEATURES: Readonly<Record<string, WorkFeature>> = {
   "novelai.showAllWorksWritingStats": "allTypes",
   // スケジュール（設計書6.111）。締切や発売日は作品の種類を問わない
   "novelai.openSchedule": "allTypes",
+  "novelai.openWorksInfo": "allTypes",
   "novelai.importHolidays": "allTypes",
   "novelai.exportScheduleIcs": "allTypes",
   "novelai.showEditHistory": "allTypes",
@@ -441,11 +442,13 @@ export const COMMAND_FEATURES: Readonly<Record<string, WorkFeature>> = {
   "novelai.copyForPosting": "posting",
   "novelai.copyBodyForPosting": "posting",
   "novelai.importRuby": "posting",
+  "novelai.openParenRuby": "posting",
   "novelai.postNewEpisode": "allTypes",
   "novelai.postThisEpisode": "allTypes",
   // 全話を1つの txt にまとめて投稿サイトへ渡す。投稿キットと同じく全タイプ
   "novelai.exportNeopageImport": "allTypes",
   "novelai.configurePostingSites": "allTypes",
+  "novelai.reviewPosted": "allTypes",
   // 順位はどのタイプの作品にも付く（SNS記事もメモ集も投稿できる）
   "novelai.recordRanking": "allTypes",
   // 読者の反応も同じ（設計書6.79.7）。PVやいいねは作品のタイプを選ばない

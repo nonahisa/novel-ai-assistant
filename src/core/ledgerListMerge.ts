@@ -1,4 +1,5 @@
-import { parsePostingLedger, POSTING_FILE, POSTING_SCHEMA_VERSION, postingEpisodeKey } from "../models/posting";
+import { foldAddedSites, parsePostingLedger, POSTING_FILE, POSTING_SCHEMA_VERSION, postingEpisodeKey } from "../models/posting";
+import { unfoldAddedSites } from "../models/postingAddedSites";
 import { parseEpisodeFileName } from "./episodeParser";
 import { isRecord } from "./isRecord";
 import { parseRecord, sameValue, stableText, timeOf } from "./jsonCompare";
@@ -57,6 +58,10 @@ interface LedgerRule {
   /** この製品の知っている形の番号。違う形は、書き直すと欄の意味を取り違えるので合わせない */
   schemaVersion: string;
   parse(raw: unknown): unknown;
+  /** ファイルの形 → 比べる形。形の番号を見るより先に通す */
+  open?(raw: Json): Json;
+  /** 比べる形 → ファイルの形 */
+  close?(value: Json): Json;
   lists: Readonly<Record<string, ListRule>>;
   /** 一覧のほかの欄 */
   settle?: Settle;
@@ -135,6 +140,8 @@ const POSTING_RULE: LedgerRule = {
   label: "投稿の記録",
   schemaVersion: POSTING_SCHEMA_VERSION,
   parse: parsePostingLedger,
+  open: foldAddedSites,
+  close: unfoldAddedSites,
   lists: {
     sites: { kind: "keyed", label: "投稿先", keyOf: bySite },
     siteProfiles: { kind: "keyed", label: "サイトの作品情報", keyOf: bySite },
@@ -330,9 +337,11 @@ export function decideLedger(
 ): LedgerMergeDecision {
   const { label } = rule;
   const read = (source: string): Json | undefined => {
-    const raw = parseRecord(source);
-    if (!raw) return undefined;
+    const written = parseRecord(source);
+    if (!written) return undefined;
+    let raw = written;
     try {
+      raw = rule.open?.(written) ?? written;
       // 読めるかの線引きは、製品が読むときと同じ関数に任せる
       rule.parse(raw);
     } catch {
@@ -376,7 +385,7 @@ export function decideLedger(
   if (same(rule, value, theirs)) return { side: "theirs", reason: `${label}を足し合わせると、別の環境の側と同じになります` };
   return {
     side: "merged",
-    text: formatJsonForFile(value, detectJsonFileFormat(new TextEncoder().encode(input.ours))),
+    text: formatJsonForFile(rule.close?.(value) ?? value, detectJsonFileFormat(new TextEncoder().encode(input.ours))),
     reason: `${label}を、両方の分とも合わせました`,
   };
 }

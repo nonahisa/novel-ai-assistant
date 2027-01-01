@@ -37,6 +37,7 @@ const newEpisodeUrl: Record<string, string> = {
   カクヨム: "https://kakuyomu.jp/my/works/16816927859/episodes/new",
   アルファポリス: "https://www.alphapolis.co.jp/mypage/novel/save_episode/123456789",
   note: "https://note.com/notes/new",
+  ネオページ: "https://www.neopage.com/author/editor-book?bid=12345678901234567&cid=",
 };
 
 const disk = new Map<string, Uint8Array>();
@@ -104,7 +105,7 @@ describe("サイトごとの作品IDの入力案内", () => {
     Object.assign(window, {
       showQuickPick: async (items: Array<Record<string, unknown>>) => {
         round += 1;
-        // 1回目：出すサイト（複数選択）→4つとも選ぶ
+        // 1回目：出すサイト（複数選択）→全部選ぶ
         if (round === 1) return items;
         // 2回目：作品情報も入れるか→入れる
         if (round === 2) return items.find((item) => "detailed" in item);
@@ -116,7 +117,7 @@ describe("サイトごとの作品IDの入力案内", () => {
 
     await configurePostingSites(work);
 
-    // **4サイトとも、その場で意味の通る例が出る**
+    // **どのサイトも、その場で意味の通る例が出る**
     expect(workIdPlaceholder("小説家になろう")).toContain("Nコード");
     expect(workIdPlaceholder("カクヨム")).toContain("作品ページURL");
     // アルファポリスは9桁の作品IDであることが読めること（作者番号との組を勧めない）
@@ -124,8 +125,9 @@ describe("サイトごとの作品IDの入力案内", () => {
     expect(workIdPlaceholder("アルファポリス")).not.toContain("作者番号");
     // noteには「作品」の単位が無い（空のままでよいと言い切る）
     expect(workIdPlaceholder("note")).toContain("空のまま");
+    expect(workIdPlaceholder("ネオページ")).toContain("bid=");
 
-    // 使い回していないこと（4つとも別の文言）
+    // 使い回していないこと（どれも別の文言）
     const hints = POSTING_SITES.map((site) => site.workIdExample);
     expect(new Set(hints).size).toBe(POSTING_SITES.length);
     // 画面に出た例は、台帳の型が持つものと同じ（写しを作らない）

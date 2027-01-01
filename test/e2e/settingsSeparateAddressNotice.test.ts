@@ -18,7 +18,7 @@ import path from "node:path";
 import type { Frame, Page } from "playwright-core";
 import { expect, test } from "vitest";
 import { emptyCharacter, type Character } from "../../src/models/character";
-import { defaultCharactersFolder, settingsListRows, settingsPanelFrame, writeCharactersTo } from "./support/settingsFixture";
+import { defaultCharactersFolder, openSettingsSection, settingsListRows, settingsPanelFrame, writeCharactersTo } from "./support/settingsFixture";
 import { withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
 import { closeDialog, dialogText, pressWorkbenchKey } from "./support/workbenchDom";
@@ -89,6 +89,7 @@ function separateChips(frame: Frame) {
 
 /** 「別人にする呼び名」の `alias` の札を押し、分けるかの確認の窓の字を返す */
 async function askToSeparate(page: Page, frame: Frame, alias: string): Promise<string> {
+  await openSettingsSection(frame, "その他", ORIGINAL);
   await separateChips(frame).filter({ hasText: alias }).first().click();
   let text = "";
   await waitUntil(async () => (text = (await dialogText(page)) ?? "").includes("別の人物として分けますか"), `「${alias}」を分けるかの確認の窓が出る`, 15_000).catch(

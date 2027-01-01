@@ -500,52 +500,128 @@ export function toSiteNotation(
   style: RubyStyle["id"] = "site",
   site: EmphasisSite = "kakuyomu"
 ): string {
+  return text
+    .replace(EMPHASIS_INTERNAL, (_, base: string) => emphasisIn(base, style, site))
+    .replace(INTERNAL, (_, base: string, reading: string) => rubyIn(base, reading, style));
+}
+
+/** 傍点1つを、貼り先の書き方にする */
+function emphasisIn(base: string, style: RubyStyle["id"], site: EmphasisSite): string {
   switch (style) {
     case "site":
-      return text
-        .replace(EMPHASIS_INTERNAL, (_, base: string) =>
-          site === "kakuyomu" ? `《《${base}》》` : `｜${base}《${dotsFor(base)}》`
-        )
-        .replace(INTERNAL, (_, base, reading) =>
-          reading ? `｜${base}《${reading}》` : base
-        );
+      return site === "kakuyomu" ? `《《${base}》》` : `｜${base}《${dotsFor(base)}》`;
     case "alphapolis-hash":
       // アルファポリスには傍点の記法が無いので、ルビでの代用に揃える
-      return text
-        .replace(
-          EMPHASIS_INTERNAL,
-          (_, base: string) => `#${base}__${dotsFor(base)}__#`
-        )
-        .replace(INTERNAL, (_, base, reading) =>
-          reading ? `#${base}__${reading}__#` : base
-        );
+      return `#${base}__${dotsFor(base)}__#`;
+    case "paren":
+      // 傍点は印だけを落として文字を残す（ルビでの代用も効かないため。「印は本文ではない」）
+      return base;
+    case "html":
+      return `<span style="text-emphasis: filled dot; -webkit-text-emphasis: filled dot;">${escapeHtml(base)}</span>`;
+  }
+}
+
+/** ルビ1つを、貼り先の書き方にする。読みが空なら親文字だけを残す */
+function rubyIn(base: string, reading: string, style: RubyStyle["id"]): string {
+  switch (style) {
+    case "site":
+      return reading ? `｜${base}《${reading}》` : base;
+    case "alphapolis-hash":
+      return reading ? `#${base}__${reading}__#` : base;
     case "paren":
       /*
         **noteにはルビの記法が無い**（設計書6.68.3）。`｜漢字《かんじ》` を
         そのまま貼れば、読者の目の前に記号が並ぶ。読みは括弧に入れて
-        本文の中へ落とし、**傍点は印だけを落として文字を残す**
-        （ルビでの代用も効かないため。`stripRuby` と同じ「印は本文ではない」）。
+        本文の中へ落とす
       */
-      return text
-        .replace(EMPHASIS_INTERNAL, "$1")
-        .replace(INTERNAL, (_, base: string, reading: string) =>
-          reading ? `${base}（${reading}）` : base
-        );
+      return reading ? `${base}（${reading}）` : base;
     case "html":
-      return text
-        .replace(
-          EMPHASIS_INTERNAL,
-          (_, base: string) =>
-            `<span style="text-emphasis: filled dot; -webkit-text-emphasis: filled dot;">${escapeHtml(
-              base
-            )}</span>`
-        )
-        .replace(INTERNAL, (_, base, reading) =>
-          reading
-            ? `<ruby>${escapeHtml(base)}<rt>${escapeHtml(reading)}</rt></ruby>`
-            : escapeHtml(base)
-        );
+      return reading
+        ? `<ruby>${escapeHtml(base)}<rt>${escapeHtml(reading)}</rt></ruby>`
+        : escapeHtml(base);
   }
+}
+
+/** 読み仮名が中黒だけ（＝傍点の代わり。`EMPHASIS_AS_RUBY` と同じ見分け） */
+const ONLY_DOTS = /^[・･]+$/;
+
+/** かなだけの読み。縦線の無い `漢字《…》` は、括弧として使った《》と見分けが付かない */
+const KANA_READING = /^[\u3041-\u309F\u30A0-\u30FF\uFF65-\uFF9F \u3000]+$/;
+
+/**
+ * 1回の走査で全部の書き方を読む。順に置き換えると、前の置き換えの答えを次の規則がまた読む。
+ * 捕獲は［サイトの傍点］［拡張機能の傍点］［拡張機能のルビ 2つ］［縦線ありのルビ 2つ］
+ * ［# のルビ 2つ］［縦線なしのルビ 2つ］
+ */
+const ANY_NOTATION = new RegExp(
+  [EMPHASIS_KAKUYOMU, EMPHASIS_INTERNAL, INTERNAL, SITE_BAR, SITE_HASH, SITE_BARE].map((one) => one.source).join("|"),
+  "g"
+);
+
+/**
+ * 投稿用のコピーの本文を、貼り先の書き方にする（設計書6.12.4）。
+ *
+ * `toSiteNotation` は拡張機能の書き方だけを直す。`.txt` の本文には投稿サイトの書き方が
+ * 入っているので、こちらはそれも直す——カクヨムから取り込んだ `《《強調》》` を
+ * アルファポリスへ貼ると、記号のまま公開される。
+ *
+ * **貼り先でそのまま通る書き方は、1字も変えない**（`｜漢字《かんじ》`・`漢字《かんじ》` は
+ * どのサイトでも通る）。原稿は書き換えない。丸括弧のルビ `漢字(かんじ)` は、
+ * ふつうの括弧と見分けが付かないので触らない。
+ */
+export function toPostingNotation(
+  text: string,
+  style: RubyStyle["id"] = "site",
+  site: EmphasisSite = "kakuyomu"
+): string {
+  const same = style === "site";
+  return text.replace(ANY_NOTATION, (whole: string, ...found: Array<string | undefined>) => {
+    const [siteDots, dots, base, reading, barBase, barReading, hashBase, hashReading, bareBase, bareReading] = found;
+    const emphasized = siteDots ?? dots;
+    if (emphasized !== undefined) return emphasisIn(emphasized, style, site);
+    if (base !== undefined) return rubyIn(base, reading ?? "", style);
+    if (barBase !== undefined && barReading !== undefined) {
+      if (ONLY_DOTS.test(barReading)) {
+        return same && site === "narou" ? whole : emphasisIn(barBase, style, site);
+      }
+      if (same || !barReading) return whole;
+      // 表の区切りの縦線（`| 港《みなと》`）は残し、その後ろだけを読み直す
+      if (/^\s/.test(barBase)) return whole[0] + toPostingNotation(whole.slice(1), style, site);
+      return rubyIn(barBase, barReading, style);
+    }
+    if (hashBase !== undefined && hashReading !== undefined) {
+      if (style === "alphapolis-hash" || !hashReading) return whole;
+      return ONLY_DOTS.test(hashReading) ? emphasisIn(hashBase, style, site) : rubyIn(hashBase, hashReading, style);
+    }
+    if (bareBase === undefined || same || !KANA_READING.test(bareReading ?? "")) return whole;
+    return ONLY_DOTS.test(bareReading ?? "")
+      ? emphasisIn(bareBase, style, site)
+      : rubyIn(bareBase, bareReading ?? "", style);
+  });
+}
+
+/** 傍点があるか（投稿サイトの書き方も数える。コピーの断りのため） */
+export function hasPostingEmphasis(text: string): boolean {
+  return [EMPHASIS_INTERNAL, EMPHASIS_KAKUYOMU, EMPHASIS_AS_RUBY].some((one) => text.search(one) >= 0);
+}
+
+/** 拡張機能のルビか、縦線ありのサイトの記法。どちらに当たったかは1つ目の捕獲で見分ける */
+const INTERNAL_OR_DOTS = new RegExp(`${INTERNAL.source}|${EMPHASIS_AS_RUBY.source}`, "g");
+const INTERNAL_OR_BAR = new RegExp(`${INTERNAL.source}|${SITE_BAR.source}`, "g");
+
+/**
+ * 縦線ありのサイトの記法を置き換える。
+ *
+ * **拡張機能のルビは先に読み飛ばす。** `{剣|つるぎ}の名は《グラム》だ` の縦線をルビの始まりと
+ * 読むと、`{剣{つるぎ}の名は|グラム}だ` になって原稿が崩れる。
+ * 縦線のすぐ後ろが空白のもの（表の `| 港《みなと》`）も、ルビの始まりではない。
+ */
+function replaceBar(text: string, pattern: RegExp, to: (base: string, reading: string) => string): string {
+  return text.replace(
+    pattern,
+    (whole: string, internal: string | undefined, _reading: string | undefined, base: string, reading: string) =>
+      internal !== undefined || /^\s/.test(base) ? whole : to(base, reading)
+  );
 }
 
 /**
@@ -555,6 +631,25 @@ export function toSiteNotation(
  * 先に縦線なしを当てると、`｜漢字《かんじ》` の縦線が置いてけぼりになる。
  */
 export function fromSiteNotation(text: string): string {
+  // **傍点を先に読む。** 中黒だけの読み仮名をルビとして取り込むと、
+  // 傍点だったものが「・・」というルビになって残る
+  const dotted = replaceBar(
+    text.replace(EMPHASIS_KAKUYOMU, (_, base: string) => `{{${base}}}`),
+    INTERNAL_OR_DOTS,
+    (base) => `{{${base}}}`
+  );
+  return replaceBar(dotted, INTERNAL_OR_BAR, (base, reading) => `{${base}|${reading}}`)
+    .replace(SITE_HASH, (_, base, reading) => `{${base}|${reading}}`)
+    .replace(SITE_BARE, (_, base, reading) => `{${base}|${reading}}`);
+}
+
+/**
+ * 投稿の印（`postingBodyHash.ts` の `v3:`）のための、1.37 までの寄せ方。**直さない。**
+ *
+ * 印は記録に残っているので、寄せ方を変えると、直していない話まで「投稿のあとに直した」になる。
+ * 原稿を書き換える所では使わない（`fromSiteNotation` を使う）。
+ */
+export function siteNotationForPostingHash(text: string): string {
   return (
     text
       // **傍点を先に読む。** 中黒だけの読み仮名をルビとして取り込むと、
@@ -578,17 +673,19 @@ export function countSiteNotation(text: string): {
   ruby: number;
   emphasis: number;
 } {
-  const emphasis =
-    [...text.matchAll(EMPHASIS_KAKUYOMU)].length +
-    [...text.matchAll(EMPHASIS_AS_RUBY)].length;
-  // 傍点として読むぶんを、ルビから差し引く（同じ並びを二重に数えない）
-  const withoutEmphasis = text
-    .replace(EMPHASIS_KAKUYOMU, "")
-    .replace(EMPHASIS_AS_RUBY, "");
-  const ruby =
-    [...withoutEmphasis.matchAll(SITE_BAR)].length +
-    [...withoutEmphasis.matchAll(SITE_HASH)].length +
-    [...withoutEmphasis.replace(SITE_BAR, "").matchAll(SITE_BARE)].length;
+  // 数えた分は消す（傍点をルビとして、縦線ありを縦線なしとして二重に数えない）。
+  // 読み方は `fromSiteNotation` と同じ部品
+  let emphasis = [...text.matchAll(EMPHASIS_KAKUYOMU)].length;
+  const withoutEmphasis = replaceBar(text.replace(EMPHASIS_KAKUYOMU, ""), INTERNAL_OR_DOTS, () => {
+    emphasis++;
+    return "";
+  });
+  let ruby = [...withoutEmphasis.matchAll(SITE_HASH)].length;
+  const withoutBar = replaceBar(withoutEmphasis, INTERNAL_OR_BAR, () => {
+    ruby++;
+    return "";
+  });
+  ruby += [...withoutBar.matchAll(SITE_BARE)].length;
   return { ruby, emphasis };
 }
 

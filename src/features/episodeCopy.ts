@@ -126,6 +126,7 @@ export async function copyBodyForPosting(
   const what = picked ? collectedEpisodeLabel(picked, format) : "本文";
   await showPostingCopyNotice({
     conversion,
+    source: body,
     sourcePath: episode.filePath,
     collected: picked ?? undefined,
     site: target.site,

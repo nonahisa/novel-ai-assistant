@@ -12,6 +12,7 @@ import {
   checkForeshadowStatus,
   describeLedgerProposal,
   planChapterProposal,
+  planPostingInfoProposal,
   planScheduleStepProposal,
 } from "../core/ledgerProposalPlan";
 import { ChapterStore } from "../core/chapterStore";
@@ -20,11 +21,13 @@ import {
   createForeshadowStore,
   saveOrUpdateForeshadow,
 } from "../core/foreshadowStore";
+import { PostingStore } from "../core/postingStore";
 import { ScheduleStore } from "../core/scheduleStore";
 import { materializeGoalsSchedule } from "../core/scheduleEdit";
 import { defaultIdMaker } from "../core/scheduleTemplates";
 import { EXTERNAL_ORIGIN } from "../core/bulkApproval";
 import { workLog } from "../core/logger";
+import { followPostingPage } from "./postingUrlFollow";
 import { scheduleToday } from "./scheduleData";
 import type { ProposalPanel, RecordUpdateViewItem } from "./proposalPanel";
 
@@ -34,7 +37,7 @@ import type { ProposalPanel, RecordUpdateViewItem } from "./proposalPanel";
  *
  * - 置く：MCP `novel.propose` の `kind: chapter・foreshadow・schedule`
  *   （`mcp/tools/proposeLedger.ts`。`.aiwriter/pending-ledger/` に1件1ファイル）
- * - 並べる：提案パネルを開いたとき（`primeLedgerProposals`）。分類は「章・伏線・予定の案」
+ * - 並べる：提案パネルを開いたとき（`primeLedgerProposals`）。分類は「章・伏線・予定・作品情報の案」
  * - 採る：**今のコマンドと同じ書き方で**台帳へ書く——章＝`withChapterStartingAt`＋
  *   `ChapterStore.save`（「ここから新しい章」と同じ）、伏線＝`addForeshadow`・
  *   `saveOrUpdateForeshadow`（伏線手動追加・伏線状態変更と同じ）、予定＝`updateStep`・
@@ -46,11 +49,13 @@ import type { ProposalPanel, RecordUpdateViewItem } from "./proposalPanel";
  */
 
 /** 提案パネルの分類（タブ）の名前 */
-export const LEDGER_PROPOSAL_CATEGORY = "章・伏線・予定の案";
+export const LEDGER_PROPOSAL_CATEGORY = "章・伏線・予定・作品情報の案";
 
 export interface LedgerProposalHooks {
   /** 章立てが変わったとき（作品一覧の折りたたみを作り直す） */
   onChaptersChanged?: (work: WorkEntry) => void;
+  /** 投稿の台帳が変わったとき（作品一覧の印を作り直す） */
+  onPostingChanged?: (work: WorkEntry) => void;
 }
 
 function directoryOf(work: WorkEntry): string {
@@ -252,6 +257,18 @@ async function writeLedger(
       });
       if (!planned.ok) return { ok: false, reason: planned.reason };
       await store.save(planned.value);
+      return { ok: true };
+    }
+    case "postingInfo":
+    case "workCompletion": {
+      const store = new PostingStore(work);
+      const before = await store.load();
+      const planned = planPostingInfoProposal(before, proposal, new Date().toISOString());
+      if (!planned.ok) return { ok: false, reason: planned.reason };
+      await store.save(
+        proposal.type === "postingInfo" ? await followPostingPage(before, planned.value, proposal.site) : planned.value
+      );
+      hooks.onPostingChanged?.(work);
       return { ok: true };
     }
   }

@@ -72,6 +72,20 @@ describe("Marketplace の必須項目", () => {
   });
 });
 
+/** Open VSX だけが落ちた回の上げ直し（2027-01-01）。公開は取り消せないので、飛ばす段がずれないかを見る */
+test("Open VSX だけを上げ直す入力は、Marketplace の段だけを飛ばし、照合は飛ばさない", () => {
+  const flow = readFileSync(".github/workflows/publish-marketplace.yml", "utf8");
+  const steps = flow.slice(flow.indexOf("    steps:")).split(/\r?\n(?= {6}- )/);
+  const skipped = steps.filter((step) => /^ {8}if:/m.test(step));
+  expect(skipped).toHaveLength(1);
+  expect(skipped[0]).toContain("vsce publish");
+  expect(skipped[0]).toContain("if: ${{ !inputs.only_openvsx }}");
+  const order = ["SHA-256 と照らす", "VSIX の中の版を確かめる", "ovsx publish"].map((word) => steps.findIndex((step) => step.includes(word)));
+  expect(order.every((at) => at >= 0)).toBe(true);
+  expect(order).toEqual([...order].sort((a, b) => a - b));
+  expect(flow).toMatch(/only_openvsx:[\s\S]*?default: false/);
+});
+
 describe("配布前に気づきたいこと", () => {
   // publisher が仮のままかは、ここでは見ない。
   // **決めるまで `npm run check` が赤になってしまう。**

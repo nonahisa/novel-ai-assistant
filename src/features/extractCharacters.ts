@@ -1363,7 +1363,7 @@ export async function extractCharacters(
       }
       if (filled === 0) {
         narratorNote +=
-          `\n「${name}」の設定は、まだ空です。設定資料で「${name}」を開き、［AIで再読込］を押すと記入の案が出ます。`;
+          `\n「${name}」の設定は、まだ空です。設定資料で「${name}」を開き、［編集］→［AI］→［AIで再読込］を押すと記入の案が出ます。`;
       }
       const resemblance = describeNarratorResemblance(missingNarrator);
       if (resemblance) narratorNote += `\n${resemblance}`;

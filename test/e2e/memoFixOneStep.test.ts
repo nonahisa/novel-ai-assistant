@@ -28,6 +28,7 @@ import {
   readJsonLines,
   sampleFindingId,
   writeSampleFinding,
+  writeSampleFindings,
   type SampleFinding,
 } from "./support/sampleFinding";
 import { withVsCode, type E2ESession } from "./support/vscodeApp";
@@ -267,6 +268,45 @@ test("提案パネルを開かずに［直す］を押すと、あとで開い�
       );
       expect(await decisions(session)).toEqual(["accepted", "pending"]);
       expect(await episodeTabCount(page)).toBe(1);
+    },
+    LAUNCH
+  );
+});
+
+test("誤字脱字と推敲が同じ直しを挙げていたら、片方を［直す］で直すと両方が一覧から消え、［戻す］で両方戻る", async () => {
+  const twice: SampleFinding = {
+    ...SAMPLE,
+    target: "男は以外にも",
+    suggestion: "男は意外にも",
+    message: "語の誤りで意味が通りにくくなっています",
+    category: "proofread",
+    label: "推敲",
+  };
+  await withVsCode(
+    "校正・メモの直す（同じ所に2件）",
+    [{ name: EPISODE, text: TEXT }],
+    async (session) => {
+      const { page } = session;
+      await writeSampleFindings(session.workFolder, [SAMPLE, twice]);
+      const frame = await openEpisode(page, EPISODE, "零時を指していた");
+      await placeCaretAfter(frame, "終電を逃した");
+      const memo = await openMemoPanel(page);
+      await waitUntil(async () => (await countIn(memo, 'button[data-act="fix"]')) === 2, "指摘が2件並ぶ", 10_000);
+
+      await memo.locator('button[data-act="fix"]').first().click();
+      await waitUntil(async () => (await fileText(session)) === FIXED_TEXT, "直した字がファイルに入る");
+      await waitUntil(
+        async () => (await countIn(memo, 'button[data-act="fix"]')) === 0 && (await undoBarShown(memo)),
+        "2件とも一覧から消え、［戻す］が出る",
+        10_000
+      );
+      // 採ったのは押した1件だけ。もう片方の記録は書き換えない
+      const lines = await readJsonLines(path.join(session.workFolder, ".aiwriter", "findings.jsonl"));
+      expect(lines.filter((line) => line.kind === "decision").map((line) => line.status)).toEqual(["accepted"]);
+
+      await memo.locator("#undoFix").click();
+      await waitUntil(async () => (await fileText(session)) === TEXT, "本文が元へ戻る");
+      await waitUntil(async () => (await countIn(memo, 'button[data-act="fix"]')) === 2, "2件ともまた並ぶ", 10_000);
     },
     LAUNCH
   );

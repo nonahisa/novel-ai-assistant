@@ -11,7 +11,9 @@ import {
   window,
   workspace,
 } from "../support/vscodeStub";
-import { startImeLink, type ImeLinkHandle } from "../../../src/features/imeCurrentWork";
+import { imeExcludedKey } from "../../../src/core/imeDictionary";
+import { emptyCharacter } from "../../../src/models/character";
+import { rebuildImeTsv, startImeLink, type ImeLinkHandle } from "../../../src/features/imeCurrentWork";
 import { hostTag } from "../../../src/core/runtime";
 import { deriveWorkUid } from "../../../src/core/imeCurrentWork";
 import type { WorkEntry } from "../../../src/models/types";
@@ -415,5 +417,28 @@ describe("オリジナルIME との連動", () => {
     await handle?.close();
     handle = undefined;
     expect(await fsp.readFile(currentFile(), "utf8")).toBe(other);
+  });
+
+  test("読みの無い語を、本文の回数つきで辞書へ書く。外した語は書かず、本文が読めなければ行ごと書かない（D0246）", async () => {
+    const characters = nodePath.join(work.folderPath, "設定", "characters");
+    await fsp.mkdir(characters, { recursive: true });
+    const put = (id: string, name: string, aliases: string[]) =>
+      fsp.writeFile(nodePath.join(characters, `${id}_${name}.json`), JSON.stringify({ ...emptyCharacter(id, name), aliases }), "utf8");
+    await put("char_001", "月島灯", ["姫君"]);
+    await put("char_002", "白瀬澪", []);
+    const body = nodePath.join(work.folderPath, "本文", "001.txt");
+    await fsp.writeFile(body, "｜月島《つきしま》灯は歩く。姫君、姫君《ひめぎみ》。白瀬澪。", "utf8");
+    const state = { get: (key: string) => (key === imeExcludedKey(work.id) ? ["白瀬澪"] : undefined) } as never;
+    const rows = async () => {
+      expect(await rebuildImeTsv(work, state)).toMatch(/^sha256:/);
+      const text = await fsp.readFile(nodePath.join(work.folderPath, ".aiwriter", "exports", "ime", "novel-ime.tsv"), "utf8");
+      return text.split("\n").filter((line) => line.startsWith("#noreading"));
+    };
+    expect(await rows()).toEqual([
+      "#noreading\t月島灯\tcharacter\t\t1",
+      "#noreading\t姫君\tcharacter\t月島灯\t2",
+    ]);
+    await fsp.rm(body);
+    expect(await rows()).toEqual([]);
   });
 });

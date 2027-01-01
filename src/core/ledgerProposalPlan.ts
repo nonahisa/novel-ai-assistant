@@ -10,7 +10,10 @@ import type {
   LedgerProposalFile,
   LedgerStepFields,
 } from "../models/ledgerProposal";
+import { workCompletionLabel, type PostingLedger } from "../models/posting";
+import { WORK_INFO_FIELD_LABELS, WORK_INFO_FIELDS } from "../models/postingInfoPatch";
 import { addStep, updateStep, type StepPatch } from "./scheduleEdit";
+import { applyCompletion, applySitePatch, splitTags, workInfoSiteLabel } from "./worksInfo";
 import type { IdMaker } from "./scheduleTemplates";
 
 /**
@@ -220,6 +223,24 @@ export interface LedgerProposalView {
 }
 
 /** 提案パネルの1行に出す中身 */
+/** 作品情報の案を、いまの投稿の台帳へ当てる。守りは画面の保存と同じ */
+export function planPostingInfoProposal(
+  ledger: PostingLedger,
+  proposal: Extract<LedgerProposal, { type: "postingInfo" | "workCompletion" }>,
+  now: string
+): PlanResult<PostingLedger> {
+  if (proposal.type === "workCompletion") {
+    const applied = applyCompletion(ledger, proposal.from, proposal.to, now);
+    return applied.ok ? { ok: true, value: applied.ledger } : { ok: false, reason: STALE_POSTING_INFO };
+  }
+  const applied = applySitePatch(ledger, proposal.site, proposal.patch);
+  if (applied.ok) return { ok: true, value: applied.ledger };
+  return { ok: false, reason: applied.moved ? STALE_POSTING_INFO : applied.message };
+}
+
+const STALE_POSTING_INFO =
+  "案を置いたあとで、この作品情報が変わっています。反映していません。いまの値でよければ、この案は見送ってください。";
+
 export function describeLedgerProposal(file: LedgerProposalFile): LedgerProposalView {
   const p = file.proposal;
   const reason = `理由：${file.reason}`;
@@ -293,6 +314,30 @@ export function describeLedgerProposal(file: LedgerProposalFile): LedgerProposal
         summary: `予定「${where}」の段「${p.stepLabel}」を直す`,
       };
     }
+    case "postingInfo": {
+      const label = workInfoSiteLabel(p.site);
+      const fields = WORK_INFO_FIELDS.filter((field) => p.patch[field] !== undefined);
+      return {
+        name: `作品情報：${label}`,
+        changes: [
+          ...fields.map((field) => {
+            const change = p.patch[field] ?? { from: "", to: "" };
+            const to = field === "tags" ? splitTags(change.to).join(" ") : change.to.trim();
+            return `${WORK_INFO_FIELD_LABELS[field]}：${change.from || "空"} → ${to || "空"}`;
+          }),
+          reason,
+        ],
+        applyLabel: "作品情報を直す",
+        summary: `${label}の${fields.map((field) => WORK_INFO_FIELD_LABELS[field]).join("・")}を直す`,
+      };
+    }
+    case "workCompletion":
+      return {
+        name: "作品情報：状態",
+        changes: [`状態を${p.from === null ? "未定" : workCompletionLabel(p.from)}から${workCompletionLabel(p.to)}に変えます。`, reason],
+        applyLabel: "状態を変える",
+        summary: `作品の状態を${workCompletionLabel(p.to)}に`,
+      };
   }
 }
 

@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   IME_FREQUENT_MIN_COUNT,
   countFrequentWords,
+  countSurfaces,
   frequentSkipSurfaces,
   isEpisodeFilePath,
   nextFrequentExcluded,
@@ -136,5 +137,26 @@ describe("よく使う語から除く表記", () => {
       skip
     );
     expect(words.map((word) => word.surface)).toEqual(["残る"]);
+  });
+});
+
+describe("countSurfaces：設定資料の語が本文に出る回数", () => {
+  test("ルビの記法をまたいでも1つの語として数え、読みの字は数えない", () => {
+    const counts = countSurfaces(
+      ["｜月島《つきしま》灯が来た。月島灯は笑う。", "{月島|つきしま}灯。《《姫君》》と、姫君《ひめぎみ》。"],
+      ["月島灯", "姫君", "つきしま", "神術", ""]
+    );
+    expect([...counts]).toEqual([["月島灯", 3], ["姫君", 2], ["つきしま", 0], ["神術", 0]]);
+  });
+
+  test("1語ずつ探したときと同じ数（重なる語・同じ字の続き・サロゲートペア）", () => {
+    const parts = ["月", "島", "灯", "𠮷", "野", "。"];
+    let seed = 3;
+    const pick = () => parts[(seed = (seed * 1103515245 + 12345) & 0x7fffffff) % parts.length];
+    const surfaces = ["月", "月月", "月島", "月島灯", "島灯", "𠮷野", "野𠮷", "灯灯灯"];
+    for (let round = 0; round < 300; round++) {
+      const body = Array.from({ length: 60 }, pick).join("");
+      expect([...countSurfaces([body], surfaces)]).toEqual(surfaces.map((one) => [one, body.split(one).length - 1]));
+    }
   });
 });

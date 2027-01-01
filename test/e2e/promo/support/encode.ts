@@ -78,7 +78,9 @@ export async function toMp4(
   webm: string,
   mp4: string,
   startSeconds: number,
-  lengthSeconds: number
+  lengthSeconds: number,
+  /** 出来上がりの大きさ（縦長の動画は 1080×1920 を渡す） */
+  size: { width: number; height: number } = { width: 1280, height: 720 }
 ): Promise<void> {
   await ffmpeg(binary, [
     "-ss",
@@ -88,7 +90,7 @@ export async function toMp4(
     "-i",
     webm,
     "-vf",
-    "fps=30,scale=1280:720:flags=lanczos,format=yuv420p",
+    `fps=30,scale=${size.width}:${size.height}:flags=lanczos,format=yuv420p`,
     "-c:v",
     "libx264",
     "-preset",

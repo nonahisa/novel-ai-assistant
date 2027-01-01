@@ -35,7 +35,8 @@ const boxOf = (h: Harness): Promise<{ x: number; y: number; width: number; heigh
     return { x: box.x, y: box.y, width: box.width, height: box.height, bar: face.offsetHeight - face.clientHeight };
   });
 
-test("スクロールバーを押して面が流れても、次の字は元のカーソルの所へ入る", async () => {
+// Mac の帯は字の上に浮き、動かしたときだけ出る（太さが0）。押す所が無い
+test.skipIf(process.platform === "darwin")("スクロールバーを押して面が流れても、次の字は元のカーソルの所へ入る", async () => {
   const h = await openRline();
   const box = await boxOf(h);
   expect(box.bar, "帯が出ていないと、この試験は何も見ていない").toBeGreaterThan(4);

@@ -45,6 +45,8 @@ import { buildLocationSketch, type LocationSketch } from "../../core/locationSke
 import { AIWRITER_DIR } from "../../models/types";
 import { parseWorkGoals, WORK_GOALS_FILE } from "../../models/workGoals";
 import { postingSiteInfo, type PostingSiteId } from "../../models/posting";
+import { parseSynopsisMarkdown, SYNOPSIS_FILE } from "../../core/synopsisDoc";
+import { buildWorkInfo, splitTags, type WorkInfoReady } from "../../core/worksInfo";
 import {
   MILESTONE_LABELS,
   parseScheduleFile,
@@ -87,6 +89,8 @@ import {
   sortNewestFirst,
   type EditHistoryEntry,
 } from "../../core/editHistoryFormat";
+import { readPostingLedgerFs } from "./postingLedgerFile";
+import { readBytesIfExists } from "./readIfExists";
 import { estimateResultTokens, READ_RESULT_TOKEN_BUDGET } from "./payloadBudget";
 import { PARSERS as RECORD_PARSERS, SUBDIRS as RECORD_SUBDIRS } from "./proposeRecord";
 import {
@@ -135,6 +139,7 @@ export const READ_KINDS = [
   "writingStats",
   "posting",
   "schedule",
+  "worksInfo",
   // ここから下の3つは名指しの鍵（`"*"` に含めない。作者の裁定 2026-10-16 の6）
   "chatLog",
   "log",
@@ -143,7 +148,7 @@ export const READ_KINDS = [
 export type ReadKind = (typeof READ_KINDS)[number];
 
 /** 投稿サイト（`models/posting.ts` の `POSTING_SITES` の id と同じ並び） */
-export const POSTING_READ_SITES = ["narou", "kakuyomu", "alphapolis", "note"] as const;
+export const POSTING_READ_SITES = ["narou", "kakuyomu", "alphapolis", "note", "neopage"] as const;
 
 export const SETTINGS_RECORD_KINDS = [
   "character",
@@ -178,7 +183,7 @@ export const NOVEL_READ_INPUT = {
     .enum(POSTING_READ_SITES)
     .optional()
     .describe(
-      "kind: posting のとき（必須）。narou＝小説家になろう、kakuyomu＝カクヨム、alphapolis＝アルファポリス、note＝note。" +
+      "kind: posting のとき（必須）。narou＝小説家になろう、kakuyomu＝カクヨム、alphapolis＝アルファポリス、note＝note、neopage＝ネオページ。" +
         "ルビと傍点をそのサイトの書き方にする（note は Markdown を note の形に整える）"
     ),
   file: z
@@ -278,6 +283,7 @@ export interface ReadOmission {
 }
 
 export type NovelReadResult =
+  | WorksInfoReadResult
   | {
       kind: "settings";
       term: string | null;
@@ -451,6 +457,8 @@ export function novelRead(input: NovelReadInput): NovelReadResult {
       return readPosting(folder, input);
     case "schedule":
       return readSchedule(folder, input);
+    case "worksInfo":
+      return readWorksInfo(folder);
     case "chatLog":
     case "log":
     case "editHistory":
@@ -1091,6 +1099,68 @@ export interface ScheduleReadStep {
   status: StepStatus;
   statusLabel: string;
   doneAt: string | null;
+}
+
+/** 投稿先の作品情報（設計書6.68.10）。画面「作品情報一覧」の1作品分と同じ組み立て */
+export interface WorksInfoReadResult {
+  kind: "worksInfo";
+  title: string;
+  completion: WorkInfoReady["completion"];
+  completionLabel: string | null;
+  lastPosted: string | null;
+  hasBlurb: boolean;
+  sites: Array<{
+    site: PostingSiteId;
+    label: string;
+    workUrl: string;
+    workId: string;
+    genre: string;
+    tags: string[];
+    /** サイトから届いたタグ（作者のタグと違うとき・作者のタグが無いときだけ） */
+    siteTags: string[] | null;
+    posted: number;
+    lastPosted: string | null;
+    /** 空いている欄 */
+    missing: string[];
+    /** 作品ページのURLの困る所。無ければ null */
+    urlProblem: string | null;
+  }>;
+  /** まだ出していないサイト */
+  unposted: PostingSiteId[];
+  notices: string[];
+}
+
+function readWorksInfo(folder: string): WorksInfoReadResult {
+  const synopsis = readBytesIfExists(nodePath.join(nodePath.resolve(folder), DEFAULT_SETTINGS_DIR, SYNOPSIS_FILE));
+  const row = buildWorkInfo({
+    workId: "",
+    title: workTitleOf(folder),
+    ledger: readPostingLedgerFs(folder),
+    blurb: synopsis === undefined ? "" : parseSynopsisMarkdown(decodeBytes(synopsis).text).blurb,
+  });
+  return {
+    kind: "worksInfo",
+    title: row.title,
+    completion: row.completion,
+    completionLabel: row.completionLabel,
+    lastPosted: row.lastPosted,
+    hasBlurb: !row.missingBlurb,
+    sites: row.sites.map((site) => ({
+      site: site.site,
+      label: site.label,
+      workUrl: site.values.workUrl,
+      workId: site.values.workId,
+      genre: site.values.genre,
+      tags: splitTags(site.values.tags),
+      siteTags: site.siteTags === null ? null : splitTags(site.siteTags),
+      posted: site.posted,
+      lastPosted: site.lastPosted,
+      missing: site.missing,
+      urlProblem: site.check?.message ?? null,
+    })),
+    unposted: row.unposted.map((one) => one.site),
+    notices: [],
+  };
 }
 
 export interface ScheduleReadEntry {

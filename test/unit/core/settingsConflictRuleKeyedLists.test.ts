@@ -104,6 +104,7 @@ describe("どの一覧でも守ること", () => {
     ["notation_choices.json", "choices", { surface: "出来る", reading: "できる" }, { surface: "事", reading: "こと" }],
     ["iji_dokun_choices.json", "choices", { group: "kiku", kanji: "聞" }, { group: "au", kanji: "逢" }],
     ["allowed_fact_contradictions.json", "entries", { key: "甲" }, { key: "乙" }],
+    ["paren_ruby_kept.json", "kept", { word: "港（みなと）", line: "" }, { word: "港（みなと）", line: "0123" }],
   ];
   test.each(LISTS)("%s：新しい版で書かれた形・壊れた形・読めない祖先では、決めずに訊く", (name, field, one, other) => {
     const path = `短編/設定/${name}`;

@@ -6,7 +6,8 @@ import { parseCollectedFile } from "./collectedFile";
 import { compareFolders, isGrownFrom, partStayer, storyFollower, storyLeaver, storyStayer, type ReadStory, type StoryPlace, type StoryTree } from "./postingStoryFollow";
 import { isPostingLedgerPath } from "./postingStoryShift";
 import { decideSettingsConflict } from "./settingsConflictRule";
-import { parsePostingLedger, POSTING_SCHEMA_VERSION, postingEpisodeKey } from "../models/posting";
+import { foldAddedSites, parsePostingLedger, POSTING_SCHEMA_VERSION, postingEpisodeKey } from "../models/posting";
+import { unfoldAddedSites } from "../models/postingAddedSites";
 
 /**
  * **話数で呼ぶ作品の投稿の記録を、2台の話の並びが違っても合わせる**（設計書5.5.18）。**純粋関数だけ。**
@@ -74,9 +75,11 @@ export const EMPTY_POSTING_TEXT = JSON.stringify(EMPTY);
 const listOf = (value: unknown): Json[] => (Array.isArray(value) ? value.filter(isRecord) : []);
 
 function readLedger(text: string): Json | undefined {
-  const raw = parseRecord(text.replace(/^\ufeff/u, ""));
-  if (!raw || raw.schemaVersion !== POSTING_SCHEMA_VERSION) return undefined;
+  const written = parseRecord(text.replace(/^\ufeff/u, ""));
+  if (!written) return undefined;
   try {
+    const raw = foldAddedSites(written);
+    if (raw.schemaVersion !== POSTING_SCHEMA_VERSION) return undefined;
     parsePostingLedger(raw);
     return raw;
   } catch {
@@ -169,7 +172,8 @@ function mergeRest(path: string, base: Json | undefined, ours: Json, theirs: Jso
     theirs: bare(theirs),
   });
   if (decision.side === "conflict") return undefined;
-  return parseRecord(decision.side === "merged" ? decision.text : bare(decision.side === "ours" ? ours : theirs));
+  const picked = parseRecord(decision.side === "merged" ? decision.text : bare(decision.side === "ours" ? ours : theirs));
+  return picked && foldAddedSites(picked);
 }
 
 /** 印を除いた所まで合わせられるか。合わせられなければ、今までどおり作者が選ぶ */
@@ -419,11 +423,23 @@ export async function mergePostingLedgers(texts: PostingTexts, trees: PostingTre
     storyFollower({ base: trees.theirs, other: trees.ours, read: trees.read, root: trees.base }),
   ];
   /**
+   * この印が、もう片側では別の話の名前に付いているだけか。まとめて付けた印は日時もサイトも同じなので、
+   * **こちらにも同じ話の印がある物は数えない**——数えると、外した印が隣の話の印を理由に戻る（6.68.11）
+   */
+  const movedElsewhere = (post: Json, ofOurs: boolean): boolean => {
+    const [marks, held] = ofOurs ? [other, mineAt] : [mine, otherAt];
+    return marks.some((one) => {
+      if (!sameEvent(one.post, post)) return false;
+      const key = placedKey(one);
+      return key === undefined || !held.has(key);
+    });
+  };
+  /**
    * もう片側が、話は残したまま投稿の印だけを外したか。**話ごと消しただけなら false**——作者がその話を残すと
    * 選べば、公開済みの話が「まだ」に見える
    */
   const takenOff = async (post: Json, place: string, ofOurs: boolean): Promise<boolean> => {
-    if (!untouched(post) || heldBy(ofOurs ? other : mine, post)) return false;
+    if (!untouched(post) || movedElsewhere(post, ofOurs)) return false;
     // 残ったのがもう片側の文そのものなら、その文の印は、もう片側の記録が知っている（消した所へ別の話を書いた）
     if (trees.merged.get(place) === (ofOurs ? trees.theirs : trees.ours).get(place)) return true;
     const [from, to] = ofOurs ? [trees.ours, trees.theirs] : [trees.theirs, trees.ours];
@@ -529,7 +545,7 @@ export async function mergePostingLedgers(texts: PostingTexts, trees: PostingTre
     ...(revisions.length > 0 || Array.isArray(ours.revisions) || Array.isArray(theirs.revisions) ? { revisions } : {}),
     ...(quiet.length > 0 ? { nothingPostedYet: { ...answerOf(theirs), sites: quiet } } : {}),
   };
-  const text = formatJsonForFile(value, detectJsonFileFormat(new TextEncoder().encode(texts.ours)));
+  const text = formatJsonForFile(unfoldAddedSites(value), detectJsonFileFormat(new TextEncoder().encode(texts.ours)));
   return readLedger(text) ? text : undefined;
 }
 

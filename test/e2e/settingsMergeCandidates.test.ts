@@ -29,7 +29,7 @@ import { expect, test } from "vitest";
 import { characterFileName, emptyCharacter, type Character } from "../../src/models/character";
 import { readJsonWhenPresent } from "./support/fileSettle";
 import { memoPanelFrame, openEpisode, placeCaretAfter } from "./support/manuscriptFrame";
-import { charactersFolder, defaultCharactersFolder, settingsPanelFrame, writeCharactersTo } from "./support/settingsFixture";
+import { charactersFolder, defaultCharactersFolder, openSettingsTidy, settingsPanelFrame, writeCharactersTo } from "./support/settingsFixture";
 import { withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
 import { holdsFor, waitUntil } from "./support/wait";
 import { dialogText, quickPickTitle } from "./support/workbenchDom";
@@ -69,6 +69,7 @@ async function openSettings(session: E2ESession): Promise<Frame> {
   let panel: Frame | undefined;
   await waitUntil(async () => (panel = await settingsPanelFrame(session)) !== undefined, "設定資料パネルが開く", 30_000);
   if (!panel) throw new Error("設定資料パネルの面が見つかりません");
+  await openSettingsTidy(panel);
   return panel;
 }
 
@@ -108,7 +109,7 @@ test("設定資料パネルの重複の候補3組を、［まとめる］2回と
       const frame = await openSettings(session);
       await waitUntil(
         async () => (await candidatePairs(frame)).length === 3,
-        `登場人物タブに重複の候補が3組並ぶ（いま：${JSON.stringify(await candidatePairs(frame).catch(() => []))}）`,
+        `「資料の整理」に重複の候補が3組並ぶ（いま：${JSON.stringify(await candidatePairs(frame).catch(() => []))}）`,
         15_000
       );
       expect(await frame.locator("#merge-candidates .merge-title").innerText()).toBe("重複の候補 3組");

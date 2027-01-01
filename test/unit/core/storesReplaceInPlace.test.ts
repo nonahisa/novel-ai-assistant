@@ -35,6 +35,7 @@ const { SynopsisStore } = await import("../../../src/core/synopsisStore");
 const { TimelineStore } = await import("../../../src/core/timelineStore");
 const { CustomFieldStore } = await import("../../../src/core/customFieldStore");
 const { KeepWordStore } = await import("../../../src/core/keepWordStore");
+const { ParenRubyKeptStore } = await import("../../../src/core/parenRubyKeptStore");
 const { NotationChoiceStore } = await import("../../../src/core/notationChoiceStore");
 const { IjiDokunChoiceStore } = await import("../../../src/core/ijiDokunChoiceStore");
 const { AllowedFactContradictionStore } = await import("../../../src/core/allowedFactContradictionStore");
@@ -157,6 +158,14 @@ const STORES: Store[] = [
     before: { schemaVersion: 1, choices: [{ group: "mae", kanji: "前", reading: "まえ", decidedAt: "2026-12-24" }] },
     outside: { schemaVersion: 1, choices: [{ group: "soto", kanji: "外", reading: "そと", decidedAt: "2026-12-24" }] },
     write: (work) => new IjiDokunChoiceStore(work).record({ group: "ato", kanji: "後", reading: "あと", decidedAt: "2026-12-24" }),
+    retries: true,
+  },
+  {
+    name: "丸括弧ルビ一覧の「そのまま」",
+    file: "設定/paren_ruby_kept.json",
+    before: { schemaVersion: 1, kept: [{ word: "前（まえ）", line: "", decidedAt: "2026-12-24" }] },
+    outside: { schemaVersion: 1, kept: [{ word: "外（そと）", line: "", decidedAt: "2026-12-24" }] },
+    write: (work) => new ParenRubyKeptStore(work).record([{ on: true, word: "後（あと）", line: "" }]),
     retries: true,
   },
   {

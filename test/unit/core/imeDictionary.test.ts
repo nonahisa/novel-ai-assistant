@@ -65,6 +65,69 @@ describe("IME辞書の組み立て", () => {
     ]);
   });
 
+  test("別名の読みがあれば、漢字の別名も5種類とも登録する", () => {
+    // 前は別名の読みに空を渡していて、作者が欄に書いた読みが辞書へ届かなかった
+    const named = { aliasReadings: { 姫君: "ひめぎみ" }, aliases: ["姫君", "白姫"], reading: "ほんたい" };
+    const result = buildDictionary({
+      characters: [character("char_001", "本体人", named)],
+      locations: [{ ...emptyLocation("loc_001", "本体所"), ...named }],
+      organizations: [{ ...emptyOrganization("org_001", "本体組"), ...named }],
+      abilities: [{ ...emptyAbility("abil_001", "本体技"), ...named }],
+      worldItems: [{ ...emptyWorldItem("world_001", "本体語", "term"), ...named }],
+    });
+    expect(result.missingReading).toEqual(["白姫"]);
+    // 同じ表記と読みは先の種類が残る（今までと同じ）
+    expect(result.entries.filter((entry) => entry.surface === "姫君")).toEqual([
+      expect.objectContaining({ reading: "ひめぎみ", baseName: "本体人" }),
+    ]);
+    for (const [kind, one] of Object.entries({
+      location: { locations: [{ ...emptyLocation("loc_001", "本体所"), ...named }] },
+      organization: { organizations: [{ ...emptyOrganization("org_001", "本体組"), ...named }] },
+      ability: { abilities: [{ ...emptyAbility("abil_001", "本体技"), ...named }] },
+      term: { worldItems: [{ ...emptyWorldItem("world_001", "本体語", "term"), ...named }] },
+    })) {
+      const single = buildDictionary({ characters: [], locations: [], abilities: [], ...one });
+      expect(single.entries.find((entry) => entry.surface === "姫君")).toMatchObject({ reading: "ひめぎみ", kind });
+    }
+  });
+
+  test("読みの無い語を、種類と本体の名前つきで分けて返す", () => {
+    const result = buildDictionary({
+      characters: [
+        character("char_001", "月島灯", { aliases: ["姫君", "リン", "姫"] }),
+        character("char_002", "通行人", { isMob: true }),
+        character("char_003", "白瀬澪", { reading: "しらせみお" }),
+      ],
+      locations: [{ ...emptyLocation("loc_001", "白瀬澪") }],
+      abilities: [{ ...emptyAbility("abil_001", "月島灯") }],
+      worldItems: [
+        { ...emptyWorldItem("world_001", "神術", "term") },
+        { ...emptyWorldItem("world_002", "身分制度", "society"), aliases: ["四民"] },
+        { ...emptyWorldItem("world_003", "詠唱の制約", "rule"), reading: "えいしょうのせいやく" },
+      ],
+    });
+    expect(result.noReading).toEqual([
+      { surface: "月島灯", kind: "character" },
+      { surface: "姫君", kind: "character", baseName: "月島灯" },
+      { surface: "神術", kind: "term" },
+      { surface: "身分制度", kind: "world" },
+      { surface: "四民", kind: "world", baseName: "身分制度" },
+    ]);
+    // 作者への知らせには、辞書の語にしない見出しを混ぜない
+    expect(result.missingReading).not.toContain("身分制度");
+    expect(result.entries.map((entry) => entry.surface).sort()).toEqual(["リン", "白瀬澪"]);
+  });
+
+  test("カタカナの別名は、欄の読みを先に使い、無ければ表記から作る", () => {
+    const result = build({
+      characters: [
+        character("char_001", "ホンゴー", { aliases: ["リン", "レイ"], aliasReadings: { リン: "りーん" } }),
+      ],
+    });
+    const readings = Object.fromEntries(result.entries.map((entry) => [entry.surface, entry.reading]));
+    expect(readings).toMatchObject({ リン: "りーん", レイ: "れい" });
+  });
+
   test("別名も登録する", () => {
     const result = build({
       characters: [

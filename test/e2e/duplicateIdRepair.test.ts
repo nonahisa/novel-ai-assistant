@@ -31,6 +31,7 @@ import { readJsonWhenPresent } from "./support/fileSettle";
 import {
   charactersFolder,
   defaultCharactersFolder,
+  openSettingsFold,
   settingsListRows,
   settingsPanelFrame,
   writeCharactersTo,
@@ -331,6 +332,7 @@ test("止まって番号の持ち主が替わったあと、開いたままの�
       await rowOf(opened).click();
       const notes = frame.locator('#detail [data-field="authorNotes"]');
       await waitUntil(async () => (await notes.count()) === 1, "作者メモの欄が出る", 10_000);
+      await openSettingsFold(frame, "メモ");
       await notes.fill("書きかけのメモ");
 
       // ── 新しい番号の写しと控えができ、元のファイルだけが消えた形（外からの変更として届く） ──

@@ -10,6 +10,7 @@
 import { afterAll, expect, test } from "vitest";
 import { open } from "../../scripts/manuscriptHarness.mjs";
 import { screenTextHash } from "../../src/core/screenEditRebase";
+import { EDITOR_BOTTOM_PRESS, EDITOR_TOP_PRESS } from "./support/keys";
 import { closeHarness, say, type Harness } from "./support/noteImageHarness";
 
 afterAll(closeHarness, 60_000);
@@ -36,6 +37,13 @@ const FACES = [
 ] as const;
 type Face = (typeof FACES)[number];
 
+/*
+  話の頭と終わりへ動かすキー。Mac の Command+Home・End は、ブラウザが字を動かす面では何も起きない（Command+↑↓ が当たる）。
+  右の線の欄だけは製品が自分で動かしていて、Command+Home・End を受け、Command+↑↓ は受けていない
+*/
+const topKey = (face: Face): string => (face.id === "rline" ? "ControlOrMeta+Home" : EDITOR_TOP_PRESS);
+const bottomKey = (face: Face): string => (face.id === "rline" ? "ControlOrMeta+End" : EDITOR_BOTTOM_PRESS);
+
 const update = (h: Harness, face: Face, text: string, more: Record<string, unknown> = {}): Promise<void> =>
   h.view.evaluate(([t, m]) => (window as unknown as Page).HARNESS_UPDATE(t as string, m as Record<string, unknown>), [
     text,
@@ -50,7 +58,7 @@ async function start(face: Face, text: string): Promise<Harness> {
   await h.page.waitForTimeout(120);
   await h.view.evaluate((id) => document.getElementById(id)?.focus(), face.id);
   expect(await h.view.evaluate(() => document.activeElement?.id)).toBe(face.id);
-  await h.page.keyboard.press("ControlOrMeta+Home");
+  await h.page.keyboard.press(topKey(face));
   // 返事はこちらで決めて届ける（本体は、取り消しと打った字を1つにまとめて返す）
   await h.view.evaluate(() => void ((window as unknown as Page).HARNESS.hold = true));
   return h;
@@ -124,11 +132,11 @@ for (const face of FACES) {
 
   test(`${face.name}：Ctrl+Z を2回続けて動いたら、2つ目の本文が届いても連れ戻さない`, async () => {
     const h = await start(face, TWO);
-    await h.page.keyboard.press("ControlOrMeta+End");
+    await h.page.keyboard.press(bottomKey(face));
     await undo(h);
     await undo(h);
     await update(h, face, ONE, { undoCaret: BACK + 1 });
-    await h.page.keyboard.press("ControlOrMeta+Home");
+    await h.page.keyboard.press(topKey(face));
     await update(h, face, NONE, { undoCaret: BACK });
     await h.page.keyboard.press("c");
     expect(await h.doc()).toBe(`c${NONE}`);
@@ -137,10 +145,10 @@ for (const face of FACES) {
 
   test(`${face.name}：Ctrl+Z を2回続け、1つ目の本文が届く前に動いたら、2つとも連れ戻さない`, async () => {
     const h = await start(face, TWO);
-    await h.page.keyboard.press("ControlOrMeta+End");
+    await h.page.keyboard.press(bottomKey(face));
     await undo(h);
     await undo(h);
-    await h.page.keyboard.press("ControlOrMeta+Home");
+    await h.page.keyboard.press(topKey(face));
     await update(h, face, ONE, { undoCaret: BACK + 1 });
     await update(h, face, NONE, { undoCaret: BACK });
     await h.page.keyboard.press("c");
@@ -305,7 +313,7 @@ for (const own of OWN_KEYS) {
 for (const face of [FACES[0], FACES[1], FACES[3], FACES[4]]) {
   test(`${face.name}：Ctrl+Z のあと、戻った本文が届く前に話の終わりで足した改行の続きへ打つ`, async () => {
     const h = await start(face, "一行目い。");
-    await h.page.keyboard.press("ControlOrMeta+End");
+    await h.page.keyboard.press(bottomKey(face));
     await undo(h);
     await h.page.keyboard.press("ArrowDown");
     expect(await h.doc()).toBe("一行目い。\n");

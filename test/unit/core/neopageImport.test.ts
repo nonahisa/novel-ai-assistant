@@ -2,7 +2,6 @@ import { describe, expect, test } from "vitest";
 import {
   buildNeopageImportText,
   countNeopageChars,
-  escapeNeopageParenRuby,
   NEOPAGE_EPISODE_CHAR_LIMIT,
   NEOPAGE_EPISODE_MARKER,
   neopageEpisodeTitle,
@@ -10,6 +9,7 @@ import {
   toNeopageEpisode,
   type NeopageSourceEpisode,
 } from "../../../src/core/neopageImport";
+import { escapeNeopageParenRuby } from "../../../src/core/neopageParenRuby";
 
 /**
  * ネオページの一括インポート用 txt（設計書6.68.9）。

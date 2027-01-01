@@ -1,4 +1,4 @@
-import { carriedAimOf, walkOverEdit, type CarriedAim, type LineEdit, type LineWalk } from "./findingApply";
+import { applyFindingToText, carriedAimOf, walkOverEdit, type CarriedAim, type LineEdit, type LineWalk } from "./findingApply";
 import { locateFindings, type FindingLocationStatus } from "./findingLocation";
 // 鍵は百分率符号を解いてから比べる（ブラウザ版の日本語の名前で、書く側と引く側が食い違わないように）
 import { pathKeyForComparison } from "./pathText";
@@ -46,7 +46,15 @@ export type SameLineCarry =
    * 同じ行の別の直しと重なって、写せない（直す語が書き換わった・書き換えが原文の端を
    * またぐ・当たる所が変わる）。**当てずに残し、理由を出す**
    */
-  | { kind: "broken"; line: number }
+  | {
+      kind: "broken";
+      line: number;
+      /**
+       * 重なった直しで、この指摘の直しももう済んでいる（当てた結果が、いまの行と一字違わず同じ）。
+       * 2つの検知が同じ所を同じように挙げたとき
+       */
+      alreadyFixed?: true;
+    }
   /** 控えに手がかりが無い（今までどおりの扱いに任せる） */
   | { kind: "none" };
 
@@ -133,6 +141,8 @@ export interface JournalFinding {
   targetOffset?: number;
   /** 検知したときの行。あれば、書き換える前の行がこれと同じ控えからたどる */
   lineAtDetection?: string;
+  /** 修正案。渡すと、重なった直しでもう済んでいるかを見る（`alreadyFixed`） */
+  suggestion?: string;
 }
 
 export class LineEditJournal {
@@ -282,7 +292,20 @@ export class LineEditJournal {
     const { aim, brokenAt } = walk;
     // 最後に控えた後、その行に誰も手を入れていないこと（作者の手直しのあとは写さない）
     if (previousAfter === undefined || lines[line - 1] !== previousAfter) return undefined;
-    if (brokenAt) return { kind: "broken", line };
+    if (brokenAt) {
+      const own =
+        finding.suggestion === undefined
+          ? undefined
+          : applyFindingToText(brokenAt.line, {
+              ...brokenAt.aim,
+              line: 1,
+              target: finding.target,
+              suggestion: finding.suggestion,
+            });
+      return own?.kind === "applied" && own.text === previousAfter
+        ? { kind: "broken", line, alreadyFixed: true }
+        : { kind: "broken", line };
+    }
     // 検知したときの行を持つ指摘は、原文の字が同じままでも、行が変わっていれば写す
     const moved =
       aim.original !== finding.original || aim.lineAtDetection !== finding.lineAtDetection;
@@ -314,6 +337,7 @@ export const sessionLineEdits = new LineEditJournal();
  * - 写せた → 原文を写した形にして並べる（番号 `id` は置き場のまま。判断の行と噛み合う）
  * - 重なって写せない → 原文はそのままで、その行に並べる（黙って外さない。当てようと
  *   すると `SAME_LINE_OVERLAP_REASON` で止まる）
+ * - 重なった直しと同じ直しだった → もう済んでいるので並べない
  * - 控えに手がかりが無い → 今までどおり落とす
  *
  * @param texts `locateFindings` と同じ（ファイルの表記 → 全文）
@@ -347,6 +371,8 @@ export function locateFindingsCarrying<T extends Finding>(
         located: "moved",
       });
     } else if (carried.kind === "broken") {
+      // 同じ直しがもう当たっている。置き場には何も書かないので、［戻す］で文が戻ればまた並ぶ
+      if (carried.alreadyFixed) continue;
       located.push({ ...finding, line: carried.line, located: "moved" });
     } else {
       const still = changed.get(finding.id);
@@ -449,12 +475,14 @@ export function carryStoredFinding(
   finding: Pick<
     Finding,
     "original" | "target" | "targetOffset" | "lineAtDetection" | "hintLine" | "time"
-  >,
+  > &
+    Partial<Pick<Finding, "suggestion">>,
   text: string
 ): SameLineCarry {
   const base: JournalFinding = {
     ...carriedAimOf(finding),
     target: finding.target,
+    suggestion: finding.suggestion,
   };
   // 置き場の指摘を写し直すのは、原文が消えたときだけ（`locateFindingsCarrying`・取り込み）
   const atHint = carryAroundDetection(journal, file, { ...base, line: finding.hintLine }, finding.time, text, false);

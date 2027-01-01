@@ -3,6 +3,7 @@ import * as nodePath from "node:path";
 import { AIWRITER_DIR, DEFAULT_SETTINGS_DIR } from "../../models/types";
 import { CHAPTERS_FILE } from "../../models/chapter";
 import { SCHEDULE_FILE } from "../../models/schedule";
+import { POSTING_FILE } from "../../models/posting";
 import {
   PENDING_LEDGER_DIR,
   isLedgerProposalId,
@@ -41,6 +42,8 @@ const KIND_OF_TYPE: Record<LedgerProposalType, LedgerProposeKind> = {
   foreshadowAdd: "foreshadow",
   foreshadowStatus: "foreshadow",
   scheduleStep: "schedule",
+  postingInfo: "postingInfo",
+  workCompletion: "postingInfo",
 };
 
 export interface PendingLedgerItem {
@@ -186,6 +189,17 @@ function itemOf(file: string, proposalFile: LedgerProposalFile): PendingLedgerIt
         placed: p.before,
         proposed: { ...p.patch },
       };
+    case "postingInfo": {
+      const side = (key: "from" | "to") => Object.fromEntries(Object.entries(p.patch).map(([field, change]) => [field, change[key]]));
+      return { ...base, target: { ledger: `${DEFAULT_SETTINGS_DIR}/${POSTING_FILE}`, site: p.site }, placed: side("from"), proposed: side("to") };
+    }
+    case "workCompletion":
+      return {
+        ...base,
+        target: { ledger: `${DEFAULT_SETTINGS_DIR}/${POSTING_FILE}` },
+        placed: { completion: p.from },
+        proposed: { completion: p.to },
+      };
   }
 }
 
@@ -228,12 +242,12 @@ export function fitPendingLedgerList<T>(
       notices: [
         ...(truncated
           ? [
-              `全${items.length}件の章・伏線・予定の案のうち${offset + 1}〜${nextOffset}件目を返しました。` +
+              `全${items.length}件の章・伏線・予定・作品情報の案のうち${offset + 1}〜${nextOffset}件目を返しました。` +
                 `続きは ledgerOffset: ${nextOffset} で読めます（ほかの引数は同じまま）。`,
             ]
           : []),
         ...(offset > 0 && offset >= items.length
-          ? [`ledgerOffset（${offset}）が章・伏線・予定の案の件数（${items.length}）を超えています。`]
+          ? [`ledgerOffset（${offset}）が章・伏線・予定・作品情報の案の件数（${items.length}）を超えています。`]
           : []),
       ],
     };
@@ -248,7 +262,7 @@ export function fitPendingLedgerList<T>(
   const ledger = section(count);
   if (count === 1 && estimateResultTokens(compose(ledger)) > READ_RESULT_TOKEN_BUDGET) {
     ledger.notices.push(
-      `${offset + 1}件目の章・伏線・予定の案だけで返事の大きさの目安を超えています。呼び出し側で切られることがあります。`
+      `${offset + 1}件目の章・伏線・予定・作品情報の案だけで返事の大きさの目安を超えています。呼び出し側で切られることがあります。`
     );
   }
   return compose(ledger);

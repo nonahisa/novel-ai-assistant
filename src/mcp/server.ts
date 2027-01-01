@@ -573,14 +573,14 @@ server.registerTool(
 server.registerTool(
   "novel.propose",
   {
-    title: "設定資料の更新案・指摘・章立て・伏線・予定の案を、作者の判断待ちへ置く",
+    title: "設定資料の更新案・指摘・章立て・伏線・予定・作品情報の案を、作者の判断待ちへ置く",
     description:
       /*
         **指摘の道（kind: finding、2026-10-01）は1文だけ足す。** 引数の意味は
         入力の形の側に書いてあり、ここへ写すと一覧に同じ文が二重に載る
       */
       "kind: finding なら、誤字脱字・推敲・矛盾の指摘を**こちらで検算し直し、通ったものだけ**を提案パネルへ置きます（当てるのは作者）。" +
-      "kind: chapter・foreshadow・schedule なら、章立て・伏線・予定の段の案を `.aiwriter/pending-ledger/` へ置き、" +
+      "kind: chapter・foreshadow・schedule・postingInfo なら、章立て・伏線・予定の段・作品情報の案を `.aiwriter/pending-ledger/` へ置き、" +
       "作者が提案パネルで採ったときだけ台帳へ入ります（台帳は書き換えません）。" +
       "設定資料の**更新案を承認待ちへ置きます**（人物は `.aiwriter/pending-characters/`、" +
       "能力・組織・場所・世界観は `.aiwriter/pending-settings/`）。" +
@@ -655,8 +655,8 @@ server.registerTool(
       "**読むだけで、承認も見送りも片付けもしません。** kind・source で絞り、limit で件数を決めます。" +
       "kind: finding で提案パネルの指摘（作者が採ったか・退けたか）を読みます（許可は別の鍵 pending.list.finding）。" +
       "語り手の取り違えの移す案は narratorMoves で返します（移し先は作者が提案パネルで選びます）。" +
-      "novel.propose で置いた章立て・伏線・予定の段の案は ledgerProposals で返します" +
-      "（種類・置いた時刻・置いたときの値・指す台帳。作者が採るか見送ると消えます。kind: chapter・foreshadow・schedule で絞り、" +
+      "novel.propose で置いた章立て・伏線・予定の段・作品情報の案は ledgerProposals で返します" +
+      "（種類・置いた時刻・置いたときの値・指す台帳。作者が採るか見送ると消えます。kind: chapter・foreshadow・schedule・postingInfo で絞り、" +
       "大きいときは ledgerProposals.next の ledgerOffset で続きを読みます）。",
     inputSchema: PENDING_LIST_INPUT,
   },
@@ -833,6 +833,7 @@ server.registerTool(
       "writingStats＝執筆量（日・週・月・年、続いた日数、環境ごと）と作品の目標・応募先の進み／" +
       "posting＝投稿サイトの入力欄へ貼る形にした1話の本文と題（site・file が要る。大きいと行で分けて返すので next.offset で続きを読む）／" +
       "schedule＝予定（スケジュールと段の id・名前・日数・期日・状態。novel.propose kind: schedule で段を指すときの id）／" +
+      "worksInfo＝投稿先の作品情報（作品ページ・番号・ジャンル・タグ・状態・最後の投稿日・空いている欄。直す案は novel.propose kind: postingInfo）／" +
       "chatLog＝相談ログ／log＝動作のログ／editHistory＝編集履歴（新しいものが先。**全部の機能の許可では読めず**、作者が名指しで許したときだけ）。" +
       "**読むだけ**で、AIを呼ばず、何も書き換えず、投稿もしません。" +
       "本文の全文を返すのは posting だけです（再開の1枚には最新話の末尾が入ります）。",

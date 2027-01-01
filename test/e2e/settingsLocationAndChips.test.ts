@@ -24,7 +24,7 @@ import { emptyLocation, locationFileName, type Location, type LocationRelation }
 import { DEFAULT_SETTINGS_DIR } from "../../src/models/types";
 import { readJsonWhenPresent } from "./support/fileSettle";
 import { runCommand } from "./support/quickInput";
-import { defaultCharactersFolder, settingsPanelFrame, settingsListRows, writeCharactersTo } from "./support/settingsFixture";
+import { defaultCharactersFolder, openSettingsSection, waitSettingsRecord, settingsPanelFrame, settingsListRows, writeCharactersTo } from "./support/settingsFixture";
 import { withVsCode, type E2ESession } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
 
@@ -52,6 +52,8 @@ async function selectRecord(frame: Frame, kind: string, name: string): Promise<v
     throw new Error(`${String(error)}（一覧の行：${JSON.stringify(await settingsListRows(frame))}）`);
   });
   await frame.locator("#list .item", { hasText: name }).first().click();
+  // 詳細はあとから届く。待たずに読むと、前に開いていた資料の欄を読む
+  await waitSettingsRecord(frame, name);
 }
 
 /** 保存は「退避 → 新規作成」で書かれる。読めるまで少し待って読む（`support/fileSettle.ts`） */
@@ -169,6 +171,7 @@ test("「変化かもしれない」の行の長い値の札は頭だけを見�
     async (session) => {
       const frame = await openSettingsPanel(session);
       await selectRecord(frame, "character", "白瀬灯");
+      await openSettingsSection(frame, "確認");
 
       const line = frame.locator("#detail .readonly", { hasText: "変化かもしれない（summary）" }).first();
       await line.waitFor({ timeout: 15_000 }).catch(async (error: unknown) => {

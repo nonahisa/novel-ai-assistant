@@ -506,6 +506,9 @@ import {
   refreshAllWorksWritingStatsPanel,
 } from "./features/allWorksWritingStatsPanel";
 import { openSchedulePanel, refreshSchedulePanel, watchWorkloadSettings } from "./features/schedulePanel";
+import { openParenRubyPanel } from "./features/parenRubyPanel";
+import { openWorksInfoFromHelper, openWorksInfoPanel, type WorksInfoPanelDeps } from "./features/worksInfoPanel";
+import { isWebRuntime } from "./core/runtime";
 import { importHolidays } from "./features/holidayImport";
 import { exportScheduleIcs } from "./features/scheduleCalendarExport";
 import { startScheduleNotices } from "./features/scheduleNotify";
@@ -723,6 +726,7 @@ import {
   recordRanking,
   setWorkCompletion,
 } from "./features/postingKit";
+import { reviewPosted } from "./features/postedReview";
 import { onPostingSaved, onPostingUnknownValues } from "./core/postingStore";
 import { setEpisodeRenameStatsFollower, setEpisodeRenameWorkLookup } from "./features/episodeLedgers";
 import {
@@ -2558,8 +2562,10 @@ export async function activate(
         review: async () => {
           // まだ開いていなければ `openSettingsPanel` が読み込む。
           // **開いていれば reveal するだけ**なので、読み直しはこの後で行う
-          await openSettingsPanel(context, work, aiRegistry);
+          const panel = await openSettingsPanel(context, work, aiRegistry);
           await reloadAfterExternalChange(work);
+          // 直すか残すかを決めるための確認なので、欄の並ぶ編集の画面で見せる
+          await panel.showEditing();
         },
         // **編集部の直しをAIから守る**（設計書5.5）。
         // GitHub経由の編集は拡張機能の画面を通らないので、
@@ -2774,7 +2780,7 @@ export async function activate(
       if (from) panel.setChapterContext(chapterOfPath(from.filePath));
       // **用語から開くときは、一覧を畳んで出す**（作者の依頼、2026-08-28）。
       // 本文の隣に並ぶ狭い幅を一覧に取られると、肝心の資料が読めない
-      await panel.showRecord(kind, id, { collapseList: true });
+      await panel.showRecord(kind, id, { collapseList: true, view: "read" });
     },
     // 右クリックの時点で、**開いているパネルだけ**を追従させる
     // （作者の指示、2026-08-28）。開いていなければ何もしない——
@@ -3535,6 +3541,7 @@ export async function activate(
         panel.setChapterContext(chapterOfPath(fromUri(editor.document.uri)));
         await panel.showRecord(found.entry.kind, found.entry.id, {
           collapseList: true,
+          view: "read",
         });
       }
     )
@@ -3588,6 +3595,19 @@ export async function activate(
     },
   });
   context.subscriptions.push(ownWorks, treeProvider.setOwnWorksSource(ownWorks));
+
+  /** 作品情報一覧（設計書6.68.10）。メニューとヘルパーの合図の両方から開く */
+  const worksInfoDeps: WorksInfoPanelDeps = {
+    registry,
+    memento: verifiedState(context.globalState),
+    isWeb: isWebRuntime(),
+    shownOrder: () => treeProvider.shownWorkIds(),
+    onChanged: async (work) => {
+      treeProvider.refresh(work.id);
+      await refreshWritingStatsPanel(work, deviceId);
+    },
+    addToFrame: (items) => ownWorks.noteListed(items),
+  };
 
   /*
     「ほかの機械の作品」（設計書5.5.11.1）。作品の名前と GitHub の URL だけを
@@ -4030,7 +4050,7 @@ export async function activate(
       {
         openSettingsRecord: async (target, id) => {
           const panel = await openSettingsPanel(context, target, aiRegistry);
-          await panel.showRecord("character", id);
+          await panel.showRecord("character", id, { view: "read" });
         },
         print: (target) => exportSettingsForAudience(target, "graph"),
       },
@@ -4055,7 +4075,7 @@ export async function activate(
       {
         openSettingsRecord: async (target, id) => {
           const panel = await openSettingsPanel(context, target, aiRegistry);
-          await panel.showRecord("location", id);
+          await panel.showRecord("location", id, { view: "read" });
         },
         /*
           赤い線を押したとき：照合を走らせ直して「矛盾」へ並べ（AI の指摘は
@@ -4100,7 +4120,7 @@ export async function activate(
     await openChronicle(context, work, {
       openSettingsRecord: async (target, id) => {
         const panel = await openSettingsPanel(context, target, aiRegistry);
-        await panel.showRecord("character", id);
+        await panel.showRecord("character", id, { view: "read" });
       },
       // 本文へ飛ぶ道は1本だけ（`revealLocation.ts`）。原稿エディタで
       // 書いていればその画面のまま示し、素のエディタなら素のまま開く
@@ -4366,6 +4386,7 @@ export async function activate(
           // 採ったら台帳へ書き、章が変われば作品一覧の折りたたみを作り直す
           await primeLedgerProposals(work, panel, {
             onChaptersChanged: (changed) => treeProvider.refresh(changed.id),
+            onPostingChanged: (changed) => treeProvider.refresh(changed.id),
           });
         } catch (error) {
           useLogFile(work.folderPath);
@@ -7097,7 +7118,10 @@ export async function activate(
             work,
             proposalPanel,
             // パネルを開いたときの読み込み（loadPending）と同じ段取り
-            { onChaptersChanged: (changed) => treeProvider.refresh(changed.id) },
+            {
+              onChaptersChanged: (changed) => treeProvider.refresh(changed.id),
+              onPostingChanged: (changed) => treeProvider.refresh(changed.id),
+            },
             options
           )
         );
@@ -7269,7 +7293,7 @@ export async function activate(
         // **戻り値（画面そのもの）は結果ではない。** 開けたかどうかしか
         // 分からないので、済んだこととして返す
         const panel = await openSettingsPanel(context, work, aiRegistry);
-        if (record?.kind && record.id) await panel.showRecord(record.kind, record.id);
+        if (record?.kind && record.id) await panel.showRecord(record.kind, record.id, { view: "read" });
         return CHECK_COMPLETED;
       }
     )
@@ -10296,6 +10320,10 @@ export async function activate(
       const result = await postNewEpisode(node.work, aiRegistry, node.episode);
       if (result.changed) treeProvider.refresh(node.work.id);
     }),
+    registerCommand("novelai.reviewPosted", async (node?: WorkNode) => {
+      const work = await resolveWork(node, registry);
+      if (work && (await reviewPosted(work))) treeProvider.refresh(work.id);
+    }),
     registerCommand(
       "novelai.configurePostingSites",
       async (node?: WorkNode) => {
@@ -10326,6 +10354,17 @@ export async function activate(
       行に小さな印が付くので、順位の記録と違って一覧の見た目が変わる。
       執筆統計の「概要」にも出るので、開いていれば作り直す
     */
+    // 作品情報一覧（設計書6.68.10）。作品を選ばずに、全作品を1行ずつ並べる。AI は使わない
+    registerCommand("novelai.openWorksInfo", async () => {
+      await openWorksInfoPanel(context, worksInfoDeps);
+    }),
+    registerCommand("novelai.openParenRuby", async (node?: WorkNode) => {
+      const work = await resolveWork(node, registry);
+      if (!work) return;
+      await openParenRubyPanel(context, work, {
+        revealInManuscript: (filePath, line) => manuscriptProvider.revealLine(filePath, line),
+      });
+    }),
     registerCommand("novelai.setWorkCompletion", async (node?: WorkNode) => {
       const work = await resolveWork(node, registry);
       if (!work) return;
@@ -10500,6 +10539,8 @@ export async function activate(
           }),
         // note の記事のバックアップ（ヘルパー 1.4.0。設計書6.121）。同じ受け口でパスを見分ける
         importNote: () => runNoteBackupImport(),
+        // 自分の作品の一覧（設計書6.68.10。D0215）。同じ受け口でパスを見分ける
+        importOwnWorks: () => openWorksInfoFromHelper(context, worksInfoDeps),
         // Claude Code からのセットアップの依頼（設計書6.87.18）。同じ受け口で見分ける
         handleSetupRequest: (query) =>
           handleSetupRequest(query, {

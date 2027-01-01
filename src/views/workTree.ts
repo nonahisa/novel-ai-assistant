@@ -886,6 +886,11 @@ export class WorkTreeProvider implements vscode.TreeDataProvider<TreeNode> {
     return nodes;
   }
 
+  /** いま画面に出ている順の、作品の id。読み終えていなければ空 */
+  shownWorkIds(): string[] {
+    return [...this.rootRows.keys()];
+  }
+
   /** いま画面に出ている作品の行。読み終えていなければ undefined */
   workRow(workId: string): WorkNode | undefined {
     return this.rootRows.get(workId);

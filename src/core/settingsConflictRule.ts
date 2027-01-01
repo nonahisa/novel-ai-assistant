@@ -22,6 +22,12 @@ import {
   notationReadingOf,
   parseNotationChoiceSet,
 } from "../models/notationChoice";
+import {
+  PAREN_RUBY_KEPT_FILE,
+  PAREN_RUBY_KEPT_SCHEMA_VERSION,
+  parenRubyKeptKeyOf,
+  parseParenRubyKeptSet,
+} from "../models/parenRubyKept";
 import { DEFAULT_SETTINGS_DIR } from "../models/types";
 import { parseRecord, sameValue, timeOf } from "./jsonCompare";
 import { detectJsonFileFormat, formatJsonForFile } from "./jsonFileFormat";
@@ -309,6 +315,18 @@ const KEYED_LISTS: ReadonlyMap<string, KeyedListRule> = new Map<string, KeyedLis
       timeField: "decidedAt",
       shapeOf: (entry) =>
         textFieldsShape(entry, ["group", "kanji", "reading", "decidedAt"]),
+    },
+  ],
+  [
+    PAREN_RUBY_KEPT_FILE,
+    {
+      label: "丸括弧ルビ一覧の「そのまま」",
+      listField: "kept",
+      schemaVersion: PAREN_RUBY_KEPT_SCHEMA_VERSION,
+      parse: parseParenRubyKeptSet,
+      keyOf: parenRubyKeptKeyOf,
+      timeField: "decidedAt",
+      shapeOf: (entry) => textFieldsShape(entry, ["word", "line", "decidedAt"]),
     },
   ],
   [

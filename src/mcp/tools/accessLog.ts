@@ -31,6 +31,7 @@ const READ_KIND_LABELS: Readonly<Record<string, string>> = {
   writingStats: "執筆量",
   posting: "投稿サイト用の本文",
   schedule: "予定の段",
+  worksInfo: "投稿先の作品情報",
   // 名指しの鍵の3つ（2026-10-16）。中身は記録に残さない（何を読んだかだけ）
   chatLog: "相談ログ",
   log: "動作のログ",
@@ -42,6 +43,7 @@ const LEDGER_KIND_LABELS: Readonly<Record<string, string>> = {
   chapter: "章立て",
   foreshadow: "伏線",
   schedule: "予定の段",
+  postingInfo: "作品情報",
 };
 
 /**
@@ -428,7 +430,7 @@ function detailOf(
         : "提案パネルの指摘を読んだ";
     }
     // 台帳の案（2026-10-16）の種類は設定資料の呼び名に無いので、ここで呼び名を足す
-    const ledgerLabels: Record<string, string> = { chapter: "章立ての案", foreshadow: "伏線の案", schedule: "予定の段の案" };
+    const ledgerLabels: Record<string, string> = { chapter: "章立ての案", foreshadow: "伏線の案", schedule: "予定の段の案", postingInfo: "作品情報の案" };
     const kind =
       typeof args?.kind === "string"
         ? (ledgerLabels[args.kind] ??

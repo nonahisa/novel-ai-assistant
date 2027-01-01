@@ -91,7 +91,7 @@ export async function open(text, opts = {}) {
     // 答えを台本の側が決める用件（画像の保存など）。HARNESS_SAY(返事) で返す
     else HARNESS.sent.push(m);
   } });
-  window.addEventListener("keydown", (e) => HARNESS.windowKeys.push((e.ctrlKey ? "C-" : "") + (e.shiftKey ? "S-" : "") + (e.altKey ? "A-" : "") + e.code));
+  window.addEventListener("keydown", (e) => HARNESS.windowKeys.push((e.ctrlKey || e.metaKey ? "C-" : "") + (e.shiftKey ? "S-" : "") + (e.altKey ? "A-" : "") + e.code));
   </script>`;
   html = html.replace("<script nonce=\"N\">", () => boot + "<script nonce=\"N\">");
   html = html.replace("vscode.postMessage({ type: \"ready\"", () => "window.composeOff = () => composeLeave(); window.composeRound = () => composeDomToNotation(compose); window.HARNESS_HASH = (t) => textHash(t); window.composeSelect = (a, b) => { composeInvalidate(); composeRestoreCaret({ start: a, end: b }); }; vscode.postMessage({ type: \"ready\"");

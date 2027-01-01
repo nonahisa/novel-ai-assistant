@@ -2131,7 +2131,7 @@ export const ACTION_TREE: readonly ActionGroup[] = [
               // 2026-09-06 の作者の裁定で、傍点の有無にかかわらず貼り付け先を
               // 1度だけ訊く形になった（`core/postingCopyTargets.ts`）。並べるサイトは
               // `POSTING_SITES` と揃える（`postingCopyDetail.test.ts`）
-              "・貼り付け先（なろう・カクヨム・アルファポリス・note）を1度だけ訊く\n\n" +
+              "・貼り付け先（なろう・カクヨム・アルファポリス・note・ネオページ）を1度だけ訊く\n\n" +
               "原稿は書き換えない。",
           },
           // **投稿の入口**（設計書6.68）。1話ぶんの貼り付け作業を、変換・
@@ -2146,12 +2146,25 @@ export const ACTION_TREE: readonly ActionGroup[] = [
             requiresWork: true,
             detail:
               "未投稿の話の、変換→コピー→投稿ページ→記録の案内\n\n" +
-              "・なろう・カクヨム・アルファポリス・note\n\n" +
+              "・なろう・カクヨム・アルファポリス・note・ネオページ\n\n" +
               "・「ヘルパーへ渡す形でコピー」も選べる。一度選ぶと次からはじめからその形\n\n" +
               "・ヘルパーへは公開日時も渡せる（note を除く）。なろうは前書き・後書きと割り込みの番号も\n\n" +
               "・統合小説執筆環境ヘルパーはブラウザ拡張。投稿画面の欄を埋める\n\n" +
               "・送信は作者が行う\n\n" +
               "この拡張機能が投稿サイトへ書き込むことはない。原稿も書き換えない。",
+          },
+          {
+            kind: "action",
+            command: "novelai.reviewPosted",
+            label: "投稿済みの見直し",
+            icon: "checklist",
+            requiresWork: true,
+            detail:
+              "話ごとの「投稿済み」の付け外し\n\n" +
+              "・投稿したときの本文が別の話と同じ印は、その話へ移す案を出す\n\n" +
+              "・変える前に、変わる話と起きることを確かめる\n\n" +
+              "・直前の1回は元に戻せる\n\n" +
+              "投稿サイトの話は変わらない。",
           },
           {
             kind: "action",
@@ -2211,6 +2224,18 @@ export const ACTION_TREE: readonly ActionGroup[] = [
           },
           {
             kind: "action",
+            command: "novelai.openWorksInfo",
+            label: "作品情報一覧",
+            icon: "list-flat",
+            requiresWork: true,
+            detail:
+              "全作品の投稿先・状態・最後の投稿日・未入力の数を1行ずつ\n\n" +
+              "・作品名を押すと、作品ページのURL・番号・ジャンル・タグを直せる\n\n" +
+              "・投稿先の印を押すと、作品ページをブラウザで開く\n\n" +
+              "投稿サイトは読みに行かない。",
+          },
+          {
+            kind: "action",
             command: "novelai.importRuby",
             // 開いているファイルに対して働くので、作品の登録は要らない
             requiresWork: false,
@@ -2220,6 +2245,17 @@ export const ACTION_TREE: readonly ActionGroup[] = [
               "｜漢字《かんじ》 を ｛漢字｜かんじ｝ の形へ直す\n\n" +
               "・すでに投稿した原稿を持ち込んだときに使う\n\n" +
               "・何件変わるかを先に見せる",
+          },
+          {
+            kind: "action",
+            command: "novelai.openParenRuby",
+            label: "丸括弧ルビ一覧",
+            icon: "list-selection",
+            requiresWork: true,
+            detail:
+              "漢字(かな) と書いた所を全話から集め、選んだ所だけをルビに直す\n\n" +
+              "・一覧の行を押すと、その場所へ飛ぶ\n\n" +
+              "・［原稿に反映］を押すまで、原稿は変わらない",
           },
           // **書き出しの並びの頭に置く**（設計書6.68.9）。投稿サイトへ渡すファイルで、
           // 下の設定資料・IME辞書の書き出しと同じく「ファイルを作る」操作。

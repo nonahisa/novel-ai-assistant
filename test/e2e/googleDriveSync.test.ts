@@ -158,11 +158,22 @@ async function waitNewNotice(session: E2ESession, matches: (message: string) => 
 /** ドライブの同期の1行（送った・送れなかった・送っていない）。送り先の切り替えの知らせは拾わない */
 const DRIVE_SYNC_LINE = /送りました（|送れませんでした|送っていません|受け取りました|受け取れませんでした|まだ何も届いていません|変わったものはありませんでした/;
 
-/** ［保存・同期］を押し、ドライブの分の知らせを返す */
+/**
+ * ［保存・同期］を押し、ドライブの分の知らせを返す。
+ *
+ * ドライブの知らせは、GitHub の分が終わる前に出る。遅い機械では、続けて押すと前の1回がまだ動いていて
+ * 断られるので、少し待って押し直す（2026-12-31、ノートPCで断られたまま120秒待って落ちた）
+ */
 async function saveAndSync(session: E2ESession, matches: (message: string) => boolean, label: string): Promise<string> {
-  const since = Date.now();
-  await runCommand(session.page, "保存・同期");
-  return waitNewNotice(session, (m) => DRIVE_SYNC_LINE.test(m) && !m.includes("送り先を") && matches(m), label, since);
+  const busy = (m: string): boolean => m.startsWith("「保存・同期」はいま動いています");
+  for (let attempt = 1; ; attempt++) {
+    const since = Date.now();
+    await runCommand(session.page, "保存・同期");
+    const text = await waitNewNotice(session, (m) => busy(m) || (DRIVE_SYNC_LINE.test(m) && !m.includes("送り先を") && matches(m)), label, since);
+    if (!busy(text)) return text;
+    if (attempt === 10) throw new Error(`前の［保存・同期］が終わらない（${await describeNotices(session, since)}）`);
+    await session.page.waitForTimeout(3_000);
+  }
 }
 
 /** 作り物のドライブに置かれたファイルの名前（フォルダーを除く） */

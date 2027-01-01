@@ -6891,6 +6891,7 @@ export class ManuscriptEditorProvider
         : "本文全体";
     await showPostingCopyNotice({
       conversion,
+      source: selected ? undefined : source,
       sourcePath: fromUri(document.uri),
       collected: selected ? undefined : collected,
       site: target.site,

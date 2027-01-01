@@ -32,6 +32,7 @@ import {
   withUnknownFieldsRestored,
   type WithUnknownFields,
 } from "./unknownFields";
+import { foldAddedSitesWith, unknownAddedSites } from "./postingAddedSites";
 
 /*
   この台帳は**サイトごとの作品情報とランキングも持つ**（設計書6.68.5）。
@@ -42,9 +43,13 @@ import {
 /** 保存先のファイル名。`設定/` の直下に置く（Gitで同期する） */
 export const POSTING_FILE = "投稿状態.json";
 
+/**
+ * 台帳の形式。**あとから足した投稿先（`addedSites`）のある台帳だけは "2"** で書く（`postingAddedSites.ts`）。
+ * 読むときに "1" の形へ畳むので、間のコードはこの番号だけを見ればよい
+ */
 export const POSTING_SCHEMA_VERSION = "1";
 
-export type PostingSiteId = "narou" | "kakuyomu" | "alphapolis" | "note";
+export type PostingSiteId = "narou" | "kakuyomu" | "alphapolis" | "note" | "neopage";
 
 export interface PostingSiteInfo {
   id: PostingSiteId;
@@ -93,7 +98,7 @@ export interface PostingSiteInfo {
 /**
  * 対象にできるサイト（作者の依頼、2026-09-04）。
  *
- * **並びは作者が投稿する順**（なろう→カクヨム→アルファポリス→note）に
+ * **並びは作者が投稿する順**（なろう→カクヨム→アルファポリス→note→ネオページ）に
  * してある。キットはこの順にサイトを回る。
  */
 export const POSTING_SITES: readonly PostingSiteInfo[] = [
@@ -144,6 +149,18 @@ export const POSTING_SITES: readonly PostingSiteInfo[] = [
     notation: "paren",
     emphasis: "kakuyomu",
   },
+  {
+    // 作者の決定 2026-12-31（D0215「ネオページだけ足す」）。**台帳では `addedSites` に分けて書く**
+    id: "neopage",
+    label: "ネオページ",
+    domain: "neopage.com",
+    // 話を書く画面（作者が保存した写し、2026-12-30）。`bid` が作品の番号
+    urlExample: "https://www.neopage.com/author/editor-book?bid=00000000000000000&cid=",
+    workIdExample: "00000000000000000（話を書く画面のURLの bid= の後ろの数字）",
+    notation: "site",
+    // 記法はカクヨムと同じ（2026-08-23 作者の確認。6.12.4）
+    emphasis: "kakuyomu",
+  },
 ];
 
 export function postingSiteInfo(id: PostingSiteId): PostingSiteInfo {
@@ -178,6 +195,11 @@ export interface PostingSiteProfile {
   genre?: string;
   /** 作者のメモ。こちらからは書き換えない */
   note?: string;
+  /**
+   * 作者が打ったタグ（1.38.0。設計書6.68.10）。サイトから届いたタグ（`siteFacts.tags`）とは分ける——
+   * 届いた値で、作者の値を書き換えない
+   */
+  tags?: string[];
 }
 
 /**
@@ -465,6 +487,8 @@ export const SITE_READER_STATS_METRICS: Readonly<
     { key: "alphapolis_typoReports", label: "誤字報告", unit: "回", example: "1" },
   ],
   note: [],
+  // 数字を受ける口が無い（ヘルパーも画面を読まない。規約のため）
+  neopage: [],
 };
 
 /**
@@ -1363,13 +1387,18 @@ export function parsePostingLedger(raw: unknown): PostingLedger {
   return readPostingLedger(raw).ledger;
 }
 
+/** あとから足した投稿先の分を、ほかの投稿先と同じ一覧へ畳む（`postingAddedSites.ts`）。生の JSON を読む口は必ず通す */
+export function foldAddedSites(raw: Record<string, unknown>): Record<string, unknown> {
+  return foldAddedSitesWith(raw, POSTING_SITES.map((site) => site.id));
+}
+
 /**
  * 台帳を読み、**読み飛ばした行の件数も返す**（設計書6.79.7）。
  *
  * 件数まで要らない呼び出し側は `parsePostingLedger` を使う。
  */
 export function readPostingLedger(raw: unknown): PostingLedgerReadResult {
-  const value = objectValue(raw, `設定/${POSTING_FILE}`);
+  const value = foldAddedSites(objectValue(raw, `設定/${POSTING_FILE}`));
   optionalString(value.schemaVersion, "schemaVersion");
 
   /*
@@ -1694,6 +1723,9 @@ export function readPostingLedger(raw: unknown): PostingLedgerReadResult {
       seen.add(entry.site);
     });
   }
+  if (value.addedSites !== undefined) {
+    unknownValues.push(`このバージョンの知らない投稿先（${unknownAddedSites(value.addedSites).join("、") || "名前が読めないもの"}）の記録`);
+  }
   const nothingPostedYet = parseNothingPosted(value.nothingPostedYet);
   const tagChanges = optionalObjectArray(value.tagChanges, "tagChanges", (entry, entryPath) => {
     const site = requireSiteId(entry.site, `${entryPath}.site`);
@@ -1974,13 +2006,15 @@ function parseSiteProfile(
   const workUrl = ((value.workUrl as string | undefined) ?? "").trim();
   // **別のサイトのURLは直さずに止める**（投稿ページのURLと同じ扱い）
   if (workUrl && validateWorkPageUrl(site, workUrl)) invalid(`${path}.workUrl`);
+  if (value.tags !== undefined && !(Array.isArray(value.tags) && value.tags.every((tag) => typeof tag === "string"))) invalid(`${path}.tags`);
   const profile = normalizeSiteProfile({
     workId: value.workId as string | undefined,
     workUrl,
     genre: value.genre as string | undefined,
     note: value.note as string | undefined,
+    tags: value.tags as string[] | undefined,
   });
-  const unknown = unknownFieldsOf(value, fieldNames<PostingSiteProfileEntry>({ site: true, workId: true, workUrl: true, genre: true, note: true }));
+  const unknown = unknownFieldsOf(value, fieldNames<PostingSiteProfileEntry>({ site: true, workId: true, workUrl: true, genre: true, note: true, tags: true }));
   return profile || unknown.unknownFields ? { ...profile, ...unknown } : undefined;
 }
 
@@ -1998,13 +2032,15 @@ export function normalizeSiteProfile(
     const value = (profile[key] ?? "").trim();
     if (value) next[key] = value;
   }
+  const tags = (profile.tags ?? []).map((tag) => tag.trim()).filter((tag) => tag !== "");
+  if (tags.length > 0) next.tags = tags;
   return Object.keys(next).length > 0 ? next : undefined;
 }
 
 /** 作品情報として中身があるか（欄が1つでも埋まっているか） */
 function hasSiteProfile(profile: PostingSiteProfile): boolean {
   return Boolean(
-    profile.workId || profile.workUrl || profile.genre || profile.note
+    profile.workId || profile.workUrl || profile.genre || profile.note || profile.tags?.length
   );
 }
 
@@ -2068,6 +2104,9 @@ export function siteProfile(
  * いないサイトの作品情報が、設定をやり直すたびに落ちる（`sites` を丸ごと
  * 置き換えて作品情報が消えていた不具合と同じ形になる）。
  *
+ * **`tags` を渡さなければ、入っているタグを残す**（消すときは空の並びを渡す）。投稿サイト設定・読者の反応の
+ * 登録・バックアップの取り込みは、ほかの4つの欄だけで組み直して渡してくる。
+ *
  * 全欄が空になったら行ごと消す（知らない欄が在れば、それだけは残す）。並びは動かさない——書き換えのたびに末尾へ
  * 移すと、1文字直しただけでGitの差分が2行になる。
  */
@@ -2076,7 +2115,8 @@ export function withSiteProfile(
   site: PostingSiteId,
   profile: PostingSiteProfile | undefined
 ): PostingLedger {
-  const normalized = normalizeSiteProfile(profile);
+  const held = ledger.siteProfiles.find((entry) => entry.site === site);
+  const normalized = normalizeSiteProfile({ ...profile, tags: profile?.tags ?? held?.tags });
   const ofSite = (entry: PostingSiteProfileEntry): boolean => entry.site === site;
   const unread = ledger.unreadSiteProfiles ?? [];
   const carried = carriedUnknownFields(ledger.siteProfiles.find(ofSite) ?? unread.find(ofSite));

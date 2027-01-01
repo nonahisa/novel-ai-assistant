@@ -404,10 +404,7 @@ describe("3組を、メニューを開かずに押し切る", () => {
 describe("画面", () => {
   const html = buildSettingsPanelHtml("test-nonce", "vscode-resource:");
 
-  test("候補の欄は登場人物タブの一覧の上に置き、0組なら出さない", () => {
-    expect(html).toContain('activeKind === "character" && mergeCandidates.length > 0');
-    expect(html).toContain("重複の候補 ");
-  });
+  // どこに出て、0組なら出ないことは views/settingsSections.test.ts が、台本を動かして見ている
 
   test("ボタンは id で送る（名前では同じ名前の組を特定できない）", () => {
     expect(html).toContain('post("unifyPair", { keepId:');

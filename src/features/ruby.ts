@@ -467,6 +467,7 @@ export async function copyForPosting(
       : "本文全体";
   await showPostingCopyNotice({
     conversion,
+    source: selection.isEmpty ? source : undefined,
     sourcePath: fromUri(editor.document.uri),
     collected,
     site: target.site,

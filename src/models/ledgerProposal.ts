@@ -1,5 +1,5 @@
 /**
- * 外部AIが置く「台帳の案」（章立て・伏線・予定の段）。作者の裁定 2026-10-16 の5、設計書6.87.24。
+ * 外部AIが置く「台帳の案」（章立て・伏線・予定の段・作品情報）。作者の裁定 2026-10-16 の5、設計書6.87.24。
  *
  * **採否は作者。** 外部AI（MCP `novel.propose` の `kind: chapter・foreshadow・schedule`）は
  * `.aiwriter/pending-ledger/` に1件1ファイルで案を置くだけで、台帳（`設定/章立て.json`・
@@ -18,6 +18,8 @@
 
 import type { ForeshadowStatus } from "./foreshadow";
 import type { StepStatus } from "./schedule";
+import type { PostingSiteId, WorkCompletion } from "./posting";
+import { readCompletionOrNull, readPostingSiteId, readWorkInfoSitePatch, type WorkInfoSitePatch } from "./postingInfoPatch";
 
 /** `.aiwriter/` の直下。**同期する**（承認待ちと同じ。作者が別の機械で採れる） */
 export const PENDING_LEDGER_DIR = "pending-ledger";
@@ -76,6 +78,19 @@ export type LedgerProposal =
       before: Partial<LedgerStepFields> | null;
       /** 変える値（足す案では label と days が入る） */
       patch: Partial<LedgerStepFields>;
+    }
+  | {
+      /** 投稿先1つの作品情報（1.38.0。設計書6.68.10） */
+      type: "postingInfo";
+      site: PostingSiteId;
+      /** 変える欄だけ。`from` は置いたときの値 */
+      patch: WorkInfoSitePatch;
+    }
+  | {
+      /** 作品の状態（連載中・完結・休載） */
+      type: "workCompletion";
+      from: WorkCompletion | null;
+      to: WorkCompletion;
     };
 
 export type LedgerProposalType = LedgerProposal["type"];
@@ -167,6 +182,19 @@ function parseProposal(raw: unknown): LedgerProposal {
         before: value.before == null ? null : stepFields(value.before, "before"),
         patch,
       };
+    }
+    case "postingInfo": {
+      const site = readPostingSiteId(value.site);
+      const patch = readWorkInfoSitePatch(value.patch);
+      if (!site) return fail(`site「${String(value.site)}」は知らない投稿先です。`);
+      if (!patch) return fail("patch に変える値がありません。");
+      return { type: "postingInfo", site, patch };
+    }
+    case "workCompletion": {
+      const from = readCompletionOrNull(value.from);
+      const to = readCompletionOrNull(value.to);
+      if (from === undefined || !to) return fail("状態は知らない値です。");
+      return { type: "workCompletion", from, to };
     }
     default:
       return fail(`proposal.type「${String(value.type)}」は知らない種類です。`);

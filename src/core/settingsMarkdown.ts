@@ -695,7 +695,7 @@ export function describeChangeValues(changes: RecordChange[]): string {
  * が離れて記録されていることもあるので、見た組み合わせを覚えておいて
  * 2件目以降を落とす。
  */
-function foldSameChanges(changes: RecordChange[]): RecordChange[] {
+export function foldSameChanges(changes: RecordChange[]): RecordChange[] {
   const seen = new Set<string>();
   return changes.filter((change) => {
     // 区切りは、値に現れない文字にする（「村の少女 1」という値と、

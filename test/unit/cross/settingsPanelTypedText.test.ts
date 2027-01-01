@@ -1230,7 +1230,15 @@ describe("重複の候補の片づけ", () => {
     panel.put({ authorNotes: "丁の元" }, "char_030", "丁");
     delete panel.inner.mergeCandidateViews;
     await (panel.inner as unknown as SettingsPanel).refreshFromDisk();
-    return panel;
+    const tidy = (which: "open" | "close"): void => panel.page.getElementById(`tidy-${which}`).fire("click");
+    tidy("open");
+    // 候補は「資料の整理」の列に並ぶ。ほかの人物は一覧へ戻って選び、また整理の列へ来る
+    const row = (name: string): void => {
+      tidy("close");
+      panel.row(name);
+      tidy("open");
+    };
+    return { ...panel, row };
   };
 
   test.each(["「丙」を残してまとめる", "別人"])("［%s］の答えの前に別の人物へ移って打っていたら、その人物のままにする", async (label) => {
@@ -1295,7 +1303,7 @@ describe("重複の候補の片づけ", () => {
 
 describe("語り手の印と範囲", () => {
   const late = (id: string) => ({ type: "narratorFields", fields: { [id]: [
-    { key: "narrates", label: "地の文の語り手", value: "", check: true, multiline: false, slot: "firstPerson" },
+    { key: "narrates", label: "地の文の語り手", value: "", check: true, multiline: false },
   ] } });
 
   test("印を付けずに範囲だけ書いて保存したら、断って、字を残す", async () => {
@@ -1401,6 +1409,7 @@ test("案を反映した欄の打ちかけを保存するとき、別の所で�
 
 test("帯の［戻す］は、処理が失敗で終わったら、もう一度押せる", async () => {
   const panel = await connect(KINDS[0]);
+  panel.page.getElementById("tidy-open").fire("click");
   panel.deliver({ type: "mergeResolved", groups: {}, band: "まとめました。", undoable: true, notice: "" });
   panel.inner.mergeUndo = { ticket: {}, band: "まとめました。" };
   panel.inner.loadAll = async () => {

@@ -286,6 +286,24 @@ function findBodyLabelLine(
 }
 
 /**
+ * 合本の中の、各話の本文の行（0始まり。`to` は含まない）。合本でなければ null。
+ * 読む範囲は `parseCollectedFile` の `body` と同じ（前書き・後書き・リアクションは入らない）
+ */
+export function collectedBodyLines(rawText: string): Array<{ from: number; to: number }> | null {
+  const lines = toLines(rawText);
+  const starts = findSeparators(lines);
+  if (starts.length < 2) return null;
+  return starts.flatMap((start, index) => {
+    const end = index + 1 < starts.length ? starts[index + 1].line : lines.length;
+    const label = findBodyLabelLine(lines, start.line + 1, end);
+    if (label === null) return [];
+    let to = label + 1;
+    while (to < end && !isKnownLabel(labelOf(lines[to]) ?? "")) to++;
+    return [{ from: label + 1, to }];
+  });
+}
+
+/**
  * 合本の中の、その話数の本文の先頭行（1始まり）。分からなければ undefined。
  *
  * 相談の「そこを見せて」が合本に当たったときに使う（設計書6.25.5）。

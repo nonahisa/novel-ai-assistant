@@ -119,7 +119,7 @@ test("世界観まとめ：案を見て選んだ項目にだけ見出しが付�
 
       // 案は、パネルを閉じて開き直しても残る
       await waitUntil(async () => (await activeTabNames(page)).some((name) => name.includes("設定資料")), "設定資料のタブが前にある", 10_000);
-      await pressWorkbenchKey(page, "Control+KeyW");
+      await pressWorkbenchKey(page, "ControlOrMeta+KeyW");
       await waitUntil(async () => (await settingsPanelFrame(session)) === undefined, "パネルが閉じる", 15_000);
       const asked = fake!.requests.length;
       await runCommand(page, "世界観まとめ");
@@ -132,6 +132,7 @@ test("世界観まとめ：案を見て選んだ項目にだけ見出しが付�
       expect(await groupsOf(session)).toEqual({ 塩不足: "塩の話", 塩の値段: "塩の話", 宿の鍵: "塩の話", 爵位の順: "爵位", 爵位の継承: "爵位" });
 
       // 一覧は見出し2つに畳まれ、押すと開く
+      await frame.locator("#tidy-close").click();
       const headings = frame.locator("#list .world-heading");
       expect(await headings.allInnerTexts()).toEqual(["▶ 塩の話（3件・社会構造）", "▶ 爵位（2件・社会構造）"]);
       expect(await settingsListRows(frame)).toEqual([]);

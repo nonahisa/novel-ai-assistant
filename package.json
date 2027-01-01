@@ -2,7 +2,7 @@
   "name": "novel-ai-assistant",
   "displayName": "統合小説執筆環境",
   "description": "書くこと以外、引き受けます。プロットづくり・設定資料の抽出・校正・投稿の準備・EPUB／PDFでの出版までを扱うVS Code拡張機能です。AIは提案するだけで、原稿は書き換えません。無料の手元AIだけでも使えます。",
-  "version": "1.37.3",
+  "version": "1.38.0",
   "publisher": "nonahisa",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -614,6 +614,12 @@
         "title": "スケジュール",
         "category": "統合小説執筆環境",
         "icon": "$(calendar)"
+      },
+      {
+        "command": "novelai.openWorksInfo",
+        "title": "作品情報一覧",
+        "category": "統合小説執筆環境",
+        "icon": "$(list-flat)"
       },
       {
         "command": "novelai.importHolidays",
@@ -1389,6 +1395,12 @@
         "category": "統合小説執筆環境"
       },
       {
+        "command": "novelai.openParenRuby",
+        "title": "丸括弧ルビ一覧",
+        "icon": "$(list-selection)",
+        "category": "統合小説執筆環境"
+      },
+      {
         "command": "novelai.dictationClean",
         "title": "口述文整形",
         "icon": "$(mic)",
@@ -1416,6 +1428,12 @@
         "command": "novelai.configurePostingSites",
         "title": "投稿サイト設定",
         "icon": "$(settings-gear)",
+        "category": "統合小説執筆環境"
+      },
+      {
+        "command": "novelai.reviewPosted",
+        "title": "投稿済みの見直し",
+        "icon": "$(checklist)",
         "category": "統合小説執筆環境"
       },
       {
@@ -2277,6 +2295,10 @@
         },
         {
           "command": "novelai.configurePostingSites",
+          "when": "true"
+        },
+        {
+          "command": "novelai.reviewPosted",
           "when": "true"
         },
         {
