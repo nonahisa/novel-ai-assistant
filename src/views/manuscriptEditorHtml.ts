@@ -6913,7 +6913,7 @@ ${RESUME_WRITING_LABEL ? `
         const changedMarkers = JSON.stringify(message.memoMarkers) !== JSON.stringify(MEMO_MARKERS);
         MEMO_MARKERS = message.memoMarkers;
         if (changedMarkers && composeOn) composeRepaintMemos();
-        if (changedMarkers && rlOn) rlRender();
+        if (changedMarkers && rlOn) rlRender(true);
       }
       /*
         **記法は、組み立てるより先に受け取る**（設計書6.12）。
@@ -11284,17 +11284,34 @@ ${RIGHT_IME_LINE_SOURCE}
     if (caret) rlContext.updateSelectionBounds(caret.getBoundingClientRect());
   }
 
-  /** カーソルを見える所へ（この欄は字を自分で描くので、ブラウザは送ってくれない） */
-  function rlRevealCaret() {
+  /**
+   * カーソルを見える所へ（この欄は字を自分で描くので、ブラウザは送ってくれない）。**見えていれば動かさない。**
+   * partly なら、列の端が少し隠れているだけでも動かさない
+   */
+  function rlRevealCaret(partly) {
     const caret = rline.querySelector(".rl-caret");
     if (!caret) return;
-    const delta = rlRevealDelta(caret.getBoundingClientRect(), rline.getBoundingClientRect(), 24);
+    const delta = rlRevealDelta(caret.getBoundingClientRect(), rline.getBoundingClientRect(), 24, partly === true);
     if (delta.x !== 0) rline.scrollLeft += delta.x;
     if (delta.y !== 0) rline.scrollTop += delta.y;
   }
 
-  function rlRender() {
+  /** カーソルの箱が、少しでも読める幅で見えているか */
+  function rlCaretSeen() {
+    const caret = rline.querySelector(".rl-caret");
+    if (!caret) return false;
+    const off = rlRevealDelta(caret.getBoundingClientRect(), rline.getBoundingClientRect(), 0, true);
+    return off.x === 0 && off.y === 0;
+  }
+
+  /** 前に描いたときの、カーソルの列の場所（流した量によらない）。変換中は替えない */
+  let rlCaretColumn = null;
+
+  /** outside は、打ったのでなく外から届いた中身で描き直すとき */
+  function rlRender(outside) {
     if (!rlSession) return;
+    // 読み返している間に外で変わっても、カーソルの所へ飛ばさない（ほかの2面と同じ）。見えていたときだけ追う
+    const follow = outside !== true || rlCaretSeen();
     const state = rlSession.state();
     rline.innerHTML = rlRenderHtml(state, rlTcyRuns(state.text), rlMemoRanges(state.text), rlChunks(state.text));
     const picked = rlRangeOf(state);
@@ -11310,7 +11327,19 @@ ${RIGHT_IME_LINE_SOURCE}
     if (!rlSession.isComposing()) notifyCaret();
     // 変換中は転がさない（確定の描き直しで送る）。押して引いている間も転がさない——指の下の字がずれて、
     // 選んでいない所まで伸びる（欄の端の外まで引いたときだけ、rlDragScroll が送る）
-    if (document.activeElement === rline && !rlSession.isComposing() && rlDrag === null) rlRevealCaret();
+    if (!rlSession.isComposing()) {
+      /*
+        **同じ列にいる間は、列の端が少し隠れていても寄せない**（受付 T0094）。押す・引く・変換中は寄せないので、
+        寄せると、端の列で打ち直して確定した瞬間にまとめて動く。別の列へ移ったときは、まるごと見える所へ寄せる
+      */
+      const caret = rline.querySelector(".rl-caret");
+      const column = caret
+        ? caret.getBoundingClientRect().right - rline.getBoundingClientRect().right + rline.scrollLeft
+        : null;
+      const stayed = column !== null && rlCaretColumn !== null && Math.abs(column - rlCaretColumn) < 2;
+      rlCaretColumn = column;
+      if (follow && document.activeElement === rline && rlDrag === null) rlRevealCaret(stayed);
+    }
     // 描き直すと字の span が作り直され、色のクラスも消える。次のフレーム（描く前）で付け直す
     rlScheduleHighlight();
   }
