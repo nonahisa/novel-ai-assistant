@@ -79,7 +79,7 @@ import { noteWorkOrUnset } from "../core/noteWorkStore";
  * - **開いている話へ書く**（空の話・上書き）：`writeTextFilePreservingFormat`。
  *   読んだときのハッシュで照らし、文字コードと改行を保ち、本文の欄だけを差し替える。
  *   書く前の本文はこの関数が控え（`.novelai-recovery`）へ退避する——それが
- *   「書き換える前のバックアップ」で、タイムラインの「書き換える前の控え」から戻せる
+ *   「書き換える前のバックアップ」で、知らせでフォルダーを案内する
  * - **次の話として足す**：「この話の前に挿入」と同じ道（`prepareInsertion`／
  *   `runInsertion`。名前の付け替え・台帳と単話プロットの追従・名前だけのコミット）。
  *   **途中で止まったら新しい話は作らない**。どこまで済んだかを出す
@@ -652,7 +652,7 @@ export async function writeIntoCurrent(input: {
   await reloadOpenDocumentAfterWrite(current.filePath, work);
   const head = input.overwrite
     ? `${current.fileName} の本文を、「${sourceName}」の文（${imported.chars}字）に置き換えました。` +
-      "書き換える前の本文はバックアップ（.novelai-recovery）にあります。タイムラインの「書き換える前の控え」から戻せます。"
+      "書き換える前の本文はバックアップ（原稿と同じ場所の「.novelai-recovery」フォルダー）にあります。"
     : `「${sourceName}」の文（${imported.chars}字）を ${current.fileName} の本文に入れました。`;
   logStep(`原稿エディター：${head}${result.recoveryPath ? `（控え：${result.recoveryPath}）` : ""}`);
   const notes = [...imported.notes];

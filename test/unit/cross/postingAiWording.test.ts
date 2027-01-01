@@ -57,7 +57,6 @@ const ALLOWED: ReadonlyArray<readonly [file: string, snippet: string, reason: st
   ["features/epubEditorPanel.ts", "元イラストが読めない・canvas が汚れた", "外部AI（run.request・cover.ink）へ返す文。画面には出ない"],
   ["features/epubEditorPanel.ts", "焼くのは元イラストに題名を重ねた画像です", "外部AI（run.request・cover.ink）へ返す文。画面には出ない"],
   ["features/epubEditorPanel.ts", "作者の画面の知らせを確かめてもらって", "外部AI（run.request・cover.ink）へ返す文。画面には出ない"],
-  ["features/manuscriptImport.ts", "「書き換える前の控え」から戻せます", "VS Code のタイムラインに出る項目の名前を引いている"],
   ["ai/strataLogReader.ts", "読めない", "失敗の番号が無いときの印。ログにしか出ない"],
   ["core/contextProbe.ts", "どこまで届いているかを確かめる検査", "AIへの指示文"],
   ["core/contextProbe.ts", "合言葉をそのまま書き写して", "AIへの指示文"],

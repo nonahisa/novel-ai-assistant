@@ -163,7 +163,9 @@ describe("外の版が保存で消えるとき、控えて知らせる", () => {
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toMatch(/^ほかのソフトが書き換えた内容を、控えに残しました。「第1話\.txt」には、いま保存した内容が入っています。/u);
     expect(warnings[0]).toContain("［控えを開く］");
-    expect(warnings[0]).toContain("タイムラインの「書き換える前の控え」");
+    expect(warnings[0]).toMatch(/「\.novelai-recovery」フォルダーから開けます/);
+    // 設定と VS Code のバージョンしだいで出ない欄は案内しない（2027-01-02、Discord のセッションの指摘）
+    expect(warnings[0]).not.toContain("タイムライン");
     // 次の保存では、もう言わない
     type(`${TYPED}続き`);
     await save();
