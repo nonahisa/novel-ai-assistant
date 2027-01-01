@@ -5405,13 +5405,39 @@ ${SAVE_STATE_SOURCE}
   const reportPaneFocus = function (on) {
     vscode.postMessage({ type: "paneFocus", on: on });
   };
+  /*
+    **焦点が出ていったのは、作者が動かしたからか**（takeFocus が見る）。VS Code が外枠へ移すのは、前に出す
+    途中の一瞬だけ。本文にしばらく焦点があった・キーや指の操作があったあとに出ていったなら、作者が
+    コマンドパレットなどを開いている（拡張機能からは、本体のパレットが開いているかを見られない）
+  */
+  const FOCUS_SETTLED_MS = 150;
+  let focusCameAt = null;
+  let focusHeldMs = 0;
+  let focusActed = false;
+  const watchFocus = function () {
+    focusCameAt = document.hasFocus() ? performance.now() : null;
+    focusHeldMs = 0;
+    focusActed = false;
+  };
+  for (const act of ["keydown", "pointerdown"]) {
+    window.addEventListener(act, function () { focusActed = true; }, true);
+  }
   window.addEventListener("focus", function (event) {
-    if (event.target === window) reportPaneFocus(true);
+    if (event.target !== window) return;
+    watchFocus();
+    focusCameAt = performance.now();
+    reportPaneFocus(true);
   });
   window.addEventListener("blur", function (event) {
-    if (event.target === window) reportPaneFocus(false);
+    if (event.target !== window) return;
+    if (focusCameAt !== null) focusHeldMs = performance.now() - focusCameAt;
+    focusCameAt = null;
+    reportPaneFocus(false);
   });
-  if (document.hasFocus()) reportPaneFocus(true);
+  if (document.hasFocus()) {
+    watchFocus();
+    reportPaneFocus(true);
+  }
 
   /* revealLine:start */
   /*
@@ -7145,13 +7171,20 @@ ${RESUME_WRITING_LABEL ? `
     } else if (message.type === "askProposeEdit") {
       // コマンド「直しを提案する」から届く頼み（選んでいる所はこの画面にしか無い）
       sendProposeEdit(true);
+    } else if (message.type === "comingForward") {
+      // これから前に出す。ここより前の焦点の出入りは数えない
+      watchFocus();
     } else if (message.type === "takeFocus") {
       // 前に出したのに、焦点が外枠に残った・本文の欄だけ外れた（bringManuscriptForward）。どこかの欄に
       // 入っていれば触らない。カーソルは動かさない
       const was = document.activeElement;
       const nowhere = !was || was === document.body;
-      if (nowhere || !document.hasFocus()) {
-        vscode.postMessage({ type: "log", text: "原稿エディタ：前に出したあと、焦点が本文に戻っていなかったので戻しました" });
+      const away = !document.hasFocus();
+      const seen = "（本文にあった時間 " + Math.round(focusHeldMs) + "ミリ秒" + (focusActed ? "・操作あり" : "") + "）";
+      if (away && (focusActed || focusHeldMs >= FOCUS_SETTLED_MS)) {
+        vscode.postMessage({ type: "log", text: "原稿エディタ：前に出したあと、焦点はほかへ移っていたので、そのままにしました" + seen });
+      } else if (nowhere || away) {
+        vscode.postMessage({ type: "log", text: "原稿エディタ：前に出したあと、焦点が本文に戻っていなかったので戻しました" + seen });
         (nowhere ? (rlOn ? rline : composeOn ? compose : write) : was).focus();
       }
     } else if (message.type === "revealLine") {

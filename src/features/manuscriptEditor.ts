@@ -359,6 +359,8 @@ interface OpenManuscript extends DirectionFace {
   holdsFocus(): boolean;
   /** 本文へ焦点を当てる（カーソルは動かさない） */
   takeFocus(): void;
+  /** これから前に出す、と画面へ知らせる（`bringManuscriptForward`） */
+  comingForward(): void;
   /**
    * その行を示す。
    *
@@ -3430,6 +3432,7 @@ export class ManuscriptEditorProvider
       panel,
       holdsFocus: () => paneFocused,
       takeFocus: () => void panel.webview.postMessage({ type: "takeFocus" }),
+      comingForward: () => void panel.webview.postMessage({ type: "comingForward" }),
       revealLine: (line: number, caret: RevealCaret = "head"): void => {
         /*
           **飛んだ先を、こちらで「最後のカーソル」として覚える**（設計書6.40.4。
