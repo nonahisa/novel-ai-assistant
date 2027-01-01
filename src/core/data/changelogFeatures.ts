@@ -5,7 +5,7 @@
 import type { ChangelogFeatureEntry } from "../helpMaterials";
 
 export const CHANGELOG_FEATURES: readonly ChangelogFeatureEntry[] = [
-  { version: "未定", items: [
+  { version: "1.40.0", items: [
     "誤字脱字の検知で、「え゛」のようにかなから離れている濁点を見つけ、直しの案を出すようにしました。「か゛」は「が」、濁点の字が無い「え゛」は、前の字にくっつく濁点の「え゙」を案にします。見つけるのにAIは使いません",
   ] },
   { version: "1.39.0", items: [
