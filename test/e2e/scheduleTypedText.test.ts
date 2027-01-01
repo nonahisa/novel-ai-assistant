@@ -9,7 +9,9 @@ import { buildSchedulePanelHtml } from "../../src/views/schedulePanelHtml";
 let browser: Browser;
 let page: Page;
 beforeAll(async () => {
-  browser = await chromium.launch({ channel: "msedge", headless: true });
+  // ブラウザの選び方は scripts/manuscriptHarness.mjs と同じ（Mac の古い Edge には変換を模す口が無い）
+  const executablePath = process.env.NOVELAI_HARNESS_BROWSER;
+  browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : { channel: "msedge" }) });
 }, 60_000);
 afterAll(() => browser.close());
 

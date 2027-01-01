@@ -256,3 +256,30 @@ test.each(KINDS)("字数の桁が増えても、上の帯の段が増えて原�
   expect(changed).toEqual([]);
   await h.page.close();
 }, 120_000);
+
+/**
+ * 先に取る幅が、狭い列で窓の外へ出ない（Mac の実機の試験、2027-01-01）。VS Code は画面の左右に
+ * 20px の余白を足すので、窓の端で切れた列では帯の中が 161px しか無く、字数・［›］・保存の右端が切れていた
+ */
+test("窓の端で切れた狭い列でも、上の帯のボタンが見える幅に収まる", async () => {
+  const h = await open("本文。\n", {});
+  try {
+    await h.page.setViewportSize({ width: 220, height: 800 });
+    const over = await h.page.evaluate(() => {
+      document.body.style.padding = "0 20px";
+      const bar = document.getElementById("bar") as HTMLElement;
+      const out: string[] = [];
+      for (let visible = 197; visible <= 220; visible += 1) {
+        bar.style.maxWidth = visible - 20 + "px";
+        bar.querySelectorAll("button").forEach((b) => {
+          const right = b.getBoundingClientRect().right;
+          if (right > visible + 1) out.push(`見える幅${visible} ${b.id} 右端${Math.round(right)}`);
+        });
+      }
+      return out;
+    });
+    expect(over).toEqual([]);
+  } finally {
+    await h.browser.close();
+  }
+});
