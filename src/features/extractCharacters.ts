@@ -1314,7 +1314,7 @@ export async function extractCharacters(
       log.step(`${runName}：合わせる相手を読めなかったので、保存しませんでした（${reason}）`);
       void vscode.window.showErrorMessage(
         `${target ? EPISODE_EXTRACT_LABEL : runName}の結果は保存していません。${reason}` +
-          "直してから、もう一度実行してください（AIの答えは控えてあるので、呼び直しません）。"
+          "直してから、もう一度実行してください（AIの答えは保存してあるため、呼び直しません）。"
       );
       return "failed";
     }
@@ -1457,7 +1457,7 @@ export async function extractCharacters(
         if (held.length > 0) {
           settingsNoticePrefix =
             `\n${held.join("・")} の変更は承認待ちにしていません。` +
-            "読めない更新案が残っているためです（.aiwriter/pending-characters の中のファイルを確かめてください）";
+            "読み込めない更新案が残っているためです（.aiwriter/pending-characters の中のファイルを確認してください）";
           log.step(`${runName}：読めない更新案があるため、承認待ちにしなかった人物：${held.join("・")}`);
         }
       } else {

@@ -305,7 +305,7 @@ async function runSuite(
     if (checks.length === 0) {
       // 黙って終わると、押したのに何も起きなかったように見える
       void vscode.window.showInformationMessage(
-        "実行するものが1つも選ばれていないので、何もしませんでした。"
+        "実行するものが1つも選ばれていないため、何もしませんでした。"
       );
       return;
     }

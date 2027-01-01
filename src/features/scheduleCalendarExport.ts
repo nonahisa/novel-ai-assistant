@@ -73,7 +73,7 @@ export async function exportScheduleIcs(
     }
   }
   const skippedNote = unreadable.length
-    ? `（読めなかった作品：${unreadable.join("・")}。スケジュールの画面で理由を確かめられます）`
+    ? `（読み込めなかった作品：${unreadable.join("・")}。スケジュールの画面で理由を確認できます）`
     : "";
   if (milestones.length === 0) {
     void vscode.window.showInformationMessage(

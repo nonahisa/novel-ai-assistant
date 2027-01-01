@@ -176,7 +176,7 @@ export function ledgerRenameNotice(
   if (summary.failures.length > 0) {
     return {
       text:
-        `記録の付け替えが済んでいないものがあります（${summary.failures.join("　")}）。` +
+        `記録の付け替えが完了していないものがあります（${summary.failures.join("　")}）。` +
         (followed ? `${lead}${followed}` : ""),
       warn: true,
     };
@@ -340,7 +340,7 @@ export class RenameDriftChecker {
         const scan = await scanWork(work);
         // 読めないフォルダーの話を「名前が変わって消えた」と読むと、違う組で付け替えを勧める
         if (scan.unreadableFolders?.length) {
-          throw new Error("本文のフォルダーを読めないため、名前が変わった話を確かめませんでした");
+          throw new Error("本文のフォルダーを読み込めないため、名前が変わった話を確認しませんでした");
         }
         return scan.episodes.map((episode) => episode.filePath);
       });

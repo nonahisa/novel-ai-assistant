@@ -136,7 +136,7 @@ button.primary {
   <div class="notice" id="notice"></div>
   <h2 id="collision-heading">響きが重なっている組</h2>
   <div id="collisions"></div>
-  <h2 id="unreadable-heading">読みが無いので見ていない名前</h2>
+  <h2 id="unreadable-heading">読みが無いため確認していない名前</h2>
   <div id="unreadable"></div>
   <h2>登場人物</h2>
   <div id="people"></div>
@@ -212,12 +212,12 @@ function renderUnreadable() {
   const heading = document.getElementById('unreadable-heading');
 
   if (list.length === 0) {
-    heading.textContent = '読みが無いので見ていない名前（0件）';
+    heading.textContent = '読みが無いため確認していない名前（0件）';
     host.innerHTML = '<div class="empty">すべての名前に読みがあります。</div>';
     return;
   }
 
-  heading.textContent = '読みが無いので見ていない名前（' + list.length + '件）';
+  heading.textContent = '読みが無いため確認していない名前（' + list.length + '件）';
   host.innerHTML =
     '<div class="notice">漢字だけの名前は、読みが無いと響きを比べられません。' +
     '設定資料パネルで読みを入れると、次の更新から点検の対象になります。</div>' +

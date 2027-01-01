@@ -29,7 +29,7 @@ export function requireTreeNode<T>(
 ): T | undefined {
   if (node !== undefined && node !== null) return node;
   void warn(
-    `「${action}」を始められませんでした。どの行で押されたかを受け取れませんでした` +
+    `「${action}」を始められませんでした。どの行で押されたかを取得できませんでした` +
       "（作品一覧を読み直している最中に押すと、こうなることがあります）。" +
       keysForHost("一覧の表示が落ち着いてから、もう一度その行を右クリックして選んでください。")
   );

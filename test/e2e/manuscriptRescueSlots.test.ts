@@ -67,7 +67,7 @@ test("帯の控えが開いている間に原稿へ届かなかった字も、�
       await typeWhileHostIsDeaf(session, frame, "一行目の文。", "甲");
       frame = await reloadWindow(session, frame);
       await waitUntil(() => classOpen(frame, "rescue"), "再読み込みのあと「前回の控え」の帯が出る", 30_000);
-      expect(await rescueBarText(frame)).toContain("前回、原稿に入らなかった字があります");
+      expect(await rescueBarText(frame)).toContain("前回、原稿に入らなかった文字があります");
 
       // 2回目：帯を開いたまま、もう一度届かない字を作って再読み込み
       await typeWhileHostIsDeaf(session, frame, "一行目の文。", "乙");
@@ -81,7 +81,7 @@ test("帯の控えが開いている間に原稿へ届かなかった字も、�
 
       // 2枚目は、帯が開いている間に届かなかった字（乙）。戻せばファイルへ入る
       await waitUntil(() => classOpen(frame, "rescue"), "帯が開いている間に届かなかった字の帯が続けて出る");
-      expect(await rescueBarText(frame)).toContain("前回、原稿に入らなかった字があります");
+      expect(await rescueBarText(frame)).toContain("前回、原稿に入らなかった文字があります");
       await frame.locator("#rescueRestore").click();
       await waitUntil(async () => (await composeText(frame)).includes("乙"), "戻した字が画面に出る");
       await session.page.keyboard.press("ControlOrMeta+KeyS");

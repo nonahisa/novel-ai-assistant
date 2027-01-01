@@ -246,7 +246,7 @@ describe("プレビューと選び方", () => {
     expect([providers, entrances]).toEqual([0, 0]);
 
     asks[0].press("残して上書き");
-    await vi.waitFor(() => expect(notices.join()).toContain("差分の画面を閉じたので"));
+    await vi.waitFor(() => expect(notices.join()).toContain("差分の画面を閉じたため"));
     expect(disk.read(FILE)).toBe(BEFORE);
     expect(copies()).toEqual([]);
 

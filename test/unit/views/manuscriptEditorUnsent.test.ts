@@ -556,7 +556,7 @@ describe("便に元の本文の指紋を添える", () => {
     reopened.click("rescueDiscard");
     // 2枚目は、帯が開いている間に届かなかった字
     expect(reopened.rescueOpen()).toBe(true);
-    expect(reopened.rescueText()).toContain("前回、原稿に入らなかった字があります");
+    expect(reopened.rescueText()).toContain("前回、原稿に入らなかった文字があります");
     reopened.click("rescueRestore");
     // 元の文書が分かっていない控えなので、確かめを1段挟んでから戻す
     reopened.click("rescueRestore");
@@ -857,7 +857,7 @@ describe("届かない知らせを段階で出す", () => {
     h.postEdit("打った字");
     h.advance(5_000);
     expect(h.bannerOpen()).toBe(true);
-    expect(h.unsentText()).toMatch(/打った字を原稿へ送り直しています（\d+秒）/);
+    expect(h.unsentText()).toMatch(/入力した文字を原稿へ送信し直しています（\d+秒）/);
     const first = Number(/（(\d+)秒）/.exec(h.unsentText())![1]);
     h.advance(10_000);
     const later = Number(/（(\d+)秒）/.exec(h.unsentText())![1]);
@@ -868,7 +868,7 @@ describe("届かない知らせを段階で出す", () => {
 
   /**
    * 作者の画面（2026-10-02 21:4x、机のPC）：拡張機能が自動更新で起動し直し、
-   * つながりが切れて30秒たつと「本文をコピーで控えてから、開き直してください」と
+   * つながりが切れて30秒たつと「別の場所に保存してから、開き直してください」と
    * 灰色の［開き直す］が出た。［開き直す］は拡張機能に頼む作りで、相手が
    * いないと動かない。この文のままだと作者はタブを閉じて開き直し、画面の控え
    * （setState の rescue）まで失う。
@@ -880,18 +880,18 @@ describe("届かない知らせを段階で出す", () => {
     h.advance(4_000);
     expect(h.bannerOpen()).toBe(true);
     h.advance(29_000);
-    expect(h.unsentText(), "まだ30秒たっていない").toMatch(/送り直しています/);
+    expect(h.unsentText(), "まだ30秒たっていない").toMatch(/送信し直しています/);
     h.advance(2_000);
     const text = h.unsentText();
-    expect(text).toContain("打った字が原稿に入りません。");
+    expect(text).toContain("入力した文字が原稿に入りません。");
     expect(text).toContain("拡張機能の更新や再起動");
-    expect(text).toContain("［本文をコピー］で控えてから");
+    expect(text).toContain("［本文をコピー］でコピーし、別の場所に保存してから");
     expect(text).toContain("Ctrl+Shift+P");
     expect(text).toContain("「開発者: ウィンドウの再読み込み」");
     expect(text).toContain("タブは閉じないでください");
     expect(text).toContain("［戻す］");
     // 「開き直してください」だけの案内には戻さない（タブを閉じる道へ誘う）
-    expect(text).not.toContain("本文をコピーで控えてから、開き直してください");
+    expect(text).not.toContain("別の場所に保存してから、開き直してください");
     // 相手のいない［開き直す］は出さない（押しても動かない灰色のボタンを見せない）
     expect(h.button("unsentReopen").hidden).toBe(true);
     // 段が変わったことを記録へ残す
@@ -904,7 +904,7 @@ describe("届かない知らせを段階で出す", () => {
     h.advance(40_000);
     h.click("unsentCopy");
     expect(h.clipboard()).toBe("控えたい字");
-    expect(h.unsentText()).toContain("クリップボードへ写しました");
+    expect(h.unsentText()).toContain("クリップボードにコピーしました");
     expect(h.unsentText()).toContain("ウィンドウの再読み込み");
     expect(h.unsentText()).not.toContain("閉じて開き直して");
     expect(h.button("unsentReopen").hidden).toBe(true);
@@ -917,7 +917,7 @@ describe("届かない知らせを段階で出す", () => {
     const last = h.edits().at(-1)!;
     h.receive({ type: "editApplied", seq: last.seq, ok: false });
     h.advance(1_000);
-    expect(h.unsentText()).toContain("打った字が原稿に入りません。");
+    expect(h.unsentText()).toContain("入力した文字が原稿に入りません。");
     expect(h.unsentText()).toContain("［開き直す］");
     expect(h.button("unsentReopen").hidden).toBe(false);
   });
@@ -935,11 +935,11 @@ describe("届かない知らせを段階で出す", () => {
     h.click("unsentCopy");
     expect(h.clipboard()).toBe("控えたい字");
     // コピー後の文は今までどおり
-    expect(h.unsentText()).toContain("クリップボードへ写しました");
+    expect(h.unsentText()).toContain("クリップボードにコピーしました");
     expect(h.button("unsentReopen").disabled).toBe(false);
     // 秒の数え上げでコピー後の文を上書きしない
     h.advance(5_000);
-    expect(h.unsentText()).toContain("クリップボードへ写しました");
+    expect(h.unsentText()).toContain("クリップボードにコピーしました");
   });
 
   /** 作者の実機報告（2026-10-01）：見えていた字がコピーにも入っていなかった */
@@ -954,7 +954,7 @@ describe("届かない知らせを段階で出す", () => {
     expect(h.clipboard().startsWith("本文\n\n")).toBe(true);
     expect(h.clipboard()).toContain("画面に見えていた字");
     expect(h.clipboard().endsWith("本文\n見えていた字")).toBe(true);
-    expect(h.unsentText()).toContain("画面に見えていた字も後ろに付けてあります");
+    expect(h.unsentText()).toContain("画面に見えていた文字も後ろに付けてあります");
     expect(h.logs().some((text) => /食い違っていたので、画面の字も一緒に写しました/.test(text))).toBe(true);
   });
 
@@ -1012,7 +1012,7 @@ describe("届かない知らせを段階で出す", () => {
     // 次に出たときは、また1段目から
     h.postEdit("打った字を足した");
     h.advance(5_000);
-    expect(h.unsentText()).toMatch(/送り直しています/);
+    expect(h.unsentText()).toMatch(/送信し直しています/);
   });
 });
 
@@ -1069,20 +1069,20 @@ describe("読み取り専用の原稿では、秒を数えずに読み取り専�
     const h = unsentHarness({ text: "打った字" });
     h.postEdit("打った字");
     h.advance(5_000);
-    expect(h.unsentText()).toMatch(/送り直しています/);
+    expect(h.unsentText()).toMatch(/送信し直しています/);
     h.receive({ type: "editApplied", seq: h.edits().at(-1)!.seq, ok: false, reason: "readonly" });
     expect(h.unsentText()).toContain("読み取り専用");
-    expect(h.unsentText()).not.toMatch(/送り直しています/);
+    expect(h.unsentText()).not.toMatch(/送信し直しています/);
   });
 
   it("コピーしたあとの文で［開き直す］や再読み込みへ誘わない", () => {
     const h = readonlyRejected();
     h.click("unsentCopy");
     expect(h.clipboard()).toBe("打った字");
-    expect(h.unsentText()).toContain("クリップボードへ写しました");
+    expect(h.unsentText()).toContain("クリップボードにコピーしました");
     expect(h.unsentText()).not.toMatch(/開き直す|再読み込み/);
     h.advance(10_000);
-    expect(h.unsentText()).toContain("クリップボードへ写しました");
+    expect(h.unsentText()).toContain("クリップボードにコピーしました");
   });
 
   it("画面の控え（setState の rescue）にも置く", () => {
@@ -1101,7 +1101,7 @@ describe("読み取り専用の原稿では、秒を数えずに読み取り専�
     expect(h.bannerOpen()).toBe(false);
     h.postEdit("さらに足した");
     h.advance(5_000);
-    expect(h.unsentText()).toMatch(/送り直しています/);
+    expect(h.unsentText()).toMatch(/送信し直しています/);
   });
 });
 
@@ -1131,7 +1131,7 @@ describe("帯の控えを片づけたら、拡張機能へ知らせる（拡張�
 
   it("［捨てる］で、捨てた本文を知らせる", () => {
     const h = carried();
-    expect(h.rescueText()).toContain("前回、原稿に入らなかった字があります");
+    expect(h.rescueText()).toContain("前回、原稿に入らなかった文字があります");
     h.click("rescueDiscard");
     expect(settled(h)).toEqual([{ type: "rescueSettled", docKey: "doc-1", text: TYPED }]);
   });
@@ -1173,7 +1173,7 @@ describe("開き直したときに、原稿に入らなかった字を取り戻�
     const reopened = unsentHarness({ store, text: DOC, now: 60_000 });
     reopened.update({ type: "update", docKey: "doc-1", text: DOC });
     expect(reopened.rescueOpen(), "控えがあるのに案内が出ない").toBe(true);
-    expect(reopened.rescueText()).toContain("前回、原稿に入らなかった字があります");
+    expect(reopened.rescueText()).toContain("前回、原稿に入らなかった文字があります");
     expect(reopened.rescueText()).toContain("7字の差");
     // **黙って書き戻さない**
     expect(reopened.edits()).toEqual([]);
@@ -1237,7 +1237,7 @@ describe("開き直したときに、原稿に入らなかった字を取り戻�
     expect((store.state as { rescue?: unknown }).rescue).toBeUndefined();
   });
 
-  it("**控えたあとで原稿が外で変わっていたら、戻す前に確かめる**", () => {
+  it("**一時保存したあとで原稿が外で変わっていたら、戻す前に確かめる**", () => {
     const store: StateStore = {};
     lostScreen(store);
     const reopened = unsentHarness({ store, text: "元の本文（外で直した）", now: 60_000 });
@@ -1246,7 +1246,7 @@ describe("開き直したときに、原稿に入らなかった字を取り戻�
     reopened.click("rescueRestore");
     expect(reopened.edits(), "確かめずに戻した").toEqual([]);
     expect(reopened.rescueText()).toContain(
-      "控えたあとで原稿が変わっています。戻すと、その変更が消えるかもしれません"
+      "一時保存したあとで原稿が変わっています。戻すと、その変更が消えるかもしれません"
     );
     // もう一度押せば戻す
     reopened.click("rescueRestore");
@@ -1300,7 +1300,7 @@ describe("開き直したときに、原稿に入らなかった字を取り戻�
     expect(reopened.rescueText()).toContain("重な");
     reopened.click("rescueDiscard");
     expect(reopened.rescueOpen()).toBe(true);
-    expect(reopened.rescueText()).toContain("前回、原稿に入らなかった字があります");
+    expect(reopened.rescueText()).toContain("前回、原稿に入らなかった文字があります");
   });
 
   it("案内は開いたときの1回だけ判断する（打つたびに届く本文で出し直さない）", () => {

@@ -75,7 +75,7 @@ export async function findSimilarScenes(
     logFailure("似た場面の検出：本文の読み込み", {
       詳細: error instanceof Error ? error.message : String(error),
     });
-    void vscode.window.showWarningMessage("本文を読めませんでした（理由は記録に残しました）。");
+    void vscode.window.showWarningMessage("本文を読み込めませんでした（理由は記録に残しました）。");
     return;
   }
   const opened = await loadStoredVectors(work, items.map((item) => item.hash));
@@ -243,7 +243,7 @@ async function offerSetup(reason: VectorUnavailable): Promise<void> {
     setupCommand: vectorSetupCommand(reason),
   };
   const picked = await showQuickPickKeepingFocus([go, cancelItem("閉じる")], {
-    title: "似た場面の検出にはベクトル検索が要ります",
+    title: "似た場面の検出にはベクトル検索が必要です",
     placeHolder: hint,
     ignoreFocusOut: true,
   });

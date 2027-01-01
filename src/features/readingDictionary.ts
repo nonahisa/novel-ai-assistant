@@ -204,7 +204,7 @@ export async function runReadingDictionary(
   // 作品のメモの印（設計書6.40.8）。メモの行は読みを確かめる本文に入れない
   const chunks = readingChunksOf(target.text, READING_DICTIONARY_CHUNK_CHARS, await readMemoMarkers(work));
   if (chunks.length === 0) {
-    notifyDone("読みを確かめる本文がありません");
+    notifyDone("読みを確認する本文がありません");
     return;
   }
 
@@ -253,7 +253,7 @@ export async function runReadingDictionary(
       calls: pending.length,
       sends:
         `この話の本文 ${chars.toLocaleString("ja-JP")}字` +
-        "（前回から変わっていない所は送りません）",
+        "（前回から変わっていない箇所は送信しません）",
       remember: { id: "ai.paid.readingDictionary" },
       work,
     });
@@ -280,7 +280,7 @@ export async function runReadingDictionary(
   let cancelled = false;
   if (pending.length > 0) {
     await withCancellableProgress(
-      "読み上げの読みを確かめています",
+      "読み上げの読みを確認しています",
       async (progress, token) => {
         const controller = new AbortController();
         token.onCancellationRequested(() => controller.abort());
@@ -347,7 +347,7 @@ export async function runReadingDictionary(
 
   if (cancelled) {
     notifyDone(
-      "読みの確かめを中止しました。辞書は書き換えていません（済んだ所は、次に押したときに送りません）。"
+      "読みの確かめを中止しました。辞書は書き換えていません（完了した箇所は、次に実行したときに送信しません）。"
     );
     return;
   }
@@ -355,7 +355,7 @@ export async function runReadingDictionary(
     void warnWithLog(
       `読みの確かめで${failed}か所が失敗しました。辞書は書き換えていません。` +
         (truncatedAdvice ?? "") +
-        "もう一度押すと、失敗した所だけを送り直します。"
+        "もう一度実行すると、失敗した箇所だけを送信し直します。"
     );
     return;
   }

@@ -65,13 +65,13 @@ const BASE = {
 describe("応募先の欄の「いつの情報か」", () => {
   test("公募の一覧から入れた応募先には、取り込んだ日と確かめる促しを出す", () => {
     const shown = renderContest({ ...BASE, asOf: "9月23日時点の情報" });
-    expect(shown).toContain("9月23日時点の情報（応募の前に募集要項で確かめてください）");
+    expect(shown).toContain("9月23日時点の情報（応募の前に募集要項で確認してください）");
     expect(shown).toContain("募集要項を開く");
   });
 
   test("手で入れた応募先（取り込んだ日が無い）には出さない", () => {
     const shown = renderContest({ ...BASE, asOf: null });
     expect(shown).not.toContain("時点の情報");
-    expect(shown).not.toContain("応募の前に募集要項で確かめてください");
+    expect(shown).not.toContain("応募の前に募集要項で確認してください");
   });
 });

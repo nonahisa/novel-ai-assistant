@@ -128,8 +128,8 @@ export async function importHolidays(
     void vscode.window.showWarningMessage(
       (timedOut
         ? `祝日の一覧が${FETCH_TIMEOUT_MS / 1000}秒たっても返ってきませんでした。`
-        : "祝日の一覧につなげませんでした。インターネットにつながっているか確かめて、時間をおいてもう一度お試しください。") +
-        (isWebRuntime() ? "ブラウザ版では、サイトの側の設定によって読めないことがあります。" : "") +
+        : "祝日の一覧に接続できませんでした。インターネットに接続しているか確認し、時間をおいてもう一度お試しください。") +
+        (isWebRuntime() ? "ブラウザ版では、サイトの側の設定によって読み込めないことがあります。" : "") +
         keepBundled
     );
     return false;

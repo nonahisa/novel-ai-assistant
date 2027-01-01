@@ -286,7 +286,7 @@ async function askHandProposal(
   const reason = await askText({
     title: "修正提案（2/2）：理由・意見",
     prompt: opinionOnly
-      ? "作者へ伝える意見をひと言（修正案が無いので、こちらは必ず書いてください）"
+      ? "作者へ伝える意見をひと言（修正案が無いため、こちらは必ず書いてください）"
       : "直す理由をひと言（空でも送れます）",
     validateInput: (value) =>
       opinionOnly && value.trim() === ""

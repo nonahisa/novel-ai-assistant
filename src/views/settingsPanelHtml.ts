@@ -658,7 +658,7 @@ ${settingsEditBarMarkup}
       <div id="pending-updates" hidden>
         <span id="pending-updates-text"></span>
         <button id="pending-updates-open" type="button"
-          title="提案パネルで1件ずつ確かめて反映します">確かめて反映</button>
+          title="提案パネルで1件ずつ確認して反映します">確かめて反映</button>
       </div>
       <!-- 資料の読み仮名を、本文のルビにする（設計書6.12.5） -->
       <button id="apply-ruby" type="button"
@@ -1428,7 +1428,7 @@ ${settingsReaderMarkup}
       const distinct = document.createElement("button");
       distinct.type = "button";
       distinct.textContent = "別人";
-      distinct.title = "この2人は別人だと覚えます（次の抽出でもまとめ直されず、候補にも出なくなります）";
+      distinct.title = "この2人は別人だと記録します（次の抽出でもまとめ直されず、候補にも出なくなります）";
       distinct.disabled = pending;
       distinct.addEventListener("click", function () {
         mergePending.add(key);
@@ -1457,9 +1457,9 @@ ${settingsReaderMarkup}
       return one.kind === "character" && one.id === absorbId && one.drawing && hasTyped(one.drawing);
     });
     if (!typedOpen && !typedAway) return false;
-    setStatus("「" + name + "」に、保存していない字があります。まとめると行き先が無くなるので、" +
+    setStatus("「" + name + "」に、保存していない文字があります。まとめると保存先がなくなるため、" +
       "まとめていません。「" + name + "」を開いて［保存］か［書きかけを捨てる］を押してから、" +
-      "もう一度押してください。", true);
+      "もう一度お試しください。", true);
     return true;
   }
 
@@ -1539,7 +1539,7 @@ ${settingsReaderMarkup}
     unify.className = "merge-unify";
     unify.textContent = on.length + "人をまとめる";
     unify.title = choice.off.size > 0
-      ? "印のある人を1人にまとめ、印を外した人は別人だと覚えます"
+      ? "印のある人を1人にまとめ、印を外した人は別人だと記録します"
       : "全員を1人にまとめます（残す名前のほかは別名になります）";
     unify.disabled = pending || on.length < 2;
     unify.addEventListener("click", function () {
@@ -1562,7 +1562,7 @@ ${settingsReaderMarkup}
     distinct.type = "button";
     distinct.className = "merge-distinct";
     distinct.textContent = "全員別人";
-    distinct.title = "どの2人も別人だと覚えます（次の抽出でもまとめ直されず、候補にも出なくなります）";
+    distinct.title = "どの2人も別人だと記録します（次の抽出でもまとめ直されず、候補にも出なくなります）";
     distinct.disabled = pending;
     distinct.addEventListener("click", function () {
       mergePending.add(key);
@@ -1816,7 +1816,7 @@ ${settingsReaderMarkup}
         : "まだありません";
     }
     const count = (workInfo.episodes || []).length;
-    return count > 0 ? count + "話ぶん" : "まだありません";
+    return count > 0 ? count + "話分" : "まだありません";
   }
 
   /**
@@ -2120,7 +2120,7 @@ ${settingsReaderMarkup}
 
   /** 開いている1件の行き先が無くなった。書いた字は残し、番号だけを外して［保存］の行き先を無くす */
   function keepWithoutId(reason) {
-    const text = reason + "ここからは保存できません。書きかけは消していません。書いた字を写してから、一覧で選び直してください。";
+    const text = reason + "ここからは保存できません。書きかけは消していません。入力した文字をコピーしてから、一覧で選び直してください。";
     for (const one of new Set(sameAsShown() ? [shown.detail, detail] : [detail])) {
       one.id = "";
       one.orphan = text;
@@ -2241,8 +2241,8 @@ ${settingsReaderMarkup}
     const block = document.createElement("div");
     block.className = "note";
     const head = document.createElement("div");
-    head.textContent = "「" + one.name + "」の、まだ保存していない字があります。資料が無くなったか、" +
-      "番号が別の資料の物になったので、欄には戻せません。要る字は、写してから片づけてください。";
+    head.textContent = "「" + one.name + "」の、まだ保存していない文字があります。資料が削除されたか、" +
+      "番号が別の資料のものになったため、欄には戻せません。必要な文字は、コピーしてから片づけてください。";
     block.appendChild(head);
     const answers = one.chatLog.filter(function (turn) { return turn.role === "assistant"; });
     for (const entry of strayTexts(one).concat(answers.map(function (turn) { return { label: "AIの答え", text: turn.text }; }))) {
@@ -2449,7 +2449,7 @@ ${settingsReaderMarkup}
     applyPendingGrow();
     if (place) returnToPlace(place);
     if (returned && hasTyped(shown)) {
-      setStatus("「" + detail.name + "」に書いて、保存していない字を戻しました。［保存］を押すまで反映されません。");
+      setStatus("「" + detail.name + "」に書いて、保存していない文字を戻しました。［保存］を押すまで反映されません。");
     }
   }
 
@@ -3166,7 +3166,7 @@ ${settingsReaderMarkup}
       sepHint.className = "readonly";
       sepHint.textContent =
         "同じ人の別の呼び方ではなく、別人だった呼び名を選んでください。" +
-        "名前だけの人物ができます。紹介や登場話はこちらに残るので、" +
+        "名前だけの人物ができます。紹介や登場話はこちらに残るため、" +
         "「設定資料を抽出」をもう一度実行すると本文から入ります。";
       panes.other.appendChild(sepHint);
 
@@ -3361,7 +3361,7 @@ ${settingsReaderMarkup}
     hint.textContent = proposal.placeable
       ? "この記録のものではないと判断された記述です。行き先を選ぶと、そちらへ入ります。" +
         "「破棄」を押すとこの一覧も消えます（もう一度「AIで再読込」を押せば作り直せます）。"
-      : "この記録のものではないと判断された記述です。行き先を選べるのは登場人物だけなので、" +
+      : "この記録のものではないと判断された記述です。行き先を選べるのは登場人物だけのため、" +
         "ここでは内容の確認だけできます。";
     box.appendChild(hint);
 
@@ -3490,7 +3490,7 @@ ${settingsReaderMarkup}
         return;
       }
       if (!held.id) {
-        setStatus("同じ名前の資料が2件あるか、番号が別の資料の物になったので、反映していません。" +
+        setStatus("同じ名前の資料が2件あるか、番号が別の資料のものになったため、反映していません。" +
           "一覧で選び直してから、もう一度［AIで再読込］を押してください。", true);
         return;
       }
@@ -3551,8 +3551,8 @@ ${settingsReaderMarkup}
     approve.disabled = busy;
     approve.addEventListener("click", function () {
       if (!held.target.id) {
-        setStatus("同じ名前の資料が2件あるか、番号が別の資料の物になったので、追記していません。" +
-          "書いた字を写してから、一覧で選び直してください。", true);
+        setStatus("同じ名前の資料が2件あるか、番号が別の資料のものになったため、追記していません。" +
+          "入力した文字をコピーしてから、一覧で選び直してください。", true);
         return;
       }
       post("approveNote", {
@@ -3838,7 +3838,7 @@ ${settingsReaderScript}
           if (drawnSame) shown.detail.id = nextId;
           selected = { kind: detail.kind, id: detail.id };
         } else if (draft || proposal || (drawnSame && hasTyped(shown))) {
-          keepWithoutId("同じ名前が2件あり、どちらを開いていたか分からないので、");
+          keepWithoutId("同じ名前が2件あり、どちらを開いていたか分からないため、");
           renderList();
           renderDetail();
         } else {
@@ -4110,7 +4110,7 @@ ${settingsReaderScript}
           const next = message.detail || null;
           if ((!next || next.id !== message.selectedId) && sameAsShown() && hasTyped(shown)) {
             // 押してから届くまでに、無くなる側へ打った字。残す側の欄へは移せない
-            keepWithoutId("「" + detail.name + "」はまとめて無くなったので、");
+            keepWithoutId("「" + detail.name + "」はほかの人物にまとめられたため、");
             notice = detail.orphan;
           } else {
             detail = next;

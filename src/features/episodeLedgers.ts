@@ -181,7 +181,7 @@ function noteLoadErrors(
 ): void {
   for (const entry of errors) {
     logFailure(`${label}の話数の追従`, { 資料: entry.file, 内容: entry.message });
-    summary.failures.push(`${label}「${paths.basename(entry.file)}」：読めないので、話数は古いままです`);
+    summary.failures.push(`${label}「${paths.basename(entry.file)}」：読み込めないため、話数は古いままです`);
   }
 }
 
@@ -818,7 +818,7 @@ export function renameFollowNotice(
   if (summary.failures.length > 0) {
     return {
       text:
-        `記録の付け替えが済んでいないものがあります（${summary.failures.join("　")}）。` +
+        `記録の付け替えが完了していないものがあります（${summary.failures.join("　")}）。` +
         `${done}` +
         (followed ? followed : ""),
       warn: true,

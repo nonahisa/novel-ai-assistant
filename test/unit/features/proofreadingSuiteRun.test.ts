@@ -194,7 +194,7 @@ describe("選び方", () => {
     expect(calls).toEqual([]);
     expect(saved).toBeUndefined();
     expect(announced).toEqual([
-      "実行するものが1つも選ばれていないので、何もしませんでした。",
+      "実行するものが1つも選ばれていないため、何もしませんでした。",
     ]);
   });
 });

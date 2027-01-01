@@ -533,7 +533,7 @@ export async function suggestNames(
 
   const notes: string[] = [];
   if (fitted.dropped.length > 0) {
-    notes.push(`${fitted.dropped.length}件は系統・表記が揃わないため`);
+    notes.push(`${fitted.dropped.length}件は系統・表記が一致しないため`);
   }
   if (screened.dropped.length > 0) {
     notes.push(`${screened.dropped.length}件は既にある名前と響きが重なるため`);
@@ -649,15 +649,15 @@ export async function pickOrigin(
     {
       label: "$(wand) 指定なし（作品に合わせる）",
       detail: remembered
-        ? `カタカナの名前の作品では、前に決まった「${remembered}」で揃えます。` +
-          "変えるときは、下から系統を選んでください（次からはその系統で揃えます）"
-        : "いまある人物名（漢字かカタカナか）と世界観から系統を決め、その1つに揃えます",
+        ? `カタカナの名前の作品では、前に決まった「${remembered}」で統一します。` +
+          "変えるときは、下から系統を選んでください（次からはその系統で統一します）"
+        : "いまある人物名（漢字かカタカナか）と世界観から系統を決め、その1つに統一します",
       origin: "auto",
     },
     ...NAME_ORIGINS.map((origin) => ({
       label: origin,
       // どれが覚えている系統かを見せる（選び直すときの手がかり）
-      ...(origin === remembered ? { description: "この作品で覚えている系統" } : {}),
+      ...(origin === remembered ? { description: "この作品で記録している系統" } : {}),
       origin: origin as NameOrigin,
     })),
   ];

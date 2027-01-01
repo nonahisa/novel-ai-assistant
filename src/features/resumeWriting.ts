@@ -501,7 +501,7 @@ async function loadChapterRows(
   try {
     chapters = (await new ChapterStore(work).load()).chapters;
   } catch (error) {
-    notices.push(`章立てを読めませんでした：${messageOf(error)}`);
+    notices.push(`章立てを読み込めませんでした：${messageOf(error)}`);
     return [];
   }
   // 束ね方と「いまここ」の決め方は MCP の読む口と分け合う（`core/resumeSheet.ts`）
@@ -565,7 +565,7 @@ async function loadOpenMemos(
       }
     } catch (error) {
       notices.push(
-        `${episode.fileName} のメモを読めませんでした：${messageOf(error)}`
+        `${episode.fileName} のメモを読み込めませんでした：${messageOf(error)}`
       );
     }
   }
@@ -598,7 +598,7 @@ async function readTail(
     const content = await readTextFile(latest.filePath);
     return tailOfEpisodeFile(latest.filePath, content.text, latest);
   } catch (error) {
-    notices.push(`${latest.fileName} を読めませんでした：${messageOf(error)}`);
+    notices.push(`${latest.fileName} を読み込めませんでした：${messageOf(error)}`);
     return "";
   }
 }
@@ -624,7 +624,7 @@ async function recentSynopses(
   try {
     episodes = (await new SynopsisStore(work).load()).episodes;
   } catch (error) {
-    notices.push(`各話あらすじを読めませんでした：${messageOf(error)}`);
+    notices.push(`各話あらすじを読み込めませんでした：${messageOf(error)}`);
     return [];
   }
 
@@ -640,7 +640,7 @@ async function loadOpenForeshadows(
   try {
     loaded = await createForeshadowStore(work).loadAll();
   } catch (error) {
-    notices.push(`伏線の記録を読めませんでした：${messageOf(error)}`);
+    notices.push(`伏線の記録を読み込めませんでした：${messageOf(error)}`);
     return [];
   }
 
@@ -676,7 +676,7 @@ async function readEpisodePlot(
     const content = await readTextFile(filePath);
     return { kind: "found", path: shown, body: content.text };
   } catch (error) {
-    notices.push(`${shown} を読めませんでした：${messageOf(error)}`);
+    notices.push(`${shown} を読み込めませんでした：${messageOf(error)}`);
     return { kind: "missing", path: shown };
   }
 }
@@ -706,7 +706,7 @@ async function todayGoal(
       remaining: summary.todayProgress.remaining,
     };
   } catch (error) {
-    notices.push(`今日の執筆量を読めませんでした：${messageOf(error)}`);
+    notices.push(`今日の執筆量を読み込めませんでした：${messageOf(error)}`);
     return null;
   }
 }

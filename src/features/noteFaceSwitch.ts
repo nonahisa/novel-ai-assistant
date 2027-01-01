@@ -122,14 +122,14 @@ async function reopenAs(filePath: string, viewType: string): Promise<boolean> {
   const faces = manuscriptRenameFaces(filePath);
   let done = false;
   try {
-    if (!(await faces.hold())) return refuse("変換中の字を確定してから、もう一度押してください。");
-    if (!(await faces.block())) return refuse("打った字がまだ原稿に入っていません。少し待ってから、もう一度押してください。");
-    if (!(await saveAll(filePath))) return refuse("打った字を保存できませんでした。保存してから、もう一度押してください。");
+    if (!(await faces.hold())) return refuse("変換中の文字を確定してから、もう一度お試しください。");
+    if (!(await faces.block())) return refuse("入力した文字がまだ原稿に入っていません。少し待ってから、もう一度お試しください。");
+    if (!(await saveAll(filePath))) return refuse("入力した文字を保存できませんでした。保存してから、もう一度お試しください。");
     const tabs = manuscriptTabsOf(filePath);
     const column = (tabs.find((tab) => tab.isActive) ?? tabs[0])?.group.viewColumn;
     faces.prepare(filePath, viewType);
     // 閉じる直前にもう一度見る（未保存で閉じると、VS Code の問いで打ちかけを捨てられる）
-    if (hasUnsaved(filePath)) return refuse("打った字がまだ保存されていません。もう一度押してください。");
+    if (hasUnsaved(filePath)) return refuse("入力した文字がまだ保存されていません。もう一度お試しください。");
     for (const tab of tabs) {
       if (!(await vscode.window.tabGroups.close(tab))) return refuse("開いているタブを閉じられませんでした。");
     }
@@ -184,7 +184,7 @@ async function convertAndOpen(
     return refuse(
       decision.refusal === "target_exists"
         ? sameNameReason(`${paths.basename(filePath, paths.extname(filePath))}.md`) +
-            "上書きはしません。どちらかの名前を変えてから、もう一度押してください。"
+            "上書きはしません。どちらかの名前を変えてから、もう一度お試しください。"
         : "この形のファイルは、note の画面で開けません。"
     );
   }
@@ -196,14 +196,14 @@ async function convertAndOpen(
   // 問いを見ている間に打つのを再開していれば、届いた字ごと先に保存する
   if (!(await settleManuscriptsOf(work, ACTION))) return false;
   if (!(await saveAll(filePath))) {
-    return refuse("打った字を保存できませんでした。保存してから、もう一度押してください。");
+    return refuse("入力した文字を保存できませんでした。保存してから、もう一度お試しください。");
   }
   const result = await swapWhenQuiet(work, from, to, deps);
   if (result.kind === "renamed") return true;
   // 替えられなかったわけを出す（`reason` が無い失敗は、起きた所がもう知らせている）
   if (result.kind === "refused") return refuse(result.reason);
   if (result.kind === "failed") return result.reason ? refuse(`${result.reason}、名前を替えられませんでした。`) : false;
-  return refuse("書いている途中のため、名前を替えられませんでした。手を止めて、もう一度押してください。");
+  return refuse("書いている途中のため、名前を替えられませんでした。入力を止めてから、もう一度お試しください。");
 }
 
 /** 替えてはいけない話なら、そのわけ */
@@ -214,7 +214,7 @@ async function refusalOf(work: WorkEntry, filePath: string): Promise<string | un
     if (await editorLockOf(work, filePath)) return "この話は、編集者が校閲しています。校閲が終わってから替えてください。";
   } catch {
     // 見られないときは、替えない側へ倒す
-    return "編集者が校閲している話かどうかを確かめられませんでした。";
+    return "編集者が校閲している話かどうかを確認できませんでした。";
   }
   try {
     if (hasConflictMarkers(await textNow(filePath))) {
@@ -222,7 +222,7 @@ async function refusalOf(work: WorkEntry, filePath: string): Promise<string | un
     }
     return await encodingRefusal(filePath);
   } catch (error) {
-    return `ファイルを読めませんでした（${messageOf(error)}）。`;
+    return `ファイルを読み込めませんでした（${messageOf(error)}）。`;
   }
 }
 
@@ -234,14 +234,14 @@ async function confirmConversion(from: string, to: string, text: string): Promis
     {
       modal: true,
       detail: [
-        `note の画面で開けるのは「.md」のファイルだけなので、「${paths.basename(from)}」を「${paths.basename(to)}」に替えます。本文は1字も変えません。`,
+        `note の画面で開けるのは「.md」のファイルだけのため、「${paths.basename(from)}」を「${paths.basename(to)}」に替えます。本文は1字も変えません。`,
         ...(notation > 0
           ? [
               `ルビ・傍点の記号（${notation}か所）もそのまま残り、note の画面では記号のまま見えます。` +
-                "「.md」のままなので、ふつうの原稿の画面へ戻しても、｜漢字《かんじ》のように記号のまま見えます。",
+                "「.md」のままのため、ふつうの原稿の画面へ戻しても、｜漢字《かんじ》のように記号のまま見えます。",
             ]
           : []),
-        "替える前の本文は、同じ場所の .novelai-recovery に控えます。",
+        "替える前の本文は、同じ場所の .novelai-recovery にバックアップします。",
       ].join("\n"),
     },
     CONVERT_LABEL
@@ -284,7 +284,7 @@ async function swapOnce(
     const copy = await keepRecoveryCopy(from, bytes);
     await pruneManagedRecoveries(from, copy.path);
   } catch (error) {
-    return { kind: "refused", title: "", reason: `替える前の本文を控えられませんでした（${messageOf(error)}）。` };
+    return { kind: "refused", title: "", reason: `替える前の本文をバックアップできませんでした（${messageOf(error)}）。` };
   }
   const faces = manuscriptRenameFaces(from);
   const encoding = encodingOf(from);

@@ -289,7 +289,7 @@ export function prerequisiteRoute(input: {
   const items: GateItem[] = [
     {
       label: `いま「${first.makeLabel}」を実行する`,
-      detail: `作り終えたら、続けて「${input.actionLabel}」を実行するか訊きます`,
+      detail: `作り終えたら、続けて「${input.actionLabel}」を実行するか確認します`,
       choice: { act: "make", kind: first.kind },
     },
   ];
@@ -321,7 +321,7 @@ export function prerequisiteRoute(input: {
       道が「作る」と「取りやめる」の2つしか無く、そこで「どうしますか」の
       調子を強めても選べるものは増えない。何が足りないかだけを告げる。
     */
-    title: `「${input.actionLabel}」には${names(input.missing)}が要ります`,
+    title: `「${input.actionLabel}」には${names(input.missing)}が必要です`,
     items,
   };
 }
@@ -393,7 +393,7 @@ async function makeThenReturn(
   if (!present.has(kind)) {
     // 作られなかった（取りやめた・途中で止めた）。黙って終わらない
     void vscode.window.showInformationMessage(
-      `${info.label}がまだ無いので、「${item.label}」は実行していません。`
+      `${info.label}がまだ無いため、「${item.label}」は実行していません。`
     );
     return;
   }

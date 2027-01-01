@@ -134,7 +134,7 @@ describe("読み・容姿の補完", () => {
     await run();
     const hair = state.shown[0].filter((one) => one.label.includes("髪"));
     expect(hair.map((one) => one.picked)).toEqual([false, false]);
-    expect(hair[0].detail).toContain("ほかの人物の案も同じ所です");
+    expect(hair[0].detail).toContain("ほかの人物の案も同じ箇所です");
   });
 
   test("選んだ分だけを入れ、作者が確定させた印は付けない。外した案はもう出さない", async () => {

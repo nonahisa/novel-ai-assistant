@@ -33,7 +33,7 @@ import { dialogText, notificationTexts, pickQuickPickRow, pressDialogButton, qui
 
 const EPISODE = "001_はじまり.txt";
 const TEXT = "　朝の駅は静かだった。\n";
-const STEPS_MESSAGE = "記録ファイルの場所を写しました";
+const STEPS_MESSAGE = "記録ファイルの場所をコピーしました";
 
 /** 外のブラウザを開かせず、開こうとした URL だけ控える（本体側の `shell.openExternal` を替える） */
 async function blockBrowser(session: E2ESession): Promise<void> {

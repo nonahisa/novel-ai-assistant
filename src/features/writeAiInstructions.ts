@@ -223,7 +223,7 @@ async function pickUsage(): Promise<AiInstructionUsage | undefined> {
         description: "いまのやり方。手軽",
         detail:
           "AIに作品フォルダーそのものを開かせます。手引きは自動で効きますが、" +
-          "開いたAIは原稿を直接読めます——そのときは許可をお尋ねできず、編集履歴にも残りません。",
+          "開いたAIは原稿を直接読み取れます——そのときは許可をお尋ねできず、編集履歴にも残りません。",
         usage: "open-work" as const,
       },
       {
@@ -231,7 +231,7 @@ async function pickUsage(): Promise<AiInstructionUsage | undefined> {
         description: "原稿を黙って読ませない",
         detail:
           "AIには別のフォルダーを開かせ、手引きに作品の場所を書きます。" +
-          "原稿はこの拡張機能（MCP）を通してしか読めないので、読むたびに許可をお尋ねし、編集履歴に残ります。",
+          "原稿はこの拡張機能（MCP）を通してしか読み取れないため、読むたびに許可をお尋ねし、編集履歴に残ります。",
         usage: "keep-closed" as const,
       },
       // Escでも閉じられるが、それを知らない人には出口が無いように見える
@@ -276,7 +276,7 @@ async function pickDetachedRoot(work: WorkEntry): Promise<string | undefined> {
           `選ばれたのは「${chosen}」で、作品（${work.folderPath}）そのもの、` +
           "またはその作品を含む場所です。\n\n" +
           "ここへ置くと「作品フォルダーを開いて使う」と同じことになり、" +
-          "AIは原稿を直接読めます（許可も記録もありません）。\n\n" +
+          "AIは原稿を直接読み取れます（許可も記録もありません）。\n\n" +
           "作品の外に、AI用のフォルダーを選んでください。",
       },
       again
@@ -324,7 +324,7 @@ async function resolveRegistration(
     // 無い置き先で「登録は書けません」と言っても、作者には何のことか分からない
     if (!needsFile) return undefined;
     await vscode.window.showInformationMessage(
-      "ブラウザ版では、MCPサーバーの登録は書けません（外部プロセスを起動できないためです）。",
+      "ブラウザ版では、MCPサーバーの登録は保存できません（外部プロセスを起動できないためです）。",
       { modal: true, detail: "指示書だけを置きます。登録は手元のVS Codeからどうぞ。" }
     );
     return undefined;
@@ -549,7 +549,7 @@ async function askAboutExisting(
     {
       modal: true,
       detail:
-        "「退避してから置く」を選ぶと、いまの中身を .novelai-recovery フォルダーへ写してから置き換えます（5世代まで残ります）。\n\n" +
+        "「退避してから置く」を選ぶと、いまの中身を .novelai-recovery フォルダーにコピーしてから置き換えます（5世代まで残ります）。\n\n" +
         "「そのまま置き換える」は、いまの中身が残りません。",
     },
     backup,
@@ -572,7 +572,7 @@ export async function placeDocument(
   const current = await readBytesIfExists(target);
 
   if (current !== undefined) {
-    if (new TextDecoder("utf-8").decode(current) === body) return "同じ中身が置いてあったので、触っていません";
+    if (new TextDecoder("utf-8").decode(current) === body) return "同じ中身が置いてあったため、変更していません";
     await replaceFile(target, bytes, current, keepBackup);
     return keepBackup ? "退避してから置き換えました" : "置き換えました";
   }
@@ -601,7 +601,7 @@ export async function placeRegistration(
   if (!registration) {
     return {
       registration: target.registrationPath,
-      registrationNote: "MCPサーバーのファイルの場所が決まらなかったので、書いていません",
+      registrationNote: "MCPサーバーのファイルの場所が決まらなかったため、登録していません",
       registrationPresent: false,
     };
   }
@@ -617,7 +617,7 @@ export async function placeRegistration(
   if (current === next) {
     return {
       registration: target.registrationPath,
-      registrationNote: "同じ登録が入っていたので、触っていません",
+      registrationNote: "同じ登録が入っていたため、変更していません",
       registrationPresent: true,
     };
   }
@@ -650,7 +650,7 @@ function decodeRegistration(bytes: Uint8Array, label: string): string {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
     throw new AiInstructionFormatError(
-      `「${label}」の文字コードが UTF-8 ではないので、こちらでは直さずに止めました。` +
+      `「${label}」の文字コードが UTF-8 ではないため、変更せずに中止しました。` +
         "ファイルを開いて UTF-8 で保存し直してから、もう一度お試しください。"
     );
   }
@@ -670,7 +670,7 @@ async function replaceFile(
   keepBackup: boolean
 ): Promise<void> {
   const changed = (): Error =>
-    new Error("読んでいる間に、ほかのアプリが書き換えたので、置いていません。もう一度お試しください。");
+    new Error("読んでいる間に、ほかのアプリが書き換えたため、置いていません。もう一度お試しください。");
   if (!keepBackup) {
     const latest = await readBytesIfExists(target);
     if (!latest || hashBytes(latest) !== hashBytes(current)) throw changed();
@@ -698,8 +698,8 @@ async function replaceFile(
  * 「全部やり直し」と読まれる。
  */
 export const REGISTRATION_IS_LOCAL_NOTE =
-  "登録（.mcp.json など）は、この機械だけのものです。" +
-  "別の機械では、その機械で一度この操作をしてください（指示書のほうは同期されます）。";
+  "登録（.mcp.json など）は、このパソコンだけのものです。" +
+  "別のパソコンでは、そのパソコンで一度この操作をしてください（指示書のほうは同期されます）。";
 
 /**
  * 何を置いたかを報告する。
@@ -733,8 +733,8 @@ function report(
     // **使い方の結果を、置いた直後に言う**（設計書6.87.14 の末尾）。
     // 開いて使う作品では、記録が実態より少なく見える
     usage === "open-work"
-      ? "この作品は「作品フォルダーを開いて使う」設定にしました。開いたAIは原稿を直接読めます——" +
-        "そのぶんは許可をお尋ねできず、編集履歴にも残りません（編集履歴の画面にも同じ断りが出ます）。"
+      ? "この作品は「作品フォルダーを開いて使う」設定にしました。開いたAIは原稿を直接読み取れます——" +
+        "その分は許可をお尋ねできず、編集履歴にも残りません（編集履歴の画面にも同じ断りが出ます）。"
       : `この作品は「作品を開かずに使う」設定にしました。手引きは「${root}」へ置き、` +
         "作品の場所を書き添えてあります。原稿はこの拡張機能を通してだけ読まれ、すべて編集履歴に残ります。",
     "許可は、外部AIが実際に使おうとしたときに画面でお尋ねします（既定は拒否です）。",
@@ -749,7 +749,7 @@ function report(
   }
   if (!registration) {
     notes.push(
-      "MCPサーバーの登録は書いていません。指示書だけでは機能を呼べないので、登録は後から足してください。"
+      "MCPサーバーの登録はしていません。指示書だけでは機能を呼び出せないため、登録は後から追加してください。"
     );
   }
   if (failures.length > 0) {

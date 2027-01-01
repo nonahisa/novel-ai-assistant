@@ -71,7 +71,7 @@ const NEW_UNTITLED_PRESS = "Control+Alt+Shift+KeyN";
 const UNTITLED_PREFIX = "Untitled";
 
 /** 製品のモーダル（`features/manuscriptEditor.ts` の `warnDisconnected`）の見出しとボタン */
-const DISCONNECTED_MESSAGE = "開いていた原稿エディターとのつながりが切れました";
+const DISCONNECTED_MESSAGE = "開いていた原稿エディターとの接続が切れました";
 const RELOAD_BUTTON = "ウィンドウを再読み込み";
 
 const LAUNCH = {
@@ -140,7 +140,7 @@ async function waitForDisconnectedModal(page: Page): Promise<void> {
   ).catch((error: unknown) => {
     throw new Error(`${String(error)}（いま出ている窓：${JSON.stringify(text)}）`);
   });
-  expect(text).toContain("拡張機能が更新・再起動されたため、開いていた原稿エディターとのつながりが切れました。");
+  expect(text).toContain("拡張機能が更新・再起動されたため、開いていた原稿エディターとの接続が切れました。");
   expect(text).toContain(`対象：${EPISODE}`);
   const buttons = await page.locator(".monaco-dialog-box .monaco-button").allInnerTexts();
   expect(buttons.map((label) => label.trim())).toContain(RELOAD_BUTTON);
@@ -223,7 +223,7 @@ test("拡張機能ホストの再起動の前に原稿へ届かなかった字�
 
       const fresh = await pressReloadAndFindFrame(page, frame);
       await waitUntil(() => classOpen(fresh, "rescue"), "再読み込みのあと「前回の控え」の帯が出る", 30_000);
-      expect(await rescueBarText(fresh)).toContain("前回、原稿に入らなかった字があります");
+      expect(await rescueBarText(fresh)).toContain("前回、原稿に入らなかった文字があります");
 
       await fresh.locator("#rescueRestore").click();
       await waitUntil(async () => (await composeText(fresh)).includes("甲"), "戻した字が画面に出る");

@@ -89,7 +89,7 @@ describe("作品目標設定の応募先の行", () => {
     const row = shown[0].find((item) => item.label.includes("応募先の締切と目標"));
     expect(row?.description).toContain("第3回 みずうみ文学賞（2026-10-31）");
     expect(row?.detail).toContain("9月23日時点の情報");
-    expect(row?.detail).toContain("応募の前に募集要項で確かめてください");
+    expect(row?.detail).toContain("応募の前に募集要項で確認してください");
     // 募集要項を開く行にも、いつの情報かを添える
     const open = shown[0].find((item) => item.label.includes("応募先の募集要項を開く"));
     expect(open?.description).toBe("9月23日時点の情報");

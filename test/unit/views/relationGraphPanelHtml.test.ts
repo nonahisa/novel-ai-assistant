@@ -471,7 +471,7 @@ describe("呼び合いを対で見せる", () => {
   it("「つながっている人」に、線の上の言葉の読み方を書く", () => {
     const side = script.slice(script.indexOf("function renderSide"), script.indexOf("function sideRow"));
     expect(side).toContain("図の線の上には");
-    expect(side).toContain("全部はこの一覧か、線を押して読めます");
+    expect(side).toContain("全部はこの一覧か、線を押すと確認できます");
   });
 
   it("線の上の言葉を省いたときは、その数を「つながっている人」に添える", () => {

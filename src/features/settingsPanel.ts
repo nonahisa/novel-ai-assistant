@@ -440,7 +440,7 @@ const SAVE_WORDS: StaleWords = {
   accept: "書いた内容で保存",
   mine: "あなたが書いた内容",
   refused: (labels) =>
-    `保存していません。書いた字は残しています。${labels}のいまの内容を欄で見るには、［書きかけを捨てる］を押してください` +
+    `保存していません。入力した文字は残しています。${labels}のいまの内容を欄で見るには、［書きかけを捨てる］を押してください` +
     "（押したあとも、書きかけは戻せます）。",
 };
 const PROPOSAL_WORDS: StaleWords = {
@@ -1865,7 +1865,7 @@ export class SettingsPanel {
     if (this.isDuplicated(kind, id)) {
       // 元の資料もまだ在る。選び直しても、番号を直すまではどちらも保存できない
       return (
-        `「${openedName}」と「${nowName}」が同じ番号になっているので、何も変えていません。書いた字は残しています。` +
+        `「${openedName}」と「${nowName}」が同じ番号になっているため、何も変えていません。入力した文字は残しています。` +
         "一覧の上の［番号の重なりの修正］で直してください。"
       );
     }
@@ -1873,8 +1873,8 @@ export class SettingsPanel {
     return (
       `開いていた「${openedName}」は、いまは「${nowName}」になっています。何も変えていません。` +
       (remains
-        ? `書いた字を写してから、名前が変わっただけなら「${nowName}」を、別の資料なら「${openedName}」を、一覧で選び直してください。`
-        : `書いた字を写してから、一覧で「${nowName}」を選び直し、同じ資料かを確かめてください。`)
+        ? `入力した文字をコピーしてから、名前が変わっただけなら「${nowName}」を、別の資料なら「${openedName}」を、一覧で選び直してください。`
+        : `入力した文字をコピーしてから、一覧で「${nowName}」を選び直し、同じ資料かを確認してください。`)
     );
   }
 
@@ -2465,7 +2465,7 @@ export class SettingsPanel {
     if (active.length < 2) {
       // 別の窓で先に処理された場合など。読み直して今の状態を見せる
       await this.inWriteTurn(() =>
-        this.reloadAfterSave("character", id, "性格の面が2つ以上ないので、変化にできる組がありません。")
+        this.reloadAfterSave("character", id, "性格の面が2つ以上ないため、変化にできる組がありません。")
       );
       return;
     }
@@ -2558,7 +2558,7 @@ export class SettingsPanel {
       [...personalityFacetPicks(past), cancelItem()],
       {
         title: "性格：いまも成り立つ面へ戻す",
-        placeHolder: "戻した面は、性格の欄の末尾へつながります",
+        placeHolder: "戻した面は、性格の欄の末尾に追加されます",
         ignoreFocusOut: true,
       }
     );
@@ -2640,7 +2640,7 @@ export class SettingsPanel {
         "character",
         id,
         `${character.name}の口調が第${chapter}話から「${value.trim()}」に変わったと記録しました。` +
-          `矛盾検知は第${chapter}話から、この口調で台詞を照らします（前の口調との違いは指摘させません）。`
+          `矛盾検知は第${chapter}話から、この口調で台詞を照合します（前の口調との違いは指摘させません）。`
       );
     });
   }
@@ -2669,8 +2669,8 @@ export class SettingsPanel {
     this.post({
       type: "refused",
       message:
-        `何も変えていません。確かめている間に「${name}」の資料が別の所で変わりました。` +
-          "一覧で選び直して、内容を見てから、もう一度押してください。",
+        `何も変えていません。確認している間に「${name}」の資料が別の場所で変わりました。` +
+          "一覧で選び直して、内容を見てから、もう一度お試しください。",
     });
   }
 
@@ -3152,7 +3152,7 @@ export class SettingsPanel {
     }
     const speechEchoNotice =
       speechEchoes > 0
-        ? "（口調の提案は、指示の言葉をそのまま写したものだったので除きました）"
+        ? "（口調の提案は、指示の言葉をそのまま繰り返したものだったため除きました）"
         : "";
     // 口調の案の一人称が台詞に無かった（作者の裁定 2026-10-17。A22）。
     // 一人称は画面に出してよい（本文の語で、作者が確かめられる）
@@ -3536,7 +3536,7 @@ export class SettingsPanel {
       // 上書きしなかったことを、はっきり伝える。
       // 「入れた」とだけ出すと、作者は元の値が消えたと読む
       return (
-        `「${destination.name}」には既に別の値があったので、上書きせず` +
+        `「${destination.name}」には既に別の値があったため、上書きせず` +
         "「変化かもしれない」として残しました。参考の欄で選べます。"
       );
     }
@@ -3551,7 +3551,7 @@ export class SettingsPanel {
     const created = planMisattributedRecord(entry, this.characters);
     await this.characterStore.saveOrUpdate(created);
     return (
-      `「${created.name}」を新しく起こしました。中身はこの1項目だけなので、` +
+      `「${created.name}」を新しく作成しました。中身はこの1項目だけのため、` +
       "「設定資料を抽出」をもう一度実行すると本文から入ります。"
     );
   }
@@ -3840,7 +3840,7 @@ export class SettingsPanel {
       {
         modal: true,
         detail:
-          (unsaved ? "この画面に、まだ保存していない字があります。取り下げると、その字は残りません。\n\n" : "") +
+          (unsaved ? "この画面に、まだ保存していない文字があります。取り下げると、その文字は残りません。\n\n" : "") +
           (authored
             ? "この記録には作者の手が入っています（自動生成ではありません）。ファイルは消さず回復用の場所へ移しますが、一覧からは消えます。"
             : "ファイルは消さず、回復用の場所（.novelai-recovery）へ移します。あとから戻せます。"),
@@ -3915,11 +3915,11 @@ export class SettingsPanel {
           `・「${alias}」という名前だけの人物ができます\n` +
           `・「${record.name}」の別名から ${moved} が外れます\n` +
           `・紹介・役割・性格・登場話・変化の記録は「${record.name}」に残ります（移しません）\n` +
-          "・この2人は別人だと覚えるので、次の抽出でまとめ直されません\n" +
-          `・書き換える前に「${record.name}」の控えを取ります（設定/characters/.novelai-recovery に残ります。あとから戻せます）\n\n` +
+          "・この2人は別人だと記録するため、次の抽出でまとめ直されません\n" +
+          `・書き換える前に「${record.name}」のバックアップを作成します（設定/characters/.novelai-recovery に残ります。あとから戻せます）\n\n` +
           "新しい人物の中身は空です。「設定資料を抽出」をもう一度実行すると本文から入ります。" +
           // 分けると人物の顔ぶれが変わるので、処理済みの話も読み直す（characterExtractCastKey）。料金を約束しない
-          "人物の顔ぶれが変わるので、次の抽出では全部の話をAIへ送り直します（送る量は実行前の確認に出ます）。",
+          "人物の顔ぶれが変わるため、次の抽出では全部の話をAIへ送り直します（送る量は実行前の確認に出ます）。",
       },
       KEEP,
       PLAIN
@@ -3966,7 +3966,7 @@ export class SettingsPanel {
     await this.reloadAfterSave(
       "character",
       record.id,
-      `「${alias}」を別の人物として分けました。中身は空なので、` +
+      `「${alias}」を別の人物として分けました。中身は空のため、` +
         "「設定資料を抽出」をもう一度実行すると本文から入ります。"
     );
   }
@@ -3999,7 +3999,7 @@ export class SettingsPanel {
     return (
       `この呼び名は「${original.name}」への呼びかけに見えます` +
       `（本文の「${alias}」${usage.total}か所が、どれも「${original.name}」に呼びかけているか、` +
-      `「${original.name}」と同じ所に出ています）。` +
+      `「${original.name}」と同じ箇所に出ています）。` +
       "分けても、新しい人物の中身は本文から入らないかもしれません。別の人物なら、このまま分けてください。\n\n"
     );
   }
@@ -4376,8 +4376,8 @@ export class SettingsPanel {
         : "") +
       (applied.distinct.length > 0
         ? applied.merged.length > 0
-          ? `${quoted(applied.distinct)}は、「${keepName}」とは別人として覚えました。`
-          : `${quoted(applied.distinct)}を、互いに別人として覚えました。`
+          ? `${quoted(applied.distinct)}は、「${keepName}」とは別人として記録しました。`
+          : `${quoted(applied.distinct)}を、互いに別人として記録しました。`
         : "") +
       applied.strippedAliases
         .map((entry) => `「${entry.name}」の別名から ${quoted(entry.aliases)} を外しました。`)
@@ -4424,7 +4424,7 @@ export class SettingsPanel {
         logFailure("重複の候補を別人にする処理の失敗", { 詳細: detail });
         // 片方だけ書けていても「別人だ」は効く（片側の記録で足りる）。読み直して見せる
         await this.loadAll();
-        this.postWriteError(`別人として覚えられませんでした。${detail}`);
+        this.postWriteError(`別人として記録できませんでした。${detail}`);
         return;
       }
 
@@ -4450,7 +4450,7 @@ export class SettingsPanel {
         logLine(`重複の候補を別人にした（設定資料パネル）: ${pendingNote}`);
       }
       const band =
-        `「${a.name}」と「${b.name}」を別人として覚えました。次の抽出でもまとめ直されず、重複の候補にも出ません。` +
+        `「${a.name}」と「${b.name}」を別人として記録しました。次の抽出でもまとめ直されず、重複の候補にも出ません。` +
         strippedNote +
         pendingNote;
       // 直近の1手を入れ替える。片づけた反映待ちは［戻す］で積み直す
@@ -4988,8 +4988,8 @@ export class SettingsPanel {
     useLogFile(this.work.folderPath);
     logFailure("設定資料の画面を閉じたあとで、頼まれた書き込みができなかった", { 理由: reason });
     void vscode.window.showWarningMessage(
-      `設定資料の画面を閉じる前に頼まれた内容を、「${this.work.title}」の設定資料へ書けませんでした。` +
-        "設定資料を開いて、いまの内容を確かめてください。"
+      `設定資料の画面を閉じる前に頼まれた内容を、「${this.work.title}」の設定資料に保存できませんでした。` +
+        "設定資料を開いて、いまの内容を確認してください。"
     );
   }
 
@@ -5266,7 +5266,7 @@ function referenceLines(
     ...heldFields.map(({ field, held }) => ({
       group: "check" as const,
       label: `要確認（${field}）`,
-      value: `${describeChangeValues(held)} — 根拠（本文の引用）が無いので、本体の値は変えていません`,
+      value: `${describeChangeValues(held)} — 根拠（本文の引用）が無いため、本体の値は変えていません`,
       action: {
         label: "変化として認める",
         field,
@@ -5481,7 +5481,7 @@ function speechStyleChangeLines(character: Character): DetailView["reference"] {
       group: "change",
       label: "口調の変化",
       value:
-        "作中で口調が変わった話を記録できます。記録した話からは、矛盾検知が記録した口調で台詞を照らします",
+        "作中で口調が変わった話を記録できます。記録した話からは、矛盾検知が記録した口調で台詞を照合します",
       action: {
         label: "第N話から変わったと記録する",
         field: "speechStyle",

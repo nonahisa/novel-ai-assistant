@@ -85,8 +85,8 @@ export async function makeTargetSheetAdvice(
     // 作れるかを言う
     await warnWithLog(
       built.missing === "aim"
-        ? `助言を作るには、先に狙いが要ります。「${TARGET_READER_TITLE}」の「1 狙いを選ぶ」で選んでください。`
-        : `助言を作るには、作品の点数が要ります。「${TARGET_READER_TITLE}」の「2 書き方の判断に答える」か「3 本文の実像を読む」を済ませてください。`
+        ? `助言を作るには、先に狙いが必要です。「${TARGET_READER_TITLE}」の「1 狙いを選ぶ」で選んでください。`
+        : `助言を作るには、作品の点数が必要です。「${TARGET_READER_TITLE}」の「2 書き方の判断に答える」か「3 本文の実像を読む」を済ませてください。`
     );
     return "failed";
   }
@@ -100,7 +100,7 @@ export async function makeTargetSheetAdvice(
   const previous = await readRecord(recordPath);
   if (previous === "unreadable") {
     await warnWithLog(
-      `設定/${TARGET_SHEET_HISTORY_DIR}/${TARGET_SHEET_ADVICE_FILE} を読めませんでした。` +
+      `設定/${TARGET_SHEET_HISTORY_DIR}/${TARGET_SHEET_ADVICE_FILE} を読み込めませんでした。` +
         "こちらでは直しません。中身を直すか、名前を変えて避けてから、もう一度お試しください。"
     );
     return "failed";
@@ -230,7 +230,7 @@ export async function makeTargetSheetAdvice(
       理由: error instanceof Error ? error.message : String(error),
       応答: responseExcerptForLog(responseText),
     });
-    await warnWithLog("助言を読み取れませんでした。AIの返した形が読めませんでした。もう一度お試しください。");
+    await warnWithLog("助言を読み取れませんでした。AIの返した形式を解釈できませんでした。もう一度お試しください。");
     return "failed";
   }
   const parsed = parseTargetSheetAdvice(
@@ -246,7 +246,7 @@ export async function makeTargetSheetAdvice(
       応答: responseExcerptForLog(responseText),
     });
     await warnWithLog(
-      "助言を読み取れませんでした。AIの答えに、載せられる中身がありませんでした。もう一度お試しください。"
+      "助言を読み取れませんでした。AIの答えに、使用できる内容がありませんでした。もう一度お試しください。"
     );
     return "failed";
   }

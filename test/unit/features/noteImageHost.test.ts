@@ -405,7 +405,7 @@ describe("画像を読んで画面へ渡す", () => {
     disk.set(outsideKey, svg());
     const reply = await ask({ type: "noteImageUris", seq: 3, purpose: "body", uris: [Uri.file(outside).toString()] });
     expect(reply).toMatchObject({ type: "noteImageRead", images: [] });
-    expect(reply.message).toContain("画像として読めない");
+    expect(reply.message).toContain("画像として読み込めない");
   });
 
   test("落とされた場所が http・よその機械・形の違う物なら読みに行かない", async () => {

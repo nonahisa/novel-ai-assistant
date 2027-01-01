@@ -235,8 +235,8 @@ class LocationSketchPanel {
       const broken = loaded.errors.find((entry) => entry.file.startsWith(`${id}_`) || entry.file === `${id}.json`);
       void vscode.window.showWarningMessage(
         broken
-          ? `場所の資料（${broken.file}）を読めないので、${what}を保存しませんでした。${broken.message}`
-          : `場所の資料が見つからないので、${what}を保存しませんでした。`
+          ? `場所の資料（${broken.file}）を読み込めないため、${what}を保存しませんでした。${broken.message}`
+          : `場所の資料が見つからないため、${what}を保存しませんでした。`
       );
       await this.load();
       return;

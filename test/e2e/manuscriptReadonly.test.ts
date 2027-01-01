@@ -261,7 +261,7 @@ test(
           取り戻せる（作者の裁定、2026-10-15 23時。設計書6.25.9）
         */
         expect(result.rescueAfterReopen.open, "開き直したときに控えの帯が出ませんでした").toBe(true);
-        expect(result.rescueAfterReopen.text).toContain("前回、原稿に入らなかった字があります");
+        expect(result.rescueAfterReopen.text).toContain("前回、原稿に入らなかった文字があります");
       },
       options
     );

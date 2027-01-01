@@ -1052,7 +1052,7 @@ const SURFACE_BODY = String.raw`
     notePlainWanted = null;
     if (wanted === null) return;
     if (composing) {
-      note.textContent = "変換の途中だったので、貼り付けていません";
+      note.textContent = "変換の途中だったため、貼り付けていません";
       return;
     }
     let text = typeof message.text === "string" ? message.text : "";
@@ -1147,7 +1147,7 @@ const SURFACE_BODY = String.raw`
     const waited = typeof tries === "number" ? tries : 0;
     if (unconfirmed !== null) {
       if (waited >= 20) {
-        note.textContent = "打った字がまだ原稿に入っていないので、記法は入れていません";
+        note.textContent = "入力した文字がまだ原稿に入っていないため、記法は入れていません";
         return;
       }
       setTimeout(function () { noteFormatAsk(action, waited + 1, at); }, 100);
@@ -1155,7 +1155,7 @@ const SURFACE_BODY = String.raw`
     }
     const now = noteCaretNow();
     if (now.text !== at.text) {
-      note.textContent = "押す間に本文が変わったので、記法は入れていません";
+      note.textContent = "押す間に本文が変わったため、記法は入れていません";
       return;
     }
     noteAskSeq += 1;
@@ -1189,8 +1189,8 @@ const SURFACE_BODY = String.raw`
     if (typeof message.text !== "string") return;
     if (composing || unconfirmed !== null || noteCaretNow().text !== ask.text) {
       note.textContent = ask.title
-        ? "入れる間に本文が変わったので、題は入れていません"
-        : "入れる間に本文が変わったので、記法は入れていません";
+        ? "入れる間に本文が変わったため、題は入れていません"
+        : "入れる間に本文が変わったため、記法は入れていません";
       return;
     }
     // 題の欄は空けてから当てる（当てると焦点が本文へ移り、欄の blur でもう一度頼まないように）
@@ -1501,7 +1501,7 @@ const SURFACE_BODY = String.raw`
     if (now.start < 0) return;
     const edit = noteKeyEdit("Break", now.text, now.start, now.end, memoClassesOf, composeNotation, noteImageShown);
     if (edit === null || edit.refused) {
-      note.textContent = "この位置では、次の行の頭が別の書式になってしまうので、改行は入れていません";
+      note.textContent = "この位置では、次の行の頭が別の書式になってしまうため、改行は入れていません";
       return;
     }
     handActs++;
@@ -1736,7 +1736,7 @@ const SURFACE_BODY = String.raw`
     const waited = typeof tries === "number" ? tries : 0;
     if (unconfirmed !== null) {
       if (waited >= 20) {
-        note.textContent = "打った字がまだ原稿に入っていないので、題は入れていません";
+        note.textContent = "入力した文字がまだ原稿に入っていないため、題は入れていません";
         return;
       }
       setTimeout(function () { noteTitleAsk(waited + 1); }, 100);

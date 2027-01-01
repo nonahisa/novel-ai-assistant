@@ -181,7 +181,7 @@ export function watchOutsideChanges(deps: OutsideChangeDeps): vscode.Disposable 
     // タイムラインの欄は、設定を入れ、VS Code が 1.145 以降のときだけ出る。どの設定でも開ける道だけを案内する
     void vscode.window
       .showWarningMessage(
-        `ほかのソフトが書き換えた内容を、控えに残しました。${saved}戻すときは、［${OPEN_KEEP}］から開いて、必要な所を写してください。このお知らせを閉じたあとは、原稿と同じ場所の「.novelai-recovery」フォルダーから開けます。`,
+        `ほかのソフトが書き換えた内容を、控えに残しました。${saved}戻すときは、［${OPEN_KEEP}］から開いて、必要な箇所をコピーしてください。このお知らせを閉じたあとは、原稿と同じ場所の「.novelai-recovery」フォルダーから開けます。`,
         OPEN_KEEP
       )
       .then((picked) => {

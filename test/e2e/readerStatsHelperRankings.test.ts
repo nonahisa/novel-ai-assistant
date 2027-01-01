@@ -19,7 +19,7 @@
  *    「1位に戻りました！」（切れたあとに1位へ戻った）・「8位に入りました！」（初めて入った）の知らせが出て、
  *    執筆統計を開くと「おめでとうございます」の札とお祝いの絵の層が出る
  * 4. 区分が7本以上：8本の線がある作品で、グラフには直近に順位のある6本だけが描かれ（届いたばかりの区分を含む）、
- *    下に「ほかに2本の線（…）は、下の順位の表で見られます。」が出て、描かれない2本も順位の表には行がある
+ *    下に「ほかに2本の線（…）は、下の順位の表で確認できます。」が出て、描かれない2本も順位の表には行がある
  *
  * 届け方：束はクリップボードへ置き、合図 `vscode://nonahisa.novel-ai-assistant/import-reader-stats` は
  * テスト用の VS Code の中の「Developer: Open URL」で開く（`support/helperRankingFixture.ts`。OS には開かせない）。
@@ -474,7 +474,7 @@ const OLD_BOARDS = [
   { board: "rankings/horror/weekly/long", boardLabel: "週間ホラーの長編ランキング", span: "weekly", offset: -14 },
 ] as const;
 
-test("区分が8本ある作品にヘルパーから新しい区分の順位が届くと、グラフには直近に順位のある6本だけが描かれ、下に「ほかに2本の線（…）は、下の順位の表で見られます。」が出て、描かれない2本も順位の表には行がある", async () => {
+test("区分が8本ある作品にヘルパーから新しい区分の順位が届くと、グラフには直近に順位のある6本だけが描かれ、下に「ほかに2本の線（…）は、下の順位の表で確認できます。」が出て、描かれない2本も順位の表には行がある", async () => {
   const fresh = kakuyomuRanking(FANTASY_WEEKLY, 45, localDay(0));
   const bundle = helperBundleText({ rankings: [fresh] });
   const ledger = (): Record<string, unknown> =>
@@ -508,7 +508,7 @@ test("区分が8本ある作品にヘルパーから新しい区分の順位が�
           expect(view.legend, `古い「${label}」が描かれています`).not.toContain(label);
           expect(view.rows.some((row) => row.board === label), `描かれない「${label}」が順位の表にもありません`).toBe(true);
         }
-        expect(view.text).toContain(`ほかに2本の線（${hidden.join("・")}）は、下の順位の表で見られます。`);
+        expect(view.text).toContain(`ほかに2本の線（${hidden.join("・")}）は、下の順位の表で確認できます。`);
       });
     },
     { ...LAUNCH_BASE, prepareWork: writeLedgerBeforeLaunch(ledger) }

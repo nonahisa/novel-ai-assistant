@@ -78,7 +78,7 @@ export async function manageCustomFields(work: WorkEntry): Promise<void> {
     const message =
       error instanceof CustomFieldStoreError
         ? error.message
-        : `項目の定義を読めませんでした: ${messageOf(error)}`;
+        : `項目の定義を読み込めませんでした: ${messageOf(error)}`;
     // **記録の直前に書き先を向ける**（0.43.3 と同じ）
     useLogFile(work.folderPath);
     logFailure("customFields.load", { work: work.title, message });
@@ -243,7 +243,7 @@ async function collectUsedKeys(
   try {
     loaded = await loadRecordsOf(work, choice.kind);
   } catch (error) {
-    const message = `${choice.label}の資料を読めませんでした: ${messageOf(error)}`;
+    const message = `${choice.label}の資料を読み込めませんでした: ${messageOf(error)}`;
     useLogFile(work.folderPath);
     logFailure("customFields.scanValues", { work: work.title, message });
     void vscode.window.showErrorMessage(message);
@@ -259,7 +259,7 @@ async function collectUsedKeys(
     showLoadErrorNotice(
       work,
       "error",
-      `${choice.label}の資料に読めないファイルがあるため、項目を足せません（${files}）。` +
+      `${choice.label}の資料に読み込めないファイルがあるため、項目を追加できません（${files}）。` +
         "外した項目の値と新しい項目が混ざらないよう、ファイルを直してから、もう一度お試しください。",
       loaded.errors
     );
@@ -440,7 +440,7 @@ async function pickFieldToRestore(
     {
       title: `${choice.label}の外した項目を戻す`,
       placeHolder: unreadable
-        ? "読めない資料があったため、値の例が欠けていることがあります"
+        ? "読み込めない資料があったため、値の例が欠けていることがあります"
         : "戻す項目を選んでください。見出しはこのあと付け直します",
       ignoreFocusOut: true,
     }

@@ -151,7 +151,7 @@ export async function assignSpeakersToEpisodes(
           actionLabel: LABEL,
           model,
           calls: pending.length,
-          sends: `${episodes.length}話の本文 ${chars}字と登場人物の名前・口調（前回から変わっていない所は送りません）`,
+          sends: `${episodes.length}話の本文 ${chars}字と登場人物の名前・口調（前回から変わっていない箇所は送信しません）`,
           more: [...(left ? [left] : []), "本文は書き換えません。自分で直した話者も変わりません。"],
           work,
         })
@@ -374,7 +374,7 @@ async function planEpisodes(
 }
 
 function skippedNote(skipped: readonly string[]): string {
-  return `読めない・競合の印がある${skipped.length}話は外しています（どの話かはログにあります）。`;
+  return `読み込めない・競合の印がある${skipped.length}話は外しています（どの話かはログにあります）。`;
 }
 
 /** 結果を1回で伝える。**済んでいないことを先に書く** */

@@ -210,7 +210,7 @@ class ChroniclePanel {
       }
       return loaded.characters;
     } catch (error) {
-      this.loadWarnings.push(`人物を読めませんでした：${messageOf(error)}`);
+      this.loadWarnings.push(`人物を読み込めませんでした：${messageOf(error)}`);
       return [];
     }
   }
@@ -226,7 +226,7 @@ class ChroniclePanel {
       return await new SynopsisStore(this.work).load();
     } catch (error) {
       this.loadWarnings.push(
-        `各話あらすじを読めませんでした：${messageOf(error)}`
+        `各話あらすじを読み込めませんでした：${messageOf(error)}`
       );
       return null;
     }
@@ -242,7 +242,7 @@ class ChroniclePanel {
       }
       return loaded.records;
     } catch (error) {
-      this.loadWarnings.push(`伏線を読めませんでした：${messageOf(error)}`);
+      this.loadWarnings.push(`伏線を読み込めませんでした：${messageOf(error)}`);
       return [];
     }
   }

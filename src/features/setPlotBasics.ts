@@ -60,7 +60,7 @@ export async function setPlotBasics(work: WorkEntry): Promise<void> {
     // plot.md を書きかけ（未保存）のまま押したときなど。書かずに止まった理由を出す
     // （これまでの口は確かめずに書いていたので、ここで断ることは無かった）
     void vscode.window.showWarningMessage(
-      `形式・ジャンルをプロットへ書けませんでした。${
+      `形式・ジャンルをプロットに保存できませんでした。${
         error instanceof Error ? error.message : String(error)
       }`
     );

@@ -70,7 +70,7 @@ export async function renumberBlockedByLedgers(
   if (unreadable.length === 0) return undefined;
   const listed = unreadable.slice(0, 5).join("、") + (unreadable.length > 5 ? ` ほか${unreadable.length - 5}件` : "");
   return (
-    `${notDone}。次の資料を読めず、そこだけ古い話数のまま残るためです：${listed}。` +
-    "中身が壊れていれば直してから、ほかのソフトが使っているだけなら少し待ってから、もう一度お試しください。"
+    `${notDone}。次の資料を読み込めず、そこだけ古い話数のまま残るためです：${listed}。` +
+    "中身が破損していれば直してから、ほかのソフトが使っているだけなら少し待ってから、もう一度お試しください。"
   );
 }

@@ -376,7 +376,7 @@ describe("配信しているサイトが無い作品の案内（概要に1行）
 
   test("台帳を読めなかった知らせも概要へ（どのサイトにも属さない）", () => {
     const shown = guideOf({ siteRecords: [], readerSites: [], siteRecordsError: "<壊れた>" });
-    expect(shown.guide).toContain("読者の反応の記録を読めませんでした：&lt;壊れた&gt;");
+    expect(shown.guide).toContain("読者の反応の記録を読み込めませんでした：&lt;壊れた&gt;");
   });
 
   test("配信しているサイトがあれば、概要の案内は空", () => {

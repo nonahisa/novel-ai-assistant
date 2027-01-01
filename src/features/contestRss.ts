@@ -109,9 +109,9 @@ export async function importContestsFromRss(
     void vscode.window.showWarningMessage(
       (timedOut
         ? `公募の RSS が${FETCH_TIMEOUT_MS / 1000}秒たっても返ってきませんでした。`
-        : "公募の RSS につなげませんでした。インターネットにつながっているか確かめて、時間をおいてもう一度お試しください。") +
+        : "公募の RSS に接続できませんでした。インターネットに接続しているか確認し、時間をおいてもう一度お試しください。") +
         (isWebRuntime()
-          ? "ブラウザ版では、サイトの側の設定によって読めないことがあります。"
+          ? "ブラウザ版では、サイトの側の設定によって読み込めないことがあります。"
           : "") +
         OTHER_WAY
     );

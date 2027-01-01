@@ -82,7 +82,7 @@ function windowLines(window: WindowIdentity | undefined): string[] {
   if (!window) return [];
   const works = window.works.length > 0 ? `（作品: ${window.works.join("・")}）` : "";
   const lines = [`窓: ${window.name ?? "（フォルダーを開いていない窓）"}${works}`];
-  if (window.machineName) lines.push(`機械: ${window.machineName}`);
+  if (window.machineName) lines.push(`パソコン: ${window.machineName}`);
   if (window.developmentHost) {
     lines.push("拡張機能開発ホスト: はい（手元のソースで動いています）");
   }

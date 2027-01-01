@@ -100,7 +100,7 @@ export async function resolveEpisodeTarget(
       内容: message,
     });
     void vscode.window.showErrorMessage(
-      `「${episode.fileName}」を読めなかったため、${EPISODE_EXTRACT_LABEL}を止めました。${message}`
+      `「${episode.fileName}」を読み込めなかったため、${EPISODE_EXTRACT_LABEL}を止めました。${message}`
     );
     return undefined;
   }
@@ -175,7 +175,7 @@ export async function loadEpisodeMergeBase(
   const ledger = await store.loadAll();
   if (ledger.errors.length > 0) {
     const files = ledger.errors.map((entry) => path.basename(entry.file)).join("」「");
-    throw new Error(`人物設定「${files}」を読めませんでした。`);
+    throw new Error(`人物設定「${files}」を読み込めませんでした。`);
   }
   const pending = await new PendingUpdateStore(work).loadAll();
   return {

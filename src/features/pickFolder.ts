@@ -27,7 +27,7 @@ import { cancelItem, isCancelItem } from "../views/dialogs";
 
 /** 一覧に出ているのに中を読めないフォルダーへ添える印 */
 const UNREADABLE_NOTE =
-  "⚠ いま中を読めません（GitHubの読み込みが終わっていない可能性があります）";
+  "⚠ いま中を読み込めません（GitHubの読み込みが終わっていない可能性があります）";
 
 /**
  * そのフォルダーの中を、いま実際に読めるか。

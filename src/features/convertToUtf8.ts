@@ -392,7 +392,7 @@ function report(
         "。"
     );
   }
-  if (leftByCancel > 0) notes.push(`途中で止めたので、${leftByCancel}話は Shift_JIS のままです。`);
+  if (leftByCancel > 0) notes.push(`途中で止めたため、${leftByCancel}話は Shift_JIS のままです。`);
   notes.push(`${done.length}話を UTF-8 に変換しました。`);
   const skippedLine = describeSkipped(skipped);
   if (skippedLine) notes.push(skippedLine.replace("変えずに飛ばします", "変えずに飛ばしました"));
@@ -406,11 +406,11 @@ function report(
 function warnStale(work: WorkEntry, filePaths: readonly string[]): void {
   const names = filePaths.map((filePath) => path.basename(filePath));
   const message =
-    `開いている${names.length}話が、まだ Shift_JIS のまま表示されています（字が化けて見えます）。` +
-    "打たずにタブを閉じて、開き直してください。原稿のファイルは UTF-8 になっています。" +
+    `開いている${names.length}話が、まだ Shift_JIS のまま表示されています（文字化けしています）。` +
+    "入力せずにタブを閉じて、開き直してください。原稿のファイルは UTF-8 になっています。" +
     // 古い VS Code（1.90）は、タブを閉じても文字コードを覚えていて化けたまま開くことがある。対応の下限の版なので、
     // 別の道で開き直す作りは持たず、VS Code ごと開き直す案内に留める（作者の答え 2026-11-13「知らせで案内」）
-    "開き直しても字が化けて見えるときは、VS Code を一度閉じて開き直してください。\n" +
+    "開き直しても文字化けしているときは、VS Code を一度閉じて開き直してください。\n" +
     listNames(names);
   whenNoticePicked(
     vscode.window.showWarningMessage(message, REOPEN_BUTTON),
@@ -456,7 +456,7 @@ function describeConvertFailure(result: Extract<WriteTextFileResult, { ok: false
     case "editor_locked":
       return result.detail ?? "編集者が校閲中です";
     case "encoding_error":
-      return result.detail ?? "Shift_JIS として読めませんでした";
+      return result.detail ?? "Shift_JIS として読み込めませんでした";
     case "path_conflict":
       return result.detail ?? "書き込めませんでした";
   }

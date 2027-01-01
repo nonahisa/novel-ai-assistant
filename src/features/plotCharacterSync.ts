@@ -208,7 +208,7 @@ function announce(
   const notes: string[] = [];
   if (result.unparsed > 0) {
     notes.push(
-      `${result.unparsed}行は読めませんでした（「- 名前：説明」の形なら読めます）。`
+      `${result.unparsed}行は読み取れませんでした（「- 名前：説明」の形であれば読み取れます）。`
     );
   }
   notes.push(...describeSkipped(result.skipped));
@@ -284,7 +284,7 @@ export function describeSkipped(skipped: readonly PlotCharacterSkip[]): string[]
   }
   if (ambiguous.length > 0) {
     lines.push(
-      `${ambiguous.join("、")}は、同じ呼び名の人物が資料か承認待ちに複数居るため当てられませんでした。`
+      `${ambiguous.join("、")}は、同じ呼び名の人物が資料か承認待ちに複数居るため対応付けられませんでした。`
     );
   }
   // 役名の人物がいるので新規にしなかった（設計書6.4.9）。黙って飛ばすと、
@@ -292,7 +292,7 @@ export function describeSkipped(skipped: readonly PlotCharacterSkip[]): string[]
   for (const entry of skipped.filter((item) => item.reason === "sameRole")) {
     lines.push(
       `${entry.name}は、設定資料か承認待ちに役名「${entry.role ?? ""}」の人物がいるため、` +
-        `新しい人物としては積んでいません（その人物の名前を「${entry.name}」に直すと揃います）。`
+        `新しい人物としては追加していません（その人物の名前を「${entry.name}」に直すと一致します）。`
     );
   }
   // 前に置いた直す案を見送られた（設計書6.4.9）。置き直さないことを言う

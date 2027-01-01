@@ -594,7 +594,7 @@ class PlotModePanel {
   private async applyNames(picks: PlotNameChoice[]): Promise<void> {
     if (!this.nameSession) {
       void vscode.window.showInformationMessage(
-        "候補の控えがありません。もう一度「名前の候補を出す」を押してください。"
+        "候補の記録がありません。もう一度「名前の候補を出す」を押してください。"
       );
       this.postNames(IDLE_PLOT_NAMES);
       return;
@@ -667,7 +667,7 @@ class PlotModePanel {
       // どの話数に本文があるか分からないまま足すと、予定のつもりが
       // 書いた話のプロットになる。読めない理由はパネルの上に出ている
       void vscode.window.showWarningMessage(
-        "本文を読めなかったため、予定の話を足せません。パネルの上の知らせを確かめてください。"
+        "本文を読み込めなかったため、予定の話を追加できません。パネルの上の知らせを確認してください。"
       );
       return;
     }
@@ -755,7 +755,7 @@ class PlotModePanel {
     await this.load();
     if (!this.episodesLoaded) {
       void vscode.window.showWarningMessage(
-        "本文を読めなかったため、予定の話を動かせません。パネルの上の知らせを確かめてください。"
+        "本文を読み込めなかったため、予定の話を動かせません。パネルの上の知らせを確認してください。"
       );
       return;
     }
@@ -770,7 +770,7 @@ class PlotModePanel {
     await this.load();
     if (!this.episodesLoaded) {
       void vscode.window.showWarningMessage(
-        "本文を読めなかったため、予定の話を動かせません。パネルの上の知らせを確かめてください。"
+        "本文を読み込めなかったため、予定の話を動かせません。パネルの上の知らせを確認してください。"
       );
       return;
     }
@@ -998,7 +998,7 @@ class PlotModePanel {
     try {
       episodes = (await scanWork(this.work)).episodes;
     } catch (error) {
-      this.notices.push(`本文を読めませんでした：${messageOf(error)}`);
+      this.notices.push(`本文を読み込めませんでした：${messageOf(error)}`);
       return [];
     }
     this.episodes = episodes;
@@ -1009,7 +1009,7 @@ class PlotModePanel {
       chapters = (await new ChapterStore(this.work).load()).chapters;
     } catch (error) {
       this.notices.push(
-        `章立ての記録を読めませんでした：${messageOf(error)}（章名は出しません）`
+        `章立ての記録を読み込めませんでした：${messageOf(error)}（章名は出しません）`
       );
     }
 
@@ -1018,7 +1018,7 @@ class PlotModePanel {
       synopses = (await new SynopsisStore(this.work).load()).episodes;
     } catch (error) {
       this.notices.push(
-        `各話あらすじを読めませんでした：${messageOf(error)}（冒頭は出しません）`
+        `各話あらすじを読み込めませんでした：${messageOf(error)}（冒頭は出しません）`
       );
     }
 
@@ -1060,7 +1060,7 @@ class PlotModePanel {
       loaded = await createForeshadowStore(this.work).loadAll();
     } catch (error) {
       this.notices.push(
-        `伏線の記録を読めませんでした：${messageOf(error)}（伏線の数は出しません）`
+        `伏線の記録を読み込めませんでした：${messageOf(error)}（伏線の数は出しません）`
       );
       return new Map();
     }
@@ -1092,7 +1092,7 @@ class PlotModePanel {
         texts.set(chapter, (await readTextFile(filePath)).text);
       } catch (error) {
         this.notices.push(
-          `第${chapter}話の単話プロットを読めませんでした：${messageOf(error)}（題と目標は出しません）`
+          `第${chapter}話の単話プロットを読み込めませんでした：${messageOf(error)}（題と目標は出しません）`
         );
       }
     }

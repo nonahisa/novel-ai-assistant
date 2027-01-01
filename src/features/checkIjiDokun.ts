@@ -285,8 +285,8 @@ export async function checkIjiDokun(
       return undefined;
     }
     const detail = [
-      `使い分けを確かめる文 ${located.length}件のうち ${pending.length}件を、` +
-        `${batches.length}回に分けて AI に訊きます（確かめ済み ${located.length - pending.length}件はスキップ）。`,
+      `使い分けを確認する文 ${located.length}件のうち ${pending.length}件を、` +
+        `${batches.length}回に分けて AI に問い合わせます（確認済み ${located.length - pending.length}件はスキップ）。`,
       estimateRunTimeText({
         providerId: provider.id,
         model,
@@ -340,7 +340,7 @@ export async function checkIjiDokun(
   // **ほかの一括処理と重ならないよう、実行の札を取る**（設計書6.76。推敲と同じ）。
   // まとめ実行から呼ばれたら札はあちらが持っているので取らない（取ると自分を待つ）
   await withAiTurnProgress(
-    "異字同訓を確かめています",
+    "異字同訓を確認しています",
     {
       // 待ち表示に出る名前。文字のまま書く（札の配り先の試験がこの字を読む）
       label: "異字同訓",

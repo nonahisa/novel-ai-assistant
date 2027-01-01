@@ -359,7 +359,7 @@ describe("返事待ちの便が残っている間の、行の種類の切り替�
     for (let index = 0; index < 30 && s.timers.length > 0; index++) tick(s);
     expect(s.timers).toEqual([]);
     expect(s.posted).toEqual([]);
-    expect(s.note.textContent).toBe("打った字がまだ原稿に入っていないので、行の種類はそのままにしました");
+    expect(s.note.textContent).toBe("入力した文字がまだ原稿に入っていないため、行の種類はそのままにしました");
   });
 
   test("返事待ちの便が無ければ、すぐに頼む", () => {
@@ -407,7 +407,7 @@ describe("種類の切り替えの答えを当てたときの知らせ", () => {
   });
 
   test("答えが届いたときに返事待ちの便が残っていれば当てない", () => {
-    expect(take(true, { seq: 4 })).toBe("替える間に本文が変わったので、行の種類はそのままにしました");
+    expect(take(true, { seq: 4 })).toBe("替える間に本文が変わったため、行の種類はそのままにしました");
   });
 });
 
@@ -559,7 +559,7 @@ describe("待つ間にカーソルが動いても、押した時点の行に当�
     f.setUnconfirmed(null);
     tick(f);
     expect(f.posted).toEqual([]);
-    expect(f.note.textContent).toBe("押した行が待つ間に変わったので、行の種類はそのままにしました");
+    expect(f.note.textContent).toBe("押した行が待つ間に変わったため、行の種類はそのままにしました");
   });
 
   test("待つ間に押した行が無くなったら、当てずに理由を出す", () => {
@@ -573,7 +573,7 @@ describe("待つ間にカーソルが動いても、押した時点の行に当�
     f.setUnconfirmed(null);
     tick(f);
     expect(f.posted).toEqual([]);
-    expect(f.note.textContent).toBe("押した行が待つ間に変わったので、行の種類はそのままにしました");
+    expect(f.note.textContent).toBe("押した行が待つ間に変わったため、行の種類はそのままにしました");
   });
 
   test("記録には行の番号と待った回数だけを残し、本文の字は残さない", () => {

@@ -148,7 +148,7 @@ async function runNotationCheck(page: Page, frame: Frame): Promise<void> {
   if (!row) throw new Error(`「良い ↔ よい」の組が出ていません（行：${JSON.stringify(rows)}）`);
   await toggleQuickPickRow(page, row.label);
   await acceptQuickPick(page);
-  await waitForQuickPick(page, `${row.label} — どちらに揃えますか`);
+  await waitForQuickPick(page, `${row.label} — どちらに統一しますか`);
   await pickQuickPickRow(page, "「良い」に揃える");
 }
 

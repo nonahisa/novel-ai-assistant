@@ -53,7 +53,7 @@ export async function pruneFindings(work: WorkEntry): Promise<void> {
   } catch (error) {
     noteFailure(work, error);
     void vscode.window.showErrorMessage(
-      "指摘の記録を読めませんでした。ログに理由が残っています。"
+      "指摘の記録を読み込めませんでした。ログに理由が残っています。"
     );
     return;
   }
@@ -72,7 +72,7 @@ export async function pruneFindings(work: WorkEntry): Promise<void> {
   */
   const answer = await vscode.window.showWarningMessage(
     `期限切れ指摘消去：「${work.title}」の期限切れの指摘 ${expired}件を消します。` +
-      `${days}日より前に見つかったもので、いまは一覧に並んでいません。` +
+      `${days}日より前に見つかった指摘で、いまは一覧に並んでいません。` +
       "消すと元に戻せません。",
     { modal: true },
     "消す"
@@ -134,7 +134,7 @@ export async function chooseFindingsTarget(
     .map(({ work, count }) => ({
       label: abbreviateTitle(work.title),
       description:
-        count === undefined ? "件数を読めませんでした" : `期限切れの指摘 ${count}件`,
+        count === undefined ? "件数を読み込めませんでした" : `期限切れの指摘 ${count}件`,
       detail: isAbbreviated(work.title) ? work.title : undefined,
       target: work as WorkEntry | "all",
     }));
@@ -202,7 +202,7 @@ export async function pruneFindingsAcrossWorks(
   if (total === 0) {
     void vscode.window.showInformationMessage(
       `どの作品にも、${days}日を過ぎた指摘はありません。` +
-        failureNote("件数を読めなかった作品", unreadable)
+        failureNote("件数を読み込めなかった作品", unreadable)
     );
     return;
   }
@@ -212,7 +212,7 @@ export async function pruneFindingsAcrossWorks(
     .join("\n");
   const answer = await vscode.window.showWarningMessage(
     `期限切れ指摘消去：期限切れの指摘 計${total}件を消します（${targets.length}作品）。` +
-      `${days}日より前に見つかったもので、いまは一覧に並んでいません。` +
+      `${days}日より前に見つかった指摘で、いまは一覧に並んでいません。` +
       "消すと元に戻せません。",
     { modal: true, detail: breakdown },
     "消す"
@@ -236,7 +236,7 @@ export async function pruneFindingsAcrossWorks(
   const message =
     `期限切れ指摘消去：期限切れの指摘 計${removed}件を消しました（${targets.length - failed.length}作品）。` +
     failureNote("消せなかった作品", failed) +
-    failureNote("件数を読めなかった作品", unreadable);
+    failureNote("件数を読み込めなかった作品", unreadable);
   if (failed.length > 0) {
     void vscode.window.showWarningMessage(message);
   } else {

@@ -1030,7 +1030,7 @@ describe("人物ごとにエンジンを混ぜる（2段目。0.151.0）", () =>
     expect(modal).toBe(0);
     expect(shown[0].title).toBe(`声の割り当て（この作品の声。選ぶと ${VOICE_ENGINE_LABEL.aivisspeech} の声から選べます）`);
     expect(shown[0].placeHolder).toBe(
-      "VOICEVOX に繋がらないので、VOICEVOX の声は並んでいません（VOICEVOX を起動してから開き直すと並びます）。"
+      "VOICEVOX に接続できないため、VOICEVOX の声は並んでいません（VOICEVOX を起動してから開き直すと並びます）。"
     );
     expect(state.warnings).toEqual([]);
   });
@@ -1045,7 +1045,7 @@ describe("人物ごとにエンジンを混ぜる（2段目。0.151.0）", () =>
     const { shown, modal } = await openAssign(service, "aivisspeech");
     expect(modal).toBe(0);
     expect(shown[0].title).toBe(`声の割り当て（この作品の声。選ぶと ${VOICE_ENGINE_LABEL.voicevox} の声から選べます）`);
-    expect(shown[0].placeHolder).toContain("AivisSpeech に繋がらないので");
+    expect(shown[0].placeHolder).toContain("AivisSpeech に接続できないため");
   });
 
   test("一言の組み立て：見つからない声と届かないエンジンを、エンジンの名前で分けて書く", () => {

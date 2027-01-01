@@ -165,7 +165,7 @@ export async function suggestPlotNames(
     file = await readTextFile(plotFile);
   } catch (error) {
     void vscode.window.showWarningMessage(
-      `プロット（plot.md）を読めませんでした：${messageOf(error)}`
+      `プロット（plot.md）を読み込めませんでした：${messageOf(error)}`
     );
     return undefined;
   }

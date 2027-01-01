@@ -256,7 +256,7 @@ describe("「更新分を反映」の終わりの知らせ", () => {
     disk.set(path.join(locationDir, "loc_001_氷の橋.json"), new TextEncoder().encode("{ 壊れている"));
     await applyPendingCharacterUpdates(work, panel as never);
     expect(said()).toContain("更新は見合わせました");
-    expect(said()).toContain("読めた分には、反映が必要な更新はありませんでした。読めなかった分の更新案は残しています。");
+    expect(said()).toContain("読み込めた分には、反映が必要な更新はありませんでした。読み込めなかった分の更新案は残しています。");
     expect(said()).not.toContain("片付けました");
   });
 
@@ -264,7 +264,7 @@ describe("「更新分を反映」の終わりの知らせ", () => {
     disk.set(path.join(pendingDir, "char_001.json"), new TextEncoder().encode("{ 壊れている"));
     await applyPendingCharacterUpdates(work, panel as never);
     expect(told[0]).toContain("読み込めない更新案が 1 件");
-    expect(told[1]).toContain("読めた分には");
+    expect(told[1]).toContain("読み込めた分には");
   });
 
   test("見送った案を消せなければ、見送れていないと言う", async () => {
@@ -274,7 +274,7 @@ describe("「更新分を反映」の終わりの知らせ", () => {
     refuseDelete();
     const result = await panel.dismiss?.(panel.ids[0]);
     expect(result?.ok).toBe(false);
-    expect(result?.reason).toContain("見送れませんでした");
+    expect(result?.reason).toContain("見送りにできませんでした");
   });
 
   test("移したあとの古い更新案を消せなければ、片づけた人に数えず、反映しないように言う", async () => {

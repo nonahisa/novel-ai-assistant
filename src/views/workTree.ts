@@ -1366,7 +1366,7 @@ export class WorkTreeProvider implements vscode.TreeDataProvider<TreeNode> {
           [
             `**${work.title}**`,
             "",
-            "フォルダーの中を読めませんでした。",
+            "フォルダーの中を読み込めませんでした。",
             "",
             `- 理由: ${node.loadError}`,
             "",
@@ -1442,7 +1442,7 @@ export class WorkTreeProvider implements vscode.TreeDataProvider<TreeNode> {
             : null,
           // 題の前の［］が何かを、ここで言う（印は短くしか書けない）
           marks.some((mark) => mark)
-            ? "_題の前の［］は、同期・競合・話数の重複や欠番など、手当てが要るものの印です（内訳は下）。_\n"
+            ? "_題の前の［］は、同期・競合・話数の重複や欠番など、対応が必要なものの印です（内訳は下）。_\n"
             : null,
           `- 純文字数: ${formatCount(stats.totals.net)} 字`,
           `- 総文字数: ${formatCount(stats.totals.gross)} 字`,
@@ -1626,7 +1626,7 @@ export class WorkTreeProvider implements vscode.TreeDataProvider<TreeNode> {
       // 入っている形がある。そこに「1話ぶん」と出しても何も伝わらず、
       // **同じ一覧の中で行の形だけが変わって読みにくい**
       // （2026-08-21、作者が実機で気づいた）
-      isCollectedFile(ep.collectedCount) ? `${ep.collectedCount}話ぶん` : null,
+      isCollectedFile(ep.collectedCount) ? `${ep.collectedCount}話分` : null,
       `${modeLabel}${formatCount(pickCount(ep.counts, mode))}字`,
       // **残っているシーンメモ**（設計書6.40.5）。0件なら出さない
       // ——無いものの印で行の形が変わると、一覧が読みにくくなる
@@ -1705,7 +1705,7 @@ export class WorkTreeProvider implements vscode.TreeDataProvider<TreeNode> {
         // ファイル名を直せばよいと分かる
         describeChapterHint(ep.chapterHint),
         isCollectedFile(ep.collectedCount)
-          ? `- 全話が1ファイルに入っています（${ep.collectedCount}話ぶん）。話ごとに分けて扱います`
+          ? `- 全話が1ファイルに入っています（${ep.collectedCount}話分）。話ごとに分けて扱います`
           : null,
         `- 純文字数: ${formatCount(ep.counts.net)} 字`,
         `- 総文字数: ${formatCount(ep.counts.gross)} 字`,
@@ -1843,7 +1843,7 @@ export class WorkTreeProvider implements vscode.TreeDataProvider<TreeNode> {
       } catch (error) {
         return [
           new MessageNode(
-            `⚠ 章立てを読めません: ${
+            `⚠ 章立てを読み込めません: ${
               error instanceof Error ? error.message : String(error)
             }`
           ),

@@ -109,7 +109,7 @@ test("「本文と照合」で、箇条書きに無い場面と欠けた出来�
       await contrast.click();
 
       /*
-        ── 処理量の確認（上に出る選ぶ画面。「第1話の本文と、単話プロットを照らし合わせます。」
+        ── 処理量の確認（上に出る選ぶ画面。「第1話の本文と、単話プロットを照合します。」
         「本文 68字と、展開の箇条書き 3件を送ります。」）→［実行］ ──
       */
       await waitUntil(
@@ -117,7 +117,7 @@ test("「本文と照合」で、箇条書きに無い場面と欠けた出来�
           await passLocalAiGate(page);
           const rows = await quickPickRows(page);
           const detail = rows.map((row) => row.label).join(" ");
-          if (!detail.includes("照らし合わせます")) return false;
+          if (!detail.includes("照合します")) return false;
           expect(detail, "確認に送る量（本文の字数・箇条書きの件数）が出ていません").toContain("箇条書き 3件を送ります");
           expect(rows[0]?.label).toBe("実行");
           await pickQuickPickRow(page, "実行");

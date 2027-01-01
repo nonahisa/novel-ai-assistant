@@ -214,7 +214,7 @@ describe("編集者モードでは本文を書き換えず、提案として置�
 
     // 画面上も「適用済み」ではなく「提案として送った」旨になる
     expect(firstItem(panel).status).toBe("applied");
-    expect(firstItem(panel).statusDetail).toBe("提案として作者へ送りました。");
+    expect(firstItem(panel).statusDetail).toBe("提案として作者へ送信しました。");
 
     // 編集履歴には「提案した」が残る（本文を「反映した」とは書かない）
     expect(edits).toHaveLength(1);

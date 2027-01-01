@@ -25,7 +25,7 @@ export async function renumberSyncCheck(
   const run = runOverride ?? runGit;
   if ((await readSyncStatus(work.folderPath, run)).kind !== "tracked") return {};
   const fetched = await vscode.window.withProgress(
-    { location: vscode.ProgressLocation.Notification, title: "ほかのパソコンの変更が届いていないかを確かめています…", cancellable: true },
+    { location: vscode.ProgressLocation.Notification, title: "ほかのパソコンの変更が届いていないかを確認しています…", cancellable: true },
     (_progress, token) =>
       Promise.race([
         fetchRemote(work.folderPath, run),
@@ -51,7 +51,7 @@ export async function renumberSyncCheck(
   }
   return {
     note:
-      (fetched.ok ? "" : "ほかのパソコンの変更が届いているかは、確かめられませんでした。\n") +
+      (fetched.ok ? "" : "ほかのパソコンの変更が届いているかは、確認できませんでした。\n") +
       "ほかのパソコンに、まだ［保存・同期］していない変更があれば、先にそちらで押してください（古い話数のまま混ざります）。",
   };
 }

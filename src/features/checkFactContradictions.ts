@@ -370,7 +370,7 @@ export async function checkFactContradictions(
   });
   const { chunks, chapterLabelByFile, chapterByFile, chunkNote } = tasks;
   if (chunks.length === 0) {
-    vscode.window.showWarningMessage(noBodyNotice("事実を照らしていません", tasks.unreadableEpisodes, "検知できる本文がありませんでした。"));
+    vscode.window.showWarningMessage(noBodyNotice("事実を照合していません", tasks.unreadableEpisodes, "検知できる本文がありませんでした。"));
     return undefined;
   }
 
@@ -504,17 +504,17 @@ export async function checkFactContradictions(
       }),
       table.entries.length > 0
         ? `人物 ${table.entries.length}人の対応表を渡します。`
-        : "人物の登録がまだ無いので、人物は本文の表記のまま扱います。",
+        : "人物がまだ登録されていないため、人物は本文の表記のまま扱います。",
       "",
       "AIには「矛盾」ではなく「本文に書いてあること」だけを取り出させ、",
-      "食い違いの判定は拡張機能側が機械的に行います。",
+      "食い違いの判定は、AIではなく拡張機能が行います。",
       // 確認のダイアログは素のテキストである。Markdownの記号を混ぜると
       // そのまま「**」が見える（`plainTextUi.test.ts`）
       "本文は書き換えません。",
       travelDetail,
       identityDetail,
       // 判定だけ別のAIになりうることを黙らない（有料のAIなら料金にも効く）
-      "見つかった候補は、矛盾検知に割り当てたAIが1件ずつ確かめます。",
+      "見つかった候補は、矛盾検知に割り当てたAIが1件ずつ確認します。",
       localAiDestinationLine(provider.id),
       provider.isPaid
         ? `\n${paidCostLines(provider.displayName).join("\n")}`
@@ -1057,7 +1057,7 @@ export async function checkFactContradictions(
           const detail = [
             `本文から事実を取り出す段は処理済みです（${chunks.length}チャンク）。`,
             `見つかった候補 ${unverified}件を、矛盾検知に割り当てたAI` +
-              `（${verifier.provider.displayName} / ${verifier.model}）が1件ずつ確かめます。`,
+              `（${verifier.provider.displayName} / ${verifier.model}）が1件ずつ確認します。`,
             "送るのは候補の前後の数行だけです。本文は書き換えません。",
             localAiDestinationLine(verifier.provider.id),
             verifier.provider.isPaid
@@ -1067,7 +1067,7 @@ export async function checkFactContradictions(
             .filter(Boolean)
             .join("\n");
           const confirmed = await confirmRun(
-            `${work.title} の事実の照合で見つかった候補を確かめます。`,
+            `${work.title} の事実の照合で見つかった候補を確認します。`,
             "実行",
             // 取り出しから始まる回と同じ id——「以降は訊かない」の答えを揃える
             { detail, remember: { id: "ai.run.checkFactContradictions", ai: confirmAiOf(verifier.provider, verifier.model) }, work }
@@ -1080,7 +1080,7 @@ export async function checkFactContradictions(
       }
 
       await withCancellableProgress(
-        "見つかった候補を確かめています",
+        "見つかった候補を確認しています",
         async (progress, token) => {
           const controller = new AbortController();
           token.onCancellationRequested(() => {

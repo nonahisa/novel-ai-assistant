@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import "../support/sweepTimeout";
 import { checkCasual, findCasual } from "../support/casualWording";
+import { POSTING_AI_SCOPES } from "../support/wordingScopes";
 
 /**
  * 投稿・書き出し・取り込み・AI の接続と実行・「AIに相談」の文に、くだけた言い方を戻さない
@@ -9,35 +10,6 @@ import { checkCasual, findCasual } from "../support/casualWording";
  * 言葉の表は `support/casualWording.ts`。同期と受け渡しは `syncWording.test.ts` が見る。
  * **ボタンと一覧の項目の名前は、ここでも直していない**（作者が別の表で見てから替える）。
  */
-
-/** 見るファイル（`src/` からの道）。まとまりごとに分けて持つ */
-const SCOPES: ReadonlyArray<readonly [what: string, files: RegExp, atLeast: number]> = [
-  [
-    "投稿・出し直し・新話投稿・投稿の記録",
-    /^(core\/(posting(?!LedgerMerge)\w*|posted\w*|episodeCopy|narou(Api|ApiGate|Ruby)|announce\w*|snsShare|newWorkEnvelope|finishNewWork|finishReportDoc|ownWorks\w*|ownWorkPendingStats|unregistered\w*|worksInfo\w*|workInfo\w*|publicUrl|chapterEnvelope|outbox\w*)|features\/(posting(?!Place)\w*|posted\w*|episodeCopy|narou\w*|generateAnnouncement|copyNewWorkForHelper|finishNewWork|openForHelper|openSiteLink|worksInfoPanel|collectUnregisteredWorks|unregisteredOwnWorks|ownWork\w*|importOutboxInbox|publicFetch)|models\/posting\w*|views\/(narouNotesPanelHtml|worksInfoPanelHtml))\.ts$/,
-    60,
-  ],
-  [
-    "書き出し（PDF・EPUB・note・ZIP）",
-    /^(core\/(epub\w*|print\w*|pdfExportConfig|noteExport|noteEnvelope|noteMarkdown|noteLinkGaps|notePreview|workZip|coverBake\w*|docx\w*|bookStore|neopage\w*|wordManuscript)|features\/(export(Epub|Pdf|NeopageImport)|epubEditorPanel|importWorkFromZip|noteEnvelopeParts)|models\/book|views\/epubEditorPanelHtml)\.ts$/,
-    25,
-  ],
-  [
-    "取り込み（なろう・カクヨム・note・写真・合本）",
-    /^(core\/(backup\w*|collected\w*|photo\w*|noteBackup\w*|noteHtmlToMarkdown|noteArticleMatch|noteLibrary\w*|episodeImport|episodeBackupImport|importRecordMarkdown|alphapolisBackup|narouBackup|splitCollected|imageInput|workCollection|pngDecode)|features\/(import(ChaptersFromBackup|NoteBackup|NoteExport|Posted)|manuscriptImport|manuscriptBackupImport|backup\w*|docxImport|photoTranscribe|addCollection|addEpisodeFiles|splitCollectedFile|pickCollectedEpisode|wordDrop|dropTargetPick|noteBackupImages|noteWork)|views\/photoTranscribePanelHtml)\.ts$/,
-    40,
-  ],
-  [
-    "AI の接続・実行・失敗・中止・順番待ち",
-    /^(ai\/\w+|core\/(ai(Activity|Reachability|Sequence)|localAi\w*|localModelUnload|lmstudioChat|ollama\w*|strata\w*|model(Experts|MemoryFit|Tuning\w*)|contextProbe\w*|paidUsageNotice|largerModelAdvice|failureNextStep|chunk\w*|parallelChunks|remoteLocalAi|endpointNotice|exclusiveCommands|featureAssignment|output(Ceiling|Probe)|sendVolume|tuning\w*|bundled\w*|truncatedResponse|usageLog|wholeReadConsent|etaEstimate|processAvailability|runRequest)|features\/(ai\w+|localAi\w*|assignFeatureAI|chunk\w*|measureContext|rateLimitRetry|reportAIError|setup(LmStudio|Ollama|VectorSearch|Wizard)|unloadLocalModels|largerModelOffer|forgetTuning|showTuningStats|tuning\w*|remoteLocalAi|selectOllamaExecutable|suiteAi\w*|runRequestHandler|vectorSearch|diagnoseWeb)|views\/progress)\.ts$/,
-    100,
-  ],
-  [
-    "AIに相談",
-    /^(core\/(chat(?!ter|ModelNotes)\w*|productQuestion|workChatMaterials|readerAdviceChat)|features\/(workChatPanel|applyChatEdit|chatSettingsSync|findingConsult)|views\/workChatPanelHtml)\.ts$/,
-    15,
-  ],
-];
 
 /** 残してあるボタンと項目の名前（作者が名前の表で見ている途中） */
 const NAMES: ReadonlyArray<readonly [file: string, name: string]> = [
@@ -75,14 +47,14 @@ const ALLOWED: ReadonlyArray<readonly [file: string, snippet: string, reason: st
 ];
 
 describe("投稿・書き出し・取り込み・AI の文に、くだけた言い方が無い", () => {
-  test.each(SCOPES)("%s", (_what, scope, atLeast) => {
+  test.each(POSTING_AI_SCOPES)("%s", (_what, scope, atLeast) => {
     const checked = checkCasual({ scope, skipped: [], names: NAMES, allowed: ALLOWED });
     expect(checked.files).toBeGreaterThanOrEqual(atLeast);
     expect(checked.left).toEqual([]);
   });
 
   test("もう無い名前や文を、許したままにしない", () => {
-    const scope = new RegExp(SCOPES.map(([, files]) => files.source).join("|"));
+    const scope = new RegExp(POSTING_AI_SCOPES.map(([, files]) => files.source).join("|"));
     expect(checkCasual({ scope, skipped: [], names: NAMES, allowed: ALLOWED }).unused).toEqual([]);
   });
 

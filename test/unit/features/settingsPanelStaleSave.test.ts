@@ -412,7 +412,7 @@ describe.each(KINDS)("%s", (kind, folder, prefix, make) => {
       panel.close();
       await Promise.allSettled([only]);
       expect(saved()).toMatchObject({ authorNotes: "両利き" });
-      expect(asked.map((entry) => entry.message).join("")).toContain("書けませんでした");
+      expect(asked.map((entry) => entry.message).join("")).toContain("保存できませんでした");
     });
 
     test("保存の後の読み直しの途中で掘り下げを追記しても、保存した欄を前の内容に戻さない", async () => {
@@ -526,10 +526,10 @@ describe.each(KINDS)("%s", (kind, folder, prefix, make) => {
     panel.close();
     await Promise.allSettled([only]);
     workspace.fs.createDirectory = real;
-    expect(asked.map((entry) => entry.message).join("")).toContain("書けませんでした");
+    expect(asked.map((entry) => entry.message).join("")).toContain("保存できませんでした");
   });
 
-  test("画面を閉じたあとの相談の失敗を、「書けませんでした」とは言わない", async () => {
+  test("画面を閉じたあとの相談の失敗を、「保存できませんでした」とは言わない", async () => {
     const panel = await opened({});
     panel.close();
     await panel.send({ type: "chat", kind, id: `${prefix}_999`, question: "どんな人？" });

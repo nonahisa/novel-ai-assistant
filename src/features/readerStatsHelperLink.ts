@@ -530,7 +530,7 @@ async function readClipboard(trigger: Trigger): Promise<string | undefined> {
     logLine(`クリップボードを読めませんでした：${message}`);
     if (trigger === "uri") {
       void vscode.window.showWarningMessage(
-        "クリップボードを読めなかったため、読者の反応を取り込めませんでした。"
+        "クリップボードを読み込めなかったため、読者の反応を取り込めませんでした。"
       );
     }
     return undefined;

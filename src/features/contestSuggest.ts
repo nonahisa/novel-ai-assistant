@@ -195,8 +195,8 @@ export async function suggestContestsByAI(
       応答: responseExcerptForLog(responseText),
     });
     await warnWithLog(
-      "AIの提案を読み取れませんでした（候補に無い公募だけだった、理由が空だった、または形が読めなかった）。" +
-        "完成予定から公募を選ぶ画面では、AIを使わずに候補を見られます。"
+      "AIの提案を読み取れませんでした（候補に無い公募だけだった、理由が空だった、または形式を解釈できなかった）。" +
+        "完成予定から公募を選ぶ画面では、AIを使わずに候補を確認できます。"
     );
     return CHECK_FAILED;
   }
@@ -208,7 +208,7 @@ export async function suggestContestsByAI(
     logStep(`応募先の提案：候補${candidates.length}件のうち、合う公募は無いという答え`);
     void vscode.window.showInformationMessage(
       "合う公募は見つかりませんでした（AIが候補の募集内容と作品の概要を読み比べた結果です）。" +
-        "完成予定から公募を選ぶ画面では、AIを使わずに候補を見られます。"
+        "完成予定から公募を選ぶ画面では、AIを使わずに候補を確認できます。"
     );
     return CHECK_COMPLETED;
   }
@@ -219,7 +219,7 @@ export async function suggestContestsByAI(
     {
       title: `「${work.title}」の応募先の提案（${forecastTitle(plan)}）`,
       placeHolder:
-        "AIが候補の中から合う順に並べました。選ぶと中身を確かめてから入れます。" +
+        "AIが候補の中から合う順に並べました。選ぶと内容を確認してから入れます。" +
         (validated.notes.length > 0 ? `（${validated.notes.join(" ")}）` : ""),
       matchOnDescription: true,
       matchOnDetail: true,

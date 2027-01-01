@@ -1256,7 +1256,7 @@ function renderItem(item) {
         // 揺れの組の材料を持っている指摘（表記ゆれ）にだけ出す。
         // 答えは下に出るだけで、本文は書き換わらない
         (item.notation
-          ? '<button class="secondary" data-action="askNotation" data-id="' + item.id + '" title="どちらの表記に揃えるとよいかをAIに訊きます（本文は書き換わりません）"' + disabled + '>' +
+          ? '<button class="secondary" data-action="askNotation" data-id="' + item.id + '" title="どちらの表記に統一するとよいかをAIに問い合わせます（本文は書き換わりません）"' + disabled + '>' +
             (item.askingAdvice ? 'AIに問い合わせ中…' : 'AIに訊く') + '</button>'
           : '') +
         // **本文を手で書き直したあと、解消したかを確かめる**（作者の依頼）。

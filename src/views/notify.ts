@@ -210,7 +210,7 @@ export function withWorkTitle(
  * **なぜ今回は訊いたのか**を、どこから決めたかと一緒に言う。
  */
 export function inferredWorkNote(source: InferredWorkSource): string {
-  return `（${describeInferredWorkSource(source)}を対象にしました。作品を推し量ったので、確かめています）`;
+  return `（${describeInferredWorkSource(source)}を対象にしました。作品を推定したため、確認しています）`;
 }
 
 /** 「以降は訊かない」を選ぶボタンの言い方。**実行の言葉に足す形にする** */

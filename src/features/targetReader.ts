@@ -116,7 +116,7 @@ export async function runTargetReader(
     profile = await store.load();
   } catch (error) {
     if (error instanceof ReaderTargetStoreError) {
-      await warnWithLog(`読者像を読めませんでした。${error.message}`);
+      await warnWithLog(`読者像を読み込めませんでした。${error.message}`);
       return CHECK_FAILED;
     }
     throw error;
@@ -320,7 +320,7 @@ async function choosePlan(
     {
       label: "助言を作る",
       detail:
-        "狙いと理由・一致とずれ・向かう先を材料に、狙いへの寄せ方をAIが書きます。狙いと、2段目か3段目が済んでいると作れます。本文は書き換えません。",
+        "狙いと理由・一致とずれ・向かう先を材料に、狙いへの寄せ方をAIが書きます。狙いと、2段目か3段目が完了していると作れます。本文は書き換えません。",
       plan: "advice" as Plan,
     },
     {

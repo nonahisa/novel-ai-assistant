@@ -436,7 +436,7 @@ export async function convertToMarkdown(work: WorkEntry): Promise<boolean> {
         "名前を .md に変えます。文字コードと改行はそのままです。",
         "本文に投稿サイトの書き方のルビ・傍点（｜漢字《かんじ》・《《強調》》）が" +
           "あれば、この拡張機能の書き方へ直します（字そのものは変えません）。",
-        "直す前の本文は、同じ場所の .novelai-recovery に控えが残ります。",
+        "直す前の本文は、同じ場所の .novelai-recovery にバックアップが残ります。",
         "",
         "同じ名前の .md がすでにあるものは、上書きせずに飛ばします。",
       ].join("\n"),

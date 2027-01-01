@@ -178,11 +178,11 @@ export async function checkReadingMisreads(
       if (!allowed.ok) {
         return {
           kind: "stopped",
-          reason: `本文を ${allowed.host} へ送ることを許可していないので、読み間違いを調べませんでした。`,
+          reason: `本文を ${allowed.host} へ送ることを許可していないため、読み間違いを調べませんでした。`,
         };
       }
     } else if (!service.carryAllowedWithoutAsking(engine)) {
-      return { kind: "skipped", reason: `${engineName}の接続先がこの PC の外なので、読み間違いは調べませんでした。` };
+      return { kind: "skipped", reason: `${engineName}の接続先がこの PC の外のため、読み間違いは調べませんでした。` };
     }
 
     /*
@@ -256,7 +256,7 @@ export async function checkReadingMisreads(
       logFailure("読み間違いの見込み", { 内容: error.message, 文: error.speech.slice(0, 80) });
       return {
         kind: "stopped",
-        reason: `${engineName}の答えに読み（モーラ）の並びが無かったので、読み間違いを調べられませんでした。詳しくはログにあります。`,
+        reason: `${engineName}の答えに読み（モーラ）の並びが無かったため、読み間違いを調べられませんでした。詳しくはログにあります。`,
       };
     }
     if (error instanceof VoiceEngineError) {
@@ -324,7 +324,7 @@ export async function addMisreadToDictionary(
     }
     text = read.text.replace(/\r\n?/g, "\n");
   } catch (error) {
-    return { ok: false, reason: `話のファイルを読めませんでした（${messageOf(error)}）。` };
+    return { ok: false, reason: `話のファイルを読み込めませんでした（${messageOf(error)}）。` };
   }
   const entry = misreadDictionaryEntry(finding, notationModeFor(finding.filePath), text);
   if (typeof entry === "string") return { ok: false, reason: entry };

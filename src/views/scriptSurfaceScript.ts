@@ -531,7 +531,7 @@ const SURFACE_BODY = String.raw`
     const waited = typeof tries === "number" ? tries : 0;
     if (unconfirmed !== null) {
       if (waited >= 20) {
-        note.textContent = "打った字がまだ原稿に入っていないので、行の種類はそのままにしました";
+        note.textContent = "入力した文字がまだ原稿に入っていないため、行の種類はそのままにしました";
         scriptSwitchLog("待っても返事が来ないので頼みませんでした", at, null, waited);
         return;
       }
@@ -540,7 +540,7 @@ const SURFACE_BODY = String.raw`
     }
     const now = scriptCaretNow();
     if (!scriptLineStillThere(now.text, at)) {
-      note.textContent = "押した行が待つ間に変わったので、行の種類はそのままにしました";
+      note.textContent = "押した行が待つ間に変わったため、行の種類はそのままにしました";
       scriptSwitchLog("押した行が変わったので頼みませんでした", at, now, waited);
       return;
     }
@@ -593,7 +593,7 @@ const SURFACE_BODY = String.raw`
     // **訊いたときと本文が同じで、変換中でなく、返事待ちの便も無いときだけ当てる**
     // （場面の移しと同じ。返事待ちの便があれば、その返事が当てた行を戻しうる）
     if (composing || unconfirmed !== null || scriptCaretNow().text !== ask.text) {
-      note.textContent = "替える間に本文が変わったので、行の種類はそのままにしました";
+      note.textContent = "替える間に本文が変わったため、行の種類はそのままにしました";
       return;
     }
     const text = ask.text;
@@ -604,7 +604,7 @@ const SURFACE_BODY = String.raw`
     // 面に入ったのを確かめてから知らせる（入らなかったのに「〜にしました」を出さない）
     const applied = scriptCaretNow();
     if (applied.text !== next) {
-      note.textContent = "行の種類を替えられませんでした。もう一度押してください";
+      note.textContent = "行の種類を替えられませんでした。もう一度お試しください";
       scriptSwitchLog("答えが面に入りませんでした（便" + message.seq + "）", ask.at, applied, 0);
       return;
     }
@@ -807,13 +807,13 @@ const SURFACE_BODY = String.raw`
    */
   function scriptConvertAsk(tries) {
     if (composing) {
-      note.textContent = "変換中の字を確定してから、もう一度押してください";
+      note.textContent = "変換中の文字を確定してから、もう一度お試しください";
       return;
     }
     keyHandOver();
     if (unconfirmed !== null) {
       if (tries >= 20) {
-        note.textContent = "打った字がまだ原稿に入っていないので、変換を始めていません";
+        note.textContent = "入力した文字がまだ原稿に入っていないため、変換を始めていません";
         return;
       }
       setTimeout(function () { scriptConvertAsk(tries + 1); }, 100);
@@ -976,7 +976,7 @@ const SURFACE_BODY = String.raw`
     else send();
     if (unconfirmed !== null) {
       if (tries >= 20) {
-        note.textContent = "打った字がまだ原稿に入っていないので、場面は移していません";
+        note.textContent = "入力した文字がまだ原稿に入っていないため、場面は移していません";
         return;
       }
       setTimeout(function () { scriptMoveAsk(from, to, tries + 1); }, 100);
@@ -993,7 +993,7 @@ const SURFACE_BODY = String.raw`
     delete scriptAsks[message.seq];
     if (!ask || typeof message.text !== "string") return;
     if (composing || unconfirmed !== null || scriptCaretNow().text !== ask.text) {
-      note.textContent = "移す間に本文が変わったので、場面は移していません";
+      note.textContent = "移す間に本文が変わったため、場面は移していません";
       return;
     }
     const lines = message.text.split("\n");

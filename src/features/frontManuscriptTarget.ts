@@ -45,10 +45,10 @@ export function stopsOnOtherWork(filePath: string, target: FrontManuscriptTarget
     front && front.title === wanted.title ? `「${work.title}」（${work.folderPath}）` : `「${work.title}」`;
   void vscode.window.showWarningMessage(
     front
-      ? `前に出ている原稿「${file}」は${name(front)}のものなので、直していません。` +
-          `${name(wanted)}の原稿を前に出すか、メニューの作品を${name(front)}に替えてから、もう一度押してください。`
-      : `前に出ている原稿「${file}」は、選んでいる${name(wanted)}のものではないので、直していません。` +
-          `${name(wanted)}の原稿を前に出してから、もう一度押してください。` +
+      ? `前に出ている原稿「${file}」は${name(front)}の原稿のため、直していません。` +
+          `${name(wanted)}の原稿を前に出すか、メニューの作品を${name(front)}に替えてから、もう一度お試しください。`
+      : `前に出ている原稿「${file}」は、選んでいる${name(wanted)}の原稿ではないため、直していません。` +
+          `${name(wanted)}の原稿を前に出してから、もう一度お試しください。` +
           "前に出ている原稿のほうを直すときは、コマンドパレットから実行してください。"
   );
   return true;

@@ -103,7 +103,7 @@ export async function generatePlot(
     "実行",
     {
       detail: [
-        `材料: 各話あらすじ ${material.chapterSynopses.length}話ぶん / ` +
+        `材料: 各話あらすじ ${material.chapterSynopses.length}話分 / ` +
           `登場人物 ${material.characterNames.length}人 / 冒頭 ${material.openingExcerpt.length}字`,
         "",
         "AIの呼び出しは1回です（本文全体は読み直しません）。",

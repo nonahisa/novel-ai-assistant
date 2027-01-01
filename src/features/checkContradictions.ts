@@ -325,7 +325,7 @@ export const CONTRADICTION_READ_MODE_CHOICES: ReadonlyArray<{
   {
     mode: "whole",
     label: "まるごと読む",
-    detail: "クラウドのAIでは本文がまるごと外へ出るので、毎回確かめます。",
+    detail: "クラウドのAIでは本文がまるごと外へ出るため、毎回確認します。",
   },
 ];
 
@@ -889,7 +889,7 @@ export async function checkContradictions(
       });
     } else if (wholeRead) {
       wholeNote =
-        "手元のAIで読むので、原稿は外へ出ません。" +
+        "手元のAIで読むため、原稿は外へ出ません。" +
         "作品を文脈長と出力の上限まで詰めて、話をまたいで読ませます。";
     }
 
@@ -2053,7 +2053,7 @@ async function collectSettings(
       {
         modal: true,
         detail:
-          "矛盾検知は、作った設定資料と本文を照らし合わせる機能です。" +
+          "矛盾検知は、作った設定資料と本文を照合する機能です。" +
           "設定が無いまま実行すると、AIは本文だけを見て" +
           "「矛盾していそうなこと」を作り出します。\n\n" +
           extractSettingsHint(),

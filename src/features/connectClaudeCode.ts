@@ -105,8 +105,8 @@ export async function connectClaudeCode(
 ): Promise<ConnectOutcome> {
   if (!deps.canRunProcesses) {
     await deps.info(
-      "ブラウザ版では、Claude Code とつなげません。",
-      "Claude Code に MCP サーバーを登録するには、この機械でプログラムを起動する必要がありますが、" +
+      "ブラウザ版では、Claude Code と接続できません。",
+      "Claude Code に MCP サーバーを登録するには、このパソコンでプログラムを起動する必要がありますが、" +
         "ブラウザ版のVS Codeでは外部プロセスを起動できません。手元のVS Codeからお使いください。"
     );
     return "blocked";
@@ -133,7 +133,7 @@ export async function connectClaudeCode(
   if (state.kind === "unreadable") return stopUnreadable(deps, state.reason);
   if (state.kind === "same") {
     deps.log("Claude Code とは既につながっていました（同じ登録がありました）。");
-    await deps.info("Claude Code とは、もうつながっています。", nextStep());
+    await deps.info("Claude Code とは、すでに接続しています。", nextStep());
     return "already";
   }
 
@@ -208,9 +208,9 @@ async function stopUnreadable(
 ): Promise<ConnectOutcome> {
   deps.log(`Claude Code の設定ファイルが読めなかったので止めました：${reason}`);
   await deps.info(
-    "Claude Code の設定ファイルが読めませんでした。",
+    "Claude Code の設定ファイルが読み込めませんでした。",
     `${deps.configFile}\n${reason}\n\n` +
-      "中身を直さずに止めました（壊れたまま書き足すと、Claude Code の設定がさらに崩れるためです）。" +
+      "中身を直さずに止めました（破損したまま書き足すと、Claude Code の設定がさらに崩れるためです）。" +
       "Claude Code を一度起動してから、もう一度お試しください。"
   );
   return "failed";
@@ -250,8 +250,8 @@ async function offerManual(
   const answer = await deps.ask(
     "Claude Code のコマンドが見つかりませんでした。",
     "VS Code 版の Claude Code が入っていないか、見つけられない場所にあります。\n\n" +
-      "Claude Code のチャットで「/mcp」を打つと、画面から MCP サーバーを足せます。" +
-      "「値を写す」を押すと、入れる値をクリップボードへ写します：\n\n" +
+      "Claude Code のチャットで「/mcp」と入力すると、画面から MCP サーバーを追加できます。" +
+      "「値を写す」を押すと、入れる値をクリップボードにコピーします：\n\n" +
       values.join("\n"),
     [COPY_BUTTON]
   );

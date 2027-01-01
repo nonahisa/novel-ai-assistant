@@ -448,7 +448,7 @@ describe("登場話数・初出・別名が崩れない", () => {
 
     expect(await harness.read(".aiwriter/pending-characters/char_001.json")).toBe("{ 壊れている");
     // 届いていないことを、件数より先に、警告で言う
-    const notice = harness.notices.find((entry) => entry.message.includes("読めない更新案"));
+    const notice = harness.notices.find((entry) => entry.message.includes("読み込めない更新案"));
     expect(notice?.kind).toBe("warning");
     expect(notice?.message).toMatch(/の結果\n灯 の変更は承認待ちにしていません。/);
   });

@@ -680,7 +680,7 @@ describe("取り出しが処理済みで、判定だけが残っているとき"
 
     const shown = confirmPicker?.shown ?? [];
     expect(shown).toHaveLength(1);
-    expect(shown[0].flat).toContain("確かめます");
+    expect(shown[0].flat).toContain("確認します");
     expect(verifySends()).toHaveLength(1);
     // 取り出しは処理済みなので送らない
     expect(

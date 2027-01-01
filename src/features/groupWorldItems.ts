@@ -68,7 +68,7 @@ export async function groupWorldItems(work: WorkEntry, registry: AIRegistry): Pr
     showLoadErrorNotice(
       work,
       "error",
-      `読み込めない世界観の資料が${loaded.errors.length}件あるので、まとめていません。先に直してください。`,
+      `読み込めない世界観の資料が${loaded.errors.length}件あるため、まとめていません。先に直してください。`,
       loaded.errors
     );
     return undefined;
@@ -94,7 +94,7 @@ export async function groupWorldItems(work: WorkEntry, registry: AIRegistry): Pr
 
   const count = batches.reduce((sum, batch) => sum + batch.items.length, 0);
   const detail = [
-    `世界観の${count}件を、題材ごとに分ける案を作ります。AI に${batches.length}回訊きます。`,
+    `世界観の${count}件を、題材ごとに分ける案を作ります。AI に${batches.length}回問い合わせます。`,
     estimateRunTimeText({ providerId: provider.id, model, feature: FEATURE, count: batches.length, unit: "回" }),
     "",
     "送るのは項目の名前と、内容の初めの60字です。本文は送りません。",

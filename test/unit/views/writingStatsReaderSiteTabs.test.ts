@@ -237,8 +237,8 @@ describe("サイトのタブの中身", () => {
 
   test("台帳を読めなかった知らせは、どのサイトにも属さないので概要に出す", () => {
     const shown = render({ ...twoSites, readerSites: [], siteRecords: [], siteRecordsError: "壊れています" });
-    expect(shown.guide).toContain("読者の反応の記録を読めませんでした：壊れています");
-    expect(shown.host).not.toContain("読めませんでした");
+    expect(shown.guide).toContain("読者の反応の記録を読み込めませんでした：壊れています");
+    expect(shown.host).not.toContain("読み込めませんでした");
   });
 
   test("サイトの面は外側のタブと同じ面（.page）で、外側の選び直しで切り替わる", () => {

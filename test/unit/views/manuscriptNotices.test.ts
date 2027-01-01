@@ -88,9 +88,9 @@ function harness() {
 describe("本文の下の一言（#note）", () => {
   it("10秒で消える", () => {
     const h = harness();
-    h.say("前回入らなかった字を戻しました");
+    h.say("前回入らなかった文字を戻しました");
     h.advance(9_900);
-    expect(h.note()).toBe("前回入らなかった字を戻しました");
+    expect(h.note()).toBe("前回入らなかった文字を戻しました");
     h.advance(200);
     expect(h.note()).toBe("");
   });

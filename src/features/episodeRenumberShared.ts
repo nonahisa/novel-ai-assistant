@@ -156,7 +156,7 @@ export function reportRenumberOutcome(input: {
       outcome.done.length > 0
         ? `${outcome.done.length}件は済みました：` +
           outcome.done.map((r) => `${r.fromFileName}→${r.toFileName}`).join("、")
-        : "1件も済んでいません。";
+        : "1件も完了していません。";
     void vscode.window.showErrorMessage(
       `話数の${action}が「${outcome.stoppedAt.rename.fromFileName}」の付け替えで止まりました：` +
         `${outcome.stoppedAt.detail}\n${doneText}` +
@@ -227,7 +227,7 @@ export async function offerIndependentRenameCommit(
       modal: true,
       detail:
         "内容を書き換えず、名前だけを変えたコミットにします。" +
-        "GitHub上でも「改名」として履歴がつながります。" +
+        "GitHub上でも「改名」として履歴が引き継がれます。" +
         (excluded > 0
           ? `\nまだ記録していない話が${excluded}件あります。これはこのコミットに入れません（次のいつもの「記録」で入ります）。`
           : ""),

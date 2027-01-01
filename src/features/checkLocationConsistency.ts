@@ -166,7 +166,7 @@ export function describeLocationRun(
 ): string[] {
   const parts: string[] = [];
   if (run.issues.length > 0) {
-    parts.push(`${lead}場所の位置関係（機械で照合） ${run.issues.length}件`);
+    parts.push(`${lead}場所の位置関係（AIを使わない照合） ${run.issues.length}件`);
   }
   // 本文に置けなかった食い違い（作者が書いた関係どうし）は黙らない
   if (run.recordIssues.length > 0) {
@@ -174,7 +174,7 @@ export function describeLocationRun(
   }
   if (run.unreadableLocations > 0) {
     parts.push(
-      `読めなかった場所のファイル ${run.unreadableLocations}件（位置関係の照合の外）`
+      `読み込めなかった場所のファイル ${run.unreadableLocations}件（位置関係の照合の対象外）`
     );
   }
   return parts;

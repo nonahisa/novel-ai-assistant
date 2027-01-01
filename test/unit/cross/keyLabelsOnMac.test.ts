@@ -106,10 +106,10 @@ const ALLOWED: Array<{ file: string; includes: string; why: string }> = [
   // 台本の文を包まないのは、単体テストが台本を切り出して動かすため（包むと切り出した所で名前が無い）
   ...[
     "「開発者: ウィンドウの再読み込み」を",
-    "本文を選んで Ctrl+C で写してください。",
+    "本文を選択して Ctrl+C でコピーしてください。",
     "Ctrl+S を試してください。",
-    "選んだところを写せませんでした。Ctrl+C を試してください",
-    "Ctrl+C のあと Delete キー（Mac は delete）で消してください",
+    "選んだところをコピーできませんでした。Ctrl+C を試してください",
+    "Ctrl+C のあと Delete キー（Mac は delete）で削除してください",
   ].map((includes) => ({
     file: "src/views/manuscriptEditorHtml.ts",
     includes,

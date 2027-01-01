@@ -231,7 +231,7 @@ test("自動の同期で先に届いた提案があっても「編集者の提�
       const notice = await waitNotice(page, "編集者からの提案が", "「編集者からの提案が N 件あります。」の知らせが出る");
       expect(notice, `知らせ：${notice}`).toContain("編集者からの提案が 3 件あります");
       expect(notice).toContain("「校正・メモパネル」で1件ずつご確認ください。");
-      expect(notice, "つながるのに受け取れなかったと言っています").not.toContain("受け取れませんでした");
+      expect(notice, "つながるのに受け取れなかったと言っています").not.toContain("受信できませんでした");
       const panel = await waitPanel(page, 3, "校正・メモパネルに未決の3件が並ぶ");
       const all = await notificationTexts(page);
       for (const stopped of ["すべて取り込み済み", "未決の提案はありません"]) {
@@ -259,10 +259,10 @@ test("自動の同期で先に届いた提案があっても「編集者の提�
       await rename(remote, `${remote}-つながらない`);
       await clearNotifications(page);
       await pressViewProposals(page);
-      const offline = await waitNotice(page, "受け取れませんでした", "つながらないときの知らせが出る");
+      const offline = await waitNotice(page, "受信できませんでした", "つながらないときの知らせが出る");
       expect(offline, `知らせ：${offline}`).toContain("編集者からの提案が 3 件あります");
       // 取りに行けなかった（pullFailed）ときの文。受け取りの途中の失敗（「（詳しくは「ログ」に残しました）」）とは分ける
-      expect(offline).toContain("GitHubから受け取れませんでした。手元にある分を並べています。");
+      expect(offline).toContain("GitHubから受信できませんでした。手元にある分を並べています。");
       const kept = await waitPanel(page, 3, "つながらなくても手元の未決3件が並ぶ");
       await holdsFor(
         async () => {

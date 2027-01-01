@@ -233,7 +233,7 @@ describe.each(KINDS)("%s", (...kind) => {
       panel.busy();
       await panel.settle();
       expect(asked).toHaveLength(1);
-      expect(panel.told.at(-1)).toMatchObject({ type: "refused", message: expect.stringContaining("書いた字は残しています") });
+      expect(panel.told.at(-1)).toMatchObject({ type: "refused", message: expect.stringContaining("入力した文字は残しています") });
       expect(panel.control("authorNotes").value).toBe("港");
       expect(panel.read().authorNotes).toBe("両利き");
     });
@@ -616,7 +616,7 @@ describe.each(KINDS)("%s：ほかの操作の答えが、打ってある字を�
     panel.type("authorNotes", "打ちかけ");
     panel.press("取り下げる");
     await panel.settle();
-    expect(asked[1]).toContain("保存していない字");
+    expect(asked[1]).toContain("保存していない文字");
     expect(panel.control("authorNotes").value).toBe("打ちかけ");
   });
 

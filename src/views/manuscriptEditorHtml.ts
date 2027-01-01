@@ -1465,13 +1465,13 @@ ruby > rt {
 <div id="rescue" role="alert">
   <span id="rescueText"></span>
   <button id="rescueRestore" title="前回原稿に入らなかった本文を、いまの原稿へ戻します">戻す</button>
-  <button id="rescueDiscard" title="控えを捨てます。原稿はいまのままです">捨てる</button>
-  <button id="rescueCopy" title="控えの本文をまるごとクリップボードへ写します">本文をコピー</button>
+  <button id="rescueDiscard" title="一時保存した内容を破棄します。原稿はいまのままです">捨てる</button>
+  <button id="rescueCopy" title="一時保存した本文をすべてクリップボードにコピーします">本文をコピー</button>
 </div>
 
 <div id="reviewLock" role="alert">
   <span id="reviewLockText"></span>
-  <button id="reviewLockRevoke" title="編集者との連携を解除します。解除すると、校閲中の話も書けるようになります（確かめてから解除します）">連携を解除…</button>
+  <button id="reviewLockRevoke" title="編集者との連携を解除します。解除すると、校閲中の話も編集できるようになります（確認してから解除します）">連携を解除…</button>
 </div>${surfaceCardsHtml}
 
 <div id="overlayTop">
@@ -1494,12 +1494,12 @@ ruby > rt {
   <div id="alerts">
     <span id="saveFail" role="alert">
       <span id="saveFailText" data-keys class="alert-text"></span>
-      <button id="saveFailCopy" title="この画面の本文をまるごとクリップボードへ写します。テキストエディットやメモ帳などへ貼って控えてください">本文をコピー</button>
+      <button id="saveFailCopy" title="この画面の本文をすべてクリップボードにコピーします。テキストエディットやメモ帳などに貼り付けて保存してください">本文をコピー</button>
     </span>
     <span id="unsent" role="alert">
-      <span id="unsentText" data-keys class="alert-text">打った字が、まだ原稿ファイルに入っていません。このまま閉じると消えます。</span>
-      <button id="unsentCopy" title="この画面の本文をまるごとクリップボードへ写します。テキストエディットやメモ帳などへ貼って控えてください">本文をコピー</button>
-      <button id="unsentReopen" hidden disabled title="この原稿を原稿エディターで開き直します。先に「本文をコピー」で控えてください（開き直すと、この画面の字は消えます）">開き直す</button>
+      <span id="unsentText" data-keys class="alert-text">入力した文字が、まだ原稿ファイルに入っていません。このまま閉じると消えます。</span>
+      <button id="unsentCopy" title="この画面の本文をすべてクリップボードにコピーします。テキストエディットやメモ帳などに貼り付けて保存してください">本文をコピー</button>
+      <button id="unsentReopen" hidden disabled title="この原稿を原稿エディターで開き直します。先に「本文をコピー」でコピーし、別の場所に保存してください（開き直すと、この画面の文字は消えます）">開き直す</button>
     </span>
     <span id="note" data-keys role="status"></span>
   </div>
@@ -2906,7 +2906,7 @@ ${EDITOR_EMPHASIS_RULES_SOURCE}
   let unsentReadonly = false;
   /** 読み取り専用のときの文（作者向けに短く。どうすればよいかだけを書く） */
   const UNSENT_READONLY_TEXT =
-    "この原稿は読み取り専用のため、打った字は保存されません。［本文をコピー］で控えてください。";
+    "この原稿は読み取り専用のため、入力した文字は保存されません。［本文をコピー］でコピーし、別の場所に保存してください。";
   /** 秒の数え上げの予約 */
   let unsentTick = null;
   /**
@@ -3194,8 +3194,8 @@ ${EDITOR_EMPHASIS_RULES_SOURCE}
 
   /** 相手がいないときの2段目の文（タブを閉じる道へ誘わない） */
   const UNSENT_NO_HOST_TEXT =
-    "打った字が原稿に入りません。拡張機能の更新や再起動で、つながりが切れたのかもしれません。" +
-    "［本文をコピー］で控えてから、Ctrl+Shift+P →「開発者: ウィンドウの再読み込み」を" +
+    "入力した文字が原稿に入りません。拡張機能の更新や再起動で、接続が切れた可能性があります。" +
+    "［本文をコピー］でコピーし、別の場所に保存してから、Ctrl+Shift+P →「開発者: ウィンドウの再読み込み」を" +
     "してください（タブは閉じないでください。開き直したときに［戻す］で取り戻せます）。";
 
   function showUnsent(reason) {
@@ -3257,11 +3257,11 @@ ${EDITOR_EMPHASIS_RULES_SOURCE}
     if (unsentCopied || reopenAsked) return;
     unsentText.textContent =
       unsentStage === 1
-        ? "打った字を原稿へ送り直しています（" + Math.floor(shown / 1000) + "秒）"
+        ? "入力した文字を原稿へ送信し直しています（" + Math.floor(shown / 1000) + "秒）"
         : hostSilent()
           ? UNSENT_NO_HOST_TEXT
-          : "打った字が原稿に入りません。［本文をコピー］で控えてから、［開き直す］を押してください" +
-            "（タブは閉じないでください。閉じると控えが消えます）。";
+          : "入力した文字が原稿に入りません。［本文をコピー］でコピーし、別の場所に保存してから、［開き直す］を押してください" +
+            "（タブは閉じないでください。閉じると一時保存した内容が消えます）。";
   }
 
   function hideUnsent(seq) {
@@ -3293,8 +3293,8 @@ ${EDITOR_EMPHASIS_RULES_SOURCE}
         (shownFor === null ? "" : "／出ていた長さ" + shownFor + "秒") + "）",
     });
     unsentText.textContent =
-      "打った字が、まだ原稿ファイルに入っていません。このまま閉じると消えます。";
-    note.textContent = "打った字が原稿に入りました";
+      "入力した文字が、まだ原稿ファイルに入っていません。このまま閉じると消えます。";
+    note.textContent = "入力した文字が原稿に入りました";
   }
 
   /* quietSend:start */
@@ -3456,9 +3456,9 @@ ${EDITOR_EMPHASIS_RULES_SOURCE}
     const copied = copyTextDirect(text);
     if (copied) unsentCopied = true;
     unsentText.textContent = copied
-      ? "本文（" + text.length + "字）をクリップボードへ写しました。" +
+      ? "本文（" + text.length + "字）をクリップボードにコピーしました。" +
         (rescue.withShown
-          ? "本文と画面の字が食い違っていたので、画面に見えていた字も後ろに付けてあります。"
+          ? "本文と画面の文字が食い違っていたため、画面に見えていた文字も後ろに付けてあります。"
           : "") +
         /*
           **「この画面を閉じて開き直す」とは書かない**（2026-10-02）。タブを
@@ -3467,12 +3467,12 @@ ${EDITOR_EMPHASIS_RULES_SOURCE}
         */
         // 読み取り専用では、開き直しても再読み込みしても入らない。控えるところまで
         (unsentReadonly
-          ? "テキストエディットやメモ帳などへ貼って控えてください。"
+          ? "テキストエディットやメモ帳などに貼り付けて保存してください。"
           : hostSilent()
-            ? "テキストエディットやメモ帳などへ貼って控えてから、Ctrl+Shift+P →「開発者: ウィンドウの再読み込み」を" +
+            ? "テキストエディットやメモ帳などに貼り付けて保存してから、Ctrl+Shift+P →「開発者: ウィンドウの再読み込み」を" +
               "してください（タブは閉じないでください）。"
-            : "テキストエディットやメモ帳などへ貼って控えてから、［開き直す］を押してください。")
-      : "写せませんでした。本文を選んで Ctrl+C で写してください。";
+            : "テキストエディットやメモ帳などに貼り付けて保存してから、［開き直す］を押してください。")
+      : "コピーできませんでした。本文を選択して Ctrl+C でコピーしてください。";
     paintUnsent();
   }
 
@@ -3570,9 +3570,9 @@ ${EDITOR_EMPHASIS_RULES_SOURCE}
   function reopenNoAnswer() {
     reopenTimer = null;
     unsentText.textContent =
-      "拡張機能に届きません。控えた本文が手元にあるのを確かめてから、" +
+      "拡張機能に接続できません。コピーした本文が保存されているのを確認してから、" +
       "コマンドパレット（Ctrl+Shift+P）で「開発者: ウィンドウの再読み込み」を" +
-      "実行してください。開き直した画面で、打った字を戻せます。";
+      "実行してください。開き直した画面で、入力した文字を戻せます。";
     vscode.postMessage({
       type: "log",
       text:
@@ -3590,14 +3590,14 @@ ${EDITOR_EMPHASIS_RULES_SOURCE}
     }
     if (message.type === "reopenAccepted") {
       unsentText.textContent =
-        "開き直しています…（保存するかを訊かれたら、選んでください）";
+        "開き直しています…（保存するかどうかの確認が表示されたら、選んでください）";
       return;
     }
     // reopenResult：開き直せなかった（保存の確認で取りやめた等）
     if (message.ok === false) {
       reopenAsked = false;
       unsentText.textContent =
-        "開き直せませんでした。控えた本文を確かめてから、もう一度［開き直す］を押してください。";
+        "開き直せませんでした。コピーした本文が保存されているのを確認してから、もう一度［開き直す］を押してください。";
       paintUnsent();
     }
   }
@@ -3881,7 +3881,7 @@ ${EDITOR_RESCUE_RULES_SOURCE}
       type: "log",
       text: "重なって控えた字（" + done.length + "件）が、続けて打った便" + seq + "で原稿に入ったので、控えの帯を下ろしました",
     });
-    note.textContent = "控えていた字も、続きと一緒に原稿に入りました";
+    note.textContent = "一時保存していた文字も、続きと一緒に原稿に入りました";
     if (gone(rescueOffer)) {
       rescueOffer = null;
       rescueConfirming = false;
@@ -3910,7 +3910,7 @@ ${EDITOR_RESCUE_RULES_SOURCE}
     paintRescueBody();
     // 後ろに待っている帯があることも知らせる（片づけると次が出る）
     if (rescueOffer !== null && rescueWaiting.length > 0) {
-      rescueText.textContent += "（控えはあと" + rescueWaiting.length + "件あります）";
+      rescueText.textContent += "（一時保存した内容はあと" + rescueWaiting.length + "件あります）";
     }
   }
 
@@ -3921,30 +3921,30 @@ ${EDITOR_RESCUE_RULES_SOURCE}
     }
     rescueBar.classList.add("open");
     if (rescueOffer.conflict) {
-      rescueRestoreButton.title = "打った字のほうへ原稿を戻します（拡張機能が先に入れた変更は消えます）";
+      rescueRestoreButton.title = "入力した文字のほうへ原稿を戻します（拡張機能が先に入れた変更は消えます）";
       if (rescueConfirming) {
         rescueText.textContent =
-          "戻すと、拡張機能が先に入れた変更（傍点を外す・提案を当てる等）が消えます。";
+          "戻すと、拡張機能が先に入れた変更（傍点を外す・提案の適用など）が消えます。";
         rescueRestoreButton.textContent = "それでも戻す";
         return;
       }
       rescueText.textContent =
-        "打った字が、拡張機能の変更（傍点を外す・提案を当てる等）と同じ所に重なったので、" +
-        "原稿へ入れずに控えました（" +
+        "入力した文字が、拡張機能の変更（傍点を外す・提案の適用など）と同じ箇所に重なったため、" +
+        "原稿へ入れずに一時保存しました（" +
         diffLength(rescueOffer.text, lastDocText === null ? "" : lastDocText) +
-        "字の差）。［戻す］で打った字のほうへ戻せます。";
+        "字の差）。［戻す］で入力した文字のほうへ戻せます。";
       rescueRestoreButton.textContent = "戻す";
       return;
     }
     rescueRestoreButton.title = "前回原稿に入らなかった本文を、いまの原稿へ戻します";
     if (rescueConfirming) {
       rescueText.textContent =
-        "控えたあとで原稿が変わっています。戻すと、その変更が消えるかもしれません。";
+        "一時保存したあとで原稿が変わっています。戻すと、その変更が消えるかもしれません。";
       rescueRestoreButton.textContent = "それでも戻す";
       return;
     }
     rescueText.textContent =
-      "前回、原稿に入らなかった字があります（" +
+      "前回、原稿に入らなかった文字があります（" +
       diffLength(rescueOffer.text, lastDocText === null ? "" : lastDocText) +
       "字の差）。";
     rescueRestoreButton.textContent = "戻す";
@@ -3995,7 +3995,7 @@ ${EDITOR_RESCUE_RULES_SOURCE}
     if (rlOn) rlAdoptWrite();
     if (composeOn) composeSend(true);
     else send(true);
-    note.textContent = conflict ? "打った字のほうへ戻しました" : "前回入らなかった字を戻しました";
+    note.textContent = conflict ? "入力した文字のほうへ戻しました" : "前回入らなかった文字を戻しました";
     vscode.postMessage({
       type: "log",
       text:
@@ -4025,8 +4025,8 @@ ${EDITOR_RESCUE_RULES_SOURCE}
     if (rescueOffer === null) return;
     const copied = copyTextDirect(rescueOffer.text);
     rescueText.textContent = copied
-      ? "控えの本文（" + rescueOffer.text.length + "字）をクリップボードへ写しました。"
-      : "写せませんでした。";
+      ? "一時保存した本文（" + rescueOffer.text.length + "字）をクリップボードにコピーしました。"
+      : "コピーできませんでした。";
   });
   /* unsent:end */
 
@@ -4181,10 +4181,10 @@ ${EDITOR_RESCUE_RULES_SOURCE}
     keepRescue(screenText());
     showSaveFail(
       "unreached",
-      "保存できませんでした（拡張機能に届いていません）。本文をコピーで控えてから、" +
+      "保存できませんでした（拡張機能に接続できません）。［本文をコピー］でコピーし、別の場所に保存してから、" +
         "コマンドパレット（Ctrl+Shift+P）で「開発者: ウィンドウの再読み込み」を" +
-        "実行してください。開き直した画面で、打った字を戻せます" +
-        "（タブを閉じると、この控えは消えます）。"
+        "実行してください。開き直した画面で、入力した文字を戻せます" +
+        "（タブを閉じると、一時保存した内容は消えます）。"
     );
     // 受け手が居なければ届かないが、届けば記録に残る（遅れて戻ったときの手がかり）
     vscode.postMessage({
@@ -4236,7 +4236,7 @@ ${EDITOR_RESCUE_RULES_SOURCE}
       const reason = typeof message.reason === "string" ? message.reason : "理由が分かりません";
       showSaveFail(
         "failed",
-        "保存できませんでした：" + reason + "。本文をコピーで控えてから、" +
+        "保存できませんでした：" + reason + "。［本文をコピー］でコピーし、別の場所に保存してから、" +
           "もう一度" + saveButtonName() + "を押すか、Ctrl+S を試してください。"
       );
       return;
@@ -4246,8 +4246,8 @@ ${EDITOR_RESCUE_RULES_SOURCE}
     // 無くなった）。黙ると、送ったと読まれる
     if (syncAsked) {
       note.textContent = hasSyncTarget
-        ? "まだ同期していません。もう一度［保存・同期］を押してください。保存は済んでいます"
-        : "同期はしていません。保存は済んでいます";
+        ? "まだ同期していません。もう一度［保存・同期］を押してください。保存は完了しています"
+        : "同期はしていません。保存は完了しています";
     }
     // 済んだことは上の［保存済み］で分かる。文では出さない（字数は内訳にある。設計書6.124.4）
   }
@@ -4255,10 +4255,10 @@ ${EDITOR_RESCUE_RULES_SOURCE}
   saveFailCopyButton.addEventListener("click", function () {
     const text = screenText();
     saveFailText.textContent = copyTextDirect(text)
-      ? "本文（" + text.length + "字）をクリップボードへ写しました。テキストエディットやメモ帳などへ貼って" +
-        "控えてから、「開発者: ウィンドウの再読み込み」を実行してください" +
-        "（タブを閉じると、画面の控えは消えます）。"
-      : "写せませんでした。本文を選んで Ctrl+C で写してください。";
+      ? "本文（" + text.length + "字）をクリップボードにコピーしました。テキストエディットやメモ帳などに貼り付けて" +
+        "保存してから、「開発者: ウィンドウの再読み込み」を実行してください" +
+        "（タブを閉じると、一時保存した内容は消えます）。"
+      : "コピーできませんでした。本文を選択して Ctrl+C でコピーしてください。";
   });
 
   /**
@@ -5893,7 +5893,7 @@ ${SAVE_STATE_SOURCE}
     if (menuCopyHere(at)) return;
     const text = menuPlainOf(at);
     if (!text) {
-      note.textContent = "選んだところを写せませんでした。Ctrl+C を試してください";
+      note.textContent = "選んだところをコピーできませんでした。Ctrl+C を試してください";
       return;
     }
     // コピーだけなら返事を待たない（写せなくても本文は変わらない）
@@ -5904,7 +5904,7 @@ ${SAVE_STATE_SOURCE}
   const CUT_WAIT_MS = 4000;
   const CUT_FAILED =
     "切り取れませんでした（字は消していません）。" +
-    "Ctrl+C のあと Delete キー（Mac は delete）で消してください";
+    "Ctrl+C のあと Delete キー（Mac は delete）で削除してください";
   /** 拡張機能に写してもらっている切り取り。返事が来るまで消さない */
   let menuCutWanted = null;
 
@@ -5976,8 +5976,8 @@ ${SAVE_STATE_SOURCE}
     if (composeOn) {
       if (composeTryDelete()) return;
       note.textContent =
-        "切り取った字を消せませんでした（写すことはできています）。" +
-        "Delete キー（Mac は delete）で消してください";
+        "切り取った文字を削除できませんでした（コピーはできています）。" +
+        "Delete キー（Mac は delete）で削除してください";
       return;
     }
     let deleted = false;
@@ -6103,7 +6103,7 @@ ${SAVE_STATE_SOURCE}
     }
     add("誤字脱字（この話）", "この話の誤字脱字をAIが探します", run("typos"));
     add("推敲", "範囲を選ぶ窓が出ます。先頭（Enter）が「この話だけ」です", run("proofread"));
-    add("表記ゆれ（作品全体）", "作品の中で表記が揺れている語を探します（揃えるのは作品全体なので、この話だけには絞りません）", run("notation"));
+    add("表記ゆれ（作品全体）", "作品の中で表記が揺れている語を探します（統一するのは作品全体のため、この話だけには絞りません）", run("notation"));
     add("校正一括実行（この話）", "選んだ校正を順にこの話で実行します", run("suite"));
     const r = document.createElement("div");
     r.className = "rule";
@@ -10195,8 +10195,8 @@ ${LAST_LINE_NEWLINE_SOURCE}
       composeRestoreCaret(at);
       if (composeTryDelete()) return;
       note.textContent =
-        "切り取った字を消せませんでした（写すことはできています）。" +
-        "Delete キー（Mac は delete）で消してください";
+        "切り取った文字を削除できませんでした（コピーはできています）。" +
+        "Delete キー（Mac は delete）で削除してください";
     }, 0);
   }
 
@@ -11490,7 +11490,7 @@ ${RIGHT_IME_LINE_SOURCE}
       if (rlMoveWaiting !== move) return;
       rlMoveWaiting = null;
       note.textContent =
-        notDone || "変換の途中なので、その場所へ移っていません。変換を確定してから、もう一度お試しください";
+        notDone || "変換の途中のため、その場所へ移っていません。変換を確定してから、もう一度お試しください";
       const focused = document.activeElement;
       // 待つ間に作者がパレットなどへ移っていたら、取り返さない
       if (rlOn && document.hasFocus() && (!focused || focused === document.body)) rlFocus();
@@ -11511,7 +11511,7 @@ ${RIGHT_IME_LINE_SOURCE}
       // 拡張機能から届いた字なので、貼り付けの知らせは立っていない（handActs の説明）
       handActs++;
       rlSession.insert(plain);
-    }, "変換の途中なので、貼り付けていません。変換を確定してから、もう一度貼り付けてください");
+    }, "変換の途中のため、貼り付けていません。変換を確定してから、もう一度貼り付けてください");
   }
 
   /** 変換の終わりの合図のあと。確定ぶんの字を受けて送る1周のあとで、待たせた移動をする */
@@ -11724,7 +11724,7 @@ ${RIGHT_IME_LINE_SOURCE}
         if (outsideChanged) {
           // 届いていない行の増減があるおそれがあり、別の行の上へ入りかねない
           note.textContent =
-            novelaiKeys("変換の間に、この原稿がほかの所で変わったので、メモの行は足していません。もう一度 Ctrl+/ を押すと足せます");
+            novelaiKeys("変換の間に、この原稿がほかの場所で変わったため、メモの行は追加していません。もう一度 Ctrl+/ を押すと追加できます");
           return;
         }
         keyHandOver();
@@ -12197,7 +12197,7 @@ ${RIGHT_IME_LINE_SOURCE}
       // 変換を確定して字が増減していたら、落とした点の字について行く
       if (spot !== undefined) rlSession.moveCaret(caretAcross(before, rlSession.state().text, spot));
       rlSession.insert(plain.replace(/\\r\\n?/g, "\\n"));
-    }, "変換の途中なので、落とした字を入れていません。変換を確定してから、もう一度落としてください");
+    }, "変換の途中のため、ドロップした文字を入れていません。変換を確定してから、もう一度ドロップしてください");
   });
 
   /*
@@ -13204,7 +13204,7 @@ ${RIGHT_IME_LINE_SOURCE}
     // **終わるまで押せなくする。** 続けて押すと、同じ話を2回送る
     aloudDictRun.disabled = true;
     aloudDictOpen.disabled = true;
-    aloudDict.textContent = "読みを確かめています…";
+    aloudDict.textContent = "読みを確認しています…";
     aloudDictAsk("run");
   });
 

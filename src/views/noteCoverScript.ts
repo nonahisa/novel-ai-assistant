@@ -492,7 +492,7 @@ const COVER_BODY = String.raw`
       noteCoverSay(
         message.source === "ai"
           ? "AI の配色にしました"
-          : "AI の答えが使えなかったので、既定の配色にしました"
+          : "AI の答えが使えなかったため、既定の配色にしました"
       );
       return;
     }

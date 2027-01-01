@@ -492,7 +492,7 @@ export function buildHover(
   }
 
   md.appendMarkdown(`${escapeMarkdown(introOf(record))}\n\n`);
-  md.appendMarkdown(keysForHost(`_右クリック →「設定情報を表示」で詳しく見られます_\n`));
+  md.appendMarkdown(keysForHost(`_右クリック →「設定情報を表示」で詳しく確認できます_\n`));
 
   return md;
 }

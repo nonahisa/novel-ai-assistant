@@ -93,8 +93,8 @@ export async function setWorkGoals(
           ? `${goals.contest.name}（${goals.contest.deadline}）`
           : "未設定",
         detail: goals.contest?.imported
-          ? `${asOfLabel(goals.contest.imported.importedAt)}です。募集は変わることがあるので、` +
-            "応募の前に募集要項で確かめてください。ここで締切・文字量・日間目標を直せます。"
+          ? `${asOfLabel(goals.contest.imported.importedAt)}です。募集は変わることがあるため、` +
+            "応募の前に募集要項で確認してください。ここで締切・文字量・日間目標を直せます。"
           : "締切日・作品の文字量・日間目標を入れると、" +
             "執筆統計に「あと何日・あと何字・1日あたり何字」が出ます。",
         action: "contest" as const,
@@ -138,7 +138,7 @@ export async function setWorkGoals(
               description: "ツクリテミライ",
               detail:
                 "ツクリテミライの小説の公募一覧（RSS）を、押したときだけ取りに行きます。" +
-                "押すと、つなぐ先を確かめる画面が出ます。",
+                "押すと、接続先を確認する画面が表示されます。",
               action: "rssContests" as const,
             },
             {

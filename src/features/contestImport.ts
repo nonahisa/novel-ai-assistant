@@ -108,7 +108,7 @@ export async function importContestsFromClipboard(
     useLogFile(undefined);
     logLine(`公募の一覧を取り込むためにクリップボードを読めませんでした：${message}`);
     void vscode.window.showWarningMessage(
-      "クリップボードを読めなかったため、公募の一覧を取り込めませんでした。"
+      "クリップボードを読み込めなかったため、公募の一覧を取り込めませんでした。"
     );
     return;
   }
@@ -151,8 +151,8 @@ export interface ParsedContests {
  * 全文があるので、貼り付けの道を添える。
  */
 export const RSS_SKIPPED_NOTE =
-  "RSS の説明は途中で切れていることがあり、締切が載っていないものは読めません。" +
-  "一覧のページを貼り付けて取り込むと読めることがあります。";
+  "RSS の説明は途中で切れていることがあり、締切が記載されていないものは読み取れません。" +
+  "一覧のページを貼り付けて取り込むと読み取れることがあります。";
 
 const FROM_LABELS: Record<ParsedContests["from"], string> = {
   helper: "ヘルパーから",
@@ -181,7 +181,7 @@ export async function acceptContests(
   // **0件を黙って成功にしない**（サイトの作りが変わって読めなかったとき）
   if (parsed.listings.length === 0) {
     void vscode.window.showWarningMessage(
-      `公募を1件も読めませんでした（読めなかったもの ${parsed.skipped}件）。` +
+      `公募を1件も読み取れませんでした（読み取れなかったもの ${parsed.skipped}件）。` +
         (trigger === "rss"
           ? "RSS の中身の書き方が変わったのかもしれません。ほかの道として、"
           : "ページの作りが変わったのかもしれません。") +
@@ -240,13 +240,13 @@ export function importSummary(
   const noDeadline = incoming.filter((entry) => entry.deadlines.length === 0).length;
   const noChars = incoming.filter((entry) => entry.charLimit.kind === "unreadable").length;
   const parts = [`公募を${read}件読みました`];
-  if (skipped > 0) parts.push(`（公募として読めなかったもの ${skipped}件）`);
+  if (skipped > 0) parts.push(`（公募として読み取れなかったもの ${skipped}件）`);
   parts.push("。");
   if (droppedPast > 0) parts.push(`締切の過ぎた${droppedPast}件は除きました。`);
   if (noDeadline > 0 || noChars > 0) {
     const unread = [
-      noDeadline > 0 ? `締切を読めなかったもの ${noDeadline}件` : "",
-      noChars > 0 ? `字数を読めなかったもの ${noChars}件` : "",
+      noDeadline > 0 ? `締切を読み取れなかったもの ${noDeadline}件` : "",
+      noChars > 0 ? `字数を読み取れなかったもの ${noChars}件` : "",
     ].filter(Boolean);
     parts.push(`${unread.join("・")}は、選ぶときに原文を見て入れてください。`);
   }
@@ -356,7 +356,7 @@ async function offerChanges(
   }
   if (next.minChars !== null && next.maxChars !== null && next.minChars > next.maxChars) {
     void vscode.window.showWarningMessage(
-      "下限が上限を超えてしまうため、直しませんでした。作品目標設定で確かめてください。"
+      "下限が上限を超えてしまうため、直しませんでした。作品目標設定で確認してください。"
     );
     return;
   }
@@ -385,10 +385,10 @@ async function offerChanges(
 const FIT_HEADINGS: Record<ContestFit, (pace: number) => string> = {
   fits: () => "いまの字数で応募できる",
   reachable: (pace) => `締切までに下限へ届きそう（1日${pace.toLocaleString("ja-JP")}字の目安）`,
-  unknownChars: () => "字数を読めなかったもの（原文を見て決める）",
+  unknownChars: () => "字数を読み取れなかったもの（原文を見て決める）",
   far: () => "下限まで遠いもの",
   over: () => "いまの字数が上限を超えているもの",
-  noDeadline: () => "締切を読めなかったもの（随時募集など）",
+  noDeadline: () => "締切を読み取れなかったもの（随時募集など）",
 };
 
 type ContestPick = vscode.QuickPickItem & { ranked?: RankedContest };
@@ -525,7 +525,7 @@ export async function confirmAndSave(
   } catch (error) {
     // **壊れた目標のファイルを上書きしない**（作者が書いた値が消える）
     void vscode.window.showErrorMessage(
-      `目標のファイル（.aiwriter/goals.json）を読めないため、応募先を入れませんでした：${
+      `目標のファイル（.aiwriter/goals.json）を読み込めないため、応募先を入れませんでした：${
         error instanceof Error ? error.message : String(error)
       }`
     );
@@ -561,7 +561,7 @@ export function contestDetail(ranked: RankedContest): string {
   const lines: string[] = [];
   lines.push(
     `締切：${contest.deadlineText || "記載なし"}` +
-      (ranked.deadline !== null ? `（${ranked.deadline}）` : "（日付を読めませんでした）")
+      (ranked.deadline !== null ? `（${ranked.deadline}）` : "（日付を読み取れませんでした）")
   );
   lines.push(
     `字数：${contest.charText || "記載なし"}` +
@@ -582,7 +582,7 @@ export function contestDetail(ranked: RankedContest): string {
   lines.push("");
   lines.push(
     `${asOfLabel(contest.importedAt)}（${CONTEST_SOURCE_LABELS[contest.source]}）。` +
-      "募集は変わることがあります。応募の前に募集要項で確かめてください。"
+      "募集は変わることがあります。応募の前に募集要項で確認してください。"
   );
   return lines.join("\n");
 }

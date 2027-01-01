@@ -879,7 +879,7 @@ function loadVoiceExport(): Promise<typeof import("./features/voiceExport.js")> 
 
 /** ブラウザ版で音声に書き出せない理由（朗読と同じく、手元のエンジンに届かない） */
 const VOICE_EXPORT_BROWSER_REASON =
-  "ブラウザ版の VS Code からは、この PC で動く音声合成のエンジン（AivisSpeech・VOICEVOX）に届かないので、音声に書き出せません。手元の VS Code で開くと使えます。";
+  "ブラウザ版の VS Code からは、この PC で動く音声合成のエンジン（AivisSpeech・VOICEVOX）に接続できないため、音声に書き出せません。手元の VS Code で開くと使えます。";
 
 /** 編集者モードで呼ばれたときの理由（作者の機能。画面と右クリックでは出していない） */
 const VOICE_EXPORT_EDITOR_REASON =
@@ -887,7 +887,7 @@ const VOICE_EXPORT_EDITOR_REASON =
 
 /** ブラウザ版で読み間違いを調べられない理由（人物の声のエンジンに届かない。設計書6.42.5） */
 const MISREAD_CHECK_BROWSER_REASON =
-  "ブラウザ版の VS Code からは、この PC で動く音声合成のエンジン（AivisSpeech・VOICEVOX）に届かないので、読み間違いを調べられません。手元の VS Code で開くと使えます。";
+  "ブラウザ版の VS Code からは、この PC で動く音声合成のエンジン（AivisSpeech・VOICEVOX）に接続できないため、読み間違いを調べられません。手元の VS Code で開くと使えます。";
 
 /** 編集者モードで呼ばれたときの理由（人物の声は作者の機能） */
 const MISREAD_CHECK_EDITOR_REASON =
@@ -906,7 +906,7 @@ function mp3EncoderLoader(extensionPath: string): () => Promise<Mp3EncoderFactor
     };
     const Encoder = loaded.Mp3Encoder;
     if (typeof Encoder !== "function") {
-      throw new Error(`MP3 の変換の部品（${file}）を読めませんでした`);
+      throw new Error(`MP3 の変換の部品（${file}）を読み込めませんでした`);
     }
     return (channels, sampleRate, kbps) => new Encoder(channels, sampleRate, kbps);
   };
@@ -2347,14 +2347,14 @@ export async function activate(
         const read = open === undefined ? await readTextFile(filePath) : undefined;
         if (read?.hasConflictMarkers) {
           void vscode.window.showWarningMessage(
-            "この話には Git の競合の印（<<<<<<<）が残っているので、音声に書き出しませんでした。競合を解いてから、もう一度押してください。"
+            "この話には Git の競合の印（<<<<<<<）が残っているため、音声に書き出しませんでした。競合を解消してから、もう一度お試しください。"
           );
           return;
         }
         body = (open ?? read?.text ?? "").replace(/\r\n?/g, "\n");
       } catch (error) {
         void vscode.window.showWarningMessage(
-          `話のファイルを読めませんでした（${error instanceof Error ? error.message : String(error)}）。`
+          `話のファイルを読み込めませんでした（${error instanceof Error ? error.message : String(error)}）。`
         );
         return;
       }
@@ -2470,14 +2470,14 @@ export async function activate(
       const read = open === undefined ? await readTextFile(filePath) : undefined;
       if (read?.hasConflictMarkers) {
         void vscode.window.showWarningMessage(
-          "この話には Git の競合の印（<<<<<<<）が残っているので、読み間違いを調べませんでした。競合を解いてから、もう一度押してください。"
+          "この話には Git の競合の印（<<<<<<<）が残っているため、読み間違いを調べませんでした。競合を解消してから、もう一度お試しください。"
         );
         return;
       }
       text = (open ?? read?.text ?? "").replace(/\r\n?/g, "\n");
     } catch (error) {
       void vscode.window.showWarningMessage(
-        `話のファイルを読めませんでした（${error instanceof Error ? error.message : String(error)}）。`
+        `話のファイルを読み込めませんでした（${error instanceof Error ? error.message : String(error)}）。`
       );
       return;
     }
@@ -2760,7 +2760,7 @@ export async function activate(
             詳細: error instanceof Error ? error.message : String(error),
           });
           void vscode.window.showErrorMessage(
-            `「${work.title}」を同期できませんでした。原稿は保存してあります。ログを開いて、記録された内容を確かめてください。`
+            `「${work.title}」を同期できませんでした。原稿は保存してあります。ログを開いて、記録された内容を確認してください。`
           );
         });
       },
@@ -3129,7 +3129,7 @@ export async function activate(
           : {
               ok: false,
               reason:
-                "ブラウザ版の VS Code からは、この PC で動く音声合成のエンジン（AivisSpeech・VOICEVOX）に届きません。手元の VS Code で開くと使えます。",
+                "ブラウザ版の VS Code からは、この PC で動く音声合成のエンジン（AivisSpeech・VOICEVOX）に接続できません。手元の VS Code で開くと使えます。",
             },
       plan: async (filePath, text, sentences, engine, options) => {
         const { voiceReadingService } = await loadVoiceReading();
@@ -3470,7 +3470,7 @@ export async function activate(
         // 合わせる相手は置き場（リポジトリ）だが、選んでもらうのは作品にする。
         // 作者が見ているのは作品であり、どの作品がどの置き場かは意識しなくてよい
         const work = await resolveWork(node, registry, {
-          title: "どの作品の原稿をそろえますか",
+          title: "どの作品の原稿を同期しますか",
           // 作品の補足を読みに他の画面へ目を移しても閉じない（2026-10-11、
           // 作者の実機確認で、選ぶ画面が途中で消えた）
           ignoreFocusOut: true,
@@ -5704,7 +5704,7 @@ export async function activate(
       } catch (e) {
         // タイプを書けなくても作品は作れている。**作業を止めない**
         vscode.window.showWarningMessage(
-          `作品タイプをプロットへ書けませんでした（${String(e)}）。` +
+          `作品タイプをプロットに保存できませんでした（${String(e)}）。` +
             // メニューの名前と揃える（`actionTree.ts` の label）。
             // 画面の案内が、実際に押す項目と違う名前を言わないように
             "「形式・ジャンル」からやり直せます。"
@@ -6368,7 +6368,7 @@ export async function activate(
             ? {
                 modal: true,
                 detail:
-                  "この作品の登録を解除します。取り寄せたフォルダーはそのまま残ります。\n" +
+                  "この作品の登録を解除します。ダウンロードしたフォルダーはそのまま残ります。\n" +
                   "置いた提案をまだ作者へ返していなければ、先に「6. 校閲終了・作者へ返却」を押してください。",
               }
             : { modal: true },
@@ -6502,7 +6502,7 @@ export async function activate(
                 // 実際には取り込めることを隠すことになる
                 if (status.behind > 0) {
                   return {
-                    note: `この作品ぶんはありません（リポジトリの全作品では受け取り ${status.behind}件）`,
+                    note: `この作品の分はありません（リポジトリの全作品では受け取り ${status.behind}件）`,
                     order: 0,
                   };
                 }
@@ -7527,7 +7527,7 @@ export async function activate(
             if (!canRunProcesses() || !gitSync.receive) {
               return {
                 kind: "skipped",
-                reason: "ブラウザ版では GitHub から受け取れないため、手元に届いている分だけを見ました。",
+                reason: "ブラウザ版では GitHub から受信できないため、受信済みの分だけを確認しました。",
               };
             }
             const outcome = await gitSync.receive(target);
@@ -8160,7 +8160,7 @@ export async function activate(
         // **本文を開けなかった話は黙らない。** その話だけ検知の対象から
         // 抜けているのに、作者には「何も無かった」と見える
         if (result.unreadableEpisodes > 0) {
-          parts.push(`読めなかった話 ${result.unreadableEpisodes}件（ログ参照）`);
+          parts.push(`読み込めなかった話 ${result.unreadableEpisodes}件（ログ参照）`);
         }
         notifyRunCompletion({
           headline: `伏線の検知${describeChosenScope(scope.kind)}`,
@@ -8217,7 +8217,7 @@ export async function activate(
           parts.push(`読み取れなかった ${result.failedChunks}件`);
         }
         if (result.unreadableEpisodes > 0) {
-          parts.push(`読めなかった話 ${result.unreadableEpisodes}件（ログ参照）`);
+          parts.push(`読み込めなかった話 ${result.unreadableEpisodes}件（ログ参照）`);
         }
         notifyRunCompletion({
           headline: "伏線の回収の確認",
@@ -8226,7 +8226,7 @@ export async function activate(
           aiFailures: result.aiFailures,
           tail:
             result.proposals.length > 0
-              ? "伏線の記録はまだ変えていません。 「提案」パネルで確かめてから決めてください。"
+              ? "伏線の記録はまだ変えていません。 「提案」パネルで確認してから決めてください。"
               : "",
         });
         return CHECK_COMPLETED;
@@ -8559,7 +8559,7 @@ export async function activate(
         findAction("novelai.applyRenameToRecords")?.label ?? "資料にも反映";
       const answer = await vscode.window.showWarningMessage(
         `「${waiting.oldName}」→「${waiting.newName}」の資料への反映が、` +
-          "まだ済んでいません。",
+          "まだ完了していません。",
         {
           modal: true,
           detail:
@@ -8671,7 +8671,7 @@ export async function activate(
                   isFromEarlierSession(pending.createdAt)
                   ? "提案パネルの一覧は VS Code を閉じると消えます。" +
                     `この待ちは ${describeCreatedAt(pending.createdAt)} に作った` +
-                    "ものなので、本文の適用が済んでいるか確かめてから進めてください。\n"
+                    "ものです。本文の適用が完了しているか確認してから進めてください。\n"
                   : "") +
               "人物・能力・場所・組織・世界観・プロット・あらすじ・伏線を直します。\n" +
               "作者メモ（authorNotes）と資料用の補足には触れません。\n" +
@@ -8710,7 +8710,7 @@ export async function activate(
         if (result.failures.length > 0) {
           void vscode.window.showWarningMessage(
             `${told}読める形にしてから、もう一度「人物名変更の資料反映」を実行してください` +
-              "（変える名前の組は預かったままなので、残りだけが直ります）。"
+              "（変更する名前の組は保持しているため、残りだけが直ります）。"
           );
         } else {
           void vscode.window.showInformationMessage(told);
@@ -8777,7 +8777,7 @@ export async function activate(
         // **本文を開けなかった話は黙らない。** その話だけ検知の対象から
         // 抜けているのに、作者には「何も無かった」と見える
         if (result.unreadableEpisodes > 0) {
-          parts.push(`読めなかった話 ${result.unreadableEpisodes}件（ログ参照）`);
+          parts.push(`読み込めなかった話 ${result.unreadableEpisodes}件（ログ参照）`);
         }
         // **プロットを切ったことも黙らない**（設計書6.77の第2段）。
         // 末尾を落として問うたのに、作者からは「そこには指摘が無かった」と
@@ -9024,7 +9024,7 @@ export async function activate(
         });
         if (result.overBudgetCount > 0) {
           // 黙って絞ると「これで全部」と受け取られる
-          parts.push(`うち多すぎたぶん ${result.overBudgetCount}件を絞り込み`);
+          parts.push(`うち上限を超えた ${result.overBudgetCount}件を絞り込み`);
         }
         if (result.monotonyDroppedCount > 0) {
           // AIの「〜た。が5連続」を数え直して外したぶん（2026-09-04）
@@ -9040,7 +9040,7 @@ export async function activate(
           parts.push(`読み取れなかった ${result.failedChunks}件`);
         }
         if (result.unreadableEpisodes > 0) {
-          parts.push(`読めなかった話 ${result.unreadableEpisodes}件（ログ参照）`);
+          parts.push(`読み込めなかった話 ${result.unreadableEpisodes}件（ログ参照）`);
         }
         /*
           **ひらいた語は、作品の中でゆらぐ**（作者の裁定、2026-09-17）。
@@ -9063,7 +9063,7 @@ export async function activate(
           failedCount: result.failedChunks + result.unreadableEpisodes,
           aiFailures: result.aiFailures,
           tail: openedKanji
-            ? "ひらいた語は、表記ゆれ検知で作品全体を揃えられます。"
+            ? "ひらいた語は、表記ゆれ検知で作品全体を統一できます。"
             : "",
         });
         return CHECK_COMPLETED;
@@ -9116,7 +9116,7 @@ export async function activate(
           parts.push(`読み取れなかった ${result.failedBatches}回`);
         }
         if (result.unreadableEpisodes > 0) {
-          parts.push(`読めなかった話 ${result.unreadableEpisodes}件（ログ参照）`);
+          parts.push(`読み込めなかった話 ${result.unreadableEpisodes}件（ログ参照）`);
         }
         notifyRunCompletion({
           headline: `異字同訓${describeChosenScope(scope.kind)}`,
@@ -9380,7 +9380,7 @@ export async function activate(
     // **本文を開けなかった話は黙らない。** その話だけ検知の対象から
     // 抜けているのに、作者には「何も無かった」と見える
     if (result.unreadableEpisodes > 0) {
-      parts.push(`読めなかった話 ${result.unreadableEpisodes}件（ログ参照）`);
+      parts.push(`読み込めなかった話 ${result.unreadableEpisodes}件（ログ参照）`);
     }
     // **絞って見たときも「検知した」と記録する。** 記録しないと、
     // 次回また同じ話が「前回から書いた分」に出る
@@ -9435,7 +9435,7 @@ export async function activate(
       const run = await collectLocationContradictions(work);
       if (run.loadError) {
         void vscode.window.showErrorMessage(
-          `場所の資料を読めなかったので、位置関係を照合できませんでした。${run.loadError}`
+          `場所の資料を読み込めなかったため、位置関係を照合できませんでした。${run.loadError}`
         );
         return CHECK_COMPLETED;
       }
@@ -9506,7 +9506,7 @@ export async function activate(
             checkFactContradictions(work, aiRegistry, {
               onProgress,
               // 判定はAIを1件ずつ呼ぶので、別の札で件数を流す
-              onVerifyProgress: stage("見つかった候補を確かめ", "件"),
+              onVerifyProgress: stage("見つかった候補を確認", "件"),
               suiteConfirmed: isSuiteConfirmed(options),
               suiteHoldsRun: isSuiteHoldingRun(options),
               // 結果は提案パネルへ並べるので、作者が退けた指摘は並べ直さない（設計書6.88.8）
@@ -9549,7 +9549,7 @@ export async function activate(
         }
         // **本文を開けなかった話は黙らない。** その話だけ対象から抜けている
         if (result.unreadableEpisodes > 0) {
-          parts.push(`読めなかった話 ${result.unreadableEpisodes}件（ログ参照）`);
+          parts.push(`読み込めなかった話 ${result.unreadableEpisodes}件（ログ参照）`);
         }
         notifyRunCompletion({
           headline: "矛盾検知（事実の照合）",
@@ -9779,7 +9779,7 @@ export async function activate(
             label: "$(add) 作品紹介文を作る",
             description: "まだありません（AIを使います）",
             detail:
-              "投稿サイトに載せる紹介文。案を見てから採用を決められます。",
+              "投稿サイトに掲載する紹介文。案を見てから採用を決められます。",
             run: () => generateWorkBlurb(work, aiRegistry),
           });
         }
@@ -9787,7 +9787,7 @@ export async function activate(
           items.push({
             label: "$(add) 各話あらすじを作る",
             description: "まだありません（AIを使います）",
-            detail: "話ごとに150字以内のあらすじを作り、この文書へ載せます。",
+            detail: "話ごとに150字以内のあらすじを作り、この文書に記載します。",
             run: () => generateSynopses(work, aiRegistry),
           });
         }

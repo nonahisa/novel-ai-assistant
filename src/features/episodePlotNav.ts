@@ -169,7 +169,7 @@ export async function openNeighborEpisodePlot(
     useLogFile(work.folderPath);
     logFailure("単話プロットの一覧の読み込み", { 作品: work.title, 内容: messageOf(error) });
     void vscode.window.showWarningMessage(
-      "単話プロットのフォルダーを読めず、前後の話を決められませんでした。少し待ってから、もう一度お試しください。"
+      "単話プロットのフォルダーを読み込めず、前後の話を決められませんでした。少し待ってから、もう一度お試しください。"
     );
     return;
   }
@@ -208,7 +208,7 @@ export async function openEpisodePlotBesideManuscript(
 ): Promise<void> {
   if (chapter === null) {
     void vscode.window.showInformationMessage(
-      "この話は話数が読み取れないため、単話プロットの置き場を決められません（ファイル名に話数を入れると作れます）。"
+      "この話は話数が読み取れないため、単話プロットの保存先を決められません（ファイル名に話数を入れると作れます）。"
     );
     return;
   }

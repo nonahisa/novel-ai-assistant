@@ -147,7 +147,7 @@ export async function offerSeriesCharacterMatches(
 
   if (copied > 0) {
     void vscode.window.showInformationMessage(
-      `${copied}名に、シリーズの作品の紹介と読み仮名を写しました。` +
+      `${copied}名に、シリーズの作品の紹介と読み仮名をコピーしました。` +
         "これ以降は別々の資料として育ちます（相手の資料は変えていません）。"
     );
   }

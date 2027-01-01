@@ -290,7 +290,7 @@ export async function checkForeshadows(
       }),
       `既に登録されている伏線: ${ledger.records.length}件`,
       "",
-      "伏線の記録へは何も自動で入りません。 候補を「提案」パネルへ並べますので、",
+      "伏線の記録へは何も自動で入りません。 候補を「提案」パネルに並べます。",
       "登録するものを1件ずつ選んでください。",
       localAiDestinationLine(resolved.provider.id),
       resolved.provider.isPaid
@@ -751,7 +751,7 @@ export async function checkForeshadowResolution(
     { merge: false }
   );
   if (chunks.length === 0) {
-    vscode.window.showWarningMessage(noBodyNotice("伏線の回収を確かめていません", unreadableEpisodes, "確かめられる本文がありませんでした。"));
+    vscode.window.showWarningMessage(noBodyNotice("伏線の回収を確認していません", unreadableEpisodes, "確認できる本文がありませんでした。"));
     return undefined;
   }
 
@@ -797,9 +797,9 @@ export async function checkForeshadowResolution(
   if (targeted.length === 0) {
     vscode.window.showInformationMessage(
       noBodyNotice(
-        "伏線の回収を確かめていません",
+        "伏線の回収を確認していません",
         unreadableEpisodes,
-        "未回収の伏線より後の本文がありません。（伏線を張った話より後の話でしか、回収は確かめられません）"
+        "未回収の伏線より後の本文がありません。（伏線を張った話より後の話でしか、回収は確認できません）"
       )
     );
     return undefined;
@@ -819,18 +819,18 @@ export async function checkForeshadowResolution(
       return undefined;
     }
     const confirmed = await confirmRun(
-      `${work.title} の伏線の回収を確かめます。`,
+      `${work.title} の伏線の回収を確認します。`,
       "実行",
       {
         detail: [
           `未回収の伏線 ${open.length}件を、${targeted.length}か所の本文と` +
-            `照らします（うち ${pending.length}件を処理。` +
+            `照合します（うち ${pending.length}件を処理。` +
             `処理済み ${targeted.length - pending.length}件はスキップ）。`,
           // 意味の近さで絞るときだけ出す（設計書6.19.10。既定では空）
           describeResolutionMeaning(meaning),
           "",
           "伏線の記録へは何も自動で入りません。 回収されたと読める箇所を「提案」パネルへ",
-          "並べますので、回収済みにするものを1件ずつ選んでください。",
+          "並べます。回収済みにするものを1件ずつ選んでください。",
           localAiDestinationLine(resolved.provider.id),
           resolved.provider.isPaid
             ? `\n${paidCostLines(resolved.provider.displayName).join("\n")}`
@@ -1330,14 +1330,14 @@ async function narrowResolutionByMeaning(
 /** 確認の画面へ出す1行。使わない設定では空 */
 function describeResolutionMeaning(meaning: ResolutionMeaning): string {
   if (meaning.vectors.kind === "unavailable") {
-    return checkVectorsNote(meaning.vectors, "伏線ごとに意味の近い箇所だけを照らせます");
+    return checkVectorsNote(meaning.vectors, "伏線ごとに意味の近い箇所だけを照合できます");
   }
   if (meaning.vectors.kind !== "on") return "";
   if (meaning.embedFailed) {
-    return "（伏線の意味の近さを測れなかったため、これまでどおり全部の箇所を照らします。理由は記録に残しました）";
+    return "（伏線の意味の近さを測れなかったため、これまでどおり全部の箇所を照合します。理由は記録に残しました）";
   }
   return (
-    `伏線ごとに、意味の近い${FORESHADOW_KEEP_PER_RECORD}か所までを照らします` +
+    `伏線ごとに、意味の近い${FORESHADOW_KEEP_PER_RECORD}か所までを照合します` +
     `（ベクトル検索。伏線と箇所の組 ${meaning.pairsBefore}組のうち${meaning.pairsAfter}組）。` +
     "近さの上位に入らない箇所での回収は見逃します。"
   );

@@ -665,14 +665,14 @@ async function warnDisconnected(
     右下の知らせは見落とされやすいので、手を止めてもらう。
   */
   const choice = await vscode.window.showWarningMessage(
-    "拡張機能が更新・再起動されたため、開いていた原稿エディターとのつながりが切れました。",
+    "拡張機能が更新・再起動されたため、開いていた原稿エディターとの接続が切れました。",
     {
       modal: true,
       detail:
         `対象：${names.join("、")}\n\n` +
-        "このままでは、打った字が原稿に入りません。ウィンドウを再読み込みすると、つなぎ直せます。" +
-        "届いていなかった字は、開き直したときに［戻す］で取り戻せます。\n\n" +
-        "タブは閉じないでください（閉じると、届いていなかった字の控えが消えます）。",
+        "このままでは、入力した文字が原稿に入りません。ウィンドウを再読み込みすると、再接続できます。" +
+        "届いていなかった文字は、開き直したときに［戻す］で取り戻せます。\n\n" +
+        "タブは閉じないでください（閉じると、届いていなかった文字の一時保存が消えます）。",
     },
     RELOAD_WINDOW_ITEM
   );
@@ -5020,7 +5020,7 @@ export class ManuscriptEditorProvider
             else if (message.action === "assign" || message.action === "export") {
               if (engine === undefined) {
                 void vscode.window.showInformationMessage(
-                  "［声］で人物の声（AivisSpeech か VOICEVOX）を選んでから、もう一度押してください。"
+                  "［声］で人物の声（AivisSpeech か VOICEVOX）を選んでから、もう一度お試しください。"
                 );
               } else if (message.action === "assign") {
                 await voiceReading.assignVoices(filePath, engine);
@@ -5157,7 +5157,7 @@ export class ManuscriptEditorProvider
           if (!scriptSurface) break;
           if (typeof message.text !== "string" || toLf(document.getText()) !== message.text) {
             void vscode.window.showWarningMessage(
-              "打った字がまだ原稿に入っていないので、変換を始めていません。少し待ってから、もう一度押してください。"
+              "入力した文字がまだ原稿に入っていないため、変換を始めていません。少し待ってから、もう一度お試しください。"
             );
             break;
           }
@@ -5284,7 +5284,7 @@ export class ManuscriptEditorProvider
           // 比べるのはLF空間（画面はCRLFを知らない）
           if (toLf(document.getText(range)) !== message.text) {
             void vscode.window.showWarningMessage(
-              "本文の反映を待っています。もう一度押してください。"
+              "本文の反映を待っています。もう一度お試しください。"
             );
             break;
           }
@@ -5472,14 +5472,14 @@ export class ManuscriptEditorProvider
     const copied = this.copyAskedKeys.has(key);
     const closeItem = copied ? COPIED_CLOSE_AND_REOPEN_ITEM : CLOSE_AND_REOPEN_ITEM;
     const choice = await vscode.window.showWarningMessage(
-      `「${name}」の原稿エディターは、拡張機能の再起動でつながりが切れています。`,
+      `「${name}」の原稿エディターは、拡張機能の再起動で接続が切れています。`,
       {
         modal: true,
         detail:
-          `ウィンドウを再読み込みすると、つなぎ直してから${line}行目を示します。` +
-          "届いていなかった字も、開き直したときに［戻す］で取り戻せます。\n\n" +
-          "タブを閉じて開き直すこともできます。ただし、届いていなかった字の控えが消えるので、" +
-          "先に原稿エディターの［本文をコピー］で控えてください。",
+          `ウィンドウを再読み込みすると、再接続してから${line}行目を示します。` +
+          "届いていなかった文字も、開き直したときに［戻す］で取り戻せます。\n\n" +
+          "タブを閉じて開き直すこともできます。ただし、届いていなかった文字の一時保存が消えるため、" +
+          "先に原稿エディターの［本文をコピー］でコピーし、別の場所に保存してください。",
       },
       RELOAD_WINDOW_ITEM,
       closeItem
@@ -5503,12 +5503,12 @@ export class ManuscriptEditorProvider
         `原稿エディタ：${filePath} を閉じて開き直す前に、本文のコピーを頼みました。`
       );
       await vscode.window.showInformationMessage(
-        "閉じる前に、つながりの切れた原稿エディターで［本文をコピー］を押してください。",
+        "閉じる前に、接続の切れた原稿エディターで［本文をコピー］を押してください。",
         {
           modal: true,
           detail:
             "コピーしたら、もう一度その行を選んでください。［コピーしたので、閉じて開き直す］が選べます。\n\n" +
-            "画面の上に「前回、原稿に入らなかった字があります」が出ているときも、閉じると消えます。" +
+            "画面の上に「前回、原稿に入らなかった文字があります」が出ているときも、閉じると消えます。" +
             "迷ったら、閉じずに［ウィンドウを再読み込み］を選んでください。",
         }
       );
@@ -5792,7 +5792,7 @@ export class ManuscriptEditorProvider
       void reviewLockDetailFor(work, held)
         .then((detail) =>
           vscode.window.showWarningMessage(
-            `「${paths.basename(filePath)}」は編集者が校閲中のため、書けません（${detail}）。`,
+            `「${paths.basename(filePath)}」は編集者が校閲中のため、編集できません（${detail}）。`,
             "連携を解除…"
           )
         )
@@ -5949,7 +5949,7 @@ export class ManuscriptEditorProvider
       )
     );
     void vscode.window.showWarningMessage(
-      `「${paths.basename(to)}」の名前を変える間に打った字を、原稿へ入れられませんでした。この原稿を閉じて開き直すと、［戻す］で取り戻せます。`
+      `「${paths.basename(to)}」の名前を変える間に入力した文字を、原稿へ入れられませんでした。この原稿を閉じて開き直すと、［戻す］で取り戻せます。`
     );
   }
 
@@ -5979,8 +5979,8 @@ export class ManuscriptEditorProvider
           側にも控えを置くので、7日のうちに同じ原稿を開けば［戻す］で画面へ戻せる。
           それでも原稿ファイルには入らないので、控えるよう頼むのは変えない
         */
-        `「${name}」は読み取り専用になっているため、原稿エディターで打った字が保存されません。` +
-          "画面の下に出ている［本文をコピー］で控えてください（閉じても、7日のうちに同じ原稿を開けば［戻す］で画面へ戻せます）。" +
+        `「${name}」は読み取り専用になっているため、原稿エディターで入力した文字が保存されません。` +
+          "画面の下に出ている［本文をコピー］でコピーし、別の場所に保存してください（閉じても、7日のうちに同じ原稿を開けば［戻す］で画面へ戻せます）。" +
           "読み取り専用は VS Code の設定（files.readonlyInclude など）で決まっています。"
       );
       return;
@@ -5990,9 +5990,9 @@ export class ManuscriptEditorProvider
       `原稿エディタ：${name} へ打った字を入れられませんでした。画面にだけ字が残っています`
     );
     void vscode.window.showWarningMessage(
-      `原稿エディターで打った字を「${name}」へ入れられませんでした。` +
+      `原稿エディターで入力した文字を「${name}」へ入れられませんでした。` +
         "画面の字はまだ原稿ファイルに入っていません。閉じる前に、本文の下に出ている" +
-        "「本文をコピー」で控えてください。"
+        "「本文をコピー」でコピーし、別の場所に保存してください。"
     );
   }
 
@@ -6301,8 +6301,8 @@ export class ManuscriptEditorProvider
     if (message.start < 0) {
       void vscode.window.showInformationMessage(
         `${label}は「書く」面で入れてください。` +
-          "読む面の選択は、組み立てた表示の上のものなので、" +
-          "本文のどこを指しているかを確かめられません。"
+          "読む面の選択は、組み立てた表示の上のもののため、" +
+          "本文のどこを指しているかを確認できません。"
       );
       return;
     }
@@ -7281,7 +7281,7 @@ async function answerNoteCover(
     return;
   }
   if (!ctx.work) {
-    const reason = "作品フォルダーの外の原稿なので、扉絵を作れません（作品一覧に登録した作品の原稿で開いてください）";
+    const reason = "作品フォルダーの外の原稿のため、扉絵を作れません（作品一覧に登録した作品の原稿で開いてください）";
     ctx.post(
       message.type === "noteCoverAsk"
         ? { type: "noteCoverAiEnded", kind: "cancelled", reason }

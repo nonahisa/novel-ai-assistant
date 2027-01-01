@@ -328,7 +328,7 @@ export async function importReaderStats(
       say(
         `${info.label} の読者の反応は、すでに取り込んだ数と同じでした（${repeated}件）。` +
           "タグ・連載の状態の変化を記録しました。" +
-          `執筆統計の「${readerSiteTabLabel(info.id)}」で見られます。`
+          `執筆統計の「${readerSiteTabLabel(info.id)}」で確認できます。`
       )
     );
     return { changed: true };
@@ -342,7 +342,7 @@ export async function importReaderStats(
         (repeated > 0
           ? `（${repeated}件は、取り込み済みの数と同じだったので積んでいません）`
           : "") +
-        `。執筆統計の「${readerSiteTabLabel(info.id)}」で履歴を見られます。`
+        `。執筆統計の「${readerSiteTabLabel(info.id)}」で履歴を確認できます。`
     )
   );
   return { changed: true };
@@ -433,7 +433,7 @@ export async function importReaderStatsBundle(
         undecided = true;
         failures.push({
           label: readerStatsBundleItemLabel(envelope),
-          reason: "どの作品のものか決められませんでした（投稿状態を読めない作品があります）。",
+          reason: "どの作品のものか決められませんでした（投稿状態を読み込めない作品があります）。",
           fixByWorkId: false,
         });
         continue;
@@ -501,7 +501,7 @@ export async function importReaderStatsBundle(
     for (const work of unreadable) {
       failures.push({
         label: `「${work.title}」`,
-        reason: "投稿状態を読めなかったため、取り込み先に入れられませんでした（出力パネルに記録しました）。",
+        reason: "投稿状態を読み込めなかったため、取り込み先に入れられませんでした（出力パネルに記録しました）。",
         fixByWorkId: false,
       });
     }
@@ -885,8 +885,8 @@ export async function recordReaderStats(
 
   if (Object.keys(metrics).length === 0) {
     void vscode.window.showInformationMessage(
-      "数値が1つも入らなかったので、記録しませんでした。" +
-        "読めた数字だけで構いませんので、いずれかにご記入ください。"
+      "数値が1つも入らなかったため、記録しませんでした。" +
+        "分かる数字だけで構いません。いずれかにご記入ください。"
     );
     return UNCHANGED;
   }
@@ -904,7 +904,7 @@ export async function recordReaderStats(
 
   void vscode.window.showInformationMessage(
     `${info.label} の読者の反応を記録しました（${formatReaderStatsMetrics(metrics)}）。` +
-      `執筆統計の「${readerSiteTabLabel(info.id)}」で履歴を見られます。`
+      `執筆統計の「${readerSiteTabLabel(info.id)}」で履歴を確認できます。`
   );
   return { changed: true };
 }
@@ -954,14 +954,14 @@ async function askScope(
       },
       {
         label: "話を指定する",
-        detail: "1話ぶんの数字（話ごとの解析画面）",
+        detail: "1話分の数字（話ごとの解析画面）",
         scope: "episode" as const,
       },
       cancelItem(),
     ],
     {
       title: `${siteLabel} のどの範囲の数字ですか`,
-      placeHolder: "作品全体か、1話ぶんか",
+      placeHolder: "作品全体か、1話分か",
       ignoreFocusOut: true,
     }
   );
@@ -992,14 +992,14 @@ async function askPeriod(
         detail: "画面に出ている数字をそのまま（累計のPVやブックマークなど）",
         period: null,
       },
-      { label: "日別", detail: "その日ぶんの数字", period: "day" as const },
-      { label: "月別", detail: "その月ぶんの数字", period: "month" as const },
-      { label: "年別", detail: "その年ぶんの数字", period: "year" as const },
+      { label: "日別", detail: "その日の分の数字", period: "day" as const },
+      { label: "月別", detail: "その月の分の数字", period: "month" as const },
+      { label: "年別", detail: "その年の分の数字", period: "year" as const },
       cancelItem(),
     ],
     {
       title: `${siteLabel} の数字の粒度`,
-      placeHolder: "いつぶんの数字ですか",
+      placeHolder: "いつの数字ですか",
       ignoreFocusOut: true,
     }
   );
@@ -1031,7 +1031,7 @@ async function askMetrics(site: PostingSiteId): Promise<ReaderStatsMetrics> {
       title: `${siteLabel} の${info.label}`,
       prompt:
         `${info.label}の数を入れてください` +
-        "（そのサイトに無い項目や、読めなかった項目は空のままで構いません。" +
+        "（そのサイトに無い項目や、読み取れなかった項目は空のままで構いません。" +
         "Escを押すと、ここまでの値で記録します）",
       placeHolder: info.example,
       ignoreFocusOut: true,

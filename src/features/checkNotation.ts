@@ -374,7 +374,7 @@ async function recordNotationChoices(
     const detail = error instanceof Error ? error.message : String(error);
     logLine(`表記の決めごとを残せませんでした：${detail}`);
     void vscode.window.showWarningMessage(
-      `選んだ表記を「設定/notation_choices.json」に残せませんでした（IME へは届きません）。揃える指摘は作りました。${detail}`
+      `選んだ表記を「設定/notation_choices.json」に保存できませんでした（IME には反映されません）。統一する指摘は作成しました。${detail}`
     );
   }
 }
@@ -468,7 +468,7 @@ async function pickGroups(
     // **拾える範囲を、選ぶ前に見せる**（作者の実機報告、2026-09-06）。
     // 「これで全部だ」と思われると、拾えていない揺れを見落とす
     title: `表記ゆれが ${groups.length} 組見つかりました — ${NOTATION_SCOPE_NOTE}`,
-    placeHolder: "揃えたい組を選んでください（複数選べます）",
+    placeHolder: "統一したい組を選んでください（複数選べます）",
     canPickMany: true,
     ignoreFocusOut: true,
   });
@@ -479,7 +479,7 @@ async function pickGroups(
     // **空配列のまま返す**——「今回は揃えない」であって中止ではないので、
     // ここで undefined に潰さない（`readGroupSelection`）
     void vscode.window.showInformationMessage(
-      "揃える組が1つも選ばれていません。左端の四角を押して選んでください。"
+      "統一する組が1つも選ばれていません。左端の四角を押して選んでください。"
     );
     return [];
   }
@@ -638,7 +638,7 @@ async function pickTargetForm(
   });
 
   const picked = await showQuickPickKeepingFocus([...items, cancelItem()], {
-    title: `${group.label} — どちらに揃えますか`,
+    title: `${group.label} — どちらに統一しますか`,
     placeHolder: "選んだ表記に合わせる指摘を作ります（自動では書き換えません）",
     ignoreFocusOut: true,
   });
@@ -706,7 +706,7 @@ export function buildNotationIssue(
     target: from,
     suggestion: to,
     reason:
-      `表記ゆれ（「${surfaceLabel(group, to)}」に揃える）。` +
+      `表記ゆれ（「${surfaceLabel(group, to)}」に統一する）。` +
       "意図して使い分けている場合は無視してください。" +
       // 公用文の書き方は出典つきの参考として添える（作者の答え 2026-12-06。設計書6.8.9）
       (group.reference ? describeKoyobunReference(group.reference) : ""),
@@ -774,7 +774,7 @@ export function describeNotationResult(
       rejected: 0,
     });
     const parts = [
-      `${result.groupCount}組のうち${result.unifiedCount}組を揃え、` +
+      `${result.groupCount}組のうち${result.unifiedCount}組を統一し、` +
         "提案パネルに出しました。",
       `${counted.join(" / ")}。`,
     ];
@@ -788,7 +788,7 @@ export function describeNotationResult(
       );
     }
     if (result.stoppedEarly) {
-      parts.push("途中で閉じたので、そこから先の組は見ていません。");
+      parts.push("途中で閉じたため、それ以降の組は確認していません。");
     }
     return parts.join("");
   }
@@ -796,7 +796,7 @@ export function describeNotationResult(
   // ここから下は、指摘が0件だったときの理由
   if (result.stoppedEarly) {
     return (
-      "指摘は作られませんでした。揃える表記を選ぶ前に閉じたためです。" +
+      "指摘は作られませんでした。統一する表記を選ぶ前に閉じたためです。" +
       "もう一度実行してください。"
     );
   }
@@ -811,7 +811,7 @@ export function describeNotationResult(
     // あって、「今後直さない」（`設定/keep_words.json`）ではない。外す場所も
     // 違うので、「指摘対象外を管理」へ案内すると作者はそこで何も見つけられない
     const parts = [
-      `${result.unifiedCount}組を揃えることにしましたが、` +
+      `${result.unifiedCount}組を統一することにしましたが、` +
         `${result.dismissedCount}件はすべて以前「見送る」にしたものでした。`,
     ];
     if (result.keptGroupCount > 0) {

@@ -476,7 +476,7 @@ describe("画面の［保存］ボタン", () => {
     expect(h.failOpen()).toBe(false);
     h.advance(200);
     expect(h.failOpen()).toBe(true);
-    expect(h.failText()).toMatch(/保存できませんでした（拡張機能に届いていません）/);
+    expect(h.failText()).toMatch(/保存できませんでした（拡張機能に接続できません）/);
     expect(h.failText()).toMatch(/ウィンドウの再読み込み/);
     expect(h.failText()).toMatch(/タブを閉じると/);
     // 操作ログへ1行（届かないかもしれないが、届けば残る）
@@ -596,7 +596,7 @@ describe("［保存・同期］（作者の決定 2026-12-28。設計書6.124.4�
     expect(cancels(h)).toHaveLength(1);
     h.receive({ type: "saveAccepted", seq });
     h.receive({ type: "saveResult", seq, ok: true, chars: 2 });
-    expect(h.note()).toBe("まだ同期していません。もう一度［保存・同期］を押してください。保存は済んでいます");
+    expect(h.note()).toBe("まだ同期していません。もう一度［保存・同期］を押してください。保存は完了しています");
   });
 
   it("結果が30秒来なくても取り消す。Ctrl+S の時間切れでは取り消しを送らない", () => {

@@ -35,7 +35,7 @@ export async function showWebSyncGuide(work: WorkEntry): Promise<void> {
         "【保存の手順】",
         keysForHost("1. 本文を保存する（Ctrl+S）"),
         "2. 左端の「ソース管理」を開く",
-        "3. 変更したファイルを確かめ、メッセージを書いて確定する",
+        "3. 変更したファイルを確認し、メッセージを書いて確定する",
         "",
         "手元のVS Codeでは、これまでどおりこの拡張機能から同期できます。",
       ].join("\n"),
