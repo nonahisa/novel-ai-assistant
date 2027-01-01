@@ -313,10 +313,10 @@ const FILE_CHANGE_NOTICE_THRESHOLD = 5;
 const FOLDER_REFRESH_DEBOUNCE_MS = 2000;
 
 /** 確かめ中の札の文（`setChecking`） */
-export const SYNC_CHECKING_STATUS_TEXT = "$(sync~spin) 同期を確認しています…";
+export const SYNC_CHECKING_STATUS_TEXT = "$(sync~spin) 同期を確かめています…";
 
 /** 確かめている間、警告の札の後ろに添える文（警告は隠さない） */
-export const SYNC_CHECKING_SUFFIX = "（確認しています…）";
+export const SYNC_CHECKING_SUFFIX = "（確かめています…）";
 
 /** 確かめ中の札を出すまで待つ時間。すぐ終わる点検で札をちらつかせない */
 export const SYNC_CHECKING_SHOW_DELAY_MS = 1000;

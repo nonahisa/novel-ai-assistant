@@ -7477,7 +7477,7 @@ export async function activate(
                 return {
                   kind: "skipped",
                   reason:
-                    "2台で同じ所を直して、どちらの文を残すか決まっていないファイルがあります。" +
+                    "2台で同じ箇所を直して、どちらの文を残すか決まっていないファイルがあります。" +
                     conflictFixHint(true),
                   next: "saveAndSync",
                 };

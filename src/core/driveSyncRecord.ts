@@ -162,7 +162,7 @@ export function parseDriveSyncRecord(
   }
   const { lastRound } = value;
   if (typeof lastRound !== "number" || !Number.isSafeInteger(lastRound) || lastRound < 0) {
-    return { ok: false, reason: "送信の回数が読み込めません" };
+    return { ok: false, reason: "送信の番号を読み込めません" };
   }
 
   const lineage = readPathMap(value.lineage, "変更の履歴", (item) => {
