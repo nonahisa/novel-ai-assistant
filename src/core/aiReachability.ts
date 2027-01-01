@@ -24,9 +24,9 @@ export const AI_GRAY_HINTS: Readonly<Record<AiGrayReason, string>> = {
 
 /** 灰色の項目のホバーに出す、次に取れる手（理由だけでは動けない） */
 export const AI_GRAY_NEXT_STEPS: Readonly<Record<AiGrayReason, string>> = {
-  unset: "「AIの設定」で使うAIを選ぶ。押すと確かめ直す。",
-  unreachable: "AIを起動するか、接続先を確かめる。押すと確かめ直す。",
-  keyRejected: "「AIの設定」で鍵を入れ直す。押すと確かめ直す。",
+  unset: "「AIの設定」で使うAIを選んでください。押すと再確認します。",
+  unreachable: "AIを起動するか、接続先を確認してください。押すと再確認します。",
+  keyRejected: "「AIの設定」でAPIキーを入力し直してください。押すと再確認します。",
 };
 
 /** 1つのプロバイダを確かめた結果 */

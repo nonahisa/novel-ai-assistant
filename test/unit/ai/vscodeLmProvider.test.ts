@@ -94,7 +94,7 @@ describe("繋がっていないとき", () => {
     expect(test.ok).toBe(false);
     // **何をすれば使えるのかを書く**（断るだけで終わらせない）
     expect(test.message).toContain("Copilot");
-    expect(test.message).toContain("鍵");
+    expect(test.message).toContain("APIキー");
   });
 });
 

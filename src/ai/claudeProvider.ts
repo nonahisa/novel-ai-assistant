@@ -105,7 +105,7 @@ export class ClaudeProvider implements ApiKeyProvider {
   readonly apiKeyHelp: ApiKeyHelp = {
     title: "ClaudeのAPIキーを入力してください",
     prompt:
-      "console.anthropic.com の API Keys で発行できます。Max・Teamプランの毎月のAPIクレジットは、claude.aiの設定でConsoleの組織を結びつけると使えます。入力内容は資格情報ストアに保存され、settings.jsonには書き込まれません。",
+      "console.anthropic.com の API Keys で発行できます。Max・Teamプランの毎月のAPIクレジットは、claude.aiの設定でConsoleの組織を結びつけると使えます。入力内容は資格情報ストアに保存され、settings.jsonには保存されません。",
     placeHolder: "APIキーを貼り付けてください",
     validate: validateApiKeyFormat,
   };

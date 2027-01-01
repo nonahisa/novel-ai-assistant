@@ -282,19 +282,19 @@ export function describeProbeStop(stop: ProbeStop | undefined): string {
     case "timeout":
       return (
         `${chars} 字で時間切れになりました（待ち時間 ${stop.seconds} 秒）。` +
-        "これより長い長さは測れていません。実際にはもっと読める可能性があります。"
+        "これより長い長さは測れていません。実際にはさらに長く扱える可能性があります。"
       );
     case "rate_limit_floor":
       return (
-        `${chars} 字まで降りても、AIの分あたりの上限に当たり続けました` +
+        `${chars} 字まで短くしても、AIの分あたりの上限に達し続けました` +
         `（${MAX_RATE_LIMIT_DESCENTS} 回。合わせて ${stop.seconds} 秒待ちました）。` +
-        "これ以上は待たずに、ここまでの結果を出しています。" +
+        "これ以上は待たずに、ここまでの結果を表示しています。" +
         "時間を置いてから測り直すと、もっと長くなることがあります。"
       );
     case "fatal":
       return (
         `${chars} 字で「${stop.detail ?? "理由の分からない失敗"}」が返り、` +
-        "そこで測定を止めました。これより長い長さは測れていません。"
+        "そこで測定を中止しました。これより長い長さは測れていません。"
       );
   }
 }
@@ -731,7 +731,7 @@ async function runMeasurement(
     // 始まる前に言っておく。費用の確認は次の測定が出す
     void vscode.window.showInformationMessage(
       `${resolved.provider.displayName} は読める長さを API で申告しています` +
-        `（API の申告 ${declaredText} トークン）。読める長さはそれを使うので測りません。` +
+        `（API の申告 ${declaredText} トークン）。読める長さはそれを使うため測りません。` +
         "続けて、仕事に近い形で待ち時間を測ります。"
     );
     await runWorkTuning(resolved.provider, resolved.model, modelInfo);
@@ -765,7 +765,7 @@ async function runMeasurement(
     // 量（字数・回数・トークン）は窓の本文に残す。作者はこれを見て決める
     sends:
       `検査用の詰め物（最大 約${ceilingChars.toLocaleString("ja-JP")}字まで、` +
-      `長さを変えて10回ほど。多く見て合計 約${estimateTokens.toLocaleString("ja-JP")}トークン）`,
+      `長さを変えて10回ほど。多めに見て合計 約${estimateTokens.toLocaleString("ja-JP")}トークン）`,
     bodyNotSent: true,
     more: ["途中で決まれば、見込みより少なく済みます。"],
   });
@@ -934,7 +934,7 @@ async function runMeasurement(
         progress.report({
           // **あと最大何回かを添える**（作者の裁定、2026-10-03。設計書6.49.3）
           message:
-            `${size.toLocaleString("ja-JP")} 字を送っています` +
+            `${size.toLocaleString("ja-JP")} 字を送信しています` +
             `${describeProbeProgress(rounds, maxProbeRounds(round, nextProbeSize))}…`,
         });
 
@@ -1211,7 +1211,7 @@ async function runMeasurement(
                   );
                   progress.report({
                     message:
-                      `${size.toLocaleString("ja-JP")} 字を送り直しています` +
+                      `${size.toLocaleString("ja-JP")} 字を再送信しています` +
                       `（待ち時間を ${raised} 秒へ延ばしました）…`,
                   });
                   continue;
@@ -1258,7 +1258,7 @@ async function runMeasurement(
                 );
                 progress.report({
                   message:
-                    "分あたりの上限に当たりました。" +
+                    "分あたりの上限に達しました。" +
                     `${RATE_LIMIT_WAIT_SECONDS}秒待って測り直します…`,
                 });
                 // **待っているあいだも中止を効かせる。** 効かないと、
@@ -1554,8 +1554,8 @@ async function runMeasurement(
       0.61.1 以前の問題だったので、件数と打つ手（待って測り直す）を出す。
     */
     (rateLimitDescents > 0
-      ? `途中で ${rateLimitDescents} 回、AIの分あたりの上限に当たりました。` +
-        "この結果は「1分のあいだに送れる量」で決まっている可能性があります。" +
+      ? `途中で ${rateLimitDescents} 回、AIの分あたりの上限に達しました。` +
+        "この結果は「1分のあいだに送信できる量」で決まっている可能性があります。" +
         "しばらく待ってから測り直すと、もっと長くなることがあります。"
       : "") +
     // **待ち時間を延ばしたことを隠さない。** 反映しなければ元へ戻すので、
@@ -1690,7 +1690,7 @@ async function runOutputOnly(
     );
     void vscode.window.showInformationMessage(
       "書ける長さを測れるのは、手元のAI（Ollama・LM Studio）だけです。" +
-        `いま選んでいるのは ${provider.displayName} なので、測りませんでした。`
+        `いま選んでいるのは ${provider.displayName} のため、測りませんでした。`
     );
     return;
   }
@@ -2096,12 +2096,12 @@ async function measureOutputLimit(
     // 出しているのと同じ）。時間切れ混じりの値は、送る上限には使わない
     (timedOut
       ? "途中で時間切れになった回があるため、この値は1回の応答の上限としては" +
-        "使いません（送る量の見立てにだけ使います）。" +
+        "使いません（送信する量の見積もりにだけ使います）。" +
         describeOutputTimeoutSkip(timedOutLines) +
         // **短く切って測ったことを隠さない**（2026-10-03）。遅いモデルでは、
         // 待てば書ける量も時間切れに数えている
         `測定のあいだは1回の待ち時間を ${PROBE_SEARCH_TIMEOUT_SECONDS} 秒までに` +
-        "抑えているので、遅いモデルでは実際より少なく出ます。"
+        "抑えているため、遅いモデルでは実際より少なく出ます。"
       : "") +
     // **速度も一緒に見せる**（作者の要望、2026-09-06）。ここで出しておくと、
     // 一覧を開かなくても「いま測ったモデルが速いのか」がその場で分かる
@@ -2109,7 +2109,7 @@ async function measureOutputLimit(
     // 台帳にも入っていない）
     (!stopped && speed !== undefined
       ? `出力の速さは 約 ${speed.toFixed(1)} トークン/秒でした` +
-        "（機械の負荷で変わるので目安です）。"
+        "（パソコンの負荷で変わるため目安です）。"
       : "") +
     // **保存できたときは、その結果（まとめ送信の上限）を言う。**
     // 保存できなかったとき（中止・失敗・台帳への書き込み失敗）は、
@@ -2194,9 +2194,9 @@ async function saveMeasuredCharsPerToken(
   // 今回の実測より小さい値が台帳に残ることがある——数字が食い違って
   // 見えるところは、必ず理由ごと見せる
   return next === sample
-    ? `この測定から、字/トークンの実測を ${sample} として覚えました。`
+    ? `この測定から、字/トークンの実測を ${sample} として記録しました。`
     : `この測定の字/トークンは ${sample} でしたが、これまでの最小値 ` +
-        `${next} のほうを覚えています。`;
+        `${next} のほうを記録しています。`;
 }
 
 /**
@@ -2210,7 +2210,7 @@ export function describeProbeNumCtx(
 ): string {
   if (largestNumCtxUsed === undefined) return "";
   return (
-    `num_ctx は送る長さに合わせました（この測定で最大 ` +
+    `num_ctx は送信する長さに合わせました（この測定で最大 ` +
     `${largestNumCtxUsed.toLocaleString("ja-JP")}）。`
   );
 }
@@ -2401,7 +2401,7 @@ async function offerToSave(input: {
     vscode.window.showInformationMessage(
       `${prefix}${input.summary}` +
         `いまの記録（${input.previousChars.toLocaleString("ja-JP")}字）の` +
-        "ほうが大きいので、置き換えません。"
+        "ほうが大きいため、置き換えません。"
     );
     return false;
   }
@@ -2425,7 +2425,7 @@ async function offerToSave(input: {
           maxTimeoutSeconds(input.providerId)
         );
   const timeoutBasis =
-    workRate !== undefined ? "（仕事に近い形の測定から見立てた値）" : "";
+    workRate !== undefined ? "（実際の処理に近い形の測定から見積もった値）" : "";
   // 上限を書いてよいのは、申告値を取れないプロバイダだけ
   const writesContext = CONTEXT_TUNABLE_PROVIDERS.has(input.providerId);
 
@@ -2539,7 +2539,7 @@ async function offerToSave(input: {
     void vscode.window.showWarningMessage(
       `${key} の測定結果を記録できませんでした。` +
         `${describeTuningWriteFailure(outcome)}` +
-        "測った値は残っていないので、直してから測り直してください。"
+        "測った値は残っていないため、原因を解消してから測り直してください。"
     );
     return false;
   }
@@ -2549,7 +2549,7 @@ async function offerToSave(input: {
       `（${writesContext ? `上限 ${tokens} トークン / ` : ""}待ち時間 ${timeoutSeconds} 秒）。`
   );
   vscode.window.showInformationMessage(
-    `${key} の記録として覚えました` +
+    `${key} の記録として保存しました` +
       `（${writesContext ? `読める長さ 約${tokens.toLocaleString("ja-JP")}トークン / ` : ""}` +
       `待ち時間 ${timeoutSeconds}秒 / 測った長さ ${input.low.toLocaleString("ja-JP")}字）。` +
       "ほかのモデルには影響しません。"
@@ -2582,7 +2582,7 @@ async function reportProbeRefusal(
       ? `読める長さは${source}（${declaredTokens.toLocaleString("ja-JP")} トークン）を使います。`
       : "読める長さは、これまでの値を使います。";
   const message =
-    "AI の安全装置に止められたので、読める長さを測れませんでした" +
+    "AI の安全装置に中止されたため、読める長さを測れませんでした" +
     `（何も記録していません）。${limit}`;
   logStep(`読める長さの測定を終了: ${message}`);
 

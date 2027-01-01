@@ -260,7 +260,7 @@ export async function startFakeOllama(
  */
 export async function passLocalAiGate(page: Page): Promise<void> {
   const text = await dialogText(page);
-  if (text === undefined || !text.includes("手元のAIへ送る前に確かめてください")) return;
+  if (text === undefined || !text.includes("手元のAIへ送信する前に確認してください")) return;
   await pressDialogButton(page, "このまま送る").catch(() => undefined);
 }
 

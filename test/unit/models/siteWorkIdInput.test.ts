@@ -24,7 +24,7 @@ describe("アルファポリスの作品ID", () => {
     "%s は、投稿画面の URL の末尾の9桁を入れるよう案内する",
     (value) => {
       const message = validateSiteWorkIdInput("alphapolis", value);
-      expect(message).toContain("投稿画面の URL の末尾の9桁の数字を入れてください");
+      expect(message).toContain("投稿画面の URL の末尾の9桁の数字を入力してください");
     }
   );
 

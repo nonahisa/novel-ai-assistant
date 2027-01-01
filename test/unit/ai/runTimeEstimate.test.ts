@@ -116,7 +116,7 @@ describe("所要時間は、平均があれば平均から出す", () => {
       いた——作者の1件が入った途端、台帳が空のときには出ていた同梱の目安
       まで消えていた。台帳が空のとき（下のテスト）と同じ言い方になる
     */
-    expect(text).not.toContain("見当が付きません");
+    expect(text).not.toContain("予測できません");
     expect(text).toContain("同梱");
     expect(text).toContain("多め");
     expect(text).not.toContain("これまでの実測から");
@@ -139,7 +139,7 @@ describe("所要時間は、平均があれば平均から出す", () => {
       unit: "話",
     });
 
-    expect(text).toContain("見当が付きません");
+    expect(text).toContain("予測できません");
     expect(text).not.toContain("およそ");
   });
 

@@ -807,7 +807,7 @@ export class AIFetchCeilingTimeoutError extends AIError {
  * 同じ文を出す。待ち時間は延ばしても変わらないので、送る量を減らす道だけを言う
  */
 export const FETCH_CEILING_RECOVERY =
-  "「1チャンクの文字数」を小さくすると、一度に送る量が減ります。";
+  "「1チャンクの文字数」を小さくすると、一度に送信する量が減ります。";
 
 /** 待ち時間の設定より先に、Node の通信部品の上限で切れた時間切れか */
 export function isFetchCeilingTimeout(
@@ -886,9 +886,9 @@ export function recoveryForAIError(error: AIError): string {
       return (
         "拡張機能の設定で、お使いのAIの「タイムアウト」の秒数を延ばしてください" +
         "（既定は300秒です。長い本文では足りないことがあります）。" +
-        "それでも切れるなら「1チャンクの文字数」を小さくしてください。" +
+        "それでも時間切れになるときは「1チャンクの文字数」を小さくしてください。" +
         "「AIチューニング」を実行すると、このモデルに合った待ち時間を測って設定できます" +
-        "（AIを呼ぶので、有料のAIでは料金がかかります）。"
+        "（AIを呼び出すため、有料のAIでは料金がかかります）。"
       );
     case "bad_response":
       if (error instanceof AISchemaMismatchError) {
@@ -915,14 +915,14 @@ export function recoveryForAIError(error: AIError): string {
     case "model_load_failed":
       return (
         "より小さいモデルを選ぶか、読み込むときの文脈の長さを短くしてください。" +
-        "ほかのアプリを閉じてメモリを空けると載ることもあります。"
+        "ほかのアプリを閉じてメモリを空けると読み込めることもあります。"
       );
     // 直せる手が3つある（本文の量・モデル・資料の量）ので、全部並べる。
     // どれも作者が自分で操作できるものである
     case "context_overflow":
       return (
         "本文を小さく分けるか、大きいモデルを選んでください。" +
-        "参照資料を減らす設定も効きます。"
+        "参照資料を減らす設定も有効です。"
       );
     case "rate_limited":
       return "しばらく待ってから、必要な場合に手動で再実行してください。";
@@ -933,7 +933,7 @@ export function recoveryForAIError(error: AIError): string {
     // 減らすこと（どちらも作者が操作できる）
     case "output_deadline":
       return (
-        "AIが書くのを止めずに続けたため、この部分は打ち切りました。" +
+        "AIが書くのを止めずに続けたため、この部分は中止しました。" +
         "ほかのモデルを選ぶか、「1チャンクの文字数」を小さくしてお試しください。"
       );
     case "unknown":

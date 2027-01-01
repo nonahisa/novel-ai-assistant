@@ -256,9 +256,9 @@ export function peerLoadSummary(loads: readonly PeerLoad[]): string {
  * （5分。この拡張機能は指定していない）で自分から下ろす。
  */
 const RELEASE_HINTS: Readonly<Record<PeerAiId, string>> = {
-  strata: "Strata のアプリの［モデル］で［読み込み解除］を押すと空きます。",
-  ollama: "Ollama は使わずにいると数分で自分で下ろします。",
-  lmstudio: "LM Studio のアプリでモデルを取り出す（Eject）と空きます。",
+  strata: "Strata のアプリの［モデル］で［読み込み解除］を押すとメモリが空きます。",
+  ollama: "Ollama は使わずにいると、数分で自動的にモデルを解放します。",
+  lmstudio: "LM Studio のアプリでモデルを取り出す（Eject）とメモリが空きます。",
 };
 
 /** 窓の題と本文 */
@@ -267,14 +267,14 @@ export function peerLoadWarning(
   loaded: readonly LoadedPeer[]
 ): { message: string; detail: string } {
   const holding = loaded
-    .map(({ peer, models }) => `${PEER_NAMES[peer]} がモデル（${models.join("・")}）を載せています。`)
+    .map(({ peer, models }) => `${PEER_NAMES[peer]} がモデル（${models.join("・")}）を読み込んでいます。`)
     .join("");
   const hints = loaded.map(({ peer }) => RELEASE_HINTS[peer]).join("");
   return {
-    message: "手元のAIへ送る前に確かめてください。",
+    message: "手元のAIへ送信する前に確認してください。",
     detail:
       holding +
-      `このまま ${targetName(providerId)} へ送ると、GPU のメモリが足りずにモデルが載らないことがあります。` +
+      `このまま ${targetName(providerId)} へ送信すると、GPU のメモリが足りずにモデルを読み込めないことがあります。` +
       hints,
   };
 }
@@ -282,7 +282,7 @@ export function peerLoadWarning(
 /** 待っているあいだの進捗の文 */
 export function peerWaitMessage(loaded: readonly LoadedPeer[]): string {
   const names = loaded.map(({ peer }) => PEER_NAMES[peer]).join("・");
-  return `${names} がモデルを下ろすのを待っています…`;
+  return `${names} がモデルを解放するのを待っています…`;
 }
 
 /** 読んだ結果。**投げない**（失敗は理由に直す。呼ぶ側は窓を出さずに今までどおり送る） */

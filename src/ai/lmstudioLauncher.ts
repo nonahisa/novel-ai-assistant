@@ -720,7 +720,7 @@ export function describeLoadFailure(outcome: LoadOutcome): string {
       // いま使いたいモデルを諦めるほかに手が無いように見える。実際には
       // 文脈を短くすれば載ることが多い（こちらでも半分ずつ試している）
       const head = isInsufficientResources(detail)
-        ? "メモリ不足の見込みで読み込みを止めました（LM Studio の安全装置）。" +
+        ? "メモリ不足の見込みで読み込みを中止しました（LM Studio の安全装置）。" +
           "より小さいモデルを選ぶか、LM Studioの設定で" +
           "モデル読み込みの安全装置（guardrails）を確認してください。" +
           LOAD_CONTEXT_SETTING_HINT
@@ -737,7 +737,7 @@ export function describeStartFailure(outcome: StartOutcome): string {
     case "not_installed":
       return (
         "LM Studioのコマンド（lms）が見つかりません。" +
-        "LM Studioを入れると ~/.lmstudio/bin に置かれます。" +
+        "LM Studioをインストールすると ~/.lmstudio/bin に保存されます。" +
         "場所が違う場合は、設定 novelai.lmstudio.cliPath で指定してください。"
       );
     case "spawn_failed":
@@ -753,7 +753,7 @@ export function describeStartFailure(outcome: StartOutcome): string {
         // **逃げ道を1つ足す。** 時間切れの原因はこちらからは分からないので、
         // 「手で起こしてからもう一度」を示す（本体さえ上がっていれば、
         // `lms server start` は0.2秒で通ることを実機で確認した）
-        "LM Studio を手で起動してから、もう一度お試しください。"
+        "LM Studio を手動で起動してから、もう一度お試しください。"
       );
   }
 }

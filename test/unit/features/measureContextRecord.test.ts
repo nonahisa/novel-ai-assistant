@@ -164,7 +164,7 @@ describe("測った結果が台帳へ入ったかどうか", () => {
 
     await measureContext(registry, "default", undefined, "input");
 
-    expect(messagesWith("覚えました")).toEqual([]);
+    expect(messagesWith("記録しました")).toEqual([]);
     // 書けなかったことと、そのせいで測った値が残っていないことを言う
     expect(messagesWith("記録できません").length).toBeGreaterThan(0);
   });
@@ -188,8 +188,8 @@ describe("測った結果が台帳へ入ったかどうか", () => {
     await measureContext(registry, "default", undefined, "input");
     fs.rename = original;
 
-    expect(messagesWith("覚えました")).toEqual([]);
-    expect(messagesWith("窓を1つに").length).toBeGreaterThan(0);
+    expect(messagesWith("記録しました")).toEqual([]);
+    expect(messagesWith("ウィンドウを1つに").length).toBeGreaterThan(0);
     // 09-13 の記録は、そのまま残っている（消してはいない）
     const entry = tuningStoreContents()[KEY] as Record<string, unknown>;
     expect(entry.measuredChars).toBe(LEDGER_2026_09_13.measuredChars);

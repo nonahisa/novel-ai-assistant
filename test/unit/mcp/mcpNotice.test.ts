@@ -47,7 +47,7 @@ describe("矛盾検知の断りは、モデルの大きさで切り替わる", (
   it("20B以上なら、確信が持てない箇所も挙げると断る", () => {
     const result = notice({ parameterSize: "25.2B" });
 
-    expect(result.forAuthor).toContain("確信が持てない箇所も挙げます");
+    expect(result.forAuthor).toContain("確信が持てない箇所も指摘します");
     expect(result.forAuthor).not.toContain("指摘しません");
     expect(result.profile.suppressUncertainContradictions).toBe(false);
   });
@@ -56,14 +56,14 @@ describe("矛盾検知の断りは、モデルの大きさで切り替わる", (
     const result = notice({ parameterSize: "12B" });
 
     expect(result.forAuthor).toContain("確信の持てない箇所は指摘しません");
-    expect(result.forAuthor).not.toContain("確信が持てない箇所も挙げます");
+    expect(result.forAuthor).not.toContain("確信が持てない箇所も指摘します");
     expect(result.profile.suppressUncertainContradictions).toBe(true);
   });
 
   it("ちょうど20Bは、大きい側（ゆるめる）", () => {
     // 境目を跨いだときに、どちらへ倒れるかは文面が変わる分かれ目である
     expect(notice({ parameterSize: "20B" }).forAuthor).toContain(
-      "確信が持てない箇所も挙げます"
+      "確信が持てない箇所も指摘します"
     );
   });
 
@@ -116,7 +116,7 @@ describe("申告が取れないときの落とし先", () => {
   it("クラウドで大きさが分からなければ、ゆるめる側", () => {
     expect(
       notice({ providerId: "claude", parameterSize: undefined }).forAuthor
-    ).toContain("確信が持てない箇所も挙げます");
+    ).toContain("確信が持てない箇所も指摘します");
   });
 
   it("階級も大きさも取れなければ、ollama だけを軽量とみなす", () => {

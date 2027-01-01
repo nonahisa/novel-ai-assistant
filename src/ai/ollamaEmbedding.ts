@@ -132,9 +132,9 @@ export class OllamaEmbeddingProvider implements EmbeddingProvider {
     });
     if (!allowed) {
       throw new EmbeddingError(
-        `Ollamaの接続先（${this.endpoint}）へは送りませんでした。`,
+        `Ollamaの接続先（${this.endpoint}）へは送信しませんでした。`,
         "declined",
-        "接続先の設定（novelai.ollama.endpoint）を確かめてください。"
+        "接続先の設定（novelai.ollama.endpoint）を確認してください。"
       );
     }
     const controller = new AbortController();
@@ -177,7 +177,7 @@ export class OllamaEmbeddingProvider implements EmbeddingProvider {
         throw new EmbeddingError(
           "埋め込みが時間内に終わりませんでした。",
           "timeout",
-          "一度に処理する件数を減らすか、軽いモデルへ変えてください。"
+          "一度に処理する件数を減らすか、軽いモデルに変更してください。"
         );
       }
       throw new EmbeddingError(

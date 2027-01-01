@@ -468,7 +468,7 @@ export function describeChunkSettings(settings: ChunkSettings): string {
       ? "モデルのコンテキスト長から"
       : settings.chunk.from === "setting"
         ? "設定の指定値"
-        : "字数の指定が無いためモデルから";
+        : "字数の指定がないためモデルから";
   // **未チューニングの安全既定で抑えたことも書く**（設計書6.65.16の1）。
   // 書かないと、作者には「チャンクの上限が効いていない」ように見える
   const untuned =

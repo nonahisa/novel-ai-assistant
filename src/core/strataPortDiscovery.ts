@@ -169,7 +169,7 @@ export function strataEndpointOrigin(endpoint: string): string {
 /** 宛先を書き換えたときの知らせ（1回だけ出す） */
 export function strataPortMovedMessage(before: string, after: string): string {
   return (
-    `Strata の口の港が変わっていたので、宛先を ${strataEndpointOrigin(before)} から ` +
-    `${strataEndpointOrigin(after)} に直しました。`
+    `Strata のポート番号が変わっていたため、接続先を ${strataEndpointOrigin(before)} から ` +
+    `${strataEndpointOrigin(after)} に変更しました。`
   );
 }

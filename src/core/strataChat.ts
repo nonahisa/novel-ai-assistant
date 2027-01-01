@@ -111,7 +111,7 @@ export function strataNotRunningMessage(
   searchedLogs = false
 ): string {
   if (!onThisMachine) {
-    return `Strata に接続できませんでした（${endpoint}）。接続先のパソコンで Strata が動いているかと、宛先の設定を確かめてください。`;
+    return `Strata に接続できませんでした（${endpoint}）。接続先のパソコンで Strata が動いているかと、接続先の設定を確認してください。`;
   }
   return (
     `Strata が動いていません（${endpoint}）。` +
@@ -139,7 +139,7 @@ export function strataMemoryHint(othersRunning: readonly string[]): string {
   if (othersRunning.length > 0) {
     const names = othersRunning.join("・");
     return (
-      `${names}も動いています。Strata はメモリを大きく使うので、` +
+      `${names}も動いています。Strata はメモリを大きく使うため、` +
       `使わないほうの${names}を閉じてメモリを空けると動くことがあります。`
     );
   }

@@ -205,10 +205,10 @@ export function describeContradictionCapabilityForAuthor(
     // **どちらも「モデルのせいで結果が違う」ので、理由を先に出す**
     profile.suppressUncertainContradictions
       ? "\nこのモデルでは、確信の持てない箇所は指摘しません。\n" +
-        "小さいモデルで疑わしい箇所まで挙げさせると、当たりは増えずに\n" +
+        "小さいモデルで疑わしい箇所まで挙げさせると、正しい指摘は増えずに\n" +
         "見当違いの指摘だけが増えるためです（実測）。"
-      : "\nこのモデルでは、確信が持てない箇所も挙げます。\n" +
-        "どちらが正しいかは作者が決めるので、黙って見逃すより出します。",
+      : "\nこのモデルでは、確信が持てない箇所も指摘します。\n" +
+        "どちらが正しいかは作者が決めるため、見逃しを減らすことを優先します。",
     // **口調を照らさないことも黙らない**（P-12 1.9、2026-09-26）。判定は
     // プロンプトへ送る側と同じ関数（`contradictionSpeechCheck`）を通す
     prefixedLine(
@@ -254,7 +254,7 @@ export function describeSpeechCheckSkipped(speechCheck: boolean): string {
   return speechCheck
     ? ""
     : "このモデルには台詞の口調の食い違いを探させていません（小さいモデルでは誤検出が多いため）。" +
-        `口調も見るなら ${LARGE_MODEL_MIN_BILLIONS}B 以上のモデルを割り当ててください。`;
+        `口調も確認するには ${LARGE_MODEL_MIN_BILLIONS}B 以上のモデルを割り当ててください。`;
 }
 
 /** 確認文の並び（段落ごとに空行を挟む形）へ入れるための前置き。空なら空のまま */

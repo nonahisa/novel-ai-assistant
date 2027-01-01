@@ -171,8 +171,8 @@ export function describeOutputProbeResult(input: {
 }): string {
   if (input.lines <= 0) {
     return (
-      `いちばん短い ${START_OUTPUT_LINES} 行すら最後まで書けませんでした。` +
-      "出力の長さではなく、AIの設定か接続の側に原因がありそうです。"
+      `いちばん短い ${START_OUTPUT_LINES} 行すら最後まで出力できませんでした。` +
+      "出力の長さではなく、AIの設定か接続の側に原因がある可能性があります。"
     );
   }
   const parts = [
@@ -183,7 +183,7 @@ export function describeOutputProbeResult(input: {
   ];
   if (input.reachedCeiling) {
     // **言い切らない**（読める長さの測定と同じ作法）
-    parts.push("測れる上限まで書き切ったので、これより長く書ける可能性があります。");
+    parts.push("測れる上限まで書き切ったため、これより長く書ける可能性があります。");
   }
   return parts.join("");
 }

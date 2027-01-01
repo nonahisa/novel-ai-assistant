@@ -86,7 +86,7 @@ export async function suggestNamesFor(
       } else if (title === "") {
         // 料金などの確認が窓で出たら名乗って落とす（手元のAIでは出ないはず）
         const dialog = await dialogText(page);
-        if (dialog !== undefined && !dialog.includes("手元のAIへ送る前に確かめてください")) {
+        if (dialog !== undefined && !dialog.includes("手元のAIへ送信する前に確認してください")) {
           throw new Error(`候補を出す途中で、思わぬ確認の窓が出ました：${dialog.replace(/\s+/g, " ").slice(0, 200)}`);
         }
       }

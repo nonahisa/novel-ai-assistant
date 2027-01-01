@@ -33,8 +33,8 @@ export async function forgetTuning(registry: AIRegistry): Promise<void> {
 
   if (isTuningStoreBroken()) {
     void vscode.window.showErrorMessage(
-      "AIチューニングの記録のファイルが読めないため、消す操作はできません。" +
-        "「操作ログを表示」で場所と理由を確かめてください。"
+      "AIチューニングの記録のファイルを読み込めないため、削除できません。" +
+        "「操作ログを表示」で場所と理由を確認してください。"
     );
     return;
   }
@@ -96,8 +96,8 @@ export async function forgetTuning(registry: AIRegistry): Promise<void> {
       kind: "warning",
       detail:
         `${targets.join("\n")}\n\n` +
-        "消すと、そのモデルは測る前の状態に戻ります（測り直せばまた入ります）。" +
-        "同梱されている初期値は消えません。",
+        "削除すると、そのモデルは測る前の状態に戻ります（測り直せば再び記録されます）。" +
+        "同梱されている初期値は削除されません。",
     }
   );
   if (!ok) return;

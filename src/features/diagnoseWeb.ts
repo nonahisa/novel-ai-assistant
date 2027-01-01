@@ -249,7 +249,7 @@ async function appendWorkScan(lines: string[], base: string): Promise<void> {
           );
         }
       } catch (error) {
-        lines.push(`（中を見られませんでした: ${describeError(error)}）`);
+        lines.push(`（中を確認できませんでした: ${describeError(error)}）`);
       }
       lines.push(
         "",
@@ -288,7 +288,7 @@ async function probeAll(base: string): Promise<ProbeResult[]> {
   const madeDir = await probe(
     results,
     "フォルダーを作る（createDirectory）",
-    "作品の設定（.aiwriter）を置けません。作品を登録できません",
+    "作品の設定（.aiwriter）を保存できません。作品を登録できません",
     () => vscode.workspace.fs.createDirectory(path.toUri(dir))
   );
   if (!madeDir) return results;
@@ -307,14 +307,14 @@ async function probeAll(base: string): Promise<ProbeResult[]> {
   await probe(
     results,
     "ファイルの情報を見る（stat）",
-    "ファイルの有無を確かめられません。上書きを防げなくなります",
+    "ファイルの有無を確認できません。上書きを防げなくなります",
     () => vscode.workspace.fs.stat(path.toUri(file))
   );
 
   await probe(
     results,
     "ファイルを読む（readFile）",
-    "本文を読めません",
+    "本文を読み込めません",
     async () => {
       const read = await vscode.workspace.fs.readFile(path.toUri(file));
       if (new TextDecoder().decode(read) !== "novelai probe\n") {
@@ -335,7 +335,7 @@ async function probeAll(base: string): Promise<ProbeResult[]> {
   const canRename = await probe(
     results,
     "ファイルを移す（rename）",
-    "**原稿の保存が丸ごと通りません**（設定資料・本文・キャッシュのすべて）",
+    "**原稿の保存がすべて失敗します**（設定資料・本文・キャッシュのすべて）",
     () =>
       vscode.workspace.fs.rename(path.toUri(file), path.toUri(renamed), {
         overwrite: false,
@@ -345,7 +345,7 @@ async function probeAll(base: string): Promise<ProbeResult[]> {
   await probe(
     results,
     "ファイルを消す（delete）",
-    "退避や後片付けができません",
+    "退避や一時ファイルの削除ができません",
     () => vscode.workspace.fs.delete(path.toUri(canRename ? renamed : file))
   );
 

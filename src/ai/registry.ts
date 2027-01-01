@@ -630,14 +630,14 @@ async function pickProviderAndModelInWindow(
     // クラウドのAIは鍵の入力で先に躓くので、ここへは来ない
     if (providerPick.providerId === "ollama") {
       const action = await vscode.window.showWarningMessage(
-        "Ollamaにつながりませんでした。",
+        "Ollamaに接続できませんでした。",
         {
           modal: true,
           detail:
             test.message +
             "\n\nOllamaは、お使いのパソコンの中でAIを動かす土台です。" +
-            "無料で、原稿を外へ送りません。\n" +
-            "まだ入れていない場合は、何がどれだけ要るのかを一覧でお見せします。",
+            "無料で、原稿を外部へ送信しません。\n" +
+            "まだインストールしていない場合は、必要なものと容量を一覧で表示します。",
         },
         "セットアップを始める"
       );
@@ -660,9 +660,9 @@ async function pickProviderAndModelInWindow(
           modal: true,
           detail:
             test.message +
-            "\n\nこの接続先は、VS Code 側に繋いであるAIを借ります。" +
-            "GitHub Copilot にサインインするか、VS Code の設定で各社の鍵を入れると使えるようになります。\n" +
-            "手元のAI（Ollama）なら、繋ぐ先を用意しなくても無料で使えます。",
+            "\n\nこの接続先は、VS Code に接続済みのAIを使います。" +
+            "GitHub Copilot にサインインするか、VS Code の設定で各社のAPIキーを登録すると使えるようになります。\n" +
+            "手元のAI（Ollama）なら、接続先を用意しなくても無料で使えます。",
         },
         "Copilot にサインインする",
         "VS Code の設定を開く"
@@ -779,7 +779,7 @@ async function pickProviderAndModelInWindow(
         ? [
             {
               label: "$(edit) 一覧に無いモデルの名前を入れる",
-              detail: "候補から外したモデルも、名前を入れれば使えます",
+              detail: "候補から除外したモデルも、名前を入力すれば使えます",
               manual: true as const,
             },
           ]
@@ -795,7 +795,7 @@ async function pickProviderAndModelInWindow(
   } else if ("manual" in modelPick && provider.getModel) {
     const name = (
       await askText({
-        title: "使うモデルの名前を入れてください",
+        title: "使うモデルの名前を入力してください",
         prompt: manualPrompt,
         placeHolder: "モデルの名前（一覧に出る名前と同じ書き方）",
         validateInput: (value) =>

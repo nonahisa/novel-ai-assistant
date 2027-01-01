@@ -146,13 +146,13 @@ describe("画面の文", () => {
     const none = { kind: "ok", models: [] } as const;
     const down = { kind: "unreachable", reason: "答えませんでした" } as const;
     expect(nothingLoadedMessage({ ollama: none, lmstudio: none }, endpoints)).toBe(
-      "載っているモデルはありません。見た場所は、Ollama は localhost:11434、LM Studio は localhost:1234 です。" +
-        "場所は、メニューの「環境設定」→「設定管理」で変えられます。"
+      "読み込まれているモデルはありません。確認した接続先は、Ollama は localhost:11434、LM Studio は localhost:1234 です。" +
+        "接続先は、メニューの「環境設定」→「設定管理」で変更できます。"
     );
     expect(nothingLoadedMessage({ ollama: none, lmstudio: down }, endpoints)).toMatch(
-      /^LM Studio には届きませんでした（答えませんでした）。Ollama に載っているモデルはありません。/
+      /^LM Studio には接続できませんでした（答えませんでした）。Ollama に読み込まれているモデルはありません。/
     );
-    expect(nothingLoadedMessage({ ollama: down, lmstudio: down }, endpoints)).not.toContain("載っているモデルはありません");
+    expect(nothingLoadedMessage({ ollama: down, lmstudio: down }, endpoints)).not.toContain("読み込まれているモデルはありません");
   });
 
   test("できなかったことを、できたことより先に書く", () => {
@@ -162,14 +162,14 @@ describe("画面の文", () => {
       { model: m("b"), result: "remaining" },
     ]);
     expect(failed).toBe(true);
-    expect(text.indexOf("「b」（Ollama）を下ろせませんでした")).toBe(0);
-    expect(text).toContain("「a」（Ollama）を下ろしました。");
+    expect(text.indexOf("「b」（Ollama）を解放できませんでした")).toBe(0);
+    expect(text).toContain("「a」（Ollama）を解放しました。");
   });
 
   test("断られたモデルには訳だけを言い、「使っている途中なら」と言わない", () => {
     const model: LoadedModel = { target: "ollama", name: "c", id: "c" };
     expect(unloadResultMessage([{ model, result: "remaining", reason: "HTTP 400" }]).text).toBe(
-      "「c」（Ollama）を下ろせませんでした（HTTP 400）。"
+      "「c」（Ollama）を解放できませんでした（HTTP 400）。"
     );
   });
 });

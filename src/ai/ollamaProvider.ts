@@ -779,7 +779,7 @@ export class OllamaProvider implements AIProvider {
         "Ollama：道具を外して投げ直しても、本文が返りませんでした"
       );
       throw new AIError(
-        "AIが答えの代わりに機能の呼び出しを返したので、もう一度頼みましたが、本文が返りませんでした。",
+        "AIが答えの代わりに機能の呼び出しを返したため再試行しましたが、本文が返りませんでした。",
         "bad_response",
         JSON.stringify(second.message).slice(0, 500)
       );
@@ -1044,7 +1044,7 @@ export class OllamaProvider implements AIProvider {
             ほかの話は続く。直し方も違う（延ばしても長く書くだけ。モデルを替える）
           */
           throw new AIError(
-            `Ollamaの応答が${Math.round((deadlineMs ?? timeoutMs) / 1000)}秒で終わらなかったので打ち切りました（書き続けていました）。`,
+            `Ollamaの応答が${Math.round((deadlineMs ?? timeoutMs) / 1000)}秒で終わらなかったため中止しました（書き続けていました）。`,
             "output_deadline"
           );
         }
@@ -1222,7 +1222,7 @@ export class OllamaProvider implements AIProvider {
       if (isFetchTimeout(e)) {
         throw new AIError(
           "Ollamaの応答がタイムアウトしました。" +
-            "待ち時間を延ばすか、一度に送る量を減らしてください。",
+            "待ち時間を延ばすか、一度に送信する量を減らしてください。",
           "timeout",
           describeFetchFailure(e)
         );

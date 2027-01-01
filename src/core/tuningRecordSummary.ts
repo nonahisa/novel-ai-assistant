@@ -203,25 +203,25 @@ function dropUndefined<T extends object>(value: T): T {
 function cautionsOf(row: TuningRecordSummary): string[] {
   const out: string[] = [];
   if (row.contextHitCeiling === true) {
-    out.push("読める長さは、測れる上限まで全部通った値（モデルの限界ではなく下限値）");
+    out.push("読める長さは、測れる上限まですべて成功した値（モデルの限界ではなく下限値）");
   }
   if (row.contextLimitedByRate === true) {
-    out.push("読める長さは、分あたりの送信の上限で止まった値（待てばもっと長いかもしれない）");
+    out.push("読める長さは、分あたりの送信の上限で停止した値（待てばさらに長い可能性がある）");
   }
   if (row.contextMeasuredBy === "words") {
-    out.push("読める長さは合言葉で測った値（長さと関係なく落ちることがあり、弱い）");
+    out.push("読める長さは合言葉で測った値（長さと関係なく失敗することがあり、正確ではない）");
   }
   if (row.outputMeasureTimedOut === true) {
-    out.push("書ける量の測定に時間切れの回が混じっていた（少なめに出ているかもしれない）");
+    out.push("書ける量の測定に時間切れの回が混じっていた（少なめに出ている可能性がある）");
   }
   if (row.workOtherModelsLoaded === true) {
-    out.push("1000字あたりの秒数は、ほかのモデルも載っていたときの値（長めに出ているかもしれない）");
+    out.push("1000字あたりの秒数は、ほかのモデルも読み込まれていたときの値（長めに出ている可能性がある）");
   }
   if (row.workSplitAcrossCpu === true) {
-    out.push("1000字あたりの秒数は、GPU と CPU に分けて載っていたときの値");
+    out.push("1000字あたりの秒数は、GPU と CPU に分けて読み込まれていたときの値");
   }
   if (row.typoAccuracy && !row.typoAccuracy.current) {
-    out.push("誤字脱字の精度の目安は、AIへの頼み方か文が変わる前の古い結果（測り直せます）");
+    out.push("誤字脱字の精度の目安は、AIへの指示か文が変わる前の古い結果（測り直せます）");
   }
   return out;
 }

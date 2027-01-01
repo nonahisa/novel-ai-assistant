@@ -65,12 +65,12 @@ const HIDDEN: Readonly<Record<string, HiddenModel>> = {
     同じ比べで何も拾わなかった。
   */
   "sakura/llm-jp-3.1-8x13b-instruct4": {
-    reason: "誤字脱字の比べで確実な誤りを1件も拾わず、指示の言葉をそのまま返しました",
+    reason: "誤字脱字の比べで確実な誤りを1件も検出せず、指示の言葉をそのまま返しました",
     bench: "誤字脱字検知の比べ（教科書チート先頭10話・確実な誤り19件）：当たり0件",
     measuredAt: "2026-09-26",
   },
   "sakura/preview/Qwen3-0.6B-cpu": {
-    reason: "誤字脱字の比べで確実な誤りを1件も拾いませんでした",
+    reason: "誤字脱字の比べで確実な誤りを1件も検出しませんでした",
     bench: "誤字脱字検知の比べ（教科書チート先頭10話・確実な誤り19件）：当たり0件",
     measuredAt: "2026-09-26",
   },
@@ -106,7 +106,7 @@ export function manualModelEntryPrompt(providerId: string): string | undefined {
     const entry = hiddenModel(providerId, name);
     return `${name}（${entry?.reason ?? ""}。${entry?.measuredAt ?? ""}）`;
   });
-  return `候補から外しているモデル：${lines.join("、")}`;
+  return `候補から除外しているモデル：${lines.join("、")}`;
 }
 
 /** 表そのものの鍵（テストが使う） */

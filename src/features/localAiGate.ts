@@ -465,12 +465,12 @@ class ExtensionLocalAiGate implements LocalAiGate {
     if (!judgement.external) return;
 
     const choice = await vscode.window.showWarningMessage(
-      "手元のAIへ送る前に確かめてください。",
+      "手元のAIへ送信する前に確認してください。",
       {
         modal: true,
         detail:
           `${externalLoadMessage(judgement)}\n\n` +
-          "このまま送ると、遅くなったり、メモリが足りずにモデルが載らなかったりします。",
+          "このまま送信すると、遅くなったり、メモリが足りずにモデルを読み込めなかったりします。",
       },
       "待つ",
       "このまま送る",
@@ -489,7 +489,7 @@ class ExtensionLocalAiGate implements LocalAiGate {
     // ［やめる］と、閉じた（Esc）とき。**一括処理なら、その処理の中止ボタンと
     // 同じ道で止める**——機能側は token の中止だけを「作者が止めた」と読む
     control?.cancel();
-    throw new AiQueueAbortError("GPU の負荷が高いため、送るのをやめました。");
+    throw new AiQueueAbortError("GPU の負荷が高いため、送信を中止しました。");
   }
 
   /**
@@ -536,7 +536,7 @@ class ExtensionLocalAiGate implements LocalAiGate {
     // ［やめる］と、閉じた（Esc）とき。GPU の窓と同じく、一括処理ならその中止の道で止める
     control?.cancel();
     throw new AiQueueAbortError(
-      "もう一方の手元のAIがモデルを載せているため、送るのをやめました。"
+      "もう一方の手元のAIがモデルを読み込んでいるため、送信を中止しました。"
     );
   }
 

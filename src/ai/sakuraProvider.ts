@@ -156,7 +156,7 @@ export class SakuraProvider implements ApiKeyProvider {
     title: "さくらのAI EngineのAPIキーを入力してください",
     prompt:
       "さくらのクラウドのコントロールパネルで発行できます。" +
-      "入力内容は資格情報ストアに保存され、settings.jsonには書き込まれません。",
+      "入力内容は資格情報ストアに保存され、settings.jsonには保存されません。",
     placeHolder: "APIキーを貼り付けてください",
     // **形は決め打ちしない。** さくらの鍵の形を確かめていないので、
     // 空でないことだけを見る。決め打ちすると、正しい鍵が入らなくなる
@@ -483,7 +483,7 @@ export class SakuraProvider implements ApiKeyProvider {
         */
         const cap = params.outputCappedByWindow;
         throw new AIError(
-          "AIが答えを書く前に、1回の応答の上限を使い切りました（考える途中で止まった可能性があります）。" +
+          "AIが回答を書く前に、1回の応答の上限を使い切りました（考える途中で停止した可能性があります）。" +
             (cap !== undefined
               ? `${describeWindowCappedOutput(cap)}別のモデルをお試しください。`
               : "設定の「1回の応答の上限」を大きくするか、別のモデルをお試しください。"),

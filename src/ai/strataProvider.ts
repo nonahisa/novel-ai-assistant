@@ -383,7 +383,7 @@ export class StrataProvider implements ApiKeyProvider {
       const message =
         kind === "not_running" && error instanceof AIError
           ? error.message
-          : `Strata から思わぬ答えが返りました（${this.endpoint}）。` +
+          : `Strata から想定外の応答が返りました（${this.endpoint}）。` +
             `\n${shown instanceof Error ? shown.message : String(shown)}`;
       return { ok: false, message, kind };
     }

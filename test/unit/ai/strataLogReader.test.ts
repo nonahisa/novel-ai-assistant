@@ -80,7 +80,7 @@ describe("起動の記録を読む", () => {
     const read = await readStrataLogsIn(nodePath.join(folder, "無い"));
     expect(read.ok).toBe(false);
     if (read.ok) return;
-    expect(read.reason).toContain("記録のフォルダーを読めません");
+    expect(read.reason).toContain("記録のフォルダーを読み込めません");
   });
 
   test("頭の切れ目にかかった行は捨てる（途中で切れた港を別の港として読まない）", async () => {

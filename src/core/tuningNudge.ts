@@ -103,15 +103,15 @@ export function nudgeTuningMessage(params: {
 }): string {
   const lines = [
     `${params.providerName}（${params.model}）はまだ測っていません。` +
-      "AIチューニングで測ると、待ち時間や読める長さがこのモデルに合います。",
+      "AIチューニングで測ると、待ち時間や扱える長さがこのモデルに合います。",
   ];
   if (params.isPaid === true) {
     lines.push(
-      `${params.providerName} は有料です。測るとAIを何回か呼ぶので、その回数ぶん料金がかかります。`
+      `${params.providerName} は有料です。測るとAIを何回か呼び出すため、その回数分の料金がかかります。`
     );
   } else if (params.isPaid === undefined) {
     lines.push(
-      "測るとAIを何回か呼びます。有料のAIでは、その回数ぶん料金がかかります。"
+      "測るとAIを何回か呼び出します。有料のAIでは、その回数分の料金がかかります。"
     );
   }
   return lines.join("\n");

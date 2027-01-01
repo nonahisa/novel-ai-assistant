@@ -59,14 +59,14 @@ describe("選ぶ窓の行に添える1行", () => {
       gpuTotalBytes: 8188 * MIB,
     });
     expect(note).toBe(
-      "$(warning) この機械のメモリ（RAM 16GB・GPU 8GB）より大きいモデルです。読み込めないか、とても遅くなることがあります"
+      "$(warning) このパソコンのメモリ（RAM 16GB・GPU 8GB）より大きいモデルです。読み込めないか、とても遅くなることがあります"
     );
   });
 
   test("GPU が読めない機械では RAM だけを書く", () => {
     const note = machineMemoryNoteFor(9 * GIB, { ramTotalBytes: 8 * GIB });
     expect(note).toBe(
-      "$(warning) この機械のメモリ（RAM 8GB）より大きいモデルです。読み込めないか、とても遅くなることがあります"
+      "$(warning) このパソコンのメモリ（RAM 8GB）より大きいモデルです。読み込めないか、とても遅くなることがあります"
     );
   });
 

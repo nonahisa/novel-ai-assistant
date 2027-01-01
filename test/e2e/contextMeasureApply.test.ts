@@ -219,7 +219,7 @@ test("申告より短いところで頭打ちになるモデルで読める長�
           .locator(".monaco-button", { hasText: APPLY_BUTTON })
           .first()
           .click();
-        await waitForNotice(session, (message) => message.includes(`${TUNING_KEY} の記録として覚えました`), "「記録として覚えました」の知らせが出る", {
+        await waitForNotice(session, (message) => message.includes(`${TUNING_KEY} の記録として保存しました`), "「記録として覚えました」の知らせが出る", {
           since: started,
           timeoutMs: 30_000,
         });

@@ -296,9 +296,9 @@ describe("確認のモーダル", () => {
     const expected = paidUsageNotice("作り物のクラウドAI", "model-x", {
       sends: "本文 約4,321字（1話）",
       more: [
-        "処理済みの部分は送りません。",
-        "指示と設定資料のぶんが加わります。",
-        "保存していない変更は含まれません（保存済みの本文を読みます）。",
+        "処理済みの部分は送信しません。",
+        "指示と設定資料の分が加わります。",
+        "保存していない変更は含まれません（保存済みの本文を読み込みます）。",
       ],
     });
     expect(detail.split("\n").slice(0, 3)).toEqual([...expected.lines]);
@@ -318,9 +318,9 @@ describe("確認のモーダル", () => {
       paid: false,
       def: findRunFeature("opening"),
     }).detail;
-    expect(opening).not.toContain("処理済みの部分は送りません");
+    expect(opening).not.toContain("処理済みの部分は送信しません");
     const typo = describeRunConfirm({ ...base, paid: false, def: findRunFeature("typo") }).detail;
-    expect(typo).toContain("処理済みの部分は送りません");
+    expect(typo).toContain("処理済みの部分は送信しません");
   });
 
   test("抽出は、貯める先と保存の道を確認に書く", () => {
@@ -392,7 +392,7 @@ describe("確認のモーダル", () => {
       model: "gemma",
       paid: false,
     });
-    expect(detail).toContain("確かめるAI：Ollama（gemma）");
+    expect(detail).toContain("確認するAI：Ollama（gemma）");
     expect(detail).toContain("料金：無料");
     expect(detail).not.toContain("（有料）で送ります");
     expect(more).toEqual([]);
@@ -423,7 +423,7 @@ describe("書き出し（exportPdf・exportEpub）", () => {
   test("確認には、新しいファイルを作るだけで原稿が変わらないこと・置き場・AIを呼ばないことを並べる", () => {
     const pdf = describeExportConfirm({ ticket: ticket({ feature: "exportPdf" as never }), workTitle: "星の町", episodeCount: 19 });
     expect(pdf.message).toContain("PDF");
-    for (const expected of ["claude-code", "自己申告", "星の町", "19話", ".aiwriter/exports/", "新しいファイル", "原稿", "AIは呼びません", "ブラウザは開きません"]) {
+    for (const expected of ["claude-code", "自己申告", "星の町", "19話", ".aiwriter/exports/", "新しいファイル", "原稿", "AIは使いません", "ブラウザは開きません"]) {
       expect(pdf.detail).toContain(expected);
     }
     expect(pdf.detail).not.toContain("今後は確認しない");
@@ -454,7 +454,7 @@ describe("書き出し（exportPdf・exportEpub）", () => {
       "範囲：前回選んだ2話（001_灯.txt、003_春.txt）",
       // 上下の余白の置き方も前回のもの（2026-10-17〜）。作者名の枠は空けると断る
       "上下の余白：奇数・偶数ページとも：フッター中央にページ番号",
-      "作者名を置く枠は、外からは名前を訊けないため空けます",
+      "作者名の欄は、外部からの実行では名前を入力できないため空けます",
       "前回の［PDF出力］で選んだ設定です",
     ]) {
       expect(pdf.detail).toContain(expected);

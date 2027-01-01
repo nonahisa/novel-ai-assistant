@@ -56,14 +56,14 @@ describe("クラウドのAIが Node の上限で切れたら、延ばす案内�
     // 偽の fetch が進めた302秒を、待った秒数として言う
     expect(error.waitedSeconds).toBe(302);
     expect(error.message).toBe(
-      "Geminiの応答がタイムアウトしました（Node側の上限。302秒で切れました）。" +
-        "この上限は待ち時間の設定では変わりません。一度に送る量を減らしてください。"
+      "Geminiの応答がタイムアウトしました（Node側の上限。302秒で終了しました）。" +
+        "この上限は待ち時間の設定では変わりません。一度に送信する量を減らしてください。"
     );
     expect(error.message).not.toContain("延ば");
     // ほかの画面の案内（共通の案内）も、秒数を延ばせとは言わない
     const recovery = recoveryForAIError(error);
     expect(recovery).not.toContain("延ば");
-    expect(recovery).toBe("「1チャンクの文字数」を小さくすると、一度に送る量が減ります。");
+    expect(recovery).toBe("「1チャンクの文字数」を小さくすると、一度に送信する量が減ります。");
     // 符号は記録に残す（実装ルール5「エラーの本文を捨てない」）
     expect(error.detail).toContain("UND_ERR_HEADERS_TIMEOUT");
   });

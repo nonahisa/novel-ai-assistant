@@ -178,7 +178,7 @@ describe("当たりの記録（同梱）", () => {
     });
     expect(text).toContain("4/4");
     expect(text).toContain("0/4");
-    expect(text).toContain("当たりが多い");
+    expect(text).toContain("正解数が多い");
     // 同梱だと分かるように、日付つきで名乗る
     expect(text).toMatch(/同梱の測定（2026-09-20/);
   });
@@ -195,7 +195,7 @@ describe("当たりの記録（同梱）", () => {
     });
     expect(text).toContain("8/12");
     expect(text).toContain("2/12");
-    expect(text).toContain("当たりが多い");
+    expect(text).toContain("正解数が多い");
   });
 
   test("誤字脱字の 1.2 版（20B 以上へ送る頼み方）でも 26b の記録が引け、案内が出る", () => {
@@ -233,7 +233,7 @@ describe("当たりの記録（同梱）", () => {
     });
     expect(text).toContain("8/12");
     expect(text).toContain("測っていません");
-    expect(text).not.toContain("当たりが多い");
+    expect(text).not.toContain("正解数が多い");
   });
 
   test("記録の無いモデルには、当たりについて何も言わない", () => {

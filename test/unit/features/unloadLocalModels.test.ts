@@ -117,7 +117,7 @@ describe("手元のAIモデル解放", () => {
     const h = setup({ lmstudio: ["gemma"], goneBeforeAsk: ["gemma"] });
     await unloadLocalModels(h.deps);
     expect(h.log.warns).toEqual([]);
-    expect(h.log.infos).toEqual(["「gemma」（LM Studio）は、もう載っていませんでした。"]);
+    expect(h.log.infos).toEqual(["「gemma」（LM Studio）は、すでに解放されていました。"]);
   });
 
   test("選んで確かめたモデルだけを下ろし、消えたのを見てから「下ろしました」と言う", async () => {
@@ -134,7 +134,7 @@ describe("手元のAIモデル解放", () => {
     expect(log.confirms[0]).toContain("gemma4:26b");
     expect(log.confirms[0]).not.toContain("bge-m3");
     expect(log.confirms[0]).toContain(
-      "ほかのソフトや別の窓が使っている途中なら、その答えが止まることがあります。"
+      "ほかのソフトや別のウィンドウが使用中なら、その回答が途中で終了することがあります。"
     );
     expect(log.sent.map((entry) => entry.body)).toEqual([
       { model: "gemma4:26b", keep_alive: 0 },
@@ -142,7 +142,7 @@ describe("手元のAIモデル解放", () => {
     ]);
     expect(log.sleeps).toBeGreaterThan(0);
     expect(log.warns).toEqual([]);
-    expect(log.infos).toEqual(["「gemma4:26b」（Ollama）、「qwen」（LM Studio）を下ろしました。"]);
+    expect(log.infos).toEqual(["「gemma4:26b」（Ollama）、「qwen」（LM Studio）を解放しました。"]);
     expect([log.held, log.released, log.forgot]).toEqual([1, 1, 1]);
   });
 
@@ -151,7 +151,7 @@ describe("手元のAIモデル解放", () => {
     await unloadLocalModels(deps);
     expect(log.infos).toEqual([]);
     expect(log.warns).toHaveLength(1);
-    expect(log.warns[0]).toMatch(/^「b」（Ollama）を下ろせませんでした。.*「a」（Ollama）を下ろしました。$/);
+    expect(log.warns[0]).toMatch(/^「b」（Ollama）を解放できませんでした。.*「a」（Ollama）を解放しました。$/);
     expect(log.released).toBe(1);
   });
 
@@ -174,7 +174,7 @@ describe("手元のAIモデル解放", () => {
     await unloadLocalModels(deps);
     expect(log.sent).toEqual([]);
     expect(log.warns).toEqual([
-      "モデルを下ろしていません。別の窓の「誤字脱字検知」が動いています。終わってから、もう一度押してください。",
+      "モデルを解放していません。別の窓の「誤字脱字検知」が実行中です。完了後に、もう一度お試しください。",
     ]);
   });
 
@@ -201,34 +201,34 @@ describe("手元のAIモデル解放", () => {
     const { deps, log } = setup({ ollama: ["a"], hold: { kind: "unavailable", reason: "x" } });
     await unloadLocalModels(deps);
     expect(log.sent).toEqual([]);
-    expect(log.warns[0]).toMatch(/^モデルを下ろしていません。/);
+    expect(log.warns[0]).toMatch(/^モデルを解放していません。/);
   });
 
   test("片方に届かなくても、もう片方は選べる。届かなかったことは窓に出す", async () => {
     const { deps, log } = setup({ ollama: ["a"], lmstudio: "down" });
     await unloadLocalModels(deps);
-    expect(log.notes[0]).toContain("LM Studio には届きませんでした");
-    expect(log.infos).toEqual(["「a」（Ollama）を下ろしました。"]);
+    expect(log.notes[0]).toContain("LM Studio には接続できませんでした");
+    expect(log.infos).toEqual(["「a」（Ollama）を解放しました。"]);
   });
 
   test("何も載っていなければ窓を出さずに言う。どちらにも届かなければ「ありません」と言わない", async () => {
     const none = setup({});
     await unloadLocalModels(none.deps);
     expect(none.log.groups).toEqual([]);
-    expect(none.log.infos[0]).toMatch(/^載っているモデルはありません。/);
+    expect(none.log.infos[0]).toMatch(/^読み込まれているモデルはありません。/);
 
     const down = setup({ ollama: "down", lmstudio: "down" });
     await unloadLocalModels(down.deps);
     expect(down.log.infos).toEqual([]);
-    expect(down.log.warns[0]).toMatch(/^Ollama には届きませんでした/);
-    expect(down.log.warns[0]).not.toContain("載っているモデルはありません");
+    expect(down.log.warns[0]).toMatch(/^Ollama には接続できませんでした/);
+    expect(down.log.warns[0]).not.toContain("読み込まれているモデルはありません");
   });
 
   test("下ろす口の無い LM Studio は、LM Studio の画面で下ろすよう案内する", async () => {
     const only = setup({ lmstudio: "old" });
     await unloadLocalModels(only.deps);
     expect(only.log.groups).toEqual([]);
-    expect(only.log.warns[0]).toContain("LM Studio の画面で下ろしてください");
+    expect(only.log.warns[0]).toContain("LM Studio の画面で解放してください");
 
     const both = setup({ ollama: ["a"], lmstudio: "old" });
     await unloadLocalModels(both.deps);
@@ -241,6 +241,6 @@ describe("手元のAIモデル解放", () => {
     const { deps, log } = setup({ ollama: ["a", "b"], goneWhileConfirming: ["a"] });
     await unloadLocalModels(deps);
     expect(log.sent.map((entry) => entry.body)).toEqual([{ model: "b", keep_alive: 0 }]);
-    expect(log.infos[0]).toContain("「a」（Ollama）は、もう載っていませんでした。");
+    expect(log.infos[0]).toContain("「a」（Ollama）は、すでに解放されていました。");
   });
 });

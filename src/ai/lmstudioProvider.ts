@@ -630,7 +630,7 @@ function toModelLoadError(error: unknown, model: string): AIError | undefined {
   const parts = [`LM Studio がモデル「${model}」を読み込めませんでした。`];
   if (/insufficient system resources/i.test(detail)) {
     parts.push(
-      "メモリ不足の見込みで読み込みを止めました（LM Studio の安全装置）。"
+      "メモリ不足の見込みで読み込みを中止しました（LM Studio の安全装置）。"
     );
   }
   parts.push(`LM Studio の説明：${extractLoadFailureReason(detail)}`);

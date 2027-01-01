@@ -83,7 +83,7 @@ export async function unloadLocalModels(deps: UnloadDeps): Promise<void> {
     ollama: deps.readEndpoint("ollama"),
     lmstudio: deps.readEndpoint("lmstudio"),
   };
-  const [ollama, lmstudio] = await deps.progress("載っているモデルを調べています…", () =>
+  const [ollama, lmstudio] = await deps.progress("読み込まれているモデルを確認しています…", () =>
     Promise.all(UNLOAD_TARGETS.map((target) => readLoadedModels(target, endpoints[target], deps.fetcher)))
   );
   const readings: Readings = { ollama, lmstudio };
@@ -112,7 +112,7 @@ export async function unloadLocalModels(deps: UnloadDeps): Promise<void> {
   const picked = await deps.pick(groups, troubles.join("") || undefined);
   if (!picked) return;
   if (picked.length === 0) {
-    deps.info("モデルが選ばれていないので、何も下ろしていません。");
+    deps.info("モデルが選ばれていないため、解放していません。");
     return;
   }
   const manual = picked.filter((model) => model.manual);
@@ -127,15 +127,15 @@ export async function unloadLocalModels(deps: UnloadDeps): Promise<void> {
   if (hold.kind !== "held") {
     const message =
       hold.kind === "busy"
-        ? `モデルを下ろしていません。${hold.who}が動いています。終わってから、もう一度押してください。`
-        : `モデルを下ろしていません。ほかに手元のAIを使っている処理があるかを確かめられませんでした（${hold.reason}）。`;
+        ? `モデルを解放していません。${hold.who}が実行中です。完了後に、もう一度お試しください。`
+        : `モデルを解放していません。ほかに手元のAIを使っている処理があるかを確認できませんでした（${hold.reason}）。`;
     logLine(`${LABEL}：${message}`);
     deps.warn(message);
     return;
   }
   let outcomes: UnloadOutcome[];
   try {
-    outcomes = await deps.progress("モデルを下ろしています…", () => unloadAll(targets, endpoints, deps));
+    outcomes = await deps.progress("モデルを解放しています…", () => unloadAll(targets, endpoints, deps));
   } finally {
     // 下ろす途中で読み直しに失敗しても、覚えは捨てる（残すと、直後の送信が読み込みを飛ばす）
     if (targets.some((model) => model.target === "lmstudio")) deps.forgetLmStudioLoads();
@@ -266,7 +266,7 @@ export function vscodeUnloadDeps(): UnloadDeps {
       const picked = await showQuickPickKeepingFocus(items, {
         title: LABEL,
         canPickMany: true,
-        placeHolder: note ?? "下ろすモデルを選んでください",
+        placeHolder: note ?? "解放するモデルを選んでください",
       });
       return picked?.flatMap((item) => item.model ?? []);
     },

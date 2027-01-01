@@ -76,7 +76,7 @@ describe("確認画面の見込み（検知）", () => {
     });
     expect(text).not.toContain("AIチューニング");
     // 字数が無いと1000字あたりからは作れない。当てずっぽうを書かない
-    expect(text).toContain("見当が付きません");
+    expect(text).toContain("予測できません");
   });
 });
 

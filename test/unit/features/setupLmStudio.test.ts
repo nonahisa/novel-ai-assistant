@@ -113,7 +113,7 @@ describe("LM Studioの導入の案内", () => {
     lm.loadedContext = 32768;
     lm.askText.mockImplementation(async (options) => options.value);
     answers = [
-      ["まだ入れていなければ", "配布ページを開く"],
+      ["まだインストールしていなければ", "配布ページを開く"],
       ["ローカルサーバーを開始", "もう一度確かめる"],
       ["モデルが読み込まれていません", "もう一度確かめる"],
       ["このままLM Studioを使う設定にしますか", "設定する"],
@@ -123,8 +123,8 @@ describe("LM Studioの導入の案内", () => {
 
     const order = shown.map((entry) => entry.message);
     const at = (part: string) => order.findIndex((message) => message.includes(part));
-    expect(at("まだ入れていなければ")).toBeGreaterThanOrEqual(0);
-    expect(at("ローカルサーバーを開始")).toBeGreaterThan(at("まだ入れていなければ"));
+    expect(at("まだインストールしていなければ")).toBeGreaterThanOrEqual(0);
+    expect(at("ローカルサーバーを開始")).toBeGreaterThan(at("まだインストールしていなければ"));
     expect(at("モデルが読み込まれていません")).toBeGreaterThan(at("ローカルサーバーを開始"));
     expect(at("このままLM Studioを使う設定にしますか")).toBeGreaterThan(
       at("モデルが読み込まれていません")
@@ -151,11 +151,11 @@ describe("LM Studioの導入の案内", () => {
   test("wingetが無い環境では「wingetで入れる」を出さず、「配布ページを開く」で配布ページが開く", async () => {
     lm.packageManager = undefined;
     lm.connections = [{ ok: false, message: "接続できません" }];
-    answers = [["まだ入れていなければ", "配布ページを開く"]];
+    answers = [["まだインストールしていなければ", "配布ページを開く"]];
 
     await setupLmStudio({} as never);
 
-    const offer = shown.find((entry) => entry.message.includes("まだ入れていなければ"));
+    const offer = shown.find((entry) => entry.message.includes("まだインストールしていなければ"));
     expect(offer?.buttons).toEqual(["配布ページを開く", "閉じる"]);
     expect(env.opened).toEqual(["https://lmstudio.ai/"]);
   });
@@ -166,7 +166,7 @@ describe("LM Studioの導入の案内", () => {
 
     await setupLmStudio({} as never);
 
-    const offer = shown.find((entry) => entry.message.includes("まだ入れていなければ"));
+    const offer = shown.find((entry) => entry.message.includes("まだインストールしていなければ"));
     expect(offer?.buttons).toEqual(["wingetで入れる", "配布ページを開く", "閉じる"]);
   });
 });

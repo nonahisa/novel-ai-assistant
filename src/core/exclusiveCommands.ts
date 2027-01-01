@@ -101,7 +101,7 @@ export const EXCLUSIVE_COMMANDS: readonly ExclusiveCommand[] = [
     id: "novelai.convertToScriptFormat",
     label: "台本の書式への変換",
     busyHint:
-      "下の帯の「台本の変換：残し方を選ぶ」から選ぶか、差分の画面を閉じる（変換しません）と、もう一度押せます。",
+      "下の帯の「台本の変換：残し方を選ぶ」から選ぶか、差分の画面を閉じる（変換しません）と、もう一度お試しいただけます。",
   },
   { id: "novelai.applyPendingUpdates", label: "設定資料更新分反映" },
   { id: "novelai.unifyCharacters", label: "人物重複統合" },

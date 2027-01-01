@@ -94,7 +94,7 @@ describe("一部が失敗したら「完了」と言わない", () => {
     expect(body).toContain("showWarningMessage");
     expect(body).toMatch(/一部を処理できませんでした/);
     // **数だけで済ませない。** 見ていない部分があることを言葉で伝える
-    expect(body).toMatch(/失敗した部分は見ていない/);
+    expect(body).toMatch(/失敗した部分は確認していない/);
     // 成功時だけ「完了しました」
     expect(body).toMatch(/が完了しました/);
   });
@@ -149,8 +149,8 @@ describe("一部が失敗したら「完了」と言わない", () => {
   test("チューニングの料金を、有料・無料・不明で言い分ける", () => {
     const body = notifyRunCompletionBody();
 
-    expect(body).toMatch(/AIを呼ぶので料金がかかります/);
-    expect(body).toMatch(/AIを呼びますが、このAIは無料です/);
+    expect(body).toMatch(/AIを呼び出すため料金がかかります/);
+    expect(body).toMatch(/AIを呼び出しますが、このAIは無料です/);
     expect(body).toMatch(/有料のAIでは料金がかかります/);
     // 「無料です」と言ってよいのは isPaid === false のときだけ。
     // 既定値や `??` で false へ倒すと、有料AIに「無料です」と出る

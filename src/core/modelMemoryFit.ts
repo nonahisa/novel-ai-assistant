@@ -88,7 +88,7 @@ export function machineMemoryNoteFor(
   const parts = [`RAM ${formatMemoryGb(machine.ramTotalBytes)}`];
   if (positive(machine.gpuTotalBytes)) parts.push(`GPU ${formatMemoryGb(machine.gpuTotalBytes)}`);
   return (
-    `$(warning) この機械のメモリ（${parts.join("・")}）より大きいモデルです。` +
+    `$(warning) このパソコンのメモリ（${parts.join("・")}）より大きいモデルです。` +
     "読み込めないか、とても遅くなることがあります"
   );
 }

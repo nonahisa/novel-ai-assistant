@@ -27,11 +27,11 @@ const LABEL = "Gemini";
 
 /** 応答が途中で終わった理由のうち、作者に説明が要るもの */
 const BLOCKED_FINISH_REASONS: Record<string, string> = {
-  SAFETY: "安全性の判定により応答が止められました。",
+  SAFETY: "安全性の判定により応答が中止されました。",
   PROHIBITED_CONTENT: "禁止されている内容と判定されました。",
-  RECITATION: "既存の著作物の引用と判定され、応答が止められました。",
-  BLOCKLIST: "禁止語の判定により応答が止められました。",
-  SPII: "個人情報を含むと判定され、応答が止められました。",
+  RECITATION: "既存の著作物の引用と判定され、応答が中止されました。",
+  BLOCKLIST: "禁止語の判定により応答が中止されました。",
+  SPII: "個人情報を含むと判定され、応答が中止されました。",
 };
 
 interface ModelListResponse {
@@ -79,7 +79,7 @@ export class GeminiProvider implements ApiKeyProvider {
   readonly apiKeyHelp: ApiKeyHelp = {
     title: "GeminiのAPIキーを入力してください",
     prompt:
-      "aistudio.google.com の「Get API key」で発行できます。入力内容は資格情報ストアに保存され、settings.jsonには書き込まれません。",
+      "aistudio.google.com の「Get API key」で発行できます。入力内容は資格情報ストアに保存され、settings.jsonには保存されません。",
     placeHolder: "APIキーを貼り付けてください",
     validate: validateApiKeyFormat,
   };

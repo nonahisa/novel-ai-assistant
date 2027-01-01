@@ -48,7 +48,7 @@ export const LOCAL_AI_DEFAULT_ENDPOINT: Readonly<Record<LocalAiKind, string>> = 
   strata: "http://127.0.0.1:8080/v1",
 };
 
-export const LOCAL_AI_ONLY_TAILSCALE = "Tailscale の住所（https://〜.ts.net）だけ登録できます";
+export const LOCAL_AI_ONLY_TAILSCALE = "Tailscale のアドレス（https://〜.ts.net）だけ登録できます";
 
 /** Tailscale の住所の名前（`<機械>.<tailnet>.ts.net`。字は英数字とハイフン） */
 const TS_HOST = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+\.ts\.net$/;
@@ -180,12 +180,12 @@ export async function checkRemoteLocalAi(
 }
 
 export function remoteCheckText(check: RemoteLocalAiCheck): string {
-  if (check.kind === "ok") return `つながりました（モデル ${check.modelCount}個）`;
+  if (check.kind === "ok") return `接続しました（モデル ${check.modelCount}個）`;
   if (check.kind === "keyRejected") {
     // 鍵の窓は呼ぶ側がその場で出す（`features/remoteLocalAi.ts`）。ここは取りやめたときの文
-    return "つながりましたが、APIキーで断られました。Strata のアプリの APIキーを入れてください";
+    return "接続しましたが、APIキーが拒否されました。Strata のアプリの APIキーを入力してください";
   }
-  return "つながりませんでした。パソコンと Tailscale がついているか、住所を確かめてください";
+  return "接続できませんでした。パソコンと Tailscale が起動しているか、アドレスを確認してください";
 }
 
 export const NO_REMOTE_REGISTERED = "登録しているパソコンはありません";

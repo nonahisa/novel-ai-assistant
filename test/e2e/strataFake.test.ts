@@ -158,8 +158,8 @@ const squeeze = (text: string): string => text.replace(/\s+/g, "");
 /** 出ている関所の窓。題が同じ GPU の負荷の窓とは、相手のモデルを名乗る文で分ける */
 async function gateWindow(page: Page): Promise<{ kind: "peer" | "gpu"; text: string } | undefined> {
   const text = squeeze((await dialogText(page).catch(() => undefined)) ?? "");
-  if (!text.includes("手元のAIへ送る前に確かめてください")) return undefined;
-  return { kind: /がモデル（.+?）を載せています/.test(text) ? "peer" : "gpu", text };
+  if (!text.includes("手元のAIへ送信する前に確認してください")) return undefined;
+  return { kind: /がモデル（.+?）を読み込んでいます/.test(text) ? "peer" : "gpu", text };
 }
 
 /** GPU の負荷の窓だけを［このまま送る］で通す（相手の窓には触らない） */

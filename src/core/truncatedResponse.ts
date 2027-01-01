@@ -80,8 +80,8 @@ export function truncationReasonForLog(response: {
 }): string | undefined {
   if (endsInWhitespaceRunaway(response.text)) {
     return (
-      "応答が空白だけの行で埋まりました（中身を書き終えたあと、空白を" +
-      "書き続けていました。出力上限を大きくしても直りません）"
+      "応答が空白だけの行で埋まりました（内容を書き終えたあと、空白を" +
+      "書き続けていました。出力上限を大きくしても解消しません）"
     );
   }
   if (response.truncated) return "応答が出力上限で切り詰められました";
@@ -98,7 +98,7 @@ export function truncationReasonForLog(response: {
  */
 export const WHITESPACE_RUNAWAY_ADVICE =
   "AIの応答が、書き終えたあと空白だけの行で埋まってしまい、読み取れませんでした。" +
-  "出力の上限を大きくしても直りません。もう一度実行するか、別のモデルでお試しください。";
+  "出力の上限を大きくしても解消しません。もう一度実行するか、別のモデルでお試しください。";
 
 /** 「ここまでなら値が完結している」位置と、そのときに開いていた括弧 */
 interface SafePoint {

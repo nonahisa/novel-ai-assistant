@@ -235,7 +235,7 @@ describe("測定のあいだの num_ctx", () => {
       log.steps.some((line) => line.includes("num_ctx は送る長さに合わせます"))
     ).toBe(true);
     // 結果にも、いくつまで使ったかを添える
-    expect(allText(showInformationMessage)).toContain("num_ctx は送る長さに合わせました");
+    expect(allText(showInformationMessage)).toContain("num_ctx は送信する長さに合わせました");
   });
 
   test("申告値を取れないときは渡さない（長さから決めるこれまでの動き）", async () => {

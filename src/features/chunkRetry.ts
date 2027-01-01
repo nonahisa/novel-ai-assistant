@@ -113,8 +113,8 @@ export function retryOnOverflow(chunk: Chunk, error: AIError): OverflowRetry {
       // **数字は落とさない**（下の give_up と同じ理由）。ただし直し方は
       // 本文ではなく、資料とモデルのほうを指す
       note:
-        `指示と資料だけでモデルの上限に届いています。${error.message}` +
-        "本文を分けても直らないので、参照する資料を減らすか、" +
+        `指示と資料だけでモデルの上限に達しています。${error.message}` +
+        "本文を分けても解消しないため、参照する資料を減らすか、" +
         "コンテキスト長の大きいモデルを選んでください。",
     };
   }

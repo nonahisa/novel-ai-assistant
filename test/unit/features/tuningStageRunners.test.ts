@@ -456,7 +456,7 @@ describe("誤字脱字の精度の目安", () => {
     expect(ledger?.typoAccuracySmallPrompt).toBe(true);
     const text = result.summaries.join("");
     expect(text).toContain("目安");
-    expect(text).toContain("誤りでない所への指摘は1件");
+    expect(text).toContain("誤りでない箇所への指摘は1件");
   });
 
   test("20B 以上と分かっているモデルには、大きいモデル向けの頼み方で測る", async () => {
@@ -618,7 +618,7 @@ describe("測ったときに載っていたモデルの印（Ollama）", () => {
     const text = result.summaries.join("");
     expect(text).toContain("gemma4:26b");
     expect(text).toContain("長めに");
-    expect(text).toContain("下ろしていません");
+    expect(text).toContain("解放していません");
     expect(text).toContain("CPU");
   });
 
@@ -814,7 +814,7 @@ describe("読める長さを、断られた文から覚える", () => {
     await runWorkTuning(provider, "llm-jp-test");
     expect(modelTuningRaw("sakura", "llm-jp-test")?.contextWindow).toBeUndefined();
     const shown = showInformationMessage.mock.calls.map((call) => String(call[0])).join("\n");
-    expect(shown).toContain("覚えません");
+    expect(shown).toContain("記録しません");
   });
 
   test("同梱の初期値より、作者の機械で確かめた値が勝つ", async () => {

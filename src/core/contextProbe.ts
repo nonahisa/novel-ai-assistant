@@ -833,10 +833,10 @@ export function describeProbeResult(input: {
     return byTokens
       ? `いちばん短い ${MIN_PROBE_CHARS.toLocaleString("ja-JP")}字あたりでも` +
           "入力トークン数が伸びませんでした。読める長さではなく、AIの設定か" +
-          "接続の側に原因がありそうです。"
+          "接続の側に原因がある可能性があります。"
       : `いちばん短い ${MIN_PROBE_CHARS.toLocaleString("ja-JP")}字あたりでも` +
           "合言葉が返りませんでした。読める長さではなく、AIの設定か接続の側に" +
-          "原因がありそうです。";
+          "原因がある可能性があります。";
   }
 
   const tokens = probeCharsToTokens(input.low, input.measured);
@@ -870,8 +870,8 @@ export function describeProbeResult(input: {
 
   // ここから先は合言葉で測った道。**弱い測り方であることを先に言う**
   lines.push(
-    "このAIは入力トークン数を返さないので、合言葉が返るかで測りました。" +
-      "この測り方は長さと関係なく落ちることがあるので、目安として見てください。"
+    "このAIは入力トークン数を返さないため、合言葉が返るかで測りました。" +
+      "この測り方は長さと関係なく失敗することがあるため、目安としてご覧ください。"
   );
 
   if (input.ceilingChars !== undefined && input.low >= input.ceilingChars) {
@@ -888,7 +888,7 @@ export function describeProbeResult(input: {
   } else if (input.sides.tailDropped) {
     lines.push("長すぎるときは、末尾側（後ろのほう）が切り落とされます。");
   } else {
-    lines.push("どちら側が切り落とされるかは、今回の測定では分かりませんでした。");
+    lines.push("どちら側が切り落とされるかは、今回の測定では確認できませんでした。");
   }
 
   return lines.join("");

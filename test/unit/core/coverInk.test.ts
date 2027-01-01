@@ -114,7 +114,7 @@ describe("PNG を読む", () => {
     // 深さを 16 に書き換える（CRC は見ないので読み進む）
     const sixteen = Buffer.from(png);
     sixteen[8 + 8 + 8] = 16;
-    expect(() => decodePng(sixteen, inflate)).toThrow(/読めない形/u);
+    expect(() => decodePng(sixteen, inflate)).toThrow(/対応していない形/u);
     // 途中で切れた PNG（書きかけを読んだ）
     expect(() => decodePng(png.subarray(0, png.length - 20), inflate)).toThrow(/切れて/u);
   });

@@ -182,7 +182,7 @@ async function waitProductConfirm(session: E2ESession): Promise<{ confirm: strin
     async () => {
       text = await dialogText(page);
       if (text === undefined) return false;
-      if (text.includes("手元のAIへ送る前に確かめてください")) {
+      if (text.includes("手元のAIへ送信する前に確認してください")) {
         await passLocalAiGate(page);
         return false;
       }

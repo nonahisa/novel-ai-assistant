@@ -90,7 +90,7 @@ const NOT_RUNNING = "Strata が動いていません";
 const UNREACHABLE = "に使う AI（Strata（ローカル））に届きません";
 const START_HERE = "START-HERE.bat";
 /** 1.24.0 から：本物の Strata のアプリが起きていると、死んだ港を向いていても起動の記録から今の港を見つけて宛先を直す */
-const REPAIRED = "港が変わっていたので";
+const REPAIRED = "ポート番号が変わっていたため";
 
 /* ── Strata の前の中継（頼みの本文と答えの形を控える。中身は書き換えない） ── */
 
@@ -501,7 +501,7 @@ test.skipIf(!GATE_STRATA)(
       result.elapsedSeconds = Math.round((Date.now() - startedAt) / 1000);
       result.logExcerpt = actionLog.filter((line) => /Strata|誤字脱字検知|失敗|動いていません/.test(line));
       // 作者はアプリ版の Strata を使っていて START-HERE.bat は無い。知らせの案内との食い違いを控える
-      result.memo = "1.24.0 から、アプリが起きていれば宛先を直す（知らせ「港が変わっていたので…」）。止まっていればアプリを起動する案内（START-HERE.bat は案内しない）";
+      result.memo = "1.24.0 から、アプリが起きていれば宛先を直す（知らせ「ポート番号が変わっていたため…」）。止まっていればアプリを起動する案内（START-HERE.bat は案内しない）";
       result.repaired = String(result.noticeText ?? "").includes(REPAIRED);
       await writeFile(path.join(dir, "strata止めたとき.json"), JSON.stringify(result, null, 2), "utf8");
       await noteListening("strata止めたとき.json", "本物の Strata に繋ぐ", "止めたときの知らせの文（START-HERE.bat の案内がアプリ版と食い違わないか）");
@@ -538,7 +538,7 @@ test.skipIf(!GATE_STRATA)(
           await waitUntil(
             async () => {
               const text = await dialogText(session.page);
-              if (text !== undefined && text.includes("手元のAIへ送る前に確かめてください")) {
+              if (text !== undefined && text.includes("手元のAIへ送信する前に確認してください")) {
                 gateText = text;
                 return true;
               }
@@ -550,7 +550,7 @@ test.skipIf(!GATE_STRATA)(
               }
               return false;
             },
-            "関所の窓（手元のAIへ送る前に確かめてください）が出る",
+            "関所の窓（手元のAIへ送信する前に確認してください）が出る",
             120_000
           ).catch(async (error: unknown) => {
             result.allNotices = await describeNotices(session, pressedAt);

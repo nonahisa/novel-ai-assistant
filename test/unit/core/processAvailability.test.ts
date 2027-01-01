@@ -78,12 +78,12 @@ describe("押せない理由の説明", () => {
   });
 
   it("同期の設定は、ブラウザでは要らないと伝える", () => {
-    expect(describeProcessesBlocked("novelai.setupGithub")).toContain("要りません");
+    expect(describeProcessesBlocked("novelai.setupGithub")).toContain("不要です");
   });
 
   it("競合の解決は、手元でと伝える", () => {
     expect(describeProcessesBlocked("novelai.resolveConflicts")).toContain(
-      "手元のVS Code"
+      "パソコンのVS Code"
     );
   });
 
@@ -94,7 +94,7 @@ describe("押せない理由の説明", () => {
 
   it("編集部とのやり取りは、手元への案内を出す", () => {
     expect(describeProcessesBlocked("novelai.shareWithEditor")).toContain(
-      "手元のVS Code"
+      "パソコンのVS Code"
     );
   });
 

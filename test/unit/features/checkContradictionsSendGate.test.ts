@@ -259,7 +259,7 @@ describe("本命が処理済みで、2回目だけが残っているとき", () 
     expect(shown.buttons).toContain(WHOLE_READ_CONSENT_LABEL);
     expect(shown.warning).toBe(true);
     // 同意の文面が言う本文の量は、実際に送る区切りのもの（0字ではない）
-    expect(shown.flat).toContain("本文がまるごと");
+    expect(shown.flat).toContain("本文の全文を");
     expect(shown.flat).not.toMatch(/本文 約0字/);
     expect(state.sent).toEqual([]);
   });

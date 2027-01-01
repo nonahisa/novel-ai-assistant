@@ -196,7 +196,7 @@ async function pickTarget(
       {
         label: "使うAIを選ぶ…",
         detail:
-          "プロバイダとモデルを選び、実際に生成できるところまで確かめます",
+          "プロバイダとモデルを選び、実際に生成できるかまで確認します",
         action: "pick" as const,
       },
       cancelItem(),

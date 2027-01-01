@@ -343,7 +343,7 @@ describe("結果の文言", () => {
     expect(text).toContain("入力トークン数の伸び");
     // どちら側が切られるかは、この測り方では分からない。言わない
     expect(text).not.toContain("末尾側");
-    expect(text).not.toContain("分かりませんでした");
+    expect(text).not.toContain("確認できませんでした");
   });
 
   test("合言葉を写せなかった長さは、参考として添える", () => {
@@ -364,7 +364,7 @@ describe("結果の文言", () => {
       measuredBy: "words",
     });
     expect(text).toContain("入力トークン数を返さない");
-    expect(text).toContain("落ちることがある");
+    expect(text).toContain("失敗することがある");
     expect(text).toContain("末尾側");
   });
 

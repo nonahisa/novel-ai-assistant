@@ -70,7 +70,7 @@ const CHAT_DELAY_MS = 5_000;
 
 const LOAD_LINE = "手元のAIへ送る前の負荷：";
 const SETTLING = "名残とみなして使用率の線は見ない";
-const GPU_WARNING = "手元のAIへ送る前に確かめてください";
+const GPU_WARNING = "手元のAIへ送信する前に確認してください";
 const SINGLE_LABEL = "こちらは「AIへの単発の問い合わせ」";
 const WAITING = "の完了を待っています";
 

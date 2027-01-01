@@ -63,23 +63,23 @@ export function describeWholeReadConsent(consent: WholeReadConsent): string {
   );
   const maxOutputTokens = wholeNumber(consent.maxOutputTokensPerCall) * calls;
   return [
-    `本文がまるごと ${service} へ出ます。`,
-    `本文 約${chars(consent.bodyChars)}字を${pieces}回に区切って送ります。` +
+    `本文の全文を ${service} へ送信します。`,
+    `本文 約${chars(consent.bodyChars)}字を${pieces}回に区切って送信します。` +
       // 「あとで判明する事実」との突き合わせ（設計書6.10.4）は、同じ本文を
       // もう一度送る。黙ると、下の量が本文の倍近くある理由が分からない
       (calls > pieces
-        ? "あとで判明する事実と突き合わせるため、同じ本文をもう一度送ります" +
-          `（AIを呼ぶのは全部で${calls}回）。`
+        ? "あとで判明する事実と突き合わせるため、同じ本文をもう一度送信します" +
+          `（AIを呼び出すのは全部で${calls}回）。`
         : ""),
     `${describeSendVolume({
       ...consent.volume,
       distinctBodyChars: consent.bodyChars,
     })}。`,
     `入力 約${chars(inputTokens)}トークン・出力 最大${chars(maxOutputTokens)}トークン` +
-      "（上限寄りの目安。指摘の検証で前後の数行も送ります）。",
+      "（上限寄りの目安。指摘の検証で前後の数行も送信します）。",
     `金額はこの拡張機能には分かりません（${service} の現行料金とモデルで決まります）。`,
-    `送ってよければ「${WHOLE_READ_CONSENT_LABEL}」を押してください。` +
-      "この確認は毎回出ます（覚えません）。",
+    `送信してよければ「${WHOLE_READ_CONSENT_LABEL}」を押してください。` +
+      "この確認は毎回表示します（回答は記録しません）。",
   ].join("\n");
 }
 

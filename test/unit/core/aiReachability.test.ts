@@ -259,7 +259,7 @@ describe("メニューの判定（disabledHint）", () => {
     expect(hint).toBe(AI_GRAY_HINTS.unreachable);
     expect(isAiGrayHint(hint)).toBe(true);
     expect(isActionEnabled(typo, true, "author", true)).toBe(true);
-    expect(explainDisabled(typo, hint)).toContain("押すと確かめ直す");
+    expect(explainDisabled(typo, hint)).toContain("押すと再確認します");
   });
 
   test("届けば黒（理由を出さない）", () => {
