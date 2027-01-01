@@ -147,6 +147,35 @@ afterEach(() => {
   usePostingPublishMemory();
 });
 
+describe("画面を開く前のヘルパーの案内（T0105）", () => {
+  test("取りやめると開かず、コピーし直すともう一度訊いて開く", async () => {
+    writeWork([]);
+    shown = [];
+    const guides: number[] = [];
+    Object.assign(window, {
+      showQuickPick: async (items: (PickItem & { button?: string; upto?: number })[], options?: { placeHolder?: string }) => {
+        const guide = items.find((item) => item.button === "開く");
+        if (guide) {
+          guides.push(env.opened.length);
+          // コピーは済んでいる
+          expect(envelope().site).toBe("narou");
+          return guides.length === 1 ? undefined : guide;
+        }
+        const notYet = answerNotPostedYet(items);
+        if (notYet) return notYet;
+        shown.push({ items, placeHolder: options?.placeHolder ?? "", clipboard: env.clipboard.text, opened: env.opened.length });
+        return shown.length === 1 ? items.find((item) => item.answer === "envelope") : undefined;
+      },
+    });
+    await run("001_あ.txt");
+    expect(guides).toEqual([0, 0]);
+    expect(shown[0].opened).toBe(0);
+    expect(shown[0].placeHolder).toContain("画面は開いていません");
+    expect(shown[1].opened).toBe(1);
+    expect(String(env.opened[0])).not.toContain("#");
+  });
+});
+
 describe("割り込みの番号", () => {
   test("後ろに出した話があれば、コピーより前に案を見せ、Enter で番号入りになる", async () => {
     writeWork(["001_あ.txt", "003_う.txt"]);

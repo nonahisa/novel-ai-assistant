@@ -3,6 +3,7 @@ import type { MemoMarkers } from "../core/memoMarkers";
 import * as vscode from "vscode";
 import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import type { EpisodeFile, WorkEntry } from "../models/types";
+import { openForHelper } from "./openForHelper";
 import { openSiteLink } from "./openSiteLink";
 import { longNarouRubyNotice } from "../core/narouRuby";
 import { keptParensFor, parenRubyCopyNotice } from "./parenRubyNotice";
@@ -1040,14 +1041,32 @@ async function walkSite(input: {
   // **開くだけ。** ページの中身は読まないし、操作もしない（6.68.1）
   // Chrome でなければ初回だけ案内してから開く（`openSiteLink`）
   let pageOpened = false;
-  /** 取りやめて始めた回は、案内からコピーできたところで開く。@returns いま開いたか */
-  const openPageOnce = async (): Promise<boolean> => {
-    if (!pageUrl || pageOpened) return false;
-    pageOpened = true;
-    await openSiteLink(pageUrl);
-    return true;
+  /**
+   * ヘルパー用にコピーしてから開くときは、押す所を先に伝える（`openForHelper`）。本文だけを
+   * コピーした回は、今までどおり黙って開く
+   */
+  const openPage = async (forHelper: boolean): Promise<boolean> => {
+    if (!pageUrl) return false;
+    if (!forHelper) {
+      await openSiteLink(pageUrl);
+      return true;
+    }
+    return openForHelper(pageUrl, {
+      site: input.site,
+      label: info.label,
+      screen: !revise ? "post" : revisionPage?.kind === "episode" ? "edit" : "list",
+    });
   };
-  if (!held) await openPageOnce();
+  /** 取りやめて始めた回は、案内からコピーできたところで開く。@returns いま開いたか */
+  const openPageOnce = async (forHelper: boolean): Promise<boolean> => {
+    if (!pageUrl || pageOpened) return false;
+    pageOpened = await openPage(forHelper);
+    return pageOpened;
+  };
+  if (!held) await openPageOnce(autoCopied !== undefined);
+  /** 画面を開くのを取りやめた回。コピーし直したときに、もう一度開ける */
+  const declined = !held && !!pageUrl && !pageOpened;
+  const waiting = held || declined;
 
   const copiedText = `本文（${body.length.toLocaleString("ja-JP")}字）をコピーしました。`;
   const failedText =
@@ -1107,6 +1126,9 @@ async function walkSite(input: {
     hint =
       "まだコピーしていません（投稿ページも開いていません）。" +
       "「ヘルパーへ渡す形でコピー」か「本文だけコピー」を選ぶと始めます";
+  }
+  if (declined) {
+    hint = `${autoCopied ?? ""}${info.label}の画面は開いていません。「ヘルパーへ渡す形でコピー」を選ぶと、もう一度開けます`;
   }
   // **案内の先頭に置く**——貼る前に読んでほしい。後ろに置くと、窓の幅で切れて見えない
   if (input.firstOnSite) {
@@ -1230,7 +1252,7 @@ async function walkSite(input: {
       continue;
     }
     if (picked.answer === "reopen") {
-      if (pageUrl) await openSiteLink(pageUrl);
+      await openPage(lastEnvelope !== undefined);
       continue;
     }
     if (picked.answer === "body") {
@@ -1238,7 +1260,7 @@ async function walkSite(input: {
       // 日時の無い本文だけを渡し直したので、先の日時を渡した話とは数えない
       lastEnvelope = undefined;
       await extras?.withdrawn(input.site);
-      if (held) await openPageOnce();
+      if (waiting) await openPageOnce(false);
       hint = `本文（${body.length.toLocaleString("ja-JP")}字）をコピーし直しました`;
       // 本文だけを選んだら、覚えを戻す（次からは今までどおり本文のコピー）
       if (helperDefault) {
@@ -1269,11 +1291,15 @@ async function walkSite(input: {
       }
       // 次からは、画面を開く前にこの形でコピーする
       await setPasteHelperPreference(input.site, true);
+      const opened = waiting && (await openPageOnce(true));
+      if (waiting && pageUrl && !pageOpened) {
+        hint = `${said}${info.label}の画面は開いていません。「ヘルパーへ渡す形でコピー」を選ぶと、もう一度開けます`;
+        continue;
+      }
       if (revise) {
         hint = revisionHelperHint(said);
         continue;
       }
-      const opened = held && (await openPageOnce());
       hint =
         said +
         (isNote ? "note の記事の編集画面を開いて、" : opened ? "開いた投稿画面で、" : "投稿画面を開いて、") +
