@@ -2049,6 +2049,14 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
       : dictationCaretNow();
   }
 
+  /**
+   * 右傍線の欄へ焦点を入れる。**rline.focus() を直に呼ばない**——この欄はブラウザのカーソルを持たないので、
+   * 画面が話の頭まで流れる（作者の報告 2027-01-01。コピー・切り取りで飛んだ）。見せたい所へは呼ぶ側が流す
+   */
+  function rlFocus() {
+    rline.focus({ preventScroll: true });
+  }
+
   /** 押したあとは本文へ戻す。1回ごとに手で選び直させない */
   function dictationRefocus(at) {
     dictationCaretAtPress = null;
@@ -2057,7 +2065,7 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
       if (typeof at === "number") composeRestoreCaret({ start: at, end: at });
     } else if (rlOn) {
       // カーソルは欄が覚えている。焦点を戻さないと、声の字の入る先が無い
-      rline.focus();
+      rlFocus();
     } else {
       write.focus();
     }
@@ -5405,6 +5413,11 @@ ${SAVE_STATE_SOURCE}
   */
   let surfaceEntered = false;
   let surfaceWanted = null;
+  /** 面へ焦点を入れる。右傍線の欄は画面を流さない（rlFocus）。起動の途中にも呼ばれるので、名前で見分ける */
+  const focusSurface = function (surface) {
+    if (surface.id === "rline") rlFocus();
+    else surface.focus();
+  };
   const enterSurface = function (surface) {
     if (!surfaceEntered && !document.hasFocus() && !outerHoldsFocus(outerFrame)) {
       surfaceWanted = surface;
@@ -5412,7 +5425,7 @@ ${SAVE_STATE_SOURCE}
     }
     surfaceEntered = true;
     surfaceWanted = null;
-    surface.focus();
+    focusSurface(surface);
   };
   window.addEventListener("focus", function (event) {
     if (event.target !== window) return;
@@ -5421,7 +5434,7 @@ ${SAVE_STATE_SOURCE}
     surfaceEntered = true;
     // 作者が画面のどこかを押して入ったのなら、押した所のまま
     const now = document.activeElement;
-    if (surface && !pointerPressing && (!now || now === document.body)) surface.focus();
+    if (surface && !pointerPressing && (!now || now === document.body)) focusSurface(surface);
   });
   /*
     **打鍵がこの画面に入る間だけ「持っている」と知らせる。** 持っている画面を拡張機能が前に出し直すと、
@@ -5972,7 +5985,7 @@ ${SAVE_STATE_SOURCE}
         return;
       }
       rlAdoptWrite();
-      rline.focus();
+      rlFocus();
       rlSession.select(at.start, at.end);
       rlSession.key("delete");
       return;
@@ -7196,7 +7209,9 @@ ${RESUME_WRITING_LABEL ? `
         vscode.postMessage({ type: "log", text: "原稿エディタ：前に出したあと、焦点は画面の外へ移っていたので、そのままにしました" });
       } else if (nowhere || away) {
         vscode.postMessage({ type: "log", text: "原稿エディタ：前に出したあと、焦点が本文に戻っていなかったので戻しました" });
-        (nowhere ? (rlOn ? rline : composeOn ? compose : write) : was).focus();
+        const back = nowhere ? (rlOn ? rline : composeOn ? compose : write) : was;
+        if (back === rline) rlFocus();
+        else back.focus();
       }
     } else if (message.type === "revealLine") {
       revealLine(message.line, message.caret);
@@ -11046,7 +11061,7 @@ ${LAST_LINE_NEWLINE_SOURCE}
       // 見つけた語の頭にカーソルを置き、語をしばらく光らせる（選ばない。続けて打った字と替わらないように）
       rlMoveWhenSettled(function () {
         if (hit) rlLandOn(hit.start, hit.end, hit.start);
-        else rline.focus();
+        else rlFocus();
       });
       return;
     }
@@ -11452,7 +11467,7 @@ ${RIGHT_IME_LINE_SOURCE}
         notDone || "変換の途中なので、その場所へ移っていません。変換を確定してから、もう一度お試しください";
       const focused = document.activeElement;
       // 待つ間に作者がパレットなどへ移っていたら、取り返さない
-      if (rlOn && document.hasFocus() && (!focused || focused === document.body)) rline.focus();
+      if (rlOn && document.hasFocus() && (!focused || focused === document.body)) rlFocus();
     }, RL_MOVE_WAIT_MS);
   }
 
@@ -11463,7 +11478,7 @@ ${RIGHT_IME_LINE_SOURCE}
    */
   function rlPasteWhenSettled(plain, wanted) {
     rlMoveWhenSettled(function () {
-      rline.focus();
+      rlFocus();
       const now = rlSession.state();
       if (wanted.at && now.text === wanted.before) rlSession.select(wanted.at.start, wanted.at.end);
       else rlSession.moveCaret(rlRangeOf(now).end);
@@ -12096,7 +12111,7 @@ ${RIGHT_IME_LINE_SOURCE}
   /** 知らせ（copy・cut）を使わずに写す。写せたら true。焦点は欄へ戻す */
   function rlCopyText(text) {
     const copied = copyTextDirect(text);
-    rline.focus();
+    rlFocus();
     return copied;
   }
 
@@ -12152,7 +12167,7 @@ ${RIGHT_IME_LINE_SOURCE}
     const before = rlSession.state().text;
     const spot = rlOutside(rlCaretFromPoint(rlReadBoxes(), event.clientX, event.clientY, vertical !== false));
     rlMoveWhenSettled(function () {
-      rline.focus();
+      rlFocus();
       // 変換を確定して字が増減していたら、落とした点の字について行く
       if (spot !== undefined) rlSession.moveCaret(caretAcross(before, rlSession.state().text, spot));
       rlSession.insert(plain.replace(/\\r\\n?/g, "\\n"));
