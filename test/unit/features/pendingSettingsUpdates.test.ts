@@ -434,7 +434,7 @@ describe("事実の照合の距離の案", () => {
         [{ ...record, relations: [distance("北の砦", "loc_004", "馬で三日", "王都から北の砦までは、馬で三日かかる")] }],
         { source: "fact", reason: "理由" }
       )
-    ).rejects.toThrow("上書きせずに止めました");
+    ).rejects.toThrow("上書きせずに中止しました");
     expect(new TextDecoder().decode(disk.get(target))).toBe("{壊れ");
   });
 });

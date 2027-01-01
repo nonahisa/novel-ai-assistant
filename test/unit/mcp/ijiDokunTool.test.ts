@@ -61,7 +61,7 @@ describe("［この字で通す］の控え（設定/iji_dokun_choices.json）�
       await cp(FOLDER, folder, { recursive: true });
       await mkdir(path.join(folder, "設定"), { recursive: true });
       await writeFile(path.join(folder, "設定", "iji_dokun_choices.json"), '{ "schemaVersion": 1, "choices": [', "utf8");
-      expect(() => ijiDokunPrompt({ folder, filePath: FILE })).toThrow(/iji_dokun_choices\.json を読み込めませんでした/);
+      expect(() => ijiDokunPrompt({ folder, filePath: FILE })).toThrow(/iji_dokun_choices\.json を読めませんでした/);
     } finally {
       await removeTempFolderAsync(folder);
     }

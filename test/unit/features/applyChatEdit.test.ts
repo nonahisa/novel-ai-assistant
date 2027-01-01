@@ -143,7 +143,7 @@ describe("applyChatEdit：plot.md がエディターで開いているとき", (
         content: "新しいタイトル",
         label: "タイトルを変える",
       })
-    ).rejects.toThrow(/保存していない/);
+    ).rejects.toThrow(/未保存の変更/);
     expect(document.applied).toEqual([]);
     expect(disk.read(plotPath)).toBe(initial);
   });
