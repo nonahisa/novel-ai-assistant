@@ -174,6 +174,7 @@ function harness(options: { editContext: boolean; composeOn: boolean }): Harness
     function saveStateTyped() {}
     // 作者の手の数（この台では見ない。test/e2e/manuscriptUndoHand.test.ts が見る）
     let handActs = 0;
+    const enterSurface = (surface) => surface.focus();
     const MEMO_MARKERS = null;
     function memoClassesOf(lines) { return lines.map(() => ""); }
     function send() { if (write.value === current) return; current = write.value; calls.push("send:" + write.value); }

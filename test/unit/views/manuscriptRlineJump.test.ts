@@ -84,6 +84,8 @@ interface Screen {
   pasteReply(text: string): void;
   /** 道具箱のボタンを押して、焦点が欄から外れた */
   pressButton(): void;
+  /** VS Code のパレットなど、画面の外へ移る */
+  leavePage(): void;
   dictationRefocus(at: number): void;
   renameHold(): { ok: boolean };
   /** ほかの画面から、その位置の字の上へ落とす（null は字の無い物）。受けた回数と、写し・移動の別 */
@@ -184,8 +186,9 @@ function screen(options: { blurEndsComposition?: boolean; text?: string } = {}):
     const compose = byId("compose");
     const aloudMarks = Object.assign(byId("aloudmarks"), { firstChild: null, appendChild() {}, removeChild() {} });
     const bodyClasses = new Set(["rline"]);
+    let pageFocused = true;
     const document = {
-      getElementById: byId,
+      getElementById: byId, hasFocus: () => pageFocused,
       get activeElement() { return elements[active] || null; },
       body: { classList: { add: (c) => bodyClasses.add(c), remove: (c) => bodyClasses.delete(c), contains: (c) => bodyClasses.has(c) } },
       createElement: () => makeElement("new"), createTextNode: (t) => ({ textContent: t }), createRange: () => ({ setStart() {}, setEnd() {} }),
@@ -222,6 +225,7 @@ function screen(options: { blurEndsComposition?: boolean; text?: string } = {}):
     const paintSaveState = noop, saveStateTyped = noop;
     // 作者の手の数（この台では見ない。test/e2e/manuscriptUndoHand.test.ts が見る）
     let handActs = 0;
+    const enterSurface = (surface) => surface.focus();
     const MEMO_TAG_CLASSES = { TODO: "memo-todo" }, MEMO_TAG_MAX = 12;
     const RENAME_HOLD_MAX_MS = 1000, reviewLockBand = byId("reviewLock"), MEMO_MARKERS = { prefixes: ["//"], comment: true };
     write.setRangeText = function (t, s, e) { this.value = this.value.slice(0, s) + t + this.value.slice(e); this.selectionStart = this.selectionEnd = s + t.length; };
@@ -279,6 +283,7 @@ function screen(options: { blurEndsComposition?: boolean; text?: string } = {}):
       writeCaret: () => write.selectionStart,
       menuPaste(text) { menuPaste(); active = ""; takeClipboardText({ text }); },
       pressButton() { byId("button"); active = "button"; },
+      leavePage() { pageFocused = false; },
       pasteReply(text) { rlPasteWanted = true; takeClipboardText({ text }); },
       dictationRefocus,
       key(key, modifiers) {
@@ -399,6 +404,16 @@ describe("右の面で「飛ぶ」", () => {
     s.pressButton();
     s.advance(2000);
     expect(s.focused()).toBe("button");
+  });
+
+  it("変換の終わりを待つ間にパレットなどへ移っていたら、欄へ焦点を取らない", () => {
+    const s = screen({ blurEndsComposition: false });
+    s.compositionStart();
+    s.composing("雨音");
+    s.revealLine(30);
+    s.leavePage();
+    s.advance(2000);
+    expect(s.focused()).toBe("");
   });
 
   it("Ctrl+V の字が届くまでの間に変換を始めていたら、確定してから入れる（黙って捨てない）", () => {

@@ -25,6 +25,8 @@ const openFrames = async (): Promise<{ h: Harness; outer: Frame; view: Frame }> 
 const tell = (outer: Frame, message: unknown): Promise<void> =>
   outer.evaluate((m) => (document.getElementById("inside") as HTMLIFrameElement).contentWindow!.postMessage(m, "*"), message);
 const jump = async (outer: Frame, view: Frame): Promise<void> => {
+  // 前に出すと、VS Code は外枠へ焦点を移す
+  await outer.evaluate(() => window.focus());
   await tell(outer, { type: "revealLine", line: 2, caret: "head" });
   await view.waitForFunction(() => document.hasFocus() && document.activeElement?.id === "compose");
 };
@@ -40,6 +42,34 @@ test("飛んだあとに作者が開いた窓からは取り返さず、そこ�
   await h.page.keyboard.insertText("ルビ");
   expect(await h.page.inputValue("#outside")).toBe("ルビ");
   expect(await h.doc()).toBe(TEXT);
+  await h.page.close();
+});
+
+const openWhile = async (where: "outside" | "outer", right = false): Promise<{ h: Harness; outer: Frame; view: Frame }> => {
+  const h = (await open(TEXT, { webviewFrames: true, openWhile: where, compose: !right, vertical: right, compositionLine: right ? "right" : undefined })) as unknown as Harness;
+  const view = h.view as Frame;
+  return { h, view, outer: view.parentFrame()! };
+};
+
+test.each([false, true])("まだ開いていない話の読み込み中に開いた窓からも取り返さず、戻ってきたら飛んだ所から打てる（右傍線：%s）", async (right) => {
+  const { h, outer, view } = await openWhile("outside", right);
+  await tell(outer, { type: "revealLine", line: 2, caret: "head" });
+  await h.page.waitForTimeout(700);
+  await h.page.keyboard.insertText("ルビ");
+  expect(await h.page.inputValue("#outside")).toBe("ルビ");
+  expect(await h.doc()).toBe(TEXT);
+  // パレットを閉じると、VS Code は外枠へ焦点を移してから、中の画面へ移す
+  await h.page.evaluate(() => (document.getElementById("outer") as HTMLIFrameElement).contentWindow!.focus());
+  await outer.evaluate(() => (document.getElementById("inside") as HTMLIFrameElement).contentWindow!.focus());
+  await view.waitForFunction((id) => document.activeElement?.id === id, right ? "rline" : "compose", { timeout: 5_000 });
+  await h.page.keyboard.insertText("印");
+  expect(await h.doc()).toBe(TEXT.replace("二行目", "印二行目"));
+  await h.page.close();
+});
+
+test("読み込み中に外枠が焦点を持っていれば、いままでどおり本文へ入る", async () => {
+  const { h, view } = await openWhile("outer");
+  await backInText(view);
   await h.page.close();
 });
 

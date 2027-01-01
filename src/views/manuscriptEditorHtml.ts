@@ -5399,6 +5399,31 @@ ${SAVE_STATE_SOURCE}
   /* counts:end */
 
   /*
+    **書く欄へ焦点を入れる。** 開いた話の読み込みには数秒かかることがあり、その間に作者がコマンドパレットなどへ
+    移っていると、入れた焦点がそこから取ってしまう。一度も入っていない間は、画面か外枠に焦点があるときだけ入れ、
+    無ければ覚えておいて、焦点が来たときに入れる（VS Code が焦点を移すのが、本文の届いたあとになることもある）
+  */
+  let surfaceEntered = false;
+  let surfaceWanted = null;
+  const enterSurface = function (surface) {
+    if (!surfaceEntered && !document.hasFocus() && !outerHoldsFocus(outerFrame)) {
+      surfaceWanted = surface;
+      return;
+    }
+    surfaceEntered = true;
+    surfaceWanted = null;
+    surface.focus();
+  };
+  window.addEventListener("focus", function (event) {
+    if (event.target !== window) return;
+    const surface = surfaceWanted;
+    surfaceWanted = null;
+    surfaceEntered = true;
+    // 作者が画面のどこかを押して入ったのなら、押した所のまま
+    const now = document.activeElement;
+    if (surface && !pointerPressing && (!now || now === document.body)) surface.focus();
+  });
+  /*
     **打鍵がこの画面に入る間だけ「持っている」と知らせる。** 持っている画面を拡張機能が前に出し直すと、
     焦点がいったん外枠へ移り、その間の打鍵が消える（features/manuscriptEditor.ts の bringManuscriptForward）
   */
@@ -5407,6 +5432,7 @@ ${SAVE_STATE_SOURCE}
     外枠にも無ければ、作者がコマンドパレットなどへ移っている。そこから取り返すと、パレットが閉じ、
     パレットへ打った字が原稿に入る。確かめられないときも取らない（押し直せば打てる。原稿は汚さない）
   */
+  let outerFrame = null;
   const outerHoldsFocus = function (outer) {
     try {
       return Boolean(outer && outer !== window && outer.document.hasFocus());
@@ -5729,7 +5755,7 @@ ${SAVE_STATE_SOURCE}
     if (composeOn) {
       // 組んで書く面には textarea が無い。**記法の位置は同じ**なので、
       // カーソルの置き直しはこちらの道具（設計書6.34）をそのまま使う
-      compose.focus();
+      enterSurface(compose);
       composeRestoreCaret({ start: at, end: at });
       revealFlashCompose(start, end);
       /*
@@ -5765,15 +5791,17 @@ ${SAVE_STATE_SOURCE}
         }, wait);
       }
     } else {
-      write.focus();
+      enterSurface(write);
       try {
         write.setSelectionRange(at, at);
       } catch (e) {
         /* 範囲外なら諦める（本文は壊れない） */
       }
       // 焦点を入れ直して、カーソルのところまで転がしてもらう
-      write.blur();
-      write.focus();
+      if (document.activeElement === write) {
+        write.blur();
+        write.focus();
+      }
       // 読み上げ・探すが層を使っているあいだは借りない（その色を消してしまう）
       if (!aloudOn && !findIsOpen) revealFlashWrite(start, end);
     }
@@ -6815,6 +6843,7 @@ ${RESUME_WRITING_LABEL ? `
   /* ── 拡張機能からの知らせ ──────────── */
   window.addEventListener("message", function (event) {
     const message = event.data;
+    if (event.source) outerFrame = event.source;
     // 何か届けば、拡張機能はつながっている（2段目の案内の出し分け。hostSilent）
     hearFromHost();
     // 右クリックの AI の項目の状態（設計書6.120）。次に品書きを開いたときに効く
@@ -8741,7 +8770,7 @@ ${EDITOR_COMPOSE_RULES_SOURCE}${noteComposeSource}
     composeInvalidate();
     paint();
     remember();
-    compose.focus();
+    enterSurface(compose);
     composeRestoreCaret({ start: at, end: at });
     composeScheduleHighlight();
   }
@@ -11301,7 +11330,7 @@ ${RIGHT_IME_LINE_SOURCE}
   /** 焦点を入れてカーソルを at に置き、start〜end を見せて、しばらく光らせる（飛ぶ・探すを閉じたとき） */
   function rlLandOn(start, end, at) {
     revealFlashClear();
-    rline.focus();
+    enterSurface(rline);
     rlSession.moveCaret(at);
     // 読み上げ・探すの印を出しているあいだは借りない（打つ面と同じ）
     if (!aloudOn && !findIsOpen) revealFlashRlineOn(start, end);
@@ -11373,7 +11402,8 @@ ${RIGHT_IME_LINE_SOURCE}
       note.textContent =
         notDone || "変換の途中なので、その場所へ移っていません。変換を確定してから、もう一度お試しください";
       const focused = document.activeElement;
-      if (rlOn && (!focused || focused === document.body)) rline.focus();
+      // 待つ間に作者がパレットなどへ移っていたら、取り返さない
+      if (rlOn && document.hasFocus() && (!focused || focused === document.body)) rline.focus();
     }, RL_MOVE_WAIT_MS);
   }
 
@@ -11686,7 +11716,7 @@ ${RIGHT_IME_LINE_SOURCE}
     rlOn = true;
     document.body.classList.add("rline");
     rlMount(write.value, Math.max(0, Math.min(write.value.length, at)));
-    rline.focus();
+    enterSurface(rline);
     rlRevealCaret();
     vscode.postMessage({
       type: "log",

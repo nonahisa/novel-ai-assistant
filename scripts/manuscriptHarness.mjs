@@ -67,8 +67,8 @@ export async function open(text, opts = {}) {
   let html = buildManuscriptEditorHtml("N", "'self'", undefined, { ...(opts.note ? { noteSurface: true } : {}), ...(opts.script ? { scriptSurface: true } : {}) });
   const boot = `<script nonce="N">
   window.HARNESS = { doc: ${JSON.stringify(text)}, logs: [], count: 0, windowKeys: [], sent: [], images: {}, editDelay: ${opts.editDelay ?? 0} };
-  function say(m) { return new Promise((done) => setTimeout(() => { window.dispatchEvent(new MessageEvent("message", { data: m })); done(); }, 5)); }
-  function update(seq) { say({ type: "update", text: HARNESS.doc, handledSeq: seq, noteLike: ${opts.note === true}, notation: "curly", marks: "", terms: [], hasTerms: false, colors: {}, noteImages: HARNESS.images, noteCover: "", noteTitle: { from: ${opts.titleFrom ?? 0}, hint: "" }, editorMode: false, initialAppearance: HARNESS.count++ === 0 ? { vertical: ${opts.vertical === true}, size: 16, compose: ${opts.compose !== false} } : undefined }); }
+  function say(m) { return new Promise((done) => setTimeout(() => { window.dispatchEvent(new MessageEvent("message", { data: m, source: ${opts.webviewFrames === true} ? window.parent : null })); done(); }, 5)); }
+  function update(seq) { say({ type: "update", ...(${JSON.stringify(opts.compositionLine ?? "")} ? { compositionLine: ${JSON.stringify(opts.compositionLine ?? "")} } : {}), text: HARNESS.doc, handledSeq: seq, noteLike: ${opts.note === true}, notation: "curly", marks: "", terms: [], hasTerms: false, colors: {}, noteImages: HARNESS.images, noteCover: "", noteTitle: { from: ${opts.titleFrom ?? 0}, hint: "" }, editorMode: false, initialAppearance: HARNESS.count++ === 0 ? { vertical: ${opts.vertical === true}, size: 16, compose: ${opts.compose !== false} } : undefined }); }
   window.HARNESS_SAY = say;
   if (${opts.clipboard === true}) {
     const nativeExec = document.execCommand.bind(document);
@@ -101,6 +101,9 @@ export async function open(text, opts = {}) {
     await page.setContent("<input id=outside><iframe id=outer style='width:890px;height:840px'></iframe>");
     const outer = await (await page.$("#outer")).contentFrame();
     await outer.setContent("<iframe id=inside style='width:880px;height:800px'></iframe>");
+    // 読み込み中に作者がパレットを開いた形（openWhile: "outside"）と、外枠に焦点がある形（"outer"）
+    if (opts.openWhile === "outside") await page.focus("#outside");
+    if (opts.openWhile === "outer") await page.evaluate(() => document.getElementById("outer").contentWindow.focus());
     await outer.evaluate((srcdoc) => { document.getElementById("inside").srcdoc = srcdoc; }, html);
     view = await (await outer.$("#inside")).contentFrame();
   } else if (opts.inFrame) {
@@ -110,7 +113,7 @@ export async function open(text, opts = {}) {
   } else {
     await page.setContent(html);
   }
-  await view.waitForFunction(() => document.querySelectorAll("#compose p.line").length > 0, null, { timeout: 8000 }).catch((e) => { throw new Error(e + " " + errors.join("/")); });
+  await view.waitForFunction(() => document.querySelectorAll("#compose p.line").length > 0 || document.body.classList.contains("rline"), null, { timeout: 8000 }).catch((e) => { throw new Error(e + " " + errors.join("/")); });
   const cdp = await page.context().newCDPSession(page);
   const api = {
     browser, page, view, errors, cdp,
