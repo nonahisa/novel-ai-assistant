@@ -215,6 +215,8 @@ body {
   border-bottom: 1px solid var(--vscode-panel-border);
   flex: 0 0 auto;
   flex-wrap: wrap;
+  /* 字数のボタンの幅を、帯の幅で決めるため（#countsButton） */
+  container: novelai-bar / inline-size;
 }
 button {
   font-family: inherit;
@@ -269,6 +271,11 @@ button:disabled:hover { background: var(--vscode-button-secondaryBackground); }
 #countsButton {
   min-width: 14.5em;
   font-variant-numeric: tabular-nums;
+}
+/* 帯の中がその幅（14.5em＝174px）より狭い列では、先に取る幅を減らす。取ったままだと、まとまりごと
+   窓の外へ出て、［›］・字数・保存の右端が切れる（窓の端で切れた列は 161px しか無い） */
+@container novelai-bar (max-width: 174px) {
+  #countsButton { min-width: 11em; }
 }
 #countsToday.reached { color: var(--vscode-testing-iconPassed, inherit); }
 /* **幅は、いちばん長い「保存できていません」に合わせて固定する。** 字が替わるたびに
