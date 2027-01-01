@@ -25,6 +25,7 @@ import {
   findUnsavedEpisodes,
   offerIndependentRenameCommit,
   reportRenumberOutcome,
+  renumberEpisodeFile,
 } from "./episodeRenumberShared";
 import { askText } from "../views/dialogs";
 import { atomicWriteFile } from "../core/atomicWrite";
@@ -247,9 +248,7 @@ export async function runInsertion(
   const { plan, pivot } = prepared;
   const outcome = await applyRenumberPlan(plan, async (from, to) => {
     if (options.isCancelled?.()) throw new Error("中止しました");
-    await vscode.workspace.fs.rename(path.toUri(from), path.toUri(to), {
-      overwrite: false,
-    });
+    await renumberEpisodeFile(from, to);
   });
 
   // **台帳は「実際に動いた話」だけを追う**（設計書6.67.3）。途中で止まった

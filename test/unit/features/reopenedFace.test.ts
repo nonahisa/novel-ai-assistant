@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { TabInputCustom, TabInputText, Uri, window } from "../support/vscodeStub";
+import { TabInputCustom, TabInputText, Uri, window, workspace } from "../support/vscodeStub";
 import {
   MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE as HORIZONTAL,
   MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE as NOTE,
@@ -8,6 +8,7 @@ import {
   MANUSCRIPT_EDITOR_VIEW_TYPE as VERTICAL,
 } from "../../../src/core/manuscriptViewTypes";
 import { manuscriptLedgerKey, markOwnOpening } from "../../../src/features/manuscriptTab";
+import { renumberEpisodeFile } from "../../../src/features/episodeRenumberShared";
 import { faceArrived, watchReplacedFaces } from "../../../src/features/reopenedFace";
 
 /**
@@ -118,6 +119,28 @@ describe("選んだと読まない", () => {
     onTabs({ closed: [custom(HORIZONTAL)] });
     expect(comes(VERTICAL)).toBe(true);
   });
+});
+
+/*
+  題の無い名前（`002.txt`）の話数を付け替えると、003 が 004 へ移って空いた名前へ、すぐ 002 が移ってくる。同じ名前で
+  「縦書が閉じて、横書が来た」ように見えるが、作者は何も選んでいない
+*/
+test("話数の付け替えで、別の話がその名前へ移ってきた画面は、選んだと読まない", async () => {
+  const files = workspace.fs as unknown as { rename?: unknown };
+  files.rename = async () => undefined;
+  onTabs({ closed: [custom(VERTICAL)] });
+  await renumberEpisodeFile("C:/作品/本文/000.md", "C:/作品/本文/001.md");
+  delete files.rename;
+  expect(comes(HORIZONTAL)).toBe(false);
+  // 移ってきたあとで作者が選べば、選んだもの
+  onTabs({ closed: [custom(HORIZONTAL)] });
+  expect(comes(VERTICAL)).toBe(true);
+});
+
+test.each(["insertEpisode", "removeEpisode"])("%s.ts は、話数の付け替えの改名を共通の口に通す", (name) => {
+  const source = readFileSync(`src/features/${name}.ts`, "utf8");
+  expect(source).toContain("renumberEpisodeFile(from, to)");
+  expect(source).not.toContain("fs.rename(");
 });
 
 /** 印を忘れた開き方が1つでもあると、製品が開いただけで作品の開く画面が替わる */

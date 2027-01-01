@@ -6,24 +6,31 @@
  * 前の名前のファイルがまたできる（または、新しい話の中身が前の話の本文に替わる）。話数の付け替えは面を閉じない
  * （`closeRenamedManuscript` を通らない）ので、VS Code がタブを移すことに頼っている。単体テストでは写せない。
  *
- * 原稿エディターと、VS Code の標準の文字の画面の両方で見る。話の名前を変える道（標準の文字の画面）と、付け替えの
+ * 原稿エディターと、VS Code の標準の文字の画面の両方で見る。標準の文字の画面は、名前が変わると VS Code が
+ * その種類の既定の画面（原稿エディター）で開き直すことがある。字の入る先が正しければよいので、どちらの画面でも打つ。
+ * 題の無い名前（`002.txt`）は、別の話が空けた名前へ移るので、別に見る。話の名前を変える道（標準の文字の画面）と、付け替えの
  * 途中で一覧の古い行を押した場合も見る。AI・GitHub は呼ばない。
  */
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test } from "vitest";
-import { composeText, frontFrameShowing, manuscriptFrames, openEpisode, placeCaretAfter } from "./support/manuscriptFrame";
+import { composeText, frameLayer, manuscriptFrames, openEpisode, placeCaretAfter } from "./support/manuscriptFrame";
 import { answerInput, waitForQuickInput } from "./support/quickInput";
 import { collapseSidebarPane, expandTreeRow, showSidebar, SIDEBAR_LAUNCH, treeContextMenu, treeRow, waitTreeSettled } from "./support/sidebar";
 import { E2E_WORK_TITLE, withVsCode, type E2ESession } from "./support/vscodeApp";
 import { holdsFor, waitUntil } from "./support/wait";
+import type { Frame } from "playwright-core";
 import {
   activateTab,
+  activeTabNames,
   dialogText,
   editorGroupTabs,
   focusTextEditor,
   pressDialogButton,
+  pickQuickPickRow,
   pressWorkbenchKey,
+  quickPickRows,
+  readTabState,
   tabIsDirty,
   tabNamesInclude,
   textEditorVisibleText,
@@ -40,9 +47,10 @@ const MARKER = "二話の本文。";
 const TYPED = "あとから足した字";
 
 const AS_TEXT_PRESS = "Control+Alt+Shift+F6";
+const REOPEN_PRESS = "Control+Alt+Shift+F7";
 const LAUNCH = {
   ...SIDEBAR_LAUNCH,
-  keybindings: [...SIDEBAR_LAUNCH.keybindings, { key: "ctrl+alt+shift+f6", command: "workbench.action.reopenTextEditor" }],
+  keybindings: [...SIDEBAR_LAUNCH.keybindings, { key: "ctrl+alt+shift+f6", command: "workbench.action.reopenTextEditor" }, { key: "ctrl+alt+shift+f7", command: "workbench.action.reopenWithEditor" }],
 };
 
 const names = async (session: E2ESession): Promise<string[]> =>
@@ -66,6 +74,44 @@ async function insertBeforeSecond(session: E2ESession, onRenaming?: () => Promis
   await waitUntil(async () => (await names(session)).join() === ["第1話_はじまり.txt", "第2話_割り込み.txt", NEW_NAME, "第4話_山場.txt"].sort().join(), "付け替えと新しい話がそろう", 20_000);
 }
 
+/** 前に出ている `marker` の画面の、末尾に `typed` を打って保存する（原稿エディターでも、標準の文字の画面でも） */
+async function typeIn(session: E2ESession, name: string, marker: string, typed: string): Promise<void> {
+  const { page } = session;
+  await activateTab(page, name);
+  let frame: Frame | undefined;
+  let asText = false;
+  const look = async (): Promise<boolean> => {
+    asText = (await textEditorVisibleText(page)).includes(marker);
+    frame = undefined;
+    for (const one of await manuscriptFrames(page)) {
+      if (!(await composeText(one).catch(() => "")).includes(marker)) continue;
+      if ((await frameLayer(page, one).catch(() => undefined))?.inFront) frame = one;
+    }
+    return asText || frame !== undefined;
+  };
+  await waitUntil(look, `「${name}」の画面に本文が出る`, 30_000).catch(async (error: unknown) => {
+    throw new Error(`${String(error)}（タブ：${JSON.stringify(await readTabState(page))}）`);
+  });
+  console.log(`T0107：「${name}」は${asText ? "標準の文字の画面" : "原稿エディター"}で出ている`);
+  if (frame) await placeCaretAfter(frame, marker);
+  else {
+    await focusTextEditor(page);
+    await page.keyboard.press("ControlOrMeta+End");
+  }
+  await page.keyboard.insertText(typed);
+  await waitUntil(() => tabIsDirty(page, name), "未保存の印が付く");
+  await page.keyboard.press("ControlOrMeta+KeyS");
+}
+
+/** 新しい話が前に出て、古い名前のタブが無くなるまで待つ（出る前に別のタブを押すと、あとから前を奪われる） */
+async function waitInsertedInFront(session: E2ESession): Promise<void> {
+  const { page } = session;
+  const all = async (): Promise<string[]> => (await editorGroupTabs(page)).flat();
+  await waitUntil(async () => tabNamesInclude(await activeTabNames(page), "第2話_割り込み.txt"), "挿入した話が前に出る", 30_000);
+  await waitUntil(async () => tabNamesInclude(await all(), NEW_NAME), "開いていたタブが新しい名前になる", 15_000);
+  expect(tabNamesInclude(await all(), OLD_NAME), `前の名前のタブが残った：${(await all()).join(" / ")}`).toBe(false);
+}
+
 /** 打って保存したあと、字は新しい名前のファイルだけに入り、前の名前のファイルはできない */
 async function expectOnlyMoved(session: E2ESession): Promise<void> {
   await waitUntil(async () => (await textOf(session, NEW_NAME)).includes(TYPED), "打った字が、新しい話数のファイルに入る", 15_000);
@@ -82,16 +128,8 @@ test("原稿エディターで開いている話の前に挿入すると、画�
       const { page } = session;
       await openEpisode(page, OLD_NAME, MARKER);
       await insertBeforeSecond(session);
-      const tabs = async (): Promise<string[]> => (await editorGroupTabs(page)).flat();
-      await waitUntil(async () => tabNamesInclude(await tabs(), NEW_NAME), "開いていたタブが新しい名前になる", 15_000);
-      expect(tabNamesInclude(await tabs(), OLD_NAME), `前の名前のタブが残った：${(await tabs()).join(" / ")}`).toBe(false);
-
-      await activateTab(page, NEW_NAME);
-      const frame = await frontFrameShowing(page, MARKER, "新しい名前のタブが本文を描く");
-      await placeCaretAfter(frame, MARKER);
-      await page.keyboard.insertText(TYPED);
-      await waitUntil(() => tabIsDirty(page, NEW_NAME), "未保存の印が付く");
-      await page.keyboard.press("ControlOrMeta+KeyS");
+      await waitInsertedInFront(session);
+      await typeIn(session, NEW_NAME, MARKER, TYPED);
       await expectOnlyMoved(session);
     },
     LAUNCH
@@ -108,17 +146,8 @@ test("標準の文字の画面で開いている話の前に挿入しても、�
       await pressWorkbenchKey(page, AS_TEXT_PRESS);
       await waitUntil(async () => (await textEditorVisibleText(page)).includes(MARKER), "文字の画面に替わる", 15_000);
       await insertBeforeSecond(session);
-      const tabs = async (): Promise<string[]> => (await editorGroupTabs(page)).flat();
-      await waitUntil(async () => tabNamesInclude(await tabs(), NEW_NAME), "開いていたタブが新しい名前になる", 15_000);
-      expect(tabNamesInclude(await tabs(), OLD_NAME), `前の名前のタブが残った：${(await tabs()).join(" / ")}`).toBe(false);
-
-      await activateTab(page, NEW_NAME);
-      await waitUntil(async () => (await textEditorVisibleText(page)).includes(MARKER), "新しい名前のタブに本文が出る", 15_000);
-      await focusTextEditor(page);
-      await page.keyboard.press("ControlOrMeta+Home");
-      await page.keyboard.insertText(TYPED);
-      await waitUntil(() => tabIsDirty(page, NEW_NAME), "未保存の印が付く");
-      await page.keyboard.press("ControlOrMeta+KeyS");
+      await waitInsertedInFront(session);
+      await typeIn(session, NEW_NAME, MARKER, TYPED);
       await expectOnlyMoved(session);
     },
     LAUNCH
@@ -146,12 +175,7 @@ test("標準の文字の画面で開いている話の名前を変えても、�
       await waitUntil(async () => (await names(session)).join() === to, "名前が変わる", 20_000);
       await waitUntil(async () => tabNamesInclude((await editorGroupTabs(page)).flat(), to), "開いていたタブが新しい名前になる", 15_000);
 
-      await activateTab(page, to);
-      await focusTextEditor(page);
-      await page.keyboard.press("ControlOrMeta+End");
-      await page.keyboard.insertText(TYPED);
-      await waitUntil(() => tabIsDirty(page, to), "未保存の印が付く");
-      await page.keyboard.press("ControlOrMeta+KeyS");
+      await typeIn(session, to, "朝の駅は静かだった", TYPED);
       await waitUntil(async () => (await textOf(session, to)).includes(TYPED), "打った字が、新しい名前のファイルに入る", 15_000);
       await holdsFor(async () => (await names(session)).join() === to, "前の名前のファイルができないまま", 3_000);
     },
@@ -165,15 +189,18 @@ test("話数を付け替えている途中に一覧の古い行を押しても�
     EPISODES,
     async (session) => {
       const { page } = session;
+      let seen = 0;
       await insertBeforeSecond(session, async () => {
         // 一覧が読み直されるまで、古い名前の行を続けて押す
         for (let i = 0; i < 15; i++) {
           await treeRow(page, "第2話_つづき").first().click({ timeout: 200 }).catch(() => undefined);
+          if (tabNamesInclude((await editorGroupTabs(page)).flat(), OLD_NAME)) seen++;
           await page.waitForTimeout(30);
         }
       });
       await page.waitForTimeout(2_000);
       const tabs = (await editorGroupTabs(page)).flat();
+      console.log(`T0107：古い名前のタブが見えた回数 ${seen}/15、終わりに残ったか ${tabNamesInclude(tabs, OLD_NAME)}`);
       if (tabNamesInclude(tabs, OLD_NAME)) {
         // 「開けませんでした」の画面なら、書けないので害は無い。本文が出ていて書けるときだけ、打って保存してみる
         await activateTab(page, OLD_NAME);
@@ -192,3 +219,54 @@ test("話数を付け替えている途中に一覧の古い行を押しても�
     LAUNCH
   );
 }, 180_000);
+
+test("題の無い名前の2話を開いたまま挿入しても、字はそれぞれの話に入り、作品の開く画面は替わらない", async () => {
+  const two = "二話の本文。";
+  const three = "三話の本文。";
+  await withVsCode(
+    "題の無い名前の付け替え",
+    [
+      { name: "001.txt", text: "一話の本文。\n" },
+      { name: "002.txt", text: `${two}\n` },
+      { name: "003.txt", text: `${three}\n` },
+    ],
+    async (session) => {
+      const { page } = session;
+      const face = async (): Promise<string | undefined> =>
+        (JSON.parse(await readFile(path.join(session.workFolder, ".aiwriter", "config.json"), "utf8")) as { manuscriptFace?: { face?: string } })
+          .manuscriptFace?.face;
+      await openEpisode(page, "003.txt", three);
+      await pressWorkbenchKey(page, REOPEN_PRESS);
+      await waitUntil(async () => (await quickPickRows(page)).some((row) => row.label.includes("原稿（縦書）")), "「原稿（縦書）」が並ぶ");
+      await pickQuickPickRow(page, "原稿（縦書）");
+      await waitUntil(async () => (await face()) === "vertical", "作品に縦書を記録する", 15_000);
+      // クイックオープンは VS Code の割り当て（横書の入口）で開くので、2話の入口が分かれる
+      await openEpisode(page, "002.txt", two);
+
+      await showSidebar(page, E2E_WORK_TITLE);
+      await collapseSidebarPane(page, "AIに相談");
+      await expandTreeRow(page, E2E_WORK_TITLE);
+      await waitTreeSettled(page);
+      await treeContextMenu(page, "第2話", "この話の前に挿入");
+      await waitForQuickInput(page, "この話の前に挿入", 30_000);
+      await answerInput(page, "割り込み");
+      await waitUntil(async () => ((await dialogText(page)) ?? "").includes("話数を付け替えます"), "付け替えの確認の窓が出る", 20_000);
+      await pressDialogButton(page, "付け替える");
+      await waitUntil(async () => (await names(session)).length === 4 && (await textOf(session, "004.txt")).includes(three), "付け替えと新しい話がそろう", 20_000);
+      const added = (await names(session)).find((name) => !["001.txt", "003.txt", "004.txt"].includes(name)) ?? "";
+      await waitUntil(async () => tabNamesInclude(await activeTabNames(page), added), `挿入した話「${added}」が前に出る`, 30_000);
+
+      await typeIn(session, "003.txt", two, "二話に足した字");
+      await typeIn(session, "004.txt", three, "三話に足した字");
+      await waitUntil(async () => (await textOf(session, "004.txt")).includes("三話に足した字"), "三話の字が 004.txt に入る", 15_000);
+      const [third, fourth] = [await textOf(session, "003.txt"), await textOf(session, "004.txt")];
+      expect(third).toContain("二話に足した字");
+      expect(third).not.toContain("三話");
+      expect(fourth).not.toContain("二話");
+      expect(await textOf(session, added)).not.toMatch(/[二三]話/u);
+      expect(await names(session)).toHaveLength(4);
+      expect(await face(), "話を移しただけで、作品の開く画面が替わった").toBe("vertical");
+    },
+    LAUNCH
+  );
+}, 240_000);

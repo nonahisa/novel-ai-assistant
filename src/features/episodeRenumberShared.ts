@@ -19,6 +19,7 @@ import type {
   RenumberPlan,
 } from "../core/episodeRenumber";
 import { describeLedgerFollowSummary, type LedgerFollowSummary } from "./episodeLedgers";
+import { markOwnOpening } from "./manuscriptTab";
 
 /**
  * 挿入・削除で共通に使う部品（設計書6.67）。
@@ -30,6 +31,18 @@ import { describeLedgerFollowSummary, type LedgerFollowSummary } from "./episode
  */
 
 const LOCAL_TIMEOUT_MS = 15_000;
+
+/**
+ * 話数の付け替えの改名1件（上書きしない）。挿入・削除は必ずここを通す。
+ *
+ * 開いている画面は VS Code が新しい名前へ移す。**移ってくる画面を「作者が選び直した」と読ませない印を、先に付ける**
+ * ——題の無い名前（`002.txt`）では、別の話が空けたばかりの名前へ移るので、画面を替えたのと見分けが付かない
+ * （`reopenedFace.ts`。設計書6.25.5）
+ */
+export async function renumberEpisodeFile(from: string, to: string): Promise<void> {
+  markOwnOpening(to);
+  await vscode.workspace.fs.rename(path.toUri(from), path.toUri(to), { overwrite: false });
+}
 
 /** 付け替えの範囲に競合マーカーの残る話が含まれていないか（設計書6.67の実装指示） */
 export function findConflictedEpisodes(

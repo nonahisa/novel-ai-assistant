@@ -245,13 +245,15 @@ export function manuscriptTabColumns(key: string): number[] {
 /** 製品が開き始めてから、画面がつながりに来るまでを待つ間 */
 const OWN_OPENING_MS = 10_000;
 /** 製品が開いている途中の画面：話の鍵 → 入口と時刻 */
-const ownOpenings = new Map<string, { viewType: string; at: number }>();
+const ownOpenings = new Map<string, { viewType: string | undefined; at: number }>();
 
 /**
  * 製品が、この話をこの入口で開く。**`vscode.openWith` の直前に必ず呼ぶ**——呼ばないと、作者が「エディターを再度
  * 開く」で選んだものと読み、作品の開く画面が勝手に替わる（`reopenedFace.ts`）
+ *
+ * @param viewType 省くと、どの入口で来ても製品のもの（話数の付け替えで VS Code が移す画面。入口は VS Code が決める）
  */
-export function markOwnOpening(location: string | vscode.Uri, viewType: string): void {
+export function markOwnOpening(location: string | vscode.Uri, viewType?: string): void {
   ownOpenings.set(manuscriptLedgerKey(location), { viewType, at: Date.now() });
 }
 
@@ -262,7 +264,7 @@ export function markOwnOpening(location: string | vscode.Uri, viewType: string):
 export function takeOwnOpening(key: string, viewType: string): boolean {
   const own = ownOpenings.get(key);
   ownOpenings.delete(key);
-  return own !== undefined && own.viewType === viewType && Date.now() - own.at <= OWN_OPENING_MS;
+  return own !== undefined && (own.viewType === undefined || own.viewType === viewType) && Date.now() - own.at <= OWN_OPENING_MS;
 }
 
 /**

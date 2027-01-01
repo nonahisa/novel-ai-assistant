@@ -23,6 +23,7 @@ import {
   findUnsavedEpisodes,
   offerIndependentRenameCommit,
   reportRenumberOutcome,
+  renumberEpisodeFile,
 } from "./episodeRenumberShared";
 
 /**
@@ -160,9 +161,7 @@ export async function removeEpisodeAndRenumber(
   }
 
   const outcome = await applyRenumberPlan(plan, async (from, to) => {
-    await vscode.workspace.fs.rename(path.toUri(from), path.toUri(to), {
-      overwrite: false,
-    });
+    await renumberEpisodeFile(from, to);
   });
 
   const summary = await followEpisodeLedgers(work, outcome.done, {
