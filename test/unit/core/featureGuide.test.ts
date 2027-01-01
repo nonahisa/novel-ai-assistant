@@ -5,6 +5,7 @@ import {
   buildGuideBundles,
   EXTRA_GUIDE,
 } from "../../../src/core/featureGuide";
+import { setWorkLearningAvailable } from "../../../src/core/actionTree";
 import { ACTION_TREE } from "../../../src/views/actionList";
 import { INDEX_CHAR_LIMIT } from "../support/featureIndexLimit";
 
@@ -40,9 +41,10 @@ function allActions() {
 function visibleActions() {
   // **画面に出ない操作は、案内にも入れない**（`browserOnly`）。
   // 試験は手元で走るので、ブラウザ版だけの操作は外れる。
-  // 旧入口（`supersededBy`）も案内しない（下の「旧入口」の試験）
+  // 旧入口（`supersededBy`）も案内しない（下の「旧入口」の試験）。
+  // 対応する IME がある PC だけの操作は、試験では IME が無いものとして外れる（すぐ下の試験で、ある時を見る）
   return allActions().filter(
-    (action) => !action.browserOnly && !action.supersededBy
+    (action) => !action.browserOnly && !action.supersededBy && !action.needsWorkLearning
   );
 }
 
@@ -82,6 +84,24 @@ describe("使い方の説明（目次と束）", () => {
         line.startsWith(`  - ${action.label}`)
       );
       expect(found, action.label).toBe(true);
+    }
+  });
+
+  test("対応する IME があるときだけの操作は、ある時だけ目次にも束にも入る", () => {
+    const only = allActions().filter((action) => action.needsWorkLearning);
+    expect(only.length).toBeGreaterThan(0);
+    for (const action of only) expect(index + bundleText, action.label).not.toContain(action.label);
+    setWorkLearningAvailable(true);
+    try {
+      const withIme = buildFeatureIndex();
+      const lines = buildGuideBundles().flatMap((bundle) => bundle.text.split("\n"));
+      for (const action of only) {
+        expect(withIme, `目次: ${action.label}`).toContain(action.label);
+        expect(lines.some((line) => line.startsWith(`  - ${action.label}`)), `束: ${action.label}`).toBe(true);
+      }
+      expect(withIme.length).toBeLessThanOrEqual(INDEX_CHAR_LIMIT);
+    } finally {
+      setWorkLearningAvailable(false);
     }
   });
 

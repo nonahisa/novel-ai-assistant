@@ -41,6 +41,8 @@ export default defineConfig({
       件ごとに長い上限を書いてある試験は、そちらが勝つ。
     */
     testTimeout: 20_000,
+    // 本物の git の下ごしらえ（`support/twoMachines.ts`）は、ほかの検査と重なると既定の10秒を越える（2027-01-02）
+    hookTimeout: 20_000,
     // 読み口（`core/fileRead.ts`）を `vscode.workspace.fs` 側へ固定する。
     // **試験も Node の上で動く**ので、入れないと本物のディスクを読みにいき、
     // 記憶の中に置いた作り物が見えなくなる（理由は `support/setup.ts`）

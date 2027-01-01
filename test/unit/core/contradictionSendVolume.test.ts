@@ -15,19 +15,19 @@ import { describeSendVolume } from "../../../src/core/sendVolume";
 describe("送る量の言い方（`describeSendVolume`）", () => {
   test("本文以外が無ければ内訳を出さない", () => {
     expect(describeSendVolume({ totalChars: 800, bodyChars: 800 })).toBe(
-      "送る量: 約800字"
+      "送信する量: 約800字"
     );
   });
 
   test("数え方が食い違って合計が本文より小さくても、負の字数を見せない", () => {
     expect(describeSendVolume({ totalChars: 700, bodyChars: 800 })).toBe(
-      "送る量: 約700字"
+      "送信する量: 約700字"
     );
   });
 
   test("壊れた値は0字として扱う", () => {
     expect(describeSendVolume({ totalChars: Number.NaN, bodyChars: -1 })).toBe(
-      "送る量: 約0字"
+      "送信する量: 約0字"
     );
   });
 });
