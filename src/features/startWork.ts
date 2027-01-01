@@ -4,7 +4,6 @@ import type { WorkEntry } from "../models/types";
 import { pathExists } from "../core/fileSystem";
 import { resolveManuscriptDir } from "../core/manuscriptFolder";
 import { buildPlotTemplate } from "../core/plotTemplate";
-import { manuscriptViewTypeFor } from "../core/manuscriptViewTypes";
 import { openManuscriptFile } from "./manuscriptTab";
 import { PLOT_FILE, readWorkConfig, workPaths } from "../core/workRegistry";
 import {
@@ -14,7 +13,8 @@ import {
 import type { WorkFormatKey } from "../core/workFormat";
 import type { WorkKindKey } from "../core/workKind";
 import { readWorkKind } from "../core/workKindStore";
-import { isNoteArticleFile, noteWorkOrUnset } from "../core/noteWorkStore";
+import { noteWorkOrUnset } from "../core/noteWorkStore";
+import { openingViewTypeOf } from "./openingFace";
 import { openInDefaultEditor } from "../views/openDocument";
 
 /**
@@ -143,11 +143,11 @@ export async function createFirstEpisodeFile(
   }
 
   // **本文は原稿エディタで開く**（作者の指定、2026-08-29。作品一覧の
-  // クリックと同じ既定に揃える）。向きは種類で決まる（台本だけ縦書き）。
+  // クリックと同じ既定に揃える）。
   // 既にあった第1話が別の入口で開いていれば、そのタブを前に出す（6.25.11）
   await openManuscriptFile(
     filePath,
-    manuscriptViewTypeFor(kind, await isNoteArticleFile(work, filePath))
+    await openingViewTypeOf(work, filePath)
   );
   return filePath;
 }

@@ -41,7 +41,8 @@ export const MANUSCRIPT_SIZE_MAX = 40;
 /**
  * この原稿を、どの見た目で開くかを決める。
  *
- * 向きの優先順位は **「縦書きで開く」 ＞ 引き継ぎ ＞ 作品の種類の覚え ＞ 入口 ＞ この原稿の覚え ＞ 設定の既定**。
+ * 向きの優先順位は **その場で選んだ向き（「縦書きで開く」・「エディターを再度開く」） ＞ 引き継ぎ ＞ 並べた面ごとの向き
+ * ＞ 作品の記録 ＞ 作品の種類の覚え ＞ 入口 ＞ この原稿の覚え ＞ 設定の既定**。
  * 大きさは **引き継ぎ ＞ 種類の覚え ＞ この原稿の覚え ＞ 既定**、組んで書くは **引き継ぎ ＞ この原稿の覚え ＞ 既定**。
  *
  * **種類の覚えは、原稿の覚えと入口より強い**（作者の決定 2026-12-25、台帳 D0028「先に原稿ごとに覚えた設定が
@@ -70,6 +71,8 @@ export const MANUSCRIPT_SIZE_MAX = 40;
  * @param facesOpen 同じ話を開いているタブの数（まだつながっていないタブも数える）。2つ以上あり、控えに
  *   面ごとの印があるときだけ、控えの向きが種類の覚えより強い（`restoresOwnDirection`）
  * @param chosenVertical 作者が「縦書きで開く」を選んで開いた（この1回だけ）
+ * @param chosen 作者が「エディターを再度開く」で選んだ向き。作品の記録に書き終わるのを待たずに、この向きで出す
+ * @param work この作品で作者が選んだ画面の向き（`rememberedDirection`。台帳 D0286）
  * @param kind この作品の種類が覚えている見た目。まだ変えたことの無い欄は無い
  * @param carry 前の話から持って来た見た目（設計書6.25.5）。
  *   前後の話・最新話・MD化で開き直したときだけ入る
@@ -79,7 +82,9 @@ export function resolveInitialAppearance(input: {
   saved?: SavedAppearance;
   carry?: ManuscriptAppearance;
   kind?: { vertical?: boolean; size?: number };
+  work?: boolean;
   chosenVertical?: boolean;
+  chosen?: boolean;
   forceVertical?: boolean;
   verticalDefault: boolean;
   sizeDefault?: number;
@@ -91,7 +96,7 @@ export function resolveInitialAppearance(input: {
   return {
     vertical: chosenVertical
       ? true
-      : (carry?.vertical ?? own ?? kind?.vertical ?? forceVertical ?? saved?.vertical ?? verticalDefault),
+      : (input.chosen ?? carry?.vertical ?? own ?? input.work ?? kind?.vertical ?? forceVertical ?? saved?.vertical ?? verticalDefault),
     size: clampSize(carry?.size ?? kind?.size ?? saved?.size, sizeDefault),
     /*
       **組んで書くが標準**（作者の指定、2026-08-29）。覚えていないなら

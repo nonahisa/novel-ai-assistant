@@ -37,7 +37,7 @@ describe("話を足す", () => {
     const add = body(read("src/extension.ts"), "新規話数ファイルの名前", 3200);
     expect(add).toContain("readWorkKind(work)");
     expect(add).toContain("newEpisodeTemplate(kind)");
-    expect(add).toMatch(/manuscriptViewTypeFor\(\s*kind,\s*\(noteWork === true && isNoteFile\(filePath\)\) \|\| \(await isNoteArticleFile\(work, filePath\)\)/u);
+    expect(add).toContain("await openingViewTypeOf(work, filePath, noteWork === true)");
   });
 });
 

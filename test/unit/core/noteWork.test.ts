@@ -6,14 +6,7 @@ import {
   offersNoteFace,
   planNoteAssociation,
 } from "../../../src/core/noteWork";
-import {
-  MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE,
-  MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE,
-  MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE,
-  manuscriptViewTypeFor,
-  revealViewTypeFor,
-  viewTypeForFile,
-} from "../../../src/core/manuscriptViewTypes";
+import { MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE } from "../../../src/core/manuscriptViewTypes";
 import { firstEpisodeFileName, newEpisodeExtension } from "../../../src/core/episodeTemplate";
 import { insertedEpisodeFileName, nextEpisodeFileNameLike } from "../../../src/core/episodeRenumber";
 
@@ -41,18 +34,6 @@ describe("新しい話の名前", () => {
     const inserted = insertedEpisodeFileName({ neighborFileName: "003_題.TXT", number: 3, subtitle: "朝", fallback });
     expect(newEpisodeNameFor(inserted, true)).toBe("003_朝.md");
     for (const mark of [false, undefined]) expect(newEpisodeNameFor(next, mark)).toBe(next);
-  });
-});
-
-describe("開く画面", () => {
-  test("印のある作品の .md は原稿（note）。ほかは今までどおり", () => {
-    expect(manuscriptViewTypeFor("novel", true)).toBe(NOTE);
-    expect(manuscriptViewTypeFor("novel")).toBe(MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE);
-    expect(manuscriptViewTypeFor("script")).toBe(MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE);
-    expect(revealViewTypeFor("novel", true, MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE, true)).toBe(NOTE);
-    expect(revealViewTypeFor("novel", true, NOTE)).toBe(MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE);
-    expect(viewTypeForFile(MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE, "2026-12-27.md", true)).toBe(NOTE);
-    expect(viewTypeForFile(NOTE, "2026-12-27.txt")).toBe(MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE);
   });
 });
 

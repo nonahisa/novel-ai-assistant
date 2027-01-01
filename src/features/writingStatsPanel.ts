@@ -50,8 +50,7 @@ import {
 import { logFailure, useLogFile } from "../core/logger";
 import { episodeUnit } from "../core/episodeLabel";
 import { readWorkFormat } from "../core/workFormatStore";
-import { manuscriptViewTypeFor } from "../core/manuscriptViewTypes";
-import { isNoteArticleFile } from "../core/noteWorkStore";
+import { openingViewTypeOf } from "./openingFace";
 import { openManuscriptFile } from "./manuscriptTab";
 import { readWorkKind } from "../core/workKindStore";
 import type { WorkKindKey } from "../core/workKind";
@@ -387,16 +386,15 @@ export async function openWritingStatsPanel(
         統計から開くと素のエディタ、と入口で画面が変わっていた。
 
         `views/workTree.ts` の話の行と**同じコマンド・同じ入口ID**を使う。
-        向きの既定（脚本だけ縦書き）も `manuscriptViewTypeFor` が持っている
-        ので、ここで決め直さない。
+        開く画面も `openingViewTypeOf` が決めるので、ここで決め直さない。
 
         **その話が既に開いていれば、そのタブを前に出す**（6.25.11）。入口と
         「パネルの隣」は、タブが無いときの既定である。
       */
       await openManuscriptFile(
         parsed.filePath,
-        // 向きは種類で決まる（設計書6.109。台本だけ縦書き）
-        manuscriptViewTypeFor(await readWorkKind(work), await isNoteArticleFile(work, parsed.filePath)),
+        // 作者が選んだ画面、無ければ種類の既定（設計書6.25.5・6.109）
+        await openingViewTypeOf(work, parsed.filePath),
         // 統計を見ながら本文を開くので、パネルの隣に出す（従来どおり）
         { viewColumn: vscode.ViewColumn.Beside }
       );

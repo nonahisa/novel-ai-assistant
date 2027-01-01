@@ -73,7 +73,11 @@ import {
 } from "../core/noteKeys";
 import { resolveNoteImagePath } from "../core/noteSurface";
 import { newEpisodeNameFor, offersNoteFace } from "../core/noteWork";
-import { isNoteArticleFile, noteWorkOrUnset } from "../core/noteWorkStore";
+import { noteWorkOrUnset } from "../core/noteWorkStore";
+import type { ManuscriptFace } from "../core/manuscriptFace";
+import { rememberedFaceOrUnset } from "../core/manuscriptFaceStore";
+import { chooseManuscriptFace, onRememberedFace } from "./manuscriptFaceChoice";
+import { decidedOpeningViewType, openingViewTypeOf } from "./openingFace";
 import type { NotePreviewSurface } from "../core/notePreview";
 import { canRunProcesses, hostPlatform } from "../core/runtime";
 import {
@@ -88,7 +92,8 @@ import {
   MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE,
   MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE,
   MANUSCRIPT_EDITOR_VIEW_TYPE,
-  manuscriptViewTypeFor,
+  rememberedDirection,
+  viewTypeForDirection,
   revealViewTypeFor,
   viewTypeForFile,
 } from "../core/manuscriptViewTypes";
@@ -1651,9 +1656,8 @@ export async function openManuscriptForReading(work: WorkEntry): Promise<void> {
   // 6.25.11）。共通の口がそれを判断する
   await openManuscriptFile(
     filePath,
-    // 向きの既定はタイプが決める（設計書6.70。脚本だけ縦書き）。
-    // **ここで別の決め方をしない**——作品一覧から開いたときと同じ入口にする
-    manuscriptViewTypeFor(await kindOf(work), await isNoteArticleFile(work, filePath))
+    // **ここで別の決め方をしない**——作品一覧から開いたときと同じ入口にする（設計書6.25.5・6.70）
+    await openingViewTypeOf(work, filePath)
   );
   /*
     **台帳に載るまで待つ**（`revealLine` と同じ事情。開いた直後はまだ載らない）。
@@ -3048,6 +3052,12 @@ export class ManuscriptEditorProvider
       変えたらその場で新しい種類に合わせる（`refreshKind`）。
     */
     let measureKind = kind;
+    /** この作品で作者が選んだ画面（設計書6.25.5）。変わったら `onRememberedFace` で届く */
+    const faceWork = this.deps.workOf(fromUri(document.uri));
+    let remembered: ManuscriptFace | undefined = faceWork && (await rememberedFaceOrUnset(faceWork));
+    /** 縦書・横書の画面だけに効く。note は横書きだけ、脚本の向きは種類の記録が持つ */
+    const directionOfWork = (): boolean | undefined =>
+      noteSurface || scriptSurface ? undefined : rememberedDirection(remembered, measureKind);
     /** 見た目の覚えに使う種類。脚本の面は、作品の種類によらず台本（組み方と同じ） */
     const appearanceKind = (): WorkKindKey | undefined => (scriptSurface ? "script" : measureKind);
     const appearanceOfKind = (): KindAppearance => {
@@ -3823,13 +3833,36 @@ export class ManuscriptEditorProvider
         // note の面は横書きだけ。左右に並べた同じ話は、面ごとの向きのまま（台帳 D0075）
         const held = change.vertical !== undefined && holdFaceDirection(openManuscripts.all(key), entry);
         if (held) tellOwnDirection(key);
-        const next = followKindAppearance(appearanceNow, change, noteSurface || held);
+        // 画面を選んである作品は、ほかの作品で向きを替えても動かない（台帳 D0290）
+        const next = followKindAppearance(appearanceNow, change, noteSurface || held || directionOfWork() !== undefined);
         if (next) applyAppearanceNow(next);
       }
       // 書体は、送るたびに添える（readAppearance）
       if (appearanceOfKind().fontFamily !== undefined) void send().catch(() => undefined);
     });
     if (following) subscriptions.push(following);
+
+    /*
+      同じ作品で画面を選んだ（ほかの話・もう1台・［元に戻す］）。縦書・横書はその場でそろえる。**note・脚本との
+      行き来は、次に開いたときから**——打っている面を閉じない
+    */
+    subscriptions.push(
+      onRememberedFace((work, face, source) => {
+        if (work.id !== faceWork?.id || face === remembered) return;
+        remembered = face;
+        // 「note の画面で書く」を出すかも、次の便で決め直す
+        noteFaceOffer = undefined;
+        if (source === panel || !webviewReady || !appearanceNow || noteSurface || scriptSurface) return;
+        if (face === "note" || face === "script") return;
+        const vertical = directionOfWork() ?? appearanceOfKind().vertical;
+        if (vertical === undefined || vertical === appearanceNow.vertical) return;
+        if (holdFaceDirection(openManuscripts.all(key), entry)) {
+          tellOwnDirection(key);
+          return;
+        }
+        applyAppearanceNow({ ...appearanceNow, vertical });
+      })
+    );
 
     /**
      * **このファイルそのものを見張る**（設計書6.25.7、実機確認 A-20）。
@@ -4245,6 +4278,7 @@ export class ManuscriptEditorProvider
             ...facing,
             // 同じ面の画面が読み込み直しただけなら、いま見せていた形のまま出す（面ごとの向きを、種類の覚えで戻さない）
             carry: carriedInto(noteSurface, takeCarriedAppearance(pendingAppearance, key) ?? appearanceNow),
+            work: directionOfWork(),
             kind: appearanceOfKind(),
             chosenVertical: chosenVertical.delete(key),
             ...readOrientation(this.orientation),
@@ -4577,9 +4611,19 @@ export class ManuscriptEditorProvider
             const picked = pickFaceDirection(openManuscripts.all(key), entry);
             tellOwnDirection(key);
             if (picked === "face") break;
+            /*
+              note を選んだ作品の話を、ふつうの原稿の画面で書いている（［表示］の「ふつうの原稿の画面で書く」・`.txt`
+              の話）。**その場だけの画面なので、どこにも記録しない**（台帳 D0292）——記録すると、ここで［縦書きに
+              する］を押しただけで note の画面が外れる
+            */
+            if (remembered === "note" && !scriptSurface) break;
           }
           if (changedKind && (message.chosen === "size" || (message.chosen === "vertical" && !noteSurface))) {
             await this.deps.kindAppearance?.save(changedKind, { [message.chosen]: message[message.chosen] }, panel);
+          }
+          // 縦書・横書は、作品の記録にもする（台帳 D0286）。脚本の画面と台本の作品の向きは、種類の記録だけが持つ
+          if (message.chosen === "vertical" && faceWork && !noteSurface && !scriptSurface && measureKind !== "script") {
+            await chooseManuscriptFace(faceWork, message.vertical ? "vertical" : "horizontal", panel);
           }
           break;
         }
@@ -5211,12 +5255,14 @@ export class ManuscriptEditorProvider
     // どちらも無ければ、その作品のタイプに合わせた入口で開く（設計書6.70）。
     // 台本の話は、向きに関わらず脚本の面で開く（設計書6.70.3。revealViewTypeFor）
     const episodeWork = await this.registeredEpisodeWork(filePath);
-    const viewType = revealViewTypeFor(
-      episodeWork ? await kindOf(episodeWork) : undefined,
-      episodeWork !== undefined,
-      writingManuscriptViewType(),
-      await isNoteArticleFile(episodeWork, filePath)
-    );
+    // 作者が選んだ画面（作品の記録・種類の記録）があれば、それが先（設計書6.25.5）
+    const viewType =
+      (episodeWork && (await decidedOpeningViewType(episodeWork, filePath))) ??
+      revealViewTypeFor(
+        episodeWork ? await kindOf(episodeWork) : undefined,
+        episodeWork !== undefined,
+        writingManuscriptViewType()
+      );
     if (!viewType) {
       logForFile(
         filePath,
@@ -6720,17 +6766,30 @@ export class ManuscriptEditorProvider
       同じ話の2枚目ができる。見た目は上の `carryAppearance` が生きている画面へ
       直に当てるので、入口が違っても縦横は引き継がれる。
     */
-    // note の入口は .md だけ。.txt の話へ移るときは横書きの入口で開く（viewTypeForFile）
     const opened = await openManuscriptFile(
       paths.toUri(filePath),
-      viewTypeForFile(
-        this.viewType,
-        filePath,
-        await isNoteArticleFile(this.deps.workOf(filePath), filePath)
-      ),
+      await this.neighborViewType(filePath, from),
       column
     );
     if (opened.reused) await this.settleCarried(filePath);
+  }
+
+  /**
+   * 前後の話・最新話へ移るときの入口。いまの画面のまま移る。
+   *
+   * **縦書・横書は、いま見えている向きの入口にする**——見た目は引き継ぐので、前の入口をそのまま使うと、横書の入口
+   * に縦書きが出て、次に作者が「エディターを再度開く」で「原稿（横書）」を選んでも何も起きない（設計書6.25.5）。
+   * note を選んだ作品の `.md` は、ふつうの原稿の画面から移ったときも note。note の入口は `.md` だけなので、
+   * `.txt` の話へは横書
+   */
+  private async neighborViewType(filePath: string, from?: vscode.TextDocument): Promise<string> {
+    const work = this.deps.workOf(filePath);
+    const decided = work && (await decidedOpeningViewType(work, filePath));
+    if (decided === MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE) return decided;
+    const entrance = viewTypeForFile(this.viewType, filePath);
+    if (entrance === MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE || entrance === MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE) return entrance;
+    const vertical = from && openManuscripts.get(manuscriptLedgerKey(from.uri))?.appearance()?.vertical;
+    return vertical === undefined ? entrance : viewTypeForDirection(vertical);
   }
 
   /**

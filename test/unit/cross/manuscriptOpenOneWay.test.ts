@@ -80,12 +80,33 @@ describe("原稿を開く道は1本", () => {
   });
 
   /*
+    開く画面は、作者がその作品で選んだものが先（設計書6.25.5。台帳 D0286）。種類の既定（`manuscriptViewTypeFor`）
+    を直に呼ぶ所を足すと、そこから開いた話だけ、選んだ画面を無視する。
+  */
+  test("種類の既定を直に使うのは、決める口と、作品を引けないときの控えだけ", () => {
+    const users = sourceFiles(SRC)
+      .filter((file) => withoutComments(readFileSync(file, "utf8")).includes("manuscriptViewTypeFor("))
+      .map((file) => relative(SRC, file).split(sep).join("/"))
+      .sort();
+    expect(users).toEqual([
+      "core/manuscriptViewTypes.ts",
+      // 作品を引けないとき（openEpisode）
+      "extension.ts",
+      // ［表示］の「ふつうの原稿の画面で書く」。note を選んだ作品で、その場だけ開く
+      "features/noteFaceSwitch.ts",
+      "features/openingFace.ts",
+      // 行が渡す控え。作品を引ければ openEpisode が決め直す
+      "views/workTree.ts",
+    ]);
+  });
+
+  /*
     新しく作った話を開く入口は、作品の種類で決める（設計書6.70。台本は縦書き）。
     `novelai.insertEpisodeBefore` だけが横書きの入口に決め打ちしていた
     （0.96.10 の担当の懸念）。`addEpisode` と同じ決め方に揃っていることを見る。
   */
   test.each(["novelai.addEpisode", "novelai.insertEpisodeBefore"])(
-    "%s は、新しい話を作品の種類で決まる入口で開く",
+    "%s は、新しい話を、作品一覧と同じ決め方の入口で開く",
     (commandId) => {
       const extension = withoutComments(readFileSync(join(SRC, "extension.ts"), "utf8"));
       const at = extension.search(
@@ -94,7 +115,7 @@ describe("原稿を開く道は1本", () => {
       expect(at).toBeGreaterThan(-1);
       const command = bodyOf(extension.slice(at), "registerCommand(");
       expect(command).toContain("openManuscriptFile(");
-      expect(command).toContain("manuscriptViewTypeFor(");
+      expect(command).toContain("openingViewTypeOf(");
       expect(command).not.toContain("MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE");
     }
   );

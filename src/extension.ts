@@ -46,8 +46,10 @@ import {
 } from "./core/episodeTemplate";
 import { KindAppearanceStore } from "./core/kindAppearance";
 import { manuscriptViewTypeFor } from "./core/manuscriptViewTypes";
-import { isNoteFile, newEpisodeNameFor } from "./core/noteWork";
-import { isNoteArticleFile } from "./core/noteWorkStore";
+import { rememberedFaceOrUnset } from "./core/manuscriptFaceStore";
+import { refreshRememberedFace } from "./features/manuscriptFaceChoice";
+import { openingViewTypeOf, setOpeningKindAppearance } from "./features/openingFace";
+import { newEpisodeNameFor } from "./core/noteWork";
 import { switchNoteFace } from "./features/noteFaceSwitch";
 import { noteWorkForNewEpisode, setNoteWork, syncNoteAssociations } from "./features/noteWork";
 import { nextEpisodeFileNameLike } from "./core/episodeRenumber";
@@ -2711,6 +2713,9 @@ export async function activate(
       for (const file of event.files) stopOldNameWatch(fromUri(file.oldUri));
     })
   );
+  // 縦書き・文字の大きさ・書体を、作品の種類ごとに持つ（この PC だけ）。開く入口を決める所も同じものを見る
+  const kindAppearance = new KindAppearanceStore(verifiedState(context.globalState));
+  setOpeningKindAppearance(kindAppearance);
   const manuscriptDeps = {
     highlighter,
     noteSavedByAuthor: (document) => noteTitleRenamer.savedByAuthor(document),
@@ -3090,7 +3095,7 @@ export async function activate(
     // 「最後のカーソル」（［次へ］［戻る］の起点・メモを挿す所）も同じ決まりで守る
     isFromFrontText: isCaretFromFrontText,
     // 読み上げの声（設計書6.42）。**端末ごと**に覚える
-    kindAppearance: new KindAppearanceStore(verifiedState(context.globalState)),
+    kindAppearance,
     readAloudVoice: () => context.globalState.get<string>(READ_ALOUD_VOICE_KEY),
     saveReadAloudVoice: async (name) => {
       await verifiedState(context.globalState).update(READ_ALOUD_VOICE_KEY, name);
@@ -3495,12 +3500,12 @@ export async function activate(
       "novelai.openEpisode",
       async (uri?: vscode.Uri, viewType?: string) => {
         if (!uri) return;
-        // note の記事の作品なら原稿（note）。行が持つ入口は、作品の種類で決まる既定
+        // 作者がその作品で選んだ画面で開く。行が持つ入口は、作品を引けないときの既定
         const location = fromUri(uri);
-        const noteArticle = await isNoteArticleFile(workOfPath(registry, location), location);
+        const work = workOfPath(registry, location);
         await openManuscriptFile(
           uri,
-          noteArticle ? manuscriptViewTypeFor(undefined, true) : (viewType ?? manuscriptViewTypeFor(undefined))
+          work ? await openingViewTypeOf(work, location) : (viewType ?? manuscriptViewTypeFor(undefined))
         );
       }
     ),
@@ -3967,7 +3972,11 @@ export async function activate(
       followEdits?.(work, changedFiles);
     },
     folderWatchHub,
-    (work) => workTypeMayHaveChanged(work.id)
+    (work) => {
+      workTypeMayHaveChanged(work.id);
+      // もう1台で選んだ画面が同期で届いたら、開いている話の縦書き・横書きをその場でそろえる
+      void refreshRememberedFace(work);
+    }
   );
   folderWatchers.sync(registry.list());
   context.subscriptions.push(
@@ -6757,14 +6766,11 @@ export async function activate(
         // 保存した回がその決まりに当たり「今日 +0字」になって消える
         await progress.rebaseline(work);
         // **本文は原稿エディタで開く**（作者の指定、2026-08-29。作品一覧の
-        // クリックと同じ既定に揃える）。向きは種類で決まる（台本は縦書き）
+        // クリックと同じ画面に揃える）
         await openManuscriptFile(
           filePath,
-          // 「はい」を作品の設定に覚えられなかった回も、答えたとおりに note の画面で開く
-          manuscriptViewTypeFor(
-            kind,
-            (noteWork === true && isNoteFile(filePath)) || (await isNoteArticleFile(work, filePath))
-          )
+          // 「はい」を作品の設定に保存できなかった回も、答えたとおりに note の画面で開く
+          await openingViewTypeOf(work, filePath, noteWork === true)
         );
       }
     )
@@ -6789,7 +6795,7 @@ export async function activate(
         openEpisode: async (target, filePath) => {
           await openManuscriptFile(
             filePath,
-            manuscriptViewTypeFor(await readWorkKind(target), await isNoteArticleFile(target, filePath))
+            await openingViewTypeOf(target, filePath)
           );
         },
       });
@@ -10520,12 +10526,15 @@ export async function activate(
         // **執筆量の基準を置き直す**（設計書6.3.2）。置き直さないと、取り込んだ字が「今日書いた字」になる
         if (change.manuscripts) await progress.rebaseline(work);
       },
-      openArticle: (filePath) =>
-        openManuscriptFile(
+      openArticle: async (filePath) => {
+        const work = workOfPath(registry, filePath);
+        // 原稿（note）は .md だけを受ける。ほかの画面を選んである作品と .txt の話は、ふだんの画面で開く
+        const note = /\.md$/iu.test(filePath) && !(work && (await rememberedFaceOrUnset(work)));
+        return openManuscriptFile(
           filePath,
-          // 原稿（note）は .md だけを受ける。.txt の話に付いた番号のときは、ふだんの入口で開く
-          /\.md$/iu.test(filePath) ? MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE : manuscriptViewTypeFor(undefined)
-        ),
+          note ? MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE : await openingViewTypeOf(work, filePath)
+        );
+      },
     };
   };
   const runNoteBackupImport = () => importNoteBackup(noteImportDeps());
@@ -10817,15 +10826,11 @@ export async function activate(
         // 新規作成した回は「保存でファイル数が変わった回」に当たるため、
         // 執筆量の基準を置き直す（`novelai.addEpisode` と同じ理由、設計書6.3.2）
         await progress.rebaseline(node.work);
-        // 開く向きは作品の種類で決まる（`novelai.addEpisode` と同じ。設計書6.70。
-        // 台本は縦書き）。横書きの入口に決め打ちすると、台本の作品で
-        // 差し込んだ話だけが横書きで開く
+        // 開く画面は `novelai.addEpisode` と同じ決め方。横書きの入口に決め打ちすると、
+        // 台本や縦書の作品で、差し込んだ話だけが横書きで開く
         await openManuscriptFile(
           result.newFilePath,
-          manuscriptViewTypeFor(
-            await readWorkKind(node.work),
-            await isNoteArticleFile(node.work, result.newFilePath)
-          )
+          await openingViewTypeOf(node.work, result.newFilePath)
         );
       }
     }),
