@@ -10,7 +10,7 @@
 
 ![校正・メモパネルで指摘を1件ずつ直すところ](media/promo/fix.gif)
 
-このリポジトリのバージョン：**1.38.0**（[Marketplace](https://marketplace.visualstudio.com/items?itemName=nonahisa.novel-ai-assistant) に出ているバージョンは **1.38.0**）。Marketplace への公開は、これより遅れることがあります。
+このリポジトリのバージョン：**1.38.1**（[Marketplace](https://marketplace.visualstudio.com/items?itemName=nonahisa.novel-ai-assistant) に出ているバージョンは **1.38.0**）。Marketplace への公開は、これより遅れることがあります。
 
 Cursor・VSCodium など VS Code 以外のエディターでは、[Open VSX](https://open-vsx.org/extension/nonahisa/novel-ai-assistant) から入れられます。
 
@@ -494,6 +494,14 @@ VS Code 版の Claude Code から、この拡張機能の機能を呼び出せ�
 ---
 
 ## 新しい機能
+
+### 作品情報一覧
+
+メニューの「投稿脱稿 → 投稿・出力 → 作品情報一覧」を押すと、全作品の投稿先が1つの画面に並びます。作品ごとに、投稿先・連載の状態・最後に投稿した日・未入力の数・未投稿サイトの数が分かります。作品名を押すと、作品ページのURL・作品の番号・ジャンル・タグを直せます。なろうの作品は、同じ画面の「なろうAPIで取得」でタグと連載の状態を取り込めます。
+
+### 投稿済みの見直し
+
+メニューの「投稿脱稿 → 投稿・出力 → 投稿済みの見直し」を押すと、「投稿済み」の記録を話ごとに付け外しできます。作品を右クリックして「投稿と読者の反応…」からも開けます。変える前に、どの話がどう変わるかを確かめる窓が出ます。直前の1回は元に戻せます。投稿サイトの話は変わりません。
 
 ### ネオページ一括出力
 
