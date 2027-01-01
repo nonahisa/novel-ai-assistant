@@ -35,6 +35,7 @@ import { buildSyncTarget } from "../core/syncTarget";
 import { rescueEditorGitignore } from "./editorGitignoreRescue";
 import { logFailure, logStep, showLog } from "../core/logger";
 import { useSyncLog } from "./syncLog";
+import { workLearningAfterPush } from "./workLearningHooks";
 import { noticeMissingWorksOnce } from "./missingWorksNotice";
 import { findMissingWorks } from "../core/workFolderPresence";
 import { readMachineName } from "./windowCard";
@@ -556,6 +557,7 @@ async function sendLocal(
   const result = await push(target.root, deps.run);
   if (result.ok) {
     await forgetSentDeletions(target.root, deps.run ?? runGit);
+    await workLearningAfterPush(target.root);
     logStep(`開いたときに送信した（${target.label}／${action.ahead}件）`);
     return { label: target.label, action, done: true, target };
   }
@@ -686,6 +688,7 @@ async function foldBoth(
   }
 
   await forgetSentDeletions(target.root, deps.run ?? runGit);
+  await workLearningAfterPush(target.root);
   logStep(
     `開いたときに合わせて送った（${target.label}／取り込み ${folded.incoming}件）`
   );

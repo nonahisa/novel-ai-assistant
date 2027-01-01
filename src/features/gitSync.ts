@@ -83,6 +83,7 @@ import { globalFetchTroubleMemory } from "./fetchTroubleMemory";
 import { globalPushRejections } from "./pushRejectionMemory";
 import { checkDeletionBeforeSend, commitAllAsking, forgetSentDeletions } from "./massDeletionAsk";
 import { parkStrandedDraft } from "./strandedDraftNotice";
+import { workLearningAfterPush } from "./workLearningHooks";
 import { describeTooLargeToSend, findLargeFilesToSend } from "../core/gitLargeFiles";
 import { indexLockedText, noReasonText } from "../core/gitFailureReason";
 import { worksTouchedByPaths } from "../core/syncAllPlan";
@@ -2196,6 +2197,7 @@ ${reason}` : ""}`,
     if (result.ok) {
       globalPushRejections.forget(status.root);
       await forgetSentDeletions(status.root, sendRun);
+      await workLearningAfterPush(status.root);
       await this.refreshRoot(work, { fetch: false, notify: false });
       vscode.window.showInformationMessage(
         `「${work.title}」の変更を送信しました。`

@@ -31,6 +31,7 @@ import { describePlaceWorks } from "../core/syncAllPlan";
 import { normalizeForComparison } from "../core/paths";
 import { logFailure, logStep, showLog } from "../core/logger";
 import { useSyncLog } from "./syncLog";
+import { workLearningAfterPush } from "./workLearningHooks";
 import { noticeMissingWorksOnce } from "./missingWorksNotice";
 import { findMissingWorks } from "../core/workFolderPresence";
 import type { GitSyncMonitorLike } from "./gitSyncStub";
@@ -482,6 +483,7 @@ export class AutoResender implements vscode.Disposable {
     this.failures.delete(key);
     rejections.forget(target.root);
     await forgetSentDeletions(target.root, this.deps.run ?? runGit);
+    await workLearningAfterPush(target.root);
     outcome.sent.push({ label, ahead: decision.ahead });
     logStep(
       `自動の送り直し：送った（${label}／${decision.ahead}件／きっかけ ${trigger}` +

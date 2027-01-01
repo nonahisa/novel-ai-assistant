@@ -53,6 +53,7 @@ import {
   showLog,
 } from "../core/logger";
 import { useSyncLog } from "./syncLog";
+import { workLearningAfterPush, workLearningAfterSync } from "./workLearningHooks";
 import { findMissingWorks } from "../core/workFolderPresence";
 import { withCancellableProgress } from "../views/progress";
 import { whenNoticePicked } from "../views/notify";
@@ -200,6 +201,24 @@ export async function syncAllWorks(deps: SyncAllDeps): Promise<void> {
     async (progress, token) => collectStates(deps, works, progress, token)
   );
   if (!states) return;
+  const finished = await syncStates(deps, all, works, states, skippedNote);
+  // 学習した文字変換の同期（設計書5.5.23）。記録が公開・共有になっていないかを、同期の報告のあとで見る。
+  // 編集者の同期は受信だけなので、何もしない。作者が［キャンセル］した回は、続けて窓を出さない
+  if (finished && !deps.editor) {
+    await workLearningAfterSync(states.flatMap(({ status }) => (status.kind === "tracked" ? [status.root] : [])));
+  }
+}
+
+/** 状態を読み終えた置き場を、確かめてから順に同期し、結果を知らせる。作者がやめたら false */
+async function syncStates(
+  deps: SyncAllDeps,
+  all: readonly WorkEntry[],
+  works: readonly WorkEntry[],
+  states: SyncTargetState[],
+  /** 外した作品の一言（Google ドライブの作品。設計書5.10.9） */
+  skippedNote: string
+): Promise<boolean> {
+  const only = deps.onlyWork;
   if (deps.editor) await diagnoseEditorFetchTroubles(deps, states);
 
   const plans = planSyncAll(states, { editor: deps.editor });
@@ -213,7 +232,7 @@ export async function syncAllWorks(deps: SyncAllDeps): Promise<void> {
     showFetchTroubles(deps, plans);
     const rest = plans.filter((plan) => !isFetchTroublePlan(plan));
     const marked = await collectLeftMarkers(deps, plans);
-    if (rest.length < plans.length && describeSyncSkips(rest, "after") === "" && marked.length === 0) return;
+    if (rest.length < plans.length && describeSyncSkips(rest, "after") === "" && marked.length === 0) return true;
     // **止まっている所があれば、次の手をボタンで出す**（作者の判断 2026-11-01）。
     // 「競合が残っています」「送り先が未設定です」と言うだけでは、押す所が
     // メニューから消えた今は行き止まりになる。ボタンの答えは待たない
@@ -231,11 +250,11 @@ export async function syncAllWorks(deps: SyncAllDeps): Promise<void> {
       (picked) => runNextStep(next, picked),
       { label: "保存・同期の次の手" }
     );
-    return;
+    return true;
   }
 
   const start = await confirm(doing, plans);
-  if (!start) return;
+  if (!start) return false;
 
   // **同期の最中は、設定資料の見張りとファイル更新の知らせを黙らせる**
   // （設計書5.5.18）。gitの書き込みで置き場の数だけ問いが並ぶのを防ぐ
@@ -265,7 +284,7 @@ export async function syncAllWorks(deps: SyncAllDeps): Promise<void> {
   }
   if (!outcomes) {
     await flushNotices?.();
-    return;
+    return false;
   }
 
   // 状態表示を作り直す。押したのに件数が古いままだと、通ったのか分からない
@@ -303,6 +322,7 @@ export async function syncAllWorks(deps: SyncAllDeps): Promise<void> {
   );
   // ほかの置き場を同期した回でも、届かなかった置き場には［この作品の編集終了］を出す
   showFetchTroubles(deps, plans);
+  return true;
 }
 
 /**
@@ -1077,6 +1097,8 @@ async function runPlan(
     globalPushRejections.forget(cwd);
     await forgetSentDeletions(cwd, run);
     logStep(`すべて同期：送信（${name}）`);
+    // 学習した文字変換は、原稿が届いたあとに別の記録で足す（設計書5.5.23）。失敗しても原稿の結果は変わらない
+    await workLearningAfterPush(cwd);
   }
 
   return outcome;

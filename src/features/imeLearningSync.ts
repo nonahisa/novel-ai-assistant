@@ -46,9 +46,17 @@ export function imeLearningSyncEnabled(): boolean {
   return vscode.workspace.getConfiguration("novelai").get<boolean>(IME_LEARNING_SYNC_SETTING, false);
 }
 
-/** エンジンの場所。設定が off・ブラウザ版・リモート・エンジンの無い機械では undefined */
+/** ドライブの分で使うエンジン。設定が off なら undefined */
 async function findEngine(): Promise<string | undefined> {
-  if (!imeLearningSyncEnabled() || !canRunProcesses() || vscode.env.remoteName) return undefined;
+  return imeLearningSyncEnabled() ? findImeEngine() : undefined;
+}
+
+/**
+ * エンジンの場所。ブラウザ版・リモート・エンジンの無い機械では undefined。
+ * GitHub で作品ごとに運ぶ道（`imeWorkLearningEngine.ts`。設計書5.5.23）も同じ所を見る
+ */
+export async function findImeEngine(): Promise<string | undefined> {
+  if (!canRunProcesses() || vscode.env.remoteName) return undefined;
   const platform = hostPlatform();
   let home: string | undefined;
   if (platform === "darwin") {
@@ -80,7 +88,7 @@ interface EngineRun {
   stderr: string;
 }
 
-async function runEngine(exe: string, args: readonly string[]): Promise<EngineRun> {
+export async function runImeEngine(exe: string, args: readonly string[]): Promise<EngineRun> {
   const { execFile } = await import("node:child_process");
   return new Promise((resolve) => {
     execFile(
@@ -96,7 +104,7 @@ async function runEngine(exe: string, args: readonly string[]): Promise<EngineRu
 }
 
 async function syncInfo(exe: string): Promise<ImeSyncInfo | string> {
-  const run = await runEngine(exe, ["sync-info"]);
+  const run = await runImeEngine(exe, ["sync-info"]);
   if (run.code !== 0) return `sync-info が終了コード ${run.code}`;
   return parseImeSyncInfo(run.stdout);
 }
@@ -149,7 +157,7 @@ export async function syncImeLearning(input: { client: DriveClient; version: str
       },
       exportAll: async () => {
         const outFile = path.join(temp, "out.jsonl");
-        const run = await runEngine(exe, ["sync-out", "--all", "--file", outFile]);
+        const run = await runImeEngine(exe, ["sync-out", "--all", "--file", outFile]);
         logLine(`Rittoku IME の写しを作りました（終了コード ${run.code}）${run.stderr.trim()}`);
         if (run.code !== 0) return `sync-out が終了コード ${run.code}`;
         try {
@@ -162,7 +170,7 @@ export async function syncImeLearning(input: { client: DriveClient; version: str
       importExport: async (machineId, bytes) => {
         const file = path.join(temp, `in-${machineId}.jsonl`);
         await atomicWriteFile(file, bytes, { mode: "create" });
-        const run = await runEngine(exe, ["sync-in", file]);
+        const run = await runImeEngine(exe, ["sync-in", file]);
         logLine(`Rittoku IME の学習を受け取りました（${machineId}、終了コード ${run.code}）${run.stdout.trim()}`);
       },
     };
