@@ -2,7 +2,7 @@ import type { Character, CharacterIntroduction } from "../models/character";
 import { PLAIN_WORDS, wordsNotIn } from "./characterIntroduction";
 import { hashText } from "./hash";
 import { activeFacets, isBodyComposedOfFacets, PERSONALITY_SEPARATOR } from "./personalityFacets";
-import { clampAtSentenceEnd, SUMMARY_MAX_CHARS } from "./summaryLimit";
+import { clampAtSentenceEnd, PERSONALITY_SUMMARY_MAX_CHARS } from "./summaryLimit";
 
 /**
  * 話ごとに積んだ性格の面を、短い1つの文にまとめる（作者の答え D0256・D0271。設計書6.5.10）。
@@ -72,7 +72,7 @@ export function personalityToRead(character: Summarized): string | null {
 }
 
 /** 要約によく出て、中身を足さない語 */
-const SUMMARY_PLAIN_WORDS = new Set([...PLAIN_WORDS, "性格", "反面", "面", "時", "場面", "相手", "他人", "周囲", "内面", "心", "強", "見", "併", "両方", "一方"]);
+const SUMMARY_PLAIN_WORDS = new Set([...PLAIN_WORDS, "性格", "反面", "面", "時", "場面", "相手", "他人", "周囲", "内面", "心", "強", "見", "併", "両方", "一方", "変"]);
 
 /** 記録の語の送り仮名を縮めただけの語か（「情が深い」→「情深い」）。字の順と近さが記録のままのときだけ */
 function isShortened(word: string, known: string): boolean {
@@ -88,8 +88,10 @@ export function checkPersonalitySummary(
   instructions: readonly string[] = []
 ): PersonalitySummaryCheck {
   if (typeof answer !== "string") return { reason: "答えの形が違う" };
-  const text = clampAtSentenceEnd(answer, SUMMARY_MAX_CHARS);
+  const text = clampAtSentenceEnd(answer, PERSONALITY_SUMMARY_MAX_CHARS);
   if (!text || [...text].length < MIN_CHARS) return { reason: "短すぎる" };
+  // 上限までに文が終わらず読点で切ったもの（「…横柄で。」）は、読んで続きが消えたように見える
+  if (!answer.replace(/\s+/g, " ").includes(text)) return { reason: "長すぎて文の途中で切れる" };
   if (text.includes(PERSONALITY_SEPARATOR)) return { reason: "並べただけ" };
   if (instructions.some((line) => line.includes(text) || text.includes(line))) return { reason: "指示の写し" };
   if (/第\s*[0-9０-９一二三四五六七八九十百]+\s*話/u.test(text)) return { reason: "話数が入っている" };

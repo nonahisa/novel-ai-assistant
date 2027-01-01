@@ -77,6 +77,16 @@ describe("性格の要約", () => {
     expect(checkPersonalitySummary("強引だが一途で、王情のある人物。", material)).toHaveProperty("reason");
   });
 
+  test("検算：80字を少し越えた1文はそのまま使い、上限までに終わらない文は、途中で切らずに捨てる", () => {
+    const material = { ...personalityMaterial(person())!, facets: [{ chapters: [1], value: "臆病だが面倒見はよい" }] };
+    const clause = "臆病だが面倒見はよいものの、";
+    const over80 = `${clause.repeat(6)}臆病だ。`;
+    expect([...over80].length).toBeGreaterThan(80);
+    expect(checkPersonalitySummary(over80, material)).toEqual({ text: over80 });
+    expect(checkPersonalitySummary(`${clause.repeat(10)}臆病だ。`, material)).toEqual({ reason: "長すぎて文の途中で切れる" });
+    expect(checkPersonalitySummary(`臆病だが面倒見はよい。${clause.repeat(10)}臆病だ。`, material)).toEqual({ text: "臆病だが面倒見はよい。" });
+  });
+
   test("検算：記録に無い語・話数・指示の写し・並べただけの答えは捨てる", () => {
     const material = personalityMaterial(person())!;
     expect(checkPersonalitySummary(TEXT, material)).toEqual({ text: TEXT });

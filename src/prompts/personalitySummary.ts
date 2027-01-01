@@ -1,5 +1,5 @@
 import type { PersonalityMaterial } from "../core/personalitySummary";
-import { schemaMaxLength, SUMMARY_MAX_CHARS } from "../core/summaryLimit";
+import { PERSONALITY_SUMMARY_MAX_CHARS, schemaMaxLength, SUMMARY_MAX_CHARS } from "../core/summaryLimit";
 
 /**
  * P-59 人物の性格の要約（設計書6.5.10。作者の答え D0256・D0271）。
@@ -33,7 +33,7 @@ export const PERSONALITY_SUMMARY_RULES: readonly string[] = [
 
 export const PERSONALITY_SUMMARY_SCHEMA = {
   type: "object",
-  properties: { personality: { type: "string", maxLength: schemaMaxLength(SUMMARY_MAX_CHARS) } },
+  properties: { personality: { type: "string", maxLength: schemaMaxLength(PERSONALITY_SUMMARY_MAX_CHARS) } },
   required: ["personality"],
 } as const;
 
