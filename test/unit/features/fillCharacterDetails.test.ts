@@ -160,8 +160,8 @@ describe("読み・容姿の補完", () => {
     expect(store.read("char_001")).toMatchObject({ reading: "けんぽんはなこ", physical: { hair: "長い黒髪" } });
   });
 
-  test("ルビで決まる読みは AI に訊かない", async () => {
-    state.sources = [{ label: "第1話", text: "　{見本花子|みほんはなこ}が来た。" }];
+  test.each(["{見本花子|みほんはなこ}", "見本花子《みほんはなこ》", "｜見本花子《みほんはなこ》"])("ルビで決まる読みは AI に訊かない：%s", async (ruby) => {
+    state.sources = [{ label: "第1話", text: `　${ruby}が来た。` }];
     await run();
     expect(state.sent).toHaveLength(0);
     expect(state.shown[0]).toMatchObject([{ label: "見本花子　読み：みほんはなこ", detail: "本文のルビ", picked: true }]);

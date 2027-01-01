@@ -17,7 +17,7 @@ import { logFailure, responseExcerptForLog, useLogFile, workLog } from "../core/
 import { loadExcerptSources } from "../core/manuscriptSources";
 import type { ExcerptSource, MentionExcerpt } from "../core/mentionExcerpts";
 import { paidCostLines } from "../core/paidUsageNotice";
-import { findRuby } from "../core/ruby";
+import { findRuby, fromSiteNotation } from "../core/ruby";
 import { otherRecordNamesFor, searchTermsFor } from "../core/settingsEnrichCheck";
 import {
   buildCharacterLooksPrompt,
@@ -69,7 +69,7 @@ export interface DetailRunResult {
   cancelled: boolean;
 }
 
-interface DetailProposal {
+export interface DetailProposal {
   characterId: string;
   name: string;
   key: "reading" | LookKey;
@@ -111,9 +111,15 @@ function basesOf(providerId: string, model: string): { looks: CacheKeyBase; read
 /** 選ばなかった案の控え。AI を替えても、同じ値をまた勧めない */
 const DECLINED_BASE: CacheKeyBase = { feature: FEATURE, promptVersion: "declined", providerId: "author", model: "author" };
 
-function materialOf(characters: readonly Character[], sources: readonly ExcerptSource[]): Material {
-  const rubies = sources.flatMap((source) => findRuby(source.text));
-  const material: Material = { characters: characters.filter((one) => !one.isMob), rubyReadings: new Map(), excerpts: new Map() };
+function materialOf(
+  characters: readonly Character[],
+  sources: readonly ExcerptSource[],
+  /** 調べる人物。ほかの人物の名前は、抜粋の取り違えを避けるのに使う */
+  targets: readonly Character[] = characters
+): Material {
+  // `.txt` の作品は投稿サイトの書き方（`漢字《かんじ》`）なので、揃えてから拾う
+  const rubies = sources.flatMap((source) => findRuby(fromSiteNotation(source.text)));
+  const material: Material = { characters: targets.filter((one) => !one.isMob), rubyReadings: new Map(), excerpts: new Map() };
   for (const character of material.characters) {
     if (needsReading(character)) {
       const reading = readingFromRuby(character.name, rubies);
@@ -275,6 +281,30 @@ export async function fillCharacterDetails(
     );
   }
   return result;
+}
+
+/**
+ * 1人ぶんの案（「AIで再読込」の窓に並べる。作者の答え D0279）。控え・検算・勧めない値の覚えは、まとめて埋める道と同じ。
+ * 選ばせるのも書くのも呼ぶ側
+ */
+export async function characterDetailProposals(
+  work: WorkEntry,
+  ai: { provider: AIProvider; model: string },
+  character: Character,
+  characters: readonly Character[],
+  sources: readonly ExcerptSource[]
+): Promise<{ proposals: DetailProposal[]; failed: number; cancelled: boolean }> {
+  const material = materialOf(characters, sources, [character]);
+  const cache = new ChunkCache(work);
+  await cache.load();
+  const bases = basesOf(ai.provider.id, ai.model);
+  const jobs = jobsOf(work, material, cache, bases);
+  const result: DetailRunResult = { proposals: 0, failed: 0, aiFailures: [], cancelled: false };
+  if (jobs.length > 0) {
+    await runJobs(work, ai.provider, ai.model, jobs, result);
+    await cache.save();
+  }
+  return { proposals: proposalsOf(material, cache, bases), failed: result.failed, cancelled: result.cancelled };
 }
 
 const REVIEW_BUTTON = "案を見て選ぶ";

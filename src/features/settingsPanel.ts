@@ -15,6 +15,7 @@ import { WorkEntry } from "../models/types";
 import {
   isCharacterTextField,
   type Character,
+  type CharacterIntroduction,
   type PersonalityFacet,
   type RejectedValue,
 } from "../models/character";
@@ -104,7 +105,10 @@ import {
   type EditOptions,
   type RecordEdits,
 } from "../core/settingsEdit";
-import { formatLooksForEdit } from "../core/characterLooks";
+import { formatLooksForEdit, LooksEditError, parseLooksEdit, withLooks } from "../core/characterLooks";
+import type { AIProvider } from "../ai/types";
+import { characterDetailProposals } from "./fillCharacterDetails";
+import { summarizePersonalities } from "./personalitySummaries";
 import { incomingRelations } from "../core/relationGraph";
 import { relationKeyOf } from "../core/relationHistory";
 import {
@@ -125,7 +129,7 @@ import {
   markPersonalityChange,
   restorePersonalityFacet,
 } from "../core/personalityFacets";
-import { standingPersonalitySummary } from "../core/personalitySummary";
+import { personalityMaterial, standingPersonalitySummary } from "../core/personalitySummary";
 import {
   applyPromotion,
   changeEntryKey,
@@ -907,6 +911,8 @@ export class SettingsPanel {
    * `recordId` はその案を出した人物
    */
   private narratorMoves: { recordId: string; name: string; items: NarratorMoveItem[] } | undefined;
+  /** 「AIで再読込」で作った性格の要約。選ばれたら、材料の印と一緒に書く */
+  private madeSummary: { recordId: string; made: CharacterIntroduction } | undefined;
   /** 画面が「ready」を返したか。開いた直後に送っても届かないため見張る */
   private ready = false;
   private readyWaiters: Array<() => void> = [];
@@ -3104,11 +3110,18 @@ export class SettingsPanel {
           narration.sources
         )
       : [];
+    // 番号の持ち主は、AI を全部待ち終えてから決める（待つ間に番号の重なりが直されることがある）
+    const extras =
+      kind === "character"
+        ? await this.characterExtras(record as Character, resolved, Boolean(notes?.trim()), narration?.sources)
+        : undefined;
     // どの資料の物か決められなければ空にして、画面に反映だけを止めさせる（提案は読めるまま残す）
     const nowId = this.answerId(settledBefore, kind, id, record.name);
     this.narratorMoves =
       moves.length > 0 ? { recordId: nowId, name: record.name, items: moves } : undefined;
     proposals.push(...moves.map(narratorMoveProposal));
+    proposals.push(...(extras?.proposals ?? []));
+    this.madeSummary = extras?.made ? { recordId: nowId, made: extras.made } : undefined;
 
     const misattributed = this.buildMisattributed(
       kind,
@@ -3183,7 +3196,7 @@ export class SettingsPanel {
       moves.length > 0
         ? `（ほかの語り手の場面だけの話から取り違えて入った疑いのある値 ${moves.length} 件を、別の人物へ移す案として並べました。既定では選んでいません）`
         : "";
-    const notice = `${misattributed.droppedNotice}${citationNotice}${foreignChangeNotice}${speechEchoNotice}${speechFirstPersonNotice}${suspectNotice}`;
+    const notice = `${misattributed.droppedNotice}${citationNotice}${foreignChangeNotice}${speechEchoNotice}${speechFirstPersonNotice}${suspectNotice}${extras?.notice ?? ""}`;
 
     if (proposals.length === 0 && misattributed.items.length === 0) {
       this.post({
@@ -3214,6 +3227,63 @@ export class SettingsPanel {
       placeable: kind === "character",
       notice,
     });
+  }
+
+  /**
+   * 空いている読み・容姿の細目・性格の要約の案（作者の答え D0271・D0279「３つともAIの再読み込みだけで」）。
+   * どれも別の頼み方なので、続けて1回ずつ訊く。**失敗しても、先にできた案は出す**
+   */
+  private async characterExtras(
+    character: Character,
+    ai: { provider: AIProvider; model: string },
+    noted: boolean,
+    loaded: ExcerptSource[] | undefined
+  ): Promise<{ proposals: FieldProposal[]; made?: CharacterIntroduction; notice: string }> {
+    const extras: FieldProposal[] = [];
+    let notice = "";
+    try {
+      const sources = loaded ?? (await this.loadedExcerptSources());
+      const { proposals: found, failed, cancelled } = await characterDetailProposals(this.work, ai, character, this.characters, sources);
+      if (failed > 0) notice = DETAILS_FAILED_NOTICE;
+      // 中止したら、次の要約も訊かない
+      if (cancelled) return { proposals: extras, notice };
+      const reading = found.find((one) => one.key === "reading");
+      if (reading) {
+        extras.push({
+          key: "reading", label: "読み", before: character.reading ?? "", after: reading.value, multiline: false,
+          selected: reading.backed, note: reading.from,
+        });
+      }
+      const looks = found.flatMap((one) => (one.key === "reading" ? [] : [{ key: one.key, value: one.value, from: one.from, backed: one.backed }]));
+      if (looks.length > 0) {
+        extras.push({
+          key: "looks", label: "容姿の細目",
+          before: formatLooksForEdit(character.physical),
+          after: formatLooksForEdit(withLooks(character, looks).physical),
+          multiline: true,
+          selected: looks.every((one) => one.backed),
+          note: looks.map((one) => one.from).join("　"),
+        });
+      }
+    } catch (error) {
+      useLogFile(this.work.folderPath);
+      logFailure("再読込：読み・容姿の案を作れなかった（ほかの案は出す）", { 詳細: error instanceof Error ? error.message : String(error) });
+      notice = DETAILS_FAILED_NOTICE;
+    }
+    // 留意点のある回は作らない。混ざっていると言われた記録をまとめることになる。使わないと決めた人物も作らない
+    if (noted || character.personalitySummaryUse === "declined" || !personalityMaterial(character)) {
+      return { proposals: extras, notice };
+    }
+    // 前の要約が気に入らなくて押すことがあるので、記録が変わっていなくても作り直す
+    const { personalitySummary: _before, ...bare } = character;
+    const made = (await summarizePersonalities(this.work, ai.provider, ai.model, [bare])).get(character.id);
+    const before = standingPersonalitySummary(character) ?? "";
+    if (!made || made.text === before) return { proposals: extras, notice };
+    extras.push({
+      key: PERSONALITY_SUMMARY_KEY, label: "性格の要約", before, after: made.text, multiline: true, selected: before === "",
+      note: "読む画面に出ます。性格の欄は変わりません",
+    });
+    return { proposals: extras, made, notice };
   }
 
   /**
@@ -3491,7 +3561,7 @@ export class SettingsPanel {
     message: ApplyProposalMessage & { openedName?: string }
   ): Promise<void> {
     const { kind, id, openedName } = message;
-    const fieldValues = withoutNarratorMoves(message.values);
+    const { [PERSONALITY_SUMMARY_KEY]: _summary, ...fieldValues } = withoutNarratorMoves(message.values);
     // 案を作るのには時間がかかり、出したまま置くこともある。そのあいだに外で変わった項目は訊く
     await this.settleThenWrite(
       { kind, id, openedName, edits: fieldValues, bases: message.bases ?? {} },
@@ -3550,9 +3620,18 @@ export class SettingsPanel {
 
     // AIの提案を採用しただけなので、作者が確定させた記述としては扱わない。
     // 作者確定にすると、その人物は以後の抽出から締め出されてしまう
-    const updated = this.applyEdits(message.kind, source, edits, {
+    const edited = this.applyEdits(message.kind, source, edits, {
       authorConfirmed: false,
     });
+    // 性格の要約は欄ではないので、別に載せる。記録が変わっていれば、読む画面の側で使わない
+    const summaryText = message.values[PERSONALITY_SUMMARY_KEY]?.trim();
+    const made = this.madeSummary?.recordId === record.id ? this.madeSummary.made : undefined;
+    const updated: SettingsRecord = {
+      ...edited,
+      // 容姿の細目は、AIの案を採る道の土台（`applyCharacterEdits`）が受け取らない。ここは作者が窓で見て選んだ分
+      ...(message.kind === "character" && fieldValues.looks !== undefined ? { physical: looksFromProposal(fieldValues.looks) } : {}),
+      ...(summaryText && made ? { personalitySummary: { ...made, text: summaryText } } : {}),
+    };
     await this.persist(message.kind, updated);
     if (choices.length > 0) {
       this.narratorMoves = undefined;
@@ -3575,7 +3654,7 @@ export class SettingsPanel {
     }
     // 提案で名前が変わったときに、別の資料と取り違えて打ちかけの字を捨てさせない
     this.postWritten(message.kind, message.id, updated.name, {});
-    const fieldCount = Object.keys(fieldValues).length;
+    const fieldCount = Object.keys(fieldValues).length + (summaryText && made ? 1 : 0);
     await this.reloadAfterSave(
       message.kind,
       message.id,
@@ -4785,6 +4864,8 @@ export class SettingsPanel {
             : "選んだ項目の設定と、本文の関係する場面の抜粋") +
           `（約${prompt.length.toLocaleString("ja-JP")}字）`,
         more: [
+          // 人物の再読込は、空いている読み・容姿と性格の要約を続けて訊く（作者の答え D0279）
+          ...(feature === "extract" ? ["人物の「AIで再読込」では、読み・容姿・性格の要約も合わせて、最大4回呼びます。"] : []),
           "この画面でAIを呼ぶたびに料金がかかります。",
           "（この確認はこの画面で一度だけです）",
         ],
@@ -5632,6 +5713,21 @@ export function narratorMoveProposal(item: NarratorMoveItem, index: number): Fie
     ],
   };
 }
+
+/** 「AIで再読込」の案のうち、性格の要約の鍵 */
+const PERSONALITY_SUMMARY_KEY = "personalitySummary";
+
+/** 窓で選ばれた容姿の細目。読めない行があれば、何行目かを添えて止める（欄の保存と同じ扱い） */
+function looksFromProposal(text: string): Character["physical"] {
+  try {
+    return parseLooksEdit(text);
+  } catch (error) {
+    if (error instanceof LooksEditError) throw new SettingsEditError(error.message);
+    throw error;
+  }
+}
+
+const DETAILS_FAILED_NOTICE = "（読み・容姿は調べられませんでした。もう一度［AIで再読込］を押すと、調べ直します）";
 
 /** 移す案の鍵を除いた、ふつうの項目の値 */
 function withoutNarratorMoves(values: Record<string, string>): Record<string, string> {
