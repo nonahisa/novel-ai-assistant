@@ -18,6 +18,7 @@ import {
   type DivergenceConflicts,
   type GitCommandRunner,
 } from "../core/git";
+import { describeBlockingTwins, dropFromIndex, putBack, readBlockingTwins, readVanishingTwins, TWINS_NOT_SETTLED } from "../core/caseTwins";
 import { IGNORED_CHECK_FAILED, readIgnoredCollisions } from "../core/ignoredCollisions";
 import { atomicWriteFile } from "../core/atomicWrite";
 import { mergeProposalJsonl } from "../core/editingRepo";
@@ -750,6 +751,25 @@ async function foldChecked(
     if (bytes) overwritten.set(file, bytes);
   }
 
+  // 大文字と小文字だけが違う名前の片方が消えて届くと、git は残るほうの話のファイルまで消す（受付 T0113）。
+  // 合流は、索引が記録と違うと断られるので、外したことを記録してから合わせる
+  const twins = await readVanishingTwins(root, incomingCommit, "merge", run);
+  const settledTwins = twins !== undefined && (await dropFromIndex(root, twins, run, { onlyThese: true }));
+  if (settledTwins && twins.length > 0) {
+    const noted = await run(["commit", "-q", "-m", "大文字と小文字だけが違う名前の片方を外す"], root, 60_000);
+    if (noted.code !== 0) {
+      await putBack(root, twins, run);
+      await dropUnusedBackup(root, backup, run);
+      return notRecorded(label, noted);
+    }
+  }
+  if (!settledTwins) {
+    await dropUnusedBackup(root, backup, run);
+    return { ok: false, reason: `${TWINS_NOT_SETTLED}。` };
+  }
+  // 外した名前は、合わせたあとの一覧に出ない。「変わった」と数えさせない（残るほうの名前は、今までどおり見る）
+  for (const name of twins) before.delete(name);
+
   report("そろえています…");
   // **確定させずに畳む。** 検査に落ちたときに戻せるようにするため
   const merged = await run(
@@ -819,11 +839,14 @@ async function foldChecked(
     // git の英語の文は画面に出さず、ログへ（実装ルール5）。原因は当てず、次にできることを1つ言う
     logFailure("合わせられなかった", { 置き場: label, 詳細: (merged.stderr || merged.stdout).trim() });
     const twins = await findNamesOnOneFile(root, incomingCommit, run);
+    const same = await readBlockingTwins(root, run);
+    const blocking = same && describeBlockingTwins(same);
     return await abort(
       root,
       run,
       indexLockedText(merged.stderr) ??
         (twins && describeNamesOnOneFile(twins)) ??
+        blocking ??
         "もう1台の直しを取り込めませんでした（詳しくはログにあります）。" +
           "ほかのアプリで原稿を開いていれば閉じてから、もう一度お試しください"
     );
@@ -1271,6 +1294,8 @@ async function findNamesOnOneFile(
  * （Windows・Mac では、届いた名前がもう在るように見える）
  */
 export async function describeCaseClash(root: string, run: GitCommandRunner): Promise<string | undefined> {
+  const same = await readBlockingTwins(root, run);
+  if (same) return describeBlockingTwins(same);
   const twins = await findNamesOnOneFile(root, "@{u}", run);
   return twins && `まだ取り込んでいません。${describeNamesOnOneFile(twins)}。`;
 }

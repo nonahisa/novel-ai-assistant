@@ -9,10 +9,12 @@ import { GIT_END_PATTERN, GIT_START_PATTERN } from "./conflictMarkers";
 import { isSameLocation } from "./locationCompare";
 // 一巡の使い回し（`SyncStatusBatch`）の鍵。見張り側（`rootKey`）と同じ正規化で
 // そろえ、区切りや大小文字の違いで同じ置き場を割らない
+import { dropFromIndex, putBack, readVanishingTwins, TWINS_NOT_SETTLED } from "./caseTwins";
 import { folderKeyForComparison } from "./pathText";
 import { isPushRejected, pickGitFailureReason } from "./gitFailureReason";
 import { IGNORED_CHECK_FAILED, readIgnoredCollisions } from "./ignoredCollisions";
 import { learnRealPlaces } from "./realPlace";
+import { readRepoTop } from "./recordGuard";
 
 /**
  * gitコマンドの薄い層。
@@ -1077,7 +1079,23 @@ async function fetchTarget(
 }
 
 /** 名指しした記録へ早送りする */
-function mergeFastForward(
+async function mergeFastForward(
+  cwd: string,
+  target: string,
+  guard: { keepIgnored: boolean },
+  run: GitCommandRunner
+): Promise<GitCommandResult> {
+  // 大文字と小文字だけが違う名前の片方が消えて届くと、git は残るほうの話のファイルまで消す（受付 T0113）
+  const root = await readRepoTop(cwd, run);
+  const twins = await readVanishingTwins(root, target, "forward", run);
+  if (!twins || !(await dropFromIndex(root, twins, run))) return { code: 1, stdout: "", stderr: TWINS_NOT_SETTLED };
+  const merged = await runFastForward(cwd, target, guard, run);
+  // 途中で切れた（code が負）ときは、中の git がまだ動いていることがあるので、索引に触らない
+  if (merged.code > 0) await putBack(root, twins, run);
+  return merged;
+}
+
+function runFastForward(
   cwd: string,
   target: string,
   guard: { keepIgnored: boolean },

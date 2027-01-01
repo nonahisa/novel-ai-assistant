@@ -1,0 +1,245 @@
+import { execFileSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as nodePath from "node:path";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { runGit } from "../../../src/core/git";
+import { planRestore, restoreToCommit } from "../../../src/core/gitHistory";
+import type { WorkRegistry } from "../../../src/core/workRegistry";
+import { ConflictContentProvider, useConflictProvider } from "../../../src/features/resolveConflicts";
+import { reconcileDiverged } from "../../../src/features/shareWithEditor";
+import { syncAllWorks } from "../../../src/features/syncAllWorks";
+import type { GitSyncMonitorLike } from "../../../src/features/gitSyncStub";
+import { OTHER_EPISODE, PLACE_SHAPES, episode, twoMachinesTemplate, useRealFilesAndScreen, type Machine, type TwoMachines } from "../support/twoMachines";
+
+vi.mock("../../../src/core/logger", async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return Object.fromEntries(Object.entries(actual).map(([name, one]) => [name, typeof one === "function" ? vi.fn() : one]));
+});
+
+/**
+ * 大文字と小文字だけが違う名前の話が GitHub に2つ並び、片方が消えて届いた回（受付 T0113）を、**本物の git で**見る。
+ *
+ * Windows・Mac では2つの名前が同じ1つのファイルを指す。git は消えたほうの名前でそのファイルを消し、次の同期が
+ * 「消した」と記録して GitHub からも消していた。大小を分けるディスク（Linux の CI など）では起きない
+ */
+const foldsCase = ((): boolean => {
+  const dir = fs.mkdtempSync(nodePath.join(os.tmpdir(), "case-"));
+  fs.writeFileSync(nodePath.join(dir, "a"), "");
+  const folds = fs.existsSync(nodePath.join(dir, "A"));
+  fs.rmSync(dir, { recursive: true });
+  return folds;
+})();
+
+const screen = useRealFilesAndScreen();
+const FAILED = /完了しませんでした|最後まで通りませんでした/;
+const POSTING = "設定/投稿状態.json";
+const TEXT = episode("並んだ話");
+
+/** 濁点の書き方（「が」1字と「か＋濁点」）だけが違う名前も1つのファイルになるか。Mac はなる、Windows はならない */
+const foldsMarks = ((): boolean => {
+  const dir = fs.mkdtempSync(nodePath.join(os.tmpdir(), "marks-"));
+  fs.writeFileSync(nodePath.join(dir, "が".normalize("NFC")), "");
+  const folds = fs.existsSync(nodePath.join(dir, "が".normalize("NFD")));
+  fs.rmSync(dir, { recursive: true });
+  return folds;
+})();
+
+describe.skipIf(!foldsCase).each(PLACE_SHAPES)("大小だけ違う名前の片方が消えて届く（%s・本物の git）", { timeout: 300_000 }, (shape) => {
+  const template = twoMachinesTemplate(shape);
+  let two: TwoMachines;
+  beforeEach(() => {
+    screen.reset();
+    useConflictProvider(new ConflictContentProvider());
+    two = template.copy();
+  }, 300_000);
+
+  const sync = async (...picks: string[]): Promise<string> => {
+    screen.reset();
+    screen.picks.push(...picks);
+    screen.answers.push("同期する", "次へ");
+    await syncAllWorks({
+      registry: { list: () => two.works } as unknown as WorkRegistry,
+      monitor: { refreshAll: async () => undefined } as unknown as GitSyncMonitorLike,
+      run: runGit,
+    });
+    return screen.text();
+  };
+  /** 記録にある名前（作品からの道） */
+  const recorded = (machine: Machine, ref: string): string[] => {
+    const prefix = two.inRepo("本文/").replace(/本文\/$/, "");
+    return machine
+      .git("ls-tree", "-r", "-z", "--name-only", "--full-tree", ref)
+      .split("\0")
+      .filter((name) => name.includes("番外"))
+      .map((name) => name.slice(prefix.length));
+  };
+  /** もう1台が、ディスクを通さずに記録して送る（大小を分ける機械・GitHub の画面の代わり） */
+  const send = (files: Record<string, string | undefined>): void => {
+    const git = two.there.git;
+    for (const [name, body] of Object.entries(files)) {
+      // 名前は標準入力で渡す（引数で渡すと、Mac の git が濁点の書き方をそろえてしまう）
+      const row = (mode: string, id: string): void => {
+        execFileSync("git", ["update-index", "-z", "--index-info"], {
+          cwd: two.there.root,
+          input: `${mode} ${id}\t${two.inRepo(name)}\0`,
+        });
+      };
+      if (body === undefined) {
+        row("0", "0".repeat(40));
+        continue;
+      }
+      const draft = nodePath.join(two.there.root, "draft.tmp");
+      fs.writeFileSync(draft, body);
+      const id = git("hash-object", "-w", "--no-filters", "draft.tmp").trim();
+      fs.rmSync(draft);
+      row("100644", id);
+    }
+    git("commit", "-qm", "もう1台の記録");
+    git("push", "-q", "origin", "HEAD:main");
+  };
+  const expectKept = (name: string): void => {
+    expect(two.here.exists(name)).toBe(true);
+    expect(two.here.read(name)).toBe(TEXT);
+    two.here.git("fetch", "-q");
+    expect(recorded(two.here, "origin/main")).toEqual([name]);
+    expect(two.here.git("status", "--porcelain").trim()).toBe("");
+  };
+
+  const PAIRS = [
+    ["本文/番外A.txt", "本文/番外a.txt"],
+    ["本文/番外a.txt", "本文/番外A.txt"],
+    // フォルダーの名前だけが違う
+    ["本文/番外B/話.txt", "本文/番外b/話.txt"],
+    ...(foldsMarks
+      ? [
+          ["本文/番外が.txt".normalize("NFD"), "本文/番外が.txt".normalize("NFC")],
+          ["本文/番外が.txt".normalize("NFC"), "本文/番外が.txt".normalize("NFD")],
+        ]
+      : []),
+  ];
+  for (const [gone, left] of PAIRS) {
+    for (const local of ["何も直していない", "別の話を直した", "2台で分かれた"]) {
+      test(`${gone} が消え、手元は${local}`, async () => {
+        send({ [gone]: TEXT, [left]: TEXT });
+        await sync();
+        send({ [gone]: undefined });
+        if (local !== "何も直していない") two.here.write(OTHER_EPISODE, "手元で直した別の話。\n");
+        if (local === "2台で分かれた") {
+          two.here.git("add", "--", two.inRepo(OTHER_EPISODE));
+          two.here.git("commit", "-qm", "手元の記録");
+        }
+
+        const first = await sync();
+        expect(first).not.toMatch(FAILED);
+        expectKept(left);
+        await sync();
+        expectKept(left);
+      });
+    }
+  }
+
+  test("編集用フォルダーを GitHub の最新へ合わせ直す回も、残るほうの話を消さない", async () => {
+    const [gone, left] = PAIRS[0];
+    send({ [gone]: TEXT, [left]: TEXT });
+    await sync();
+    send({ [gone]: undefined });
+    two.here.git("fetch", "-q");
+    const done = await reconcileDiverged(two.here.root, runGit, {});
+    expect(done.ok).toBe(true);
+    expectKept(left);
+  });
+
+  test("大小だけの改名が届いた回は、話が残り、中身も届く", async () => {
+    send({ "本文/番外A.txt": TEXT });
+    await sync();
+    send({ "本文/番外A.txt": undefined, "本文/番外a.txt": TEXT });
+    await sync();
+    expectKept("本文/番外a.txt");
+  });
+
+  test("投稿の記録は、残った話の分がそのまま残り、消えた話の分と入れ替わらない", async () => {
+    const [gone, left] = PAIRS[0];
+    const ledger = (...posts: Array<[string, string]>): string =>
+      `${JSON.stringify({ schemaVersion: "1", sites: [], siteProfiles: [], posts: posts.map(([episodePath, siteEpisodeId]) => ({ episodePath, site: "narou", postedAt: "2026-12-01T09:00:00.000Z", siteEpisodeId })), rankings: [], readerStats: [] }, null, 2)}\n`;
+    send({ [gone]: TEXT, [left]: TEXT, [POSTING]: ledger([gone, "11"], [left, "22"]) });
+    await sync();
+    // もう1台は片方の話と記録を消し、こちらは別の話を投稿した
+    send({ [gone]: undefined, [POSTING]: ledger([left, "22"]) });
+    two.here.write(POSTING, ledger([gone, "11"], [left, "22"], [OTHER_EPISODE, "33"]));
+    await sync();
+    expectKept(left);
+    const posts = (JSON.parse(two.here.read(POSTING)) as { posts: Array<{ episodePath: string; siteEpisodeId?: string }> }).posts;
+    const numbers = Object.fromEntries(posts.map((post) => [post.episodePath, post.siteEpisodeId]));
+    expect(numbers[left]).toBe("22");
+    expect(numbers[OTHER_EPISODE]).toBe("33");
+    expect([undefined, "11"]).toContain(numbers[gone]);
+  });
+
+  const OTHER_TEXT = episode("もう片方の話");
+  const MINE = episode("手元で直した話");
+  const textAt = (ref: string, name: string): string => two.here.git("show", `${ref}:${two.inRepo(name)}`);
+  const STUCK: Array<[string, string, string, boolean]> = [
+    ["2つの文が違う", "本文/番外A.txt", "本文/番外a.txt", false],
+    ["2つの文が違い、その話を直している", "本文/番外A.txt", "本文/番外a.txt", true],
+    ["全角の大小で2つ並ぶ", "本文/番外Ａ.txt", "本文/番外ａ.txt", false],
+  ];
+  for (const [label, upper, lower, edited] of STUCK) {
+    test(`どちらを残すか決められない形は、文を消さずに止まり、わけと抜け方を言う（${label}）`, async () => {
+      send({ [upper]: TEXT, [lower]: OTHER_TEXT });
+      await sync();
+      const here = fs.readdirSync(nodePath.join(two.here.work, "本文")).find((name) => name.includes("番外")) as string;
+      if (edited) two.here.write(`本文/${here}`, MINE);
+      const before = two.here.read(`本文/${here}`);
+      send({ [upper]: undefined });
+
+      const text = await sync();
+      expect(text).toContain("まったく別の名前");
+      expect(text).toContain(upper.slice(3));
+      expect(text).toContain(lower.slice(3));
+      expect(two.here.read(`本文/${here}`)).toBe(before);
+      two.here.git("fetch", "-q");
+      // もう片方の文を、手元にある文で書き換えて送っていない
+      expect(textAt("origin/main", lower)).toBe(OTHER_TEXT);
+
+      // 知らせのとおりに名前を変えると、抜けられる
+      fs.renameSync(nodePath.join(two.here.work, "本文", here), nodePath.join(two.here.work, "本文", "番外手元.txt"));
+      // 直した話は、消した・書き換えたが食い違うので、どちらの文を残すか訊かれる。左がこのパソコン
+      const after = await sync("左");
+      expect(after).not.toMatch(FAILED);
+      expect(two.here.read("本文/番外手元.txt")).toBe(before);
+      two.here.git("fetch", "-q");
+      expect(textAt("origin/main", "本文/番外手元.txt")).toBe(before);
+    });
+  }
+
+  test("2つ並んだ話の片方を直しても、もう片方の文を GitHub で書き換えない", async () => {
+    send({ "本文/番外A.txt": TEXT, "本文/番外a.txt": OTHER_TEXT });
+    await sync();
+    const here = fs.readdirSync(nodePath.join(two.here.work, "本文")).find((name) => name.includes("番外")) as string;
+    const other = here === "番外a.txt" ? "番外A.txt" : "番外a.txt";
+    const otherText = textAt("origin/main", `本文/${other}`);
+    two.here.write(`本文/${here}`, MINE);
+    await sync();
+    two.here.git("fetch", "-q");
+    expect(two.here.read(`本文/${here}`)).toBe(MINE);
+    expect(textAt("origin/main", `本文/${other}`)).toBe(otherText);
+    expect(textAt("origin/main", `本文/${here}`)).toBe(MINE);
+  });
+
+  test("前の同期で消えた話は、［復元］で消える前の記録を選ぶと戻る", async () => {
+    const [gone, left] = PAIRS[0];
+    send({ [gone]: TEXT, [left]: TEXT });
+    await sync();
+    const safe = two.here.git("rev-parse", "HEAD").trim();
+    // 1.39.1 までの終わりの形：手元にも記録にも、どちらの話も無い
+    send({ [gone]: undefined, [left]: undefined });
+    two.here.git("fetch", "-q");
+    two.here.git("reset", "-q", "--hard", "origin/main");
+    expect(two.here.exists(left)).toBe(false);
+
+    const done = await restoreToCommit(two.here.work, safe, await planRestore(two.here.work, safe, runGit), runGit);
+    expect(done.ok).toBe(true);
+    expect(two.here.read(left)).toBe(TEXT);
+  });
+});
