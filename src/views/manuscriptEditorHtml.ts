@@ -264,9 +264,10 @@ button:disabled:hover { background: var(--vscode-button-secondaryBackground); }
   line-height: 1;
   padding: 2px 9px 4px;
 }
-/* 数が届く前と、桁が増えたときに、左の［最新話］などが動かない幅 */
+/* 数が届く前と、桁が増えたときに、左の［最新話］などが動かない幅。足りないと、狭い窓で桁が増えた瞬間に
+   帯が1段増え、本文の組みが変わる。「99,999字・今日 +9,999 ✓」まで入る幅を先に取る */
 #countsButton {
-  min-width: 11em;
+  min-width: 14.5em;
   font-variant-numeric: tabular-nums;
 }
 #countsToday.reached { color: var(--vscode-testing-iconPassed, inherit); }
@@ -11304,7 +11305,7 @@ ${RIGHT_IME_LINE_SOURCE}
     return off.x === 0 && off.y === 0;
   }
 
-  /** 前に描いたときの、カーソルの列の場所（流した量によらない）。変換中は替えない */
+  /** 前に描いたときの、カーソルの列の場所（流した量によらない） */
   let rlCaretColumn = null;
 
   /** outside は、打ったのでなく外から届いた中身で描き直すとき */
@@ -11317,7 +11318,6 @@ ${RIGHT_IME_LINE_SOURCE}
     const picked = rlRangeOf(state);
     rline.classList.toggle("rl-ranged", picked.start !== picked.end);
     rlRepaintMark();
-    rlReportBounds();
     rlSyncWriteCaret();
     /*
       **カーソルの行を校正・メモパネルへ知らせる**（設計書6.40.4）。ほかの2面は、選択の知らせ
@@ -11325,21 +11325,22 @@ ${RIGHT_IME_LINE_SOURCE}
       選択は動かないので、描き直したここから頼む（200ミリ秒まとめ、同じ行なら送らない）
     */
     if (!rlSession.isComposing()) notifyCaret();
-    // 変換中は転がさない（確定の描き直しで送る）。押して引いている間も転がさない——指の下の字がずれて、
-    // 選んでいない所まで伸びる（欄の端の外まで引いたときだけ、rlDragScroll が送る）
-    if (!rlSession.isComposing()) {
-      /*
-        **同じ列にいる間は、列の端が少し隠れていても寄せない**（受付 T0094）。押す・引く・変換中は寄せないので、
-        寄せると、端の列で打ち直して確定した瞬間にまとめて動く。別の列へ移ったときは、まるごと見える所へ寄せる
-      */
-      const caret = rline.querySelector(".rl-caret");
-      const column = caret
-        ? caret.getBoundingClientRect().right - rline.getBoundingClientRect().right + rline.scrollLeft
-        : null;
-      const stayed = column !== null && rlCaretColumn !== null && Math.abs(column - rlCaretColumn) < 2;
-      rlCaretColumn = column;
-      if (follow && document.activeElement === rline && rlDrag === null) rlRevealCaret(stayed);
-    }
+    /*
+      **同じ列にいる間は、列の端が少し隠れていても寄せない**（受付 T0094。押した・打ち直した所が動く）。
+      別の列へ移ったときは、まるごと見える所へ寄せる。**変換中も同じ**——確定まで待つと、次の列へ出た字が
+      見えないまま打つことになり、確定でまとめて動く。
+      押して引いている間は寄せない——指の下の字がずれて、選んでいない所まで伸びる
+      （欄の端の外まで引いたときだけ、rlDragScroll が送る）
+    */
+    const caret = rline.querySelector(".rl-caret");
+    const column = caret
+      ? caret.getBoundingClientRect().right - rline.getBoundingClientRect().right + rline.scrollLeft
+      : null;
+    const stayed = column !== null && rlCaretColumn !== null && Math.abs(column - rlCaretColumn) < 2;
+    rlCaretColumn = column;
+    if (follow && document.activeElement === rline && rlDrag === null) rlRevealCaret(stayed);
+    // 候補の窓は、寄せたあとの場所に出す
+    rlReportBounds();
     // 描き直すと字の span が作り直され、色のクラスも消える。次のフレーム（描く前）で付け直す
     rlScheduleHighlight();
   }

@@ -7,7 +7,7 @@
  */
 import { afterAll, describe, expect, test } from "vitest";
 import { open } from "../../scripts/manuscriptHarness.mjs";
-import { closeHarness, type Harness } from "./support/noteImageHarness";
+import { closeHarness, say, type Harness } from "./support/noteImageHarness";
 
 afterAll(closeHarness, 60_000);
 type Face = "compose" | "write" | "rline";
@@ -106,6 +106,65 @@ describe.each(KINDS)("%s の画面", (_, kind) => {
   }, 120_000);
 });
 
+// 作者がもう一度起こした打ち方（2027-01-01）。漢字の変換だけでなく、かな・句点の確定でも動いていた
+test.each(KINDS)("端の列で、変換・かな・句点と続けて確定しても動かない：%s", async (_, kind) => {
+  const h = await openFace("rline", true, kind);
+  const moved: string[] = [];
+  for (const from of [6, 14, 30, -6, -14, -30]) {
+    await update(h, TEXT, "rline", kind);
+    await h.page.waitForTimeout(80);
+    await scrollTo(h, "rline", 0.3);
+    await pick(h, "rline", true, from);
+    const seen = [await scrolled(h, "rline")];
+    for (const [kana, word] of [["れい", "礼"], ["を", "を"], ["する", "する"], ["。", "。"]]) {
+      await compose(h, [kana, word]);
+      seen.push(await scrolled(h, "rline"));
+      await h.cdp.send("Input.insertText", { text: word });
+      await h.page.waitForTimeout(120);
+      seen.push(await scrolled(h, "rline"));
+    }
+    expect(await h.doc()).toContain("礼をする。");
+    if (new Set(seen).size > 1) moved.push(`${from}px：${seen.join("→")}`);
+  }
+  expect(moved).toEqual([]);
+  expect(h.errors).toEqual([]);
+  await h.page.close();
+}, 120_000);
+
+test.each(KINDS)("変換中に次の列へ出たら、その時点で見せる。確定ではもう動かない：%s", async (_, kind) => {
+  const h = await openFace("rline", true, kind);
+  await scrollTo(h, "rline", 0.3);
+  await pick(h, "rline", true, 20, 0);
+  const start = await scrolled(h, "rline");
+  await h.view.evaluate(() => {
+    const proto = (window as unknown as { EditContext: { prototype: { updateSelectionBounds(r: DOMRect): void } } }).EditContext.prototype;
+    const real = proto.updateSelectionBounds;
+    proto.updateSelectionBounds = function (r) {
+      (window as unknown as { TOLD: number }).TOLD = r.left;
+      real.call(this, r);
+    };
+  });
+  const lost: number[] = [];
+  for (let n = 1; n <= 50; n++) {
+    await compose(h, ["字".repeat(n)]);
+    if (n > 1 && !(await caretInside(h))) lost.push(n);
+  }
+  const composing = await scrolled(h, "rline");
+  expect(composing, "次の列まで流れた").toBeGreaterThan(start + 20);
+  // 候補の窓を出す場所は、流したあとのカーソルの所
+  const off = await h.view.evaluate(() =>
+    (window as unknown as { TOLD: number }).TOLD - (document.querySelector("#rline .rl-caret") as HTMLElement).getBoundingClientRect().left
+  );
+  expect(Math.abs(off)).toBeLessThan(1);
+  await h.cdp.send("Input.insertText", { text: "字".repeat(50) });
+  await h.page.waitForTimeout(200);
+  expect(await scrolled(h, "rline")).toBe(composing);
+  // 最初の列は端に半分隠れていることがある。列が替わったあとは、いつもまるごと見える
+  expect(lost.filter((n) => n > 34)).toEqual([]);
+  expect(h.errors).toEqual([]);
+  await h.page.close();
+}, 120_000);
+
 describe("右の線の欄：カーソルが画面の外に残らない", () => {
   test("矢印で列を送り続けても、いつも見える", async () => {
     const h = await openFace("rline", true);
@@ -177,3 +236,23 @@ test.each(FACES)("読み返している間に外で本文が変わっても、�
   if (face === "rline") expect(await caretInside(h)).toBe(true);
   await h.page.close();
 });
+
+test.each(KINDS)("字数の桁が増えても、上の帯の段が増えて原稿の高さが変わらない：%s", async (_, kind) => {
+  const h = await openFace("rline", true, kind);
+  const changed: string[] = [];
+  for (const sync of [false, true]) {
+    await say(h, { type: "syncTarget", has: sync });
+    for (let width = 400; width <= 780; width += 4) {
+      await h.page.setViewportSize({ width, height: 640 });
+      const heights: number[] = [];
+      for (const [file, today, cheer] of [[998, 5, ""], [9998, 99, ""], [9998, 100, ""], [9999, 1000, ""], [10001, 1000, ""], [10001, 9999, "届きました"]] as const) {
+        await say(h, { type: "count", value: file, measure: "" });
+        await say(h, { type: "counts", workTotal: 200000, fileAtBase: file, today, cheer });
+        heights.push(await h.view.evaluate(() => (document.getElementById("surface") as HTMLElement).clientHeight));
+      }
+      if (new Set(heights).size > 1) changed.push(`同期先${sync} 幅${width}：${heights.join("→")}`);
+    }
+  }
+  expect(changed).toEqual([]);
+  await h.page.close();
+}, 120_000);
