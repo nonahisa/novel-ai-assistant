@@ -5414,35 +5414,9 @@ ${SAVE_STATE_SOURCE}
   /* counts:end */
 
   /*
-    **書く欄へ焦点を入れる。** 開いた話の読み込みには数秒かかることがあり、その間に作者がコマンドパレットなどへ
-    移っていると、入れた焦点がそこから取ってしまう。一度も入っていない間は、画面か外枠に焦点があるときだけ入れ、
-    無ければ覚えておいて、焦点が来たときに入れる（VS Code が焦点を移すのが、本文の届いたあとになることもある）
+    書く欄へ焦点を入れる所は、外に焦点が無くても入れる。開いた話の焦点が VS Code の側でどこにも入らないことがあり
+    （本体の BODY。2027-01-01）、作者がパレットへ移ったのと見分けられない。控えると、打った字がどこにも入らない
   */
-  let surfaceEntered = false;
-  let surfaceWanted = null;
-  /** 面へ焦点を入れる。右傍線の欄は画面を流さない（rlFocus）。起動の途中にも呼ばれるので、名前で見分ける */
-  const focusSurface = function (surface) {
-    if (surface.id === "rline") rlFocus();
-    else surface.focus();
-  };
-  const enterSurface = function (surface) {
-    if (!surfaceEntered && !document.hasFocus() && !outerHoldsFocus(outerFrame)) {
-      surfaceWanted = surface;
-      return;
-    }
-    surfaceEntered = true;
-    surfaceWanted = null;
-    focusSurface(surface);
-  };
-  window.addEventListener("focus", function (event) {
-    if (event.target !== window) return;
-    const surface = surfaceWanted;
-    surfaceWanted = null;
-    surfaceEntered = true;
-    // 作者が画面のどこかを押して入ったのなら、押した所のまま
-    const now = document.activeElement;
-    if (surface && !pointerPressing && (!now || now === document.body)) focusSurface(surface);
-  });
   /*
     **打鍵がこの画面に入る間だけ「持っている」と知らせる。** 持っている画面を拡張機能が前に出し直すと、
     焦点がいったん外枠へ移り、その間の打鍵が消える（features/manuscriptEditor.ts の bringManuscriptForward）
@@ -5775,7 +5749,7 @@ ${SAVE_STATE_SOURCE}
     if (composeOn) {
       // 組んで書く面には textarea が無い。**記法の位置は同じ**なので、
       // カーソルの置き直しはこちらの道具（設計書6.34）をそのまま使う
-      enterSurface(compose);
+      compose.focus();
       composeRestoreCaret({ start: at, end: at });
       revealFlashCompose(start, end);
       /*
@@ -5811,7 +5785,7 @@ ${SAVE_STATE_SOURCE}
         }, wait);
       }
     } else {
-      enterSurface(write);
+      write.focus();
       try {
         write.setSelectionRange(at, at);
       } catch (e) {
@@ -8799,7 +8773,7 @@ ${EDITOR_COMPOSE_RULES_SOURCE}${noteComposeSource}
     composeInvalidate();
     paint();
     remember();
-    enterSurface(compose);
+    compose.focus();
     composeRestoreCaret({ start: at, end: at });
     composeScheduleHighlight();
   }
@@ -11446,7 +11420,7 @@ ${RIGHT_IME_LINE_SOURCE}
   /** 焦点を入れてカーソルを at に置き、start〜end を見せて、しばらく光らせる（飛ぶ・探すを閉じたとき） */
   function rlLandOn(start, end, at) {
     revealFlashClear();
-    enterSurface(rline);
+    rlFocus();
     rlSession.moveCaret(at);
     // 読み上げ・探すの印を出しているあいだは借りない（打つ面と同じ）
     if (!aloudOn && !findIsOpen) revealFlashRlineOn(start, end);
@@ -11832,7 +11806,7 @@ ${RIGHT_IME_LINE_SOURCE}
     rlOn = true;
     document.body.classList.add("rline");
     rlMount(write.value, Math.max(0, Math.min(write.value.length, at)));
-    enterSurface(rline);
+    rlFocus();
     rlRevealCaret();
     vscode.postMessage({
       type: "log",
