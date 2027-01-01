@@ -287,7 +287,7 @@ test("VOICEVOX を読んでいる途中に止めると、真ん中の窓の2つ�
   const down = voiceEngineDownPrompt("read", "voicevox", { engine: "aivisspeech", host: aivis.host });
   const notice = voicePlanNotice({ missing: [], down: [{ engine: "voicevox", slots: ["灯"] }] }, new Map([["voicevox", "unreachable"]]));
   if (!notice) throw new Error("一言の文が作れません");
-  const needle = `${VOICE_ENGINE_LABEL.voicevox} に繋がらないので、灯 の声は代わりの声`;
+  const needle = `${VOICE_ENGINE_LABEL.voicevox} に接続できないため、灯 の声は代わりの声`;
   try {
     await withVsCode(
       "読んでいる途中にエンジンを止める",
@@ -306,7 +306,7 @@ test("VOICEVOX を読んでいる途中に止めると、真ん中の窓の2つ�
         const since = Date.now();
         await voicevox.close();
 
-        const shown = await waitDialog(session, frame, down.message, "真ん中の窓に「音声合成のエンジン（VOICEVOX）に繋がりませんでした。」が出る");
+        const shown = await waitDialog(session, frame, down.message, "真ん中の窓に「音声合成のエンジン（VOICEVOX）に接続できませんでした。」が出る");
         const flat = shown.replace(/\s+/g, "");
         expect(flat, `窓：${shown}`).toContain(`AivisSpeech（${aivis.host}）が動いています。こちらで読みますか。`.replace(/\s+/g, ""));
         expect([...(await dialogButtons(session.page))].sort(), `窓：${shown}`).toEqual(["AivisSpeech で読む", "OSの声で読む"].sort());
@@ -325,8 +325,8 @@ test("VOICEVOX を読んでいる途中に止めると、真ん中の窓の2つ�
         // 読み続けている（止まっていない）
         expect((await frame.locator("#aloudPlay").innerText()).includes("読む"), "［AivisSpeech で読む］のあと、読むのが止まっています").toBe(false);
 
-        // 右下の一言「VOICEVOX に繋がらないので、灯 の声は代わりの声…」が、1回だけ
-        await waitNoticeRecorded(session, needle, since, "右下に「VOICEVOX に繋がらないので、灯 の声は代わりの声…」が出る");
+        // 右下の一言「VOICEVOX に接続できないため、灯 の声は代わりの声…」が、1回だけ
+        await waitNoticeRecorded(session, needle, since, "右下に「VOICEVOX に接続できないため、灯 の声は代わりの声…」が出る");
         const recorded = (await recordedNotices(session)).filter((entry) => entry.message.includes(needle));
         expect(recorded[0]?.message, "一言の文").toBe(notice);
         await new Promise((resolve) => setTimeout(resolve, 2_500));

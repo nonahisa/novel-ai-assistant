@@ -188,10 +188,10 @@ function parseObject(text: string): Record<string, unknown> | undefined {
  */
 export function describeNotationAdvice(advice: NotationAdvice): string {
   const head = advice.noUnify
-    ? "AIの答え：揃えないほうがよい"
+    ? "AIの答え：統一しないほうがよい"
     : advice.width
-      ? `AIの答え：${advice.choice}に揃える`
-      : `AIの答え：「${advice.choice}」に揃える`;
+      ? `AIの答え：${advice.choice}に統一する`
+      : `AIの答え：「${advice.choice}」に統一する`;
   return advice.reason
     ? `${head}——${advice.reason}`
     : `${head}（理由は返りませんでした）`;

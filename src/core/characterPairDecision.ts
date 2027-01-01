@@ -202,12 +202,12 @@ export function describePendingAfterUnify(
   if (result.unreadable.length > 0) {
     parts.push(
       `読み込めない反映待ちの更新が ${result.unreadable.length}件あります` +
-        `（${result.unreadable.join("、")}）。中身を確かめられないので、そのままにしました。`
+        `（${result.unreadable.join("、")}）。内容を確認できないため、そのままにしました。`
     );
   }
   if (result.failure) {
     parts.push(
-      `反映待ちの更新を片づけられませんでした（${result.failure}）。` +
+      `反映待ちの更新を整理できませんでした（${result.failure}）。` +
         `「${keepName}」と「${absorbName}」の更新案は、反映せずに退けてください（まとめる前の姿に戻ります）。`
     );
   }
@@ -398,7 +398,7 @@ export function describeUnifyFailure(
 ): { message: string; modal: boolean } {
   if (error.stage === "retire_keep") {
     return {
-      message: `残す側の控えを取れなかったので、まとめていません。どちらの人物もそのままです。${error.detail}`,
+      message: `残す側のバックアップを作成できなかったため、まとめていません。どちらの人物もそのままです。${error.detail}`,
       modal: false,
     };
   }
@@ -412,7 +412,7 @@ export function describeUnifyFailure(
     return {
       message:
         `まとめた内容を保存できませんでした。${error.detail}\n` +
-        `「${keepName}」の、まとめる前の中身は次の場所にもあります。` +
+        `「${keepName}」の、まとめる前の内容は次の場所にもあります。` +
         `一覧に「${keepName}」が見えなければ、手動で戻してください:\n${error.keepRecoveryPath}`,
       modal: true,
     };

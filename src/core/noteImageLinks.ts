@@ -24,11 +24,11 @@ export function noteAssetRefusal(url: string): string | undefined {
   try {
     parsed = new URL(url);
   } catch {
-    return "アドレスとして読めない";
+    return "アドレスとして読み取れない";
   }
   if (parsed.protocol !== "https:") return "https でない";
   if (parsed.hostname !== NOTE_ASSET_HOST || parsed.port !== "" || parsed.username !== "" || parsed.password !== "") {
-    return "note の画像の置き場ではない";
+    return "note の画像のアドレスではない";
   }
   return undefined;
 }

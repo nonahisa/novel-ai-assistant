@@ -379,7 +379,7 @@ function episodePlotSection(plot: ResumeEpisodePlot): string[] {
 
   if (plot.kind === "unnumbered") {
     lines.push(
-      "この話は話数が読み取れないため、単話プロットの置き場を決められません" +
+      "この話は話数が読み取れないため、単話プロットの保存先を決められません" +
         "（ファイル名に話数を入れると作れます）。",
       ""
     );

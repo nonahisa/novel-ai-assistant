@@ -381,7 +381,7 @@ describe("帯の［戻す］（作者の裁定 2026-10-20・10-22）", () => {
     await inner.handleUndoPairDecision();
 
     expect(lastResolved(posted)?.band).toBe(
-      "別人として覚えたのを取り消しました。「近所のおばあさん」と「ばあさん」は、また重複の候補に出ます。"
+      "別人としての記録を取り消しました。「近所のおばあさん」と「ばあさん」は、また重複の候補に出ます。"
     );
     expect(store.read("char_005")?.distinctFrom ?? []).toEqual([]);
     expect(inner.mergeCandidateViews()).toHaveLength(3);

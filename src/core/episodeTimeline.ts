@@ -492,11 +492,11 @@ export function buildEpisodeTimeline(sources: EpisodeTimelineSources): TimelineE
         id: `recovery:${paths.basename(recovery.path)}`,
         timestamp: recovery.timestamp,
         kind: "recovery",
-        label: "書き換える前の控え",
-        description: "退避の写し",
+        label: "書き換える前のバックアップ",
+        description: "退避したコピー",
         detail: lines(
-          "書き換える前の本文の控え（.novelai-recovery）",
-          "押すと写しを開きます。本文には触れません"
+          "書き換える前の本文のバックアップ（.novelai-recovery）",
+          "押すとコピーを開きます。本文には触れません"
         ),
         open: "recovery",
         recoveryPath: recovery.path,

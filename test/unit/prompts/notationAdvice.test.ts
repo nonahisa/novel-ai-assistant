@@ -243,7 +243,7 @@ describe("AIに訊く", () => {
     const panel = panelWithNotation();
     await press(panel, shown().id);
 
-    expect(shown().adviceNote).toContain("揃えない");
+    expect(shown().adviceNote).toContain("統一しない");
     expect(shown().adviceNote).toContain("話者の癖");
   });
 
@@ -344,8 +344,8 @@ describe("数字の組は、半角か全角かで訊く", () => {
     expect(request.userPrompt).toContain("全角：合わせて16回");
     // どちらが多いかも言葉で添える（gemma4:e4b は数を見ても多い側を取り違えた）
     expect(request.userPrompt).toContain("（合計では全角のほうが多い）");
-    expect(shown().adviceNote).toContain("AIの答え：全角に揃える");
-    expect(shown().adviceNote).not.toContain("「全角」に揃える");
+    expect(shown().adviceNote).toContain("AIの答え：全角に統一する");
+    expect(shown().adviceNote).not.toContain("「全角」に統一する");
   });
 
   test("数字そのものを答えたら、それは出さない", async () => {
@@ -354,7 +354,7 @@ describe("数字の組は、半角か全角かで訊く", () => {
     await press(panel, shown().id);
 
     expect(shown().adviceNote).toContain("読み取れませんでした");
-    expect(shown().adviceNote).not.toContain("「2」に揃える");
+    expect(shown().adviceNote).not.toContain("「2」に統一する");
   });
 });
 

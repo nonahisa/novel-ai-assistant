@@ -107,7 +107,7 @@ export class PendingSettingsUpdateStore {
       );
     } catch (error) {
       throw new Error(
-        `承認待ちの案（${path.basename(filePath)}）が読めないため、上書きせずに止めました: ` +
+        `承認待ちの案（${path.basename(filePath)}）を読み込めないため、上書きせずに中止しました: ` +
           (error instanceof Error ? error.message : String(error))
       );
     }

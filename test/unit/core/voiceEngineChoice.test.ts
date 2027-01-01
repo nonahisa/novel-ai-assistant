@@ -52,7 +52,7 @@ describe("エンジンごとの接続先", () => {
 describe("届かなかったときの文にエンジンの名前を入れる", () => {
   test("見出しと詳しい文に、選んだエンジンの名前", () => {
     const prompt = voiceEngineDownPrompt("read", "voicevox");
-    expect(prompt.message).toBe("音声合成のエンジン（VOICEVOX）に繋がりませんでした。");
+    expect(prompt.message).toBe("音声合成のエンジン（VOICEVOX）に接続できませんでした。");
     expect(prompt.detail).toContain("VOICEVOX を起動してから、もう一度［▶ 読む］");
     expect(prompt.useOtherEngine).toBeUndefined();
     expect(voiceEngineDownPrompt("assign", "aivisspeech").detail).toContain("AivisSpeech を起動してから");
@@ -61,12 +61,12 @@ describe("届かなかったときの文にエンジンの名前を入れる", (
 
   test("次の操作の1文にも、失敗の印のエンジンを入れる", () => {
     const error = new VoiceEngineError("unreachable", "応答がありません", undefined, "voicevox");
-    expect(voiceEngineNextStep(error)).toContain("音声合成のエンジン（VOICEVOX）に繋がりませんでした。VOICEVOX を起動してから");
+    expect(voiceEngineNextStep(error)).toContain("音声合成のエンジン（VOICEVOX）に接続できませんでした。VOICEVOX を起動してから");
   });
 
   test("もう片方が動いていれば、宛先を書き、［〇〇で読む］を足す（［OSの声で読む］は残す）", () => {
     const prompt = voiceEngineDownPrompt("read", "voicevox", { engine: "aivisspeech", host: "127.0.0.1:10101" });
-    expect(prompt.message).toBe("音声合成のエンジン（VOICEVOX）に繋がりませんでした。");
+    expect(prompt.message).toBe("音声合成のエンジン（VOICEVOX）に接続できませんでした。");
     expect(prompt.detail).toContain("AivisSpeech（127.0.0.1:10101）が動いています。こちらで読みますか。");
     expect(prompt.useOtherEngine).toBe("AivisSpeech で読む");
     expect(prompt.useOsVoice).toBe("OSの声で読む");

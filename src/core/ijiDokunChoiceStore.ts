@@ -76,7 +76,7 @@ export class IjiDokunChoiceStore {
       return parsed;
     } catch (error) {
       throw new IjiDokunChoiceStoreError(
-        `${IJI_DOKUN_CHOICES_FILE} を読めませんでした: ${
+        `${IJI_DOKUN_CHOICES_FILE} を読み込めませんでした: ${
           error instanceof Error ? error.message : String(error)
         }`,
         [target]

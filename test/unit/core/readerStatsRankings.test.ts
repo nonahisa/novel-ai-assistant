@@ -158,7 +158,7 @@ describe("束の rankings を読む", () => {
 
   test("items が空で、順位も1件も読めなければ断る", () => {
     const parsed = parseReaderStatsPaste(bundle([], [ranking({ rank: -1 })]));
-    expect(parsed).toEqual({ ok: false, reason: "まとめて渡された順位を、1件も読めませんでした。" });
+    expect(parsed).toEqual({ ok: false, reason: "まとめて渡された順位を、1件も読み取れませんでした。" });
   });
 
   test("items も rankings も空の束は、これまでどおり断る", () => {
@@ -182,7 +182,7 @@ describe("束の rankings を読む", () => {
     if (!parsed.ok || parsed.kind !== "bundle") throw new Error("束ごと断られた");
     expect(parsed.bundle.items).toHaveLength(1);
     expect(parsed.bundle.rankings).toEqual([
-      { position: 1, result: { ok: false, reason: "順位の並びとして読めませんでした。" } },
+      { position: 1, result: { ok: false, reason: "順位の並びとして読み取れませんでした。" } },
     ]);
   });
 

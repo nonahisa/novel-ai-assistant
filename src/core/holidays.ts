@@ -45,7 +45,7 @@ export function parseHolidayApi(raw: unknown): Record<string, string> {
   const dates: Record<string, string> = {};
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
     if (!isDateKey(key) || typeof value !== "string" || !value.trim()) {
-      throw new Error(`祝日の一覧に読めない行があります（${key}）。`);
+      throw new Error(`祝日の一覧に読み取れない行があります（${key}）。`);
     }
     dates[key] = value.trim();
   }

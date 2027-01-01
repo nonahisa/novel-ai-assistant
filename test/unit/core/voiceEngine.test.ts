@@ -200,7 +200,7 @@ describe("偽のエンジンと話す", () => {
     expect(error).toBeInstanceOf(VoiceEngineError);
     expect((error as VoiceEngineError).kind).toBe("unreachable");
     expect(voiceEngineNextStep(error as VoiceEngineError)).toContain(
-      "AivisSpeech（または VOICEVOX）を起動してから、もう一度押してください"
+      "AivisSpeech（または VOICEVOX）を起動してから、もう一度お試しください"
     );
   });
 
@@ -218,7 +218,7 @@ describe("偽のエンジンと話す", () => {
 describe("エンジンに届かなかったときの窓（2026-11-07 作者の実機確認）", () => {
   test("画面の真ん中に出す窓の文と、次の操作のボタン1つ（閉じるは VS Code が添える）", () => {
     const prompt = voiceEngineDownPrompt();
-    expect(prompt.message).toContain("音声合成のエンジンに繋がりませんでした");
+    expect(prompt.message).toContain("音声合成のエンジンに接続できませんでした");
     expect(prompt.detail).toContain("AivisSpeech（または VOICEVOX）を起動してから");
     expect(prompt.useOsVoice).toBe("OSの声で読む");
   });
@@ -704,11 +704,11 @@ describe("専用のスタイルが無い感情の寄せ方と知らせ（作者�
       "この声（まい）には怒り・叫びの声（スタイル）がありません。その感情は平静に近く聞こえます。叫びが要る人物には、叫びのスタイルがある声を選んでください。"
     );
     expect(missingEmotionStyleNotice("まい", ["怒り"], "aivisspeech")).toBe(
-      "この声（まい）には怒りの声（スタイル）がありません。その感情は声を替えず、速さと緩急だけで寄せるので、平静に近く聞こえることがあります。"
+      "この声（まい）には怒りの声（スタイル）がありません。その感情は声を替えず、速さと緩急だけで寄せるため、平静に近く聞こえることがあります。"
     );
     // 叫びが無いときだけ、叫びのスタイルがある声を選ぶよう一言足す（作者の決定 2026-11-13 夜）
     expect(missingEmotionStyleNotice("まお", ["怒り", "叫び"], "aivisspeech")).toBe(
-      "この声（まお）には怒り・叫びの声（スタイル）がありません。その感情は声を替えず、速さと緩急だけで寄せるので、平静に近く聞こえることがあります。叫びが要る人物には、叫びのスタイルがある声を選んでください。"
+      "この声（まお）には怒り・叫びの声（スタイル）がありません。その感情は声を替えず、速さと緩急だけで寄せるため、平静に近く聞こえることがあります。叫びが要る人物には、叫びのスタイルがある声を選んでください。"
     );
     expect(missingEmotionStyleNotice("まい", ["叫び"], "voicevox")).toBe(
       "この声（まい）には叫びの声（スタイル）がありません。その感情は平静に近く聞こえます。叫びが要る人物には、叫びのスタイルがある声を選んでください。"

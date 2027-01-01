@@ -171,7 +171,7 @@ export function characterIconNotice(
   const found = total - missingNames.length;
   const head =
     found > 0
-      ? `イラストが付くのは${found}人です。${names}には付かないので、名前だけになります。`
+      ? `イラストが付くのは${found}人です。${names}には付かないため、名前だけになります。`
       : `イラストはまだ1人も見つかりません（${names}）。`;
 
   return `${head}${MATERIALS_DIR}フォルダーに、人物の名前か別名と同じファイル名で画像を置くと付きます。`;

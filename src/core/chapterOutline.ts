@@ -584,11 +584,11 @@ export function describeChapterImportPlan(plan: ChapterImportPlan, sourceName = 
       return ["章の見出しが見つかりませんでした。"];
     case "unreadable":
       return [
-        `章の見出しは${plan.count}個ありますが、章立ての記録（設定/章立て.json）を読めなかったため、取り込みません。`,
+        `章の見出しは${plan.count}個ありますが、章立ての記録（設定/章立て.json）を読み込めなかったため、取り込みません。`,
       ];
     case "mismatch":
       return [
-        `${sourceName}の話と、この作品の話を照らし合わせられないものがありました。`,
+        `${sourceName}の話と、この作品の話を照合できないものがありました。`,
         "推測では割り当てないため、章立ては取り込みません。",
         "",
         ...listed(plan.problems.map((problem) => describeProblem(problem, sourceName)), "話"),

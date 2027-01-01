@@ -215,7 +215,7 @@ export function parseSpeakers(json: unknown): VoiceSpeaker[] {
   if (!Array.isArray(json)) {
     throw new VoiceEngineError(
       "badResponse",
-      "話者の一覧の形が読めません",
+      "話者の一覧の形式を読み取れません",
       JSON.stringify(json)?.slice(0, 300)
     );
   }
@@ -701,7 +701,7 @@ export function missingEmotionStyleNotice(
   const head = `この声（${speakerName}）には${missing.join("・")}の声（スタイル）がありません。`;
   const body =
     engine === "aivisspeech"
-      ? "その感情は声を替えず、速さと緩急だけで寄せるので、平静に近く聞こえることがあります。"
+      ? "その感情は声を替えず、速さと緩急だけで寄せるため、平静に近く聞こえることがあります。"
       : "その感情は平静に近く聞こえます。";
   /*
     叫びだけは一言足す（作者の決定 2026-11-13 夜）。速さ・緩急・高さをどう強めても、ノーマルの声では
@@ -916,7 +916,7 @@ export class VoiceEngineClient {
     } catch (error) {
       throw new VoiceEngineError(
         "badResponse",
-        "話者の一覧を読めません",
+        "話者の一覧を読み込めません",
         error instanceof Error ? error.message : String(error)
       );
     }
@@ -940,14 +940,14 @@ export class VoiceEngineClient {
     } catch (error) {
       throw new VoiceEngineError(
         "badResponse",
-        "読み方の下ごしらえ（audio_query）を読めません",
+        "読み方の準備（audio_query）の結果を読み込めません",
         error instanceof Error ? error.message : String(error)
       );
     }
     if (typeof json !== "object" || json === null || Array.isArray(json)) {
       throw new VoiceEngineError(
         "badResponse",
-        "読み方の下ごしらえ（audio_query）の形が読めません",
+        "読み方の準備（audio_query）の結果の形式を読み取れません",
         JSON.stringify(json)?.slice(0, 300)
       );
     }
@@ -1011,7 +1011,7 @@ export class VoiceEngineClient {
     } catch (error) {
       throw new VoiceEngineError(
         "badResponse",
-        `${what}を読めません`,
+        `${what}を読み込めません`,
         error instanceof Error ? error.message : String(error)
       );
     }
@@ -1076,7 +1076,7 @@ export class VoiceEngineClient {
       if (timedOut) {
         throw new VoiceEngineError(
           "timeout",
-          `音声合成のエンジン（${this.baseUrl}）の答えが、${Math.round(timeoutMs / 1000)}秒待っても届きませんでした`,
+          `音声合成のエンジン（${this.baseUrl}）から、${Math.round(timeoutMs / 1000)}秒待っても応答がありませんでした`,
           error instanceof Error ? error.message : String(error),
           this.engine
         );
@@ -1128,14 +1128,14 @@ export function voiceEngineNextStep(
     // どちらのエンジンか分かれば名指しする（0.146.0。［声］で選んだ側を起こせばよいと分かるように）
     const which = error.engine ? `音声合成のエンジン（${VOICE_ENGINE_LABEL[error.engine]}）` : "音声合成のエンジン";
     return (
-      `${which}に繋がりませんでした。${engineToStart(error.engine)}を起動してから、もう一度押してください。` +
-      "［声］で OS の声を選べば、エンジンなしでも読めます。"
+      `${which}に接続できませんでした。${engineToStart(error.engine)}を起動してから、もう一度お試しください。` +
+      "［声］で OS の声を選べば、エンジンなしでも読み上げられます。"
     );
   }
   if (error.kind === "aborted") return "中止しました。";
   return (
     `音声合成のエンジンが受け付けませんでした（${error.message}）。` +
-    "［声の割り当て］で声を選び直してから、もう一度押してください。詳しくはログにあります。"
+    "［声の割り当て］で声を選び直してから、もう一度お試しください。詳しくはログにあります。"
   );
 }
 
@@ -1160,8 +1160,8 @@ export type VoiceEngineDownRoute = "read" | "assign" | "export";
  */
 function engineDownMessage(engine: VoiceEngineId | undefined): string {
   return engine
-    ? `音声合成のエンジン（${VOICE_ENGINE_LABEL[engine]}）に繋がりませんでした。`
-    : "音声合成のエンジンに繋がりませんでした。";
+    ? `音声合成のエンジン（${VOICE_ENGINE_LABEL[engine]}）に接続できませんでした。`
+    : "音声合成のエンジンに接続できませんでした。";
 }
 
 /**
@@ -1214,7 +1214,7 @@ export function voiceEngineDownPrompt(
       message,
       detail:
         `${start}を起動してから、もう一度［声の割り当て］を押してください。\n\n` +
-        "割り当てる声はエンジンの話者から選ぶので、エンジンが動いていないと選べません。" +
+        "割り当てる声はエンジンの話者から選ぶため、エンジンが起動していないと選べません。" +
         "エンジンなしで読むなら、［声］で OS の声を選んでください。",
     };
   }
@@ -1223,7 +1223,7 @@ export function voiceEngineDownPrompt(
       message,
       detail:
         `${start}を起動してから、もう一度［音声に書き出す］を押してください。\n\n` +
-        "音声の書き出しはエンジンの声で作るので、エンジンなしでは書き出せません。ファイルは作っていません。",
+        "音声の書き出しはエンジンの声で作るため、エンジンなしでは書き出せません。ファイルは作っていません。",
     };
   }
   /*
@@ -1267,7 +1267,7 @@ export function voiceEngineSlowPrompt(
   engine?: VoiceEngineId
 ): { message: string; detail: string } {
   const which = engine ? `音声合成のエンジン（${VOICE_ENGINE_LABEL[engine]}）` : "音声合成のエンジン";
-  const message = `${which}の答えが、待てる時間のうちに届きませんでした。`;
+  const message = `${which}から、制限時間内に応答がありませんでした。`;
   if (route === "assign") {
     return { message, detail: "少し待ってから、もう一度［声の割り当て］を押してください。" };
   }
@@ -1275,7 +1275,7 @@ export function voiceEngineSlowPrompt(
     const name = engine ? VOICE_ENGINE_LABEL[engine] : "AivisSpeech（または VOICEVOX）";
     return {
       message,
-      detail: `${name}${engine ? " " : ""}が動いているかを確かめてから、もう一度［音声に書き出す］を押してください。`,
+      detail: `${name}${engine ? " " : ""}が起動しているかを確認してから、もう一度［音声に書き出す］を押してください。`,
     };
   }
   return {

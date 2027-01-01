@@ -363,14 +363,14 @@ export function describeWorkEpisodeNumbers(
   if (report.duplicated.length > 0) {
     lines.push(
       `- 話数の重複: ${listNumbers(report.duplicated, label)}` +
-        "（同じ話数のファイルが2つ以上あります。名前の付け直しで重なっていないか確かめてください）"
+        "（同じ話数のファイルが2つ以上あります。名前の付け直しで重なっていないか確認してください）"
     );
   }
   if (report.missing.length > 0) {
     lines.push(
       `- 話数の欠番: ${listNumbers(report.missing, label)}` +
         // 下書き・非公開で番号は普通に飛ぶ。**知らせるだけ**で、直せとは言わない
-        "（下書きや非公開の話があると番号は飛びます。名前の付け直しで抜けていないか確かめてください）"
+        "（下書きや非公開の話があると番号は飛びます。名前の付け直しで抜けていないか確認してください）"
     );
   }
   // 飛びは印に出さない（意図して離した番号のことがある）。ホバーで欠番に

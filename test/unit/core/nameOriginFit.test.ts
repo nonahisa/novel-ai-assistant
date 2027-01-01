@@ -182,7 +182,7 @@ describe("返ってきた候補の系統が揃っているかをコードで確�
     expect(fit.origin).toBe("イタリア・スペイン");
     expect(fit.kept.map((item) => item.name)).toEqual(["ルカリア", "コンスタンティノス", "ファビウス"]);
     expect(fit.dropped).toHaveLength(7);
-    expect(fit.dropped[0].reason).toContain("系統が揃っていません");
+    expect(fit.dropped[0].reason).toContain("系統が合っていません");
     // 申告があれば、申告した系統で揃える
     const declared = fitNameCandidates(answer, plan, "フランス");
     expect(declared.kept.map((item) => item.name)).toEqual(["ジャン＝ピエール", "ヴィクトル"]);

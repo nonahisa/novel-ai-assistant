@@ -478,7 +478,7 @@ describe("取り込み：Narou.fun の日ごとの増減", () => {
     await importReaderStats(work);
     const note = storedLedger().readerStats[0].note ?? "";
     expect(note).toContain("押した時刻");
-    expect(note).toContain("データ取得の日は読めず");
+    expect(note).toContain("データ取得の日は読み取れませんでした");
     expect(note).not.toContain("最終取得日時");
   });
 

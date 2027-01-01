@@ -108,7 +108,7 @@ describe.skipIf(!lookEnabled)("見た目の写真：対話式プロット作成�
         });
         await page.waitForTimeout(800);
         await option("ここまでをプロットに書く").click();
-        await waitUntil(async () => (await logText()).includes("誰の目で語るかは別の項目へ回しました"), "回した旨の一言が会話に出る", 60_000).catch(async (error: unknown) => {
+        await waitUntil(async () => (await logText()).includes("誰の目で語るかは別の項目へ移しました"), "回した旨の一言が会話に出る", 60_000).catch(async (error: unknown) => {
           await lookNote(`[511] 回した旨の一言は出なかった：${String(error).slice(0, 80)}／会話の末尾：${(await logText()).replace(/\s+/g, " ").slice(-500)}`);
         });
         await page.waitForTimeout(1500);

@@ -476,8 +476,8 @@ export function describeNarratorMove(item: NarratorMoveItem): {
     item.destination.kind === "named"
       ? `移し先は、その場面の語り手の「${item.destination.name}」です。`
       : item.destination.candidates.length > 0
-        ? "その場面の語り手を決められなかったので、移し先を選んでください（選ばなければ外すだけです）。"
-        : "その場面の語り手を決められず、場面に名前の出る人物もいないので、外すだけになります。";
+        ? "その場面の語り手を決められなかったため、移し先を選んでください（選ばなければ外すだけです）。"
+        : "その場面の語り手を決められず、場面に名前の出る人物もいないため、外すだけになります。";
   const why = item.markedNarrator
     ? `作者の指定で「${item.markedNarrator}」が地の文を語る話です。`
     : `地の文が${forms}で語られる、ほかの語り手の場面だけの話です。`;
@@ -769,7 +769,7 @@ function addTo(
         setBodyValue(destination, change.field, change.value);
       } else if (current !== change.value) {
         notes.push(
-          `「${destination.name}」の${fieldLabel(change.field)}には既に「${current}」があるので、` +
+          `「${destination.name}」の${fieldLabel(change.field)}には既に「${current}」があるため、` +
             `本体は変えずに変化の記録へ「${change.value}」を残しました。`
         );
       }
@@ -790,7 +790,7 @@ function addTo(
           facets.push({ ...facet, chapters: [...facet.chapters] });
         }
         notes.push(
-          `「${destination.name}」は作者が確定させた記録なので、${item.label}「${facet.value}」は` +
+          `「${destination.name}」は作者が確定させた記録のため、${item.label}「${facet.value}」は` +
             "面の一覧へ足し、本体の文章は変えていません。"
         );
         return;
@@ -807,7 +807,7 @@ function addTo(
       const self = [destination.name, ...destination.aliases].map(normalizeForComparison);
       if (self.includes(normalizeForComparison(relation.name))) {
         notes.push(
-          `関係「${relation.name}=${relation.relation}」は相手が「${destination.name}」自身なので、足していません。`
+          `関係「${relation.name}=${relation.relation}」は相手が「${destination.name}」自身のため、追加していません。`
         );
         return;
       }
@@ -830,7 +830,7 @@ function addTo(
       const term = destination.addressTerms.find((entry) => entry.targetName === targetName);
       if (term?.authorLocked) {
         notes.push(
-          `「${destination.name}」の「${targetName}」への呼称は作者が固定しているので、「${address.form.term}」は足していません。`
+          `「${destination.name}」の「${targetName}」への呼称は作者が固定しているため、「${address.form.term}」は追加していません。`
         );
         return;
       }

@@ -136,7 +136,7 @@ export function normalizeWorkload(raw: RawWorkloadSettings): {
   const anyWork =
     [0, 1, 2, 3, 4, 5, 6].some((day) => weekTypeWeight(settings, day) > 0) || holiday > 0;
   if (!anyWork) {
-    problems.push("作業量の割合がすべて0なので、毎日1として数えています");
+    problems.push("作業量の割合がすべて0のため、毎日1として数えています");
     return { settings: { ...DEFAULT_WORKLOAD, overlapPenalty }, problems };
   }
   return { settings, problems };

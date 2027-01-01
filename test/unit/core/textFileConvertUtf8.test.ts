@@ -88,7 +88,7 @@ describe("原稿を UTF-8 にする書き込み", () => {
     expect(disk.get(FILE)).toEqual(before);
   });
 
-  test("Shift_JIS として読めないバイトがある話・すでに UTF-8 の話は書かない", async () => {
+  test("Shift_JIS として読み取れないバイトがある話・すでに UTF-8 の話は書かない", async () => {
     const broken = new Uint8Array([...sjis("灯"), 0xa0, 0x0a]);
     disk.set(FILE, broken);
     const result = await convertTextFileToUtf8(FILE, decodeBytes(broken).hash, { bom: false });

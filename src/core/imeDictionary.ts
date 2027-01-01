@@ -395,7 +395,7 @@ export const DICTIONARY_FORMATS: Record<ImeDialect, DictionaryFormat> = {
     encoding: "shift_jis",
     defaultPicked: false,
     note:
-      "この形式はまだ実機で確かめていません。" +
+      "この形式は実機で未確認です。" +
       "取り込めたか・エラーが出たかを教えていただけると直せます。",
   },
 };

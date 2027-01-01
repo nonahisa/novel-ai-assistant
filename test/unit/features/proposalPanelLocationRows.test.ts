@@ -140,7 +140,7 @@ function locationIssue(line: number): LocationContradictionIssue {
     category: "場所",
     settingSays: "第3話：学校は港の北（「学校は港の北の高台にある」）",
     textSays: "第7話：港は学校の北（「港は学校の北に見えた」）",
-    note: "学校と港の方角が食い違っています。AIを使わず、設定資料の位置関係を照らしました。",
+    note: "学校と港の方角が食い違っています。AIを使わず、設定資料の位置関係を照合しました。",
     confidence: "high",
   };
 }

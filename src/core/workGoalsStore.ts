@@ -149,7 +149,7 @@ export async function writeWorkGoals(
     throw new WorkGoalsStoreError(
       unreadable
         ? `作品の目標（${fileLabel}）は保存していません。` +
-            "いまのファイルが読めない形（壊れたJSON・競合の印など）のため、上書きすると中の値が消えるからです。" +
+            "現在のファイルが読み込めない形式（破損したJSON・競合の印など）のため、上書きすると中の値が消えるからです。" +
             (unsavedCopy ? `保存しようとした内容は「${unsavedCopy}」に控えました。` : "") +
             "ファイルを直してから、もう一度操作してください。"
         : externalChangeMessage({ label: "作品の目標", fileLabel, change, unsavedCopy }),

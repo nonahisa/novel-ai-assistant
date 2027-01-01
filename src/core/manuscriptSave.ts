@@ -217,7 +217,7 @@ export async function runSaveRequest(seq: number, steps: SaveSteps): Promise<Sav
       // 当てた字が未保存にもならず、保存も断られた（読み取り専用の原稿）。待っても変わらない
       return fail(
         "打った字が保存されていません（原稿が読み取り専用などで、VS Code が保存しない状態です）。" +
-          "［本文をコピー］で控えてください"
+          "［本文をコピー］で、別の場所に保存してください"
       );
     }
     if (await steps.savedOnDisk(wanted)) return done();

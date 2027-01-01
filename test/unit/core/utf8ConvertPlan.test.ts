@@ -60,10 +60,10 @@ describe("確かめの窓の文", () => {
     const { message, detail } = describeUtf8Confirm(planUtf8Targets(all, all));
     expect(message).toBe("1話を Shift_JIS から UTF-8 に変換します。");
     expect(detail).toContain("・第1話 出会い.txt");
-    expect(detail).toContain("Shift_JIS として読めないバイトがある1話（第2話.txt）");
+    expect(detail).toContain("Shift_JIS として読み取れないバイトがある1話（第2話.txt）");
     expect(detail).toContain("BOM（先頭の印）は付けません。");
-    expect(detail).toContain("控え（.novelai-recovery）");
-    expect(detail).toContain("Shift_JIS でしか読めないアプリで開いている場合は、そのアプリの設定も変えてください。");
+    expect(detail).toContain("バックアップ（.novelai-recovery）");
+    expect(detail).toContain("Shift_JIS にしか対応していないアプリで開いている場合は、そのアプリの設定も変えてください。");
   });
 
   test("設定が shiftjis で BOM を付けるときは、そう書く（設定は書き換えない）", () => {

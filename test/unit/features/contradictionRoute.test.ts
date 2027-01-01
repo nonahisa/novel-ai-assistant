@@ -67,7 +67,7 @@ describe("矛盾検知の入口", () => {
 
     expect(needs).toEqual(["settings"]);
     expect(insteadOf?.command).toBe("novelai.checkFactContradictions");
-    expect(insteadOf?.why).toContain("設定との食い違いは見られません");
+    expect(insteadOf?.why).toContain("設定との食い違いは確認できません");
     expect(insteadOf?.why).toContain("話どうしの照合だけ実行します");
   });
 });

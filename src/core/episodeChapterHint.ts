@@ -202,7 +202,7 @@ export function inferChapterHint(input: {
 export function describeChapterHint(note: ChapterHintNote | undefined): string | null {
   if (!note) return null;
   if (note.status === "inferred") {
-    return `- 補った話数です（${note.evidence}から。ファイル名の規則では読めませんでした）`;
+    return `- 補った話数です（${note.evidence}から。ファイル名の規則では読み取れませんでした）`;
   }
   return `- 話数を補っていません（${note.evidence}ため）`;
 }

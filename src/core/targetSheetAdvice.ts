@@ -416,7 +416,7 @@ export function parseTargetSheetAdvice(
     if ("text" in checked) overall = checked.text;
     else {
       dropped += 1;
-      notes.push(`総評を捨てました：${checked.reason}`);
+      notes.push(`総評を除外しました：${checked.reason}`);
     }
   }
 
@@ -431,7 +431,7 @@ export function parseTargetSheetAdvice(
     const checked = checkText(text, ADVICE_ITEM_MAX, sent, instructions);
     if (!("text" in checked)) {
       dropped += 1;
-      notes.push(`合っている所を1件捨てました：${checked.reason}`);
+      notes.push(`合っている箇所を1件除外しました：${checked.reason}`);
       continue;
     }
     if (seenKeep.has(checked.text)) continue;
@@ -443,7 +443,7 @@ export function parseTargetSheetAdvice(
   for (const entry of Array.isArray(raw.advice) ? raw.advice : []) {
     if (typeof entry !== "object" || entry === null) {
       dropped += 1;
-      notes.push("寄せ方を1件捨てました：形が合いませんでした");
+      notes.push("寄せ方を1件除外しました：形式が合いませんでした");
       continue;
     }
     const item = entry as Record<string, unknown>;
@@ -452,26 +452,26 @@ export function parseTargetSheetAdvice(
       item.direction === "up" || item.direction === "down" ? item.direction : undefined;
     if (!axis || !direction) {
       dropped += 1;
-      notes.push("寄せ方を1件捨てました：軸か向きが読めませんでした");
+      notes.push("寄せ方を1件除外しました：軸か向きを読み取れませんでした");
       continue;
     }
     // **向きは機械が決まる**。材料に無い軸・逆の向きは、文がどれだけ
     // もっともらしくても採らない
     if (!material.allowed[axis]?.includes(direction)) {
       dropped += 1;
-      notes.push(`寄せ方を1件捨てました：${axis} を ${direction} は材料の向きと合いません`);
+      notes.push(`寄せ方を1件除外しました：${axis} を ${direction} は材料の向きと合いません`);
       continue;
     }
     // 1つの軸につき1件まで（6.108.3：軸を1本ずつ動かす提案に限る）
     if (advice.some((existing) => existing.axis === axis)) {
       dropped += 1;
-      notes.push(`寄せ方を1件捨てました：${axis} への2件目でした`);
+      notes.push(`寄せ方を1件除外しました：${axis} への2件目でした`);
       continue;
     }
     const checked = checkText(item.text, ADVICE_ITEM_MAX, sent, instructions);
     if (!("text" in checked)) {
       dropped += 1;
-      notes.push(`寄せ方を1件捨てました：${checked.reason}`);
+      notes.push(`寄せ方を1件除外しました：${checked.reason}`);
       continue;
     }
     advice.push({ axis, direction, text: checked.text });

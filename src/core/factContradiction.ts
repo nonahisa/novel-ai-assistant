@@ -514,15 +514,15 @@ export function describeCandidateCounts(counts: {
   ].filter(Boolean);
   if (skipped.length === 0) {
     return counts.candidates > 0
-      ? `機械が挙げた候補 ${counts.candidates}件（${counts.candidateNote}）`
-      : "機械が挙げた候補 0件";
+      ? `自動照合の候補 ${counts.candidates}件（${counts.candidateNote}）`
+      : "自動照合の候補 0件";
   }
   const total = counts.candidates + counts.allowedSkipped + counts.dismissedSkipped;
   const rest =
     counts.candidates > 0
       ? `残り ${counts.candidates}件：${counts.candidateNote}`
       : "残り 0件";
-  return `機械が挙げた候補 ${total}件（${skipped.join("・")}は出していません。${rest}）`;
+  return `自動照合の候補 ${total}件（${skipped.join("・")}は出していません。${rest}）`;
 }
 
 export interface KnownCharacterTable {

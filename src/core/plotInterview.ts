@@ -218,13 +218,13 @@ export function describePlotSummary(
   if (marked > 0) {
     lines.push(
       "",
-      `（決まったことに無い中身が${marked}か所あったので、${PLOT_SUPPLEMENT_MARK}を付けました）`
+      `（決まったことに無い内容が${marked}か所あったため、${PLOT_SUPPLEMENT_MARK}を付けました）`
     );
   }
   if (dropped > 0) {
     lines.push(
       "",
-      `（まだ決まっていないことを決まったように書いた所が${dropped}か所あったので、消しました）`
+      `（まだ決まっていないことを決まったように書いた箇所が${dropped}か所あったため、削除しました）`
     );
   }
   if (restored.length > 0) {

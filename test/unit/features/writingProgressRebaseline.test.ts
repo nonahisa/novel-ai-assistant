@@ -34,7 +34,7 @@ describe("取り込みのあとの基準の置き直しが失敗したとき", (
     vi.spyOn(WritingStatsStore.prototype, "rebaseline").mockImplementation(async (m: WritingMeasurement) => {
       if (failRebaseline > 0) {
         failRebaseline -= 1;
-        throw new Error("字数の記録を読めませんでした（書き直していません）");
+        throw new Error("字数の記録を読み込めませんでした（書き直していません）");
       }
       baseline = m.net;
     });

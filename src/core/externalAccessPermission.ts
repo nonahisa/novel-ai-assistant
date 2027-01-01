@@ -508,8 +508,8 @@ export function describeExternalAccessPermission(
 ): string {
   if (permission.clients.length === 0) {
     return permission.legacy
-      ? "外部AI（MCP）の利用：拒否。古い形の許可が残っているので、接続元ごとに決め直してください。"
-      : "外部AI（MCP）の利用：拒否（既定）。この作品は外から読めません。";
+      ? "外部AI（MCP）の利用：拒否。古い形式の許可が残っているため、接続元ごとに設定し直してください。"
+      : "外部AI（MCP）の利用：拒否（既定）。この作品は外部から読み取れません。";
   }
   const parts = permission.clients.map((client) => {
     const scope = client.tools.includes(ALL_TOOLS)

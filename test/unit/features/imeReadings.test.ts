@@ -76,7 +76,7 @@ vi.mock("../../../src/core/imeWordReadingStore", () => ({
     change: (file: unknown) => { file: unknown; result: unknown }
   ) => {
     // 本物は壊れた控えを直さずに投げる（imeWordReadingStore.test.ts）
-    if (wordFileBroken) throw new Error("IMEの読みの提案の控え（imeWordReadings.json）が読めません。");
+    if (wordFileBroken) throw new Error("IMEの読みの提案の記録（imeWordReadings.json）を読み込めません。");
     const next = change(wordFile);
     wordFile = next.file;
     return next.result;
@@ -161,7 +161,7 @@ describe("名前以外の語を、読みの辞書への提案として控える�
   test("控えが壊れていたら理由を返して止め（直さない）、名前の側は続ける", async () => {
     wordFileBroken = true;
     const result = await recordImeComposition(work, "みなとへ", "港へ", undefined, context);
-    expect(result.problems.join("")).toMatch(/読めません/);
+    expect(result.problems.join("")).toMatch(/読み込めません/);
     expect(result.words).toEqual([]);
     // 同じ壊れた控えのままでも、名前の読みは埋まる
     characters.push(item("char_1", "東雲"));

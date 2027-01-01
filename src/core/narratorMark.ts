@@ -50,7 +50,7 @@ export function parseNarratorChaptersEdit(text: string): NarratorMark {
   if (!raw || ALL_CHAPTERS_WORDS.has(raw)) return {};
   const fail = (why: string): never => {
     throw new NarratorMarkEditError(
-      `語る話「${raw}」が読めません。${why}` +
+      `語る話「${raw}」を読み取れません。${why}` +
         "空欄（すべての話）か「第3話〜第10話」の形で書いてください（「第3話〜」「〜第10話」も書けます）。"
     );
   };

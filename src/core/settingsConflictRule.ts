@@ -162,7 +162,7 @@ export function decideSettingsConflict(input: {
     // **壊れたJSONを勝手に直さない**（CLAUDE.md）。読めないものは作者へ回す
     return {
       side: "conflict",
-      reason: "JSONとして読めないため、どちらを残すか決められません",
+      reason: "JSONとして読み込めないため、どちらを残すか決められません",
     };
   }
 
@@ -226,7 +226,7 @@ export function decideSettingsConflict(input: {
   if (!isReadableSettings(input.path, merged.value)) {
     return {
       side: "conflict",
-      reason: "両方の変更を合わせると、読めない資料になります（片方で消したものを、もう片方が指しているなど）",
+      reason: "両方の変更を合わせると、読み込めない資料になります（片方で削除したものを、もう片方が参照しているなど）",
     };
   }
   return {

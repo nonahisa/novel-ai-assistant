@@ -313,7 +313,7 @@ export async function replaceKeepingRecovery(
   const outsideChange = (): KeepingReplaceResult => {
     if (change === "unreadable") {
       throw new KeepingReplaceError(
-        "いまの中身を確かめられないので、書き換えていません。ほかのアプリで開いていれば閉じてください。",
+        "現在の内容を確認できないため、書き換えていません。ほかのアプリで開いていれば閉じてください。",
         "placing"
       );
     }
@@ -339,7 +339,7 @@ export async function replaceKeepingRecovery(
   if (placed === "replaced") return { kind: "placed" };
   if (placed === "refused") return outsideChange();
   if (placed === "not_staged") {
-    return stopUntouched("新しい内容を書けませんでした（ディスクの空きが足りないなど）。元のままです。");
+    return stopUntouched("新しい内容を保存できませんでした（ディスクの空き容量の不足など）。元のままです。");
   }
 
   if (!(await stillSame())) return outsideChange();
@@ -352,7 +352,7 @@ export async function replaceKeepingRecovery(
     await atomicWriteFile(filePath, bytes, { mode: "create" });
   } catch (error) {
     if (await putBackAfterFailedCreate(filePath, current)) {
-      return stopUntouched("新しい内容を書けませんでした（ディスクの空きが足りないなど）。元のままです。");
+      return stopUntouched("新しい内容を保存できませんでした（ディスクの空き容量の不足など）。元のままです。");
     }
     throw new KeepingReplaceError(errorMessage(error), "placing", kept.path);
   }

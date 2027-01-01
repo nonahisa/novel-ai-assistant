@@ -110,7 +110,7 @@ describe("各話あらすじの書き出し（refreshSynopsisDoc）", () => {
     disk.write(synopsisFile, initial);
     const document = openFakeDocument(disk, synopsisFile, initial + "書きかけ", { dirty: true });
 
-    await expect(refreshSynopsisDoc(work, work.title)).rejects.toThrow(/保存していない/);
+    await expect(refreshSynopsisDoc(work, work.title)).rejects.toThrow(/未保存の変更/);
     expect(document.applied).toEqual([]);
     expect(disk.read(synopsisFile)).toBe(initial);
   });

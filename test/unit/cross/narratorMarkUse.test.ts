@@ -267,7 +267,7 @@ describe("話ごとに印を使う所（印の無い作品では1文字も変わ
     for (const item of found[0].items) expect(item).not.toHaveProperty("markedNarrator");
     expect(describeNarratorMove(found[0].items[0]).reason).toBe(
       "第12話は、地の文が「余」で語られる、ほかの語り手の場面だけの話です。語り手の取り違えで入った疑いがあります。" +
-        "その場面の語り手を決められず、場面に名前の出る人物もいないので、外すだけになります。"
+        "その場面の語り手を決められず、場面に名前の出る人物もいないため、外すだけになります。"
     );
   });
 

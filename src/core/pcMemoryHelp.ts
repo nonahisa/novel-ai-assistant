@@ -28,7 +28,7 @@ export function pcMemoryRest(faqTitles: readonly string[], reply: string): strin
   if (!faqTitles.includes(PC_MEMORY_HELP.title)) return undefined;
   if (/スタートアップ|自動起動/.test(reply) && /再起動/.test(reply)) return undefined;
   const rest = PC_MEMORY_HELP.body.split("\n").filter((line) => /^[2-4]\. /.test(line));
-  return `モデルを下ろしても軽くならないときは、次も順に確かめてください。\n${rest.join("\n")}`;
+  return `モデルを解放しても軽くならないときは、次も順に確認してください。\n${rest.join("\n")}`;
 }
 
 /** 機械の話だと分かる主語。「PC」は英字の並び（NPC など）の中では拾わない */

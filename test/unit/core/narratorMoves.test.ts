@@ -220,7 +220,7 @@ describe("移し先", () => {
       before: "皇子（第12話）",
       reason:
         "第12話は、地の文が「余」で語られる、ほかの語り手の場面だけの話です。語り手の取り違えで入った疑いがあります。" +
-        "その場面の語り手を決められなかったので、移し先を選んでください（選ばなければ外すだけです）。",
+        "その場面の語り手を決められなかったため、移し先を選んでください（選ばなければ外すだけです）。",
     });
   });
 });
@@ -320,7 +320,7 @@ describe("移し先の作者の値を上書きしない", () => {
     expect(moved.personality).toBe("穏やか");
     expect(moved.changes.map((entry) => `${entry.field}:${entry.value}`)).toContain("affiliation:皇室");
     expect(moved.personalityFacets.map((facet) => facet.value)).toContain("知的好奇心が強い");
-    expect(outcome.notes.join("\n")).toContain("「殿下」の所属には既に「近衛」があるので");
+    expect(outcome.notes.join("\n")).toContain("「殿下」の所属には既に「近衛」があるため");
   });
 
   test("移し先が固定した呼称には足さない", () => {

@@ -155,7 +155,7 @@ export function describeBlocked(command: string): string {
   if (command === "novelai.resolveDivergence") {
     return (
       "編集者モードでは、2台の原稿を合わせる操作は使えません。" +
-      "編集者の「保存・同期」は受け取るだけで、合わせるのは作者が行います。" +
+      "編集者の「保存・同期」は受信だけで、合わせるのは作者が行います。" +
       `原稿が作者の側と分かれたときは、「${FINISH_REVIEW_LABEL}」で提案を作者へ返してください。`
     );
   }

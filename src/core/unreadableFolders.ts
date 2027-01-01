@@ -57,7 +57,7 @@ export function unreadableFolderStop(
   const folders = scan.unreadableFolders ?? [];
   if (folders.length === 0) return undefined;
   return (
-    `${notDone}。「${work.title}」の${describeUnreadableFolders(work, folders)}を読めず、` +
+    `${notDone}。「${work.title}」の${describeUnreadableFolders(work, folders)}を読み込めず、` +
     `中にどの話があるか分からないためです。${UNREADABLE_FOLDER_NEXT}${UNREADABLE_FOLDER_STUCK}`
   );
 }
@@ -75,7 +75,7 @@ export function unreadableFileStop(
 ): string | undefined {
   if (fileNames.length === 0) return undefined;
   const names = `「${fileNames[0]}」${fileNames.length > 1 ? `ほか${fileNames.length - 1}つ` : ""}`;
-  return `${notDone}。「${work.title}」の${names}を読めず、${why}ためです。${UNREADABLE_FOLDER_NEXT}`;
+  return `${notDone}。「${work.title}」の${names}を読み込めず、${why}ためです。${UNREADABLE_FOLDER_NEXT}`;
 }
 
 /**
@@ -87,7 +87,7 @@ export function unreadableFileStop(
  */
 export function noBodyNotice(notDone: string, unreadableEpisodes: number, empty: string): string {
   if (unreadableEpisodes === 0) return empty;
-  return `${notDone}。本文を読めなかった話が${unreadableEpisodes}話あります（消えたわけではありません）。${UNREADABLE_FOLDER_NEXT}`;
+  return `${notDone}。本文を読み込めなかった話が${unreadableEpisodes}話あります（消えたわけではありません）。${UNREADABLE_FOLDER_NEXT}`;
 }
 
 /**
@@ -99,9 +99,9 @@ export function unreadableLedgerReason(works: readonly Pick<WorkPlace, "title">[
   if (works.length === 0) return undefined;
   const names = works.slice(0, 3).map((work) => `「${work.title}」`).join("") + (works.length > 3 ? `ほか${works.length - 3}作品` : "");
   return (
-    `${names}の投稿の記録を読めず、その作品のものかどうか分からないためです。${UNREADABLE_FOLDER_NEXT}` +
+    `${names}の投稿の記録を読み込めず、その作品のものかどうか分からないためです。${UNREADABLE_FOLDER_NEXT}` +
     // 中身が壊れていれば、待っても読めない
-    "続くときは、その作品の「設定」フォルダーの「投稿状態.json」が壊れていないかを確かめてください。"
+    "続くときは、その作品の「設定」フォルダーの「投稿状態.json」が破損していないかを確認してください。"
   );
 }
 
@@ -115,7 +115,7 @@ export function unreadableFolderNotice(
   folders: readonly string[],
   running: boolean
 ): string {
-  const where = `「${work.title}」の${describeUnreadableFolders(work, folders)}を読めません。`;
+  const where = `「${work.title}」の${describeUnreadableFolders(work, folders)}を読み込めません。`;
   return running
     ? `${where}中の話を除いて進めています。${UNREADABLE_FOLDER_NEXT}`
     : `${where}中の話は、作品一覧にも字数にも入っていません（消したわけではありません）。${UNREADABLE_FOLDER_NEXT}`;

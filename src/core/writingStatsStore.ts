@@ -70,7 +70,7 @@ export class WritingStatsStore {
     } catch (error) {
       if (isNotFound(error)) return emptyDeviceStats(this.deviceId);
       const detail = error instanceof Error ? error.message : String(error);
-      throw new Error(`字数の記録を読めませんでした（書き直していません）: ${detail}`);
+      throw new Error(`字数の記録を読み込めませんでした（書き直していません）: ${detail}`);
     }
     const text = new TextDecoder().decode(bytes);
     if (isNewerWritingStatsFile(text)) {

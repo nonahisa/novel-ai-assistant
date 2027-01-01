@@ -590,7 +590,7 @@ export function misreadDictionaryEntry(
   const reading = ruby && ruby.kind === "ruby" ? toHiragana(ruby.reading) : "";
   if (word === "" || !HIRAGANA_ONLY.test(reading)) return "この行から読みを取り出せませんでした。";
   if (quote === word || !quote.includes(word)) {
-    return `「${word}」の前後に字が無いので、読みの辞書の句にできません（［ここにルビを振る］で直してください）。`;
+    return `「${word}」の前後に字が無いため、読みの辞書の句にできません（［ここにルビを振る］で直してください）。`;
   }
   if (quote.length > READING_QUOTE_MAX || /[\r\n]/.test(quote)) return "句が長すぎて、読みの辞書に入れられません。";
   if (!text.includes(quote)) {

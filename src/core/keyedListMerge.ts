@@ -75,14 +75,14 @@ export function decideKeyedList(
     return {
       side: "conflict",
       reason:
-        `${label}の控えを読めない（形が違うか、新しいバージョンで書かれている）ため、` +
+        `${label}の記録を読み込めない（形式が違うか、新しいバージョンで書かれている）ため、` +
         "足し合わせられません",
     };
   }
   // 並びだけの違いは、書き直さない。2台が別々に合わせると足した分の並びが逆になり、
   // それを違いと読むと、書き直した中身が端末の間で行き来する
   if (sameSide(rule, ours, theirs)) {
-    return { side: "ours", reason: `${label}の控えは、両方とも同じ中身です` };
+    return { side: "ours", reason: `${label}の記録は、両方とも同じ内容です` };
   }
 
   const base = input.base === undefined ? undefined : readSide(rule, input.base);
@@ -90,7 +90,7 @@ export function decideKeyedList(
     return {
       side: "conflict",
       reason:
-        "分かれる前の控えを読めないため、片方にしか無い登録が、" +
+        "分かれる前の記録を読み込めないため、片方にしか無い登録が、" +
         "足したものか外したものかを決められません",
     };
   }
@@ -238,7 +238,7 @@ function mergeSides(
     if (sameValue(o, t) || sameValue(b, t)) value = o;
     else if (sameValue(b, o)) value = t;
     else {
-      return { kind: "conflict", reason: `${rule.label}の控えの「${key}」が両方で違います` };
+      return { kind: "conflict", reason: `${rule.label}の記録の「${key}」が両方で違います` };
     }
     // 片側で消した欄は、消えたままにする
     if (value !== undefined) raw[key] = value;
@@ -260,7 +260,7 @@ function pickEntry(
     return { kind: "conflict", reason: removedAndChanged(rule) };
   }
   if (rule.effectOf && !sameValue(rule.effectOf(o), rule.effectOf(t))) {
-    return { kind: "conflict", reason: `${rule.label}の同じ登録を、両方で違う中身に決めています` };
+    return { kind: "conflict", reason: `${rule.label}の同じ登録を、両方で違う内容に決めています` };
   }
   // 両側が違う中身にした。効き方は同じで、違うのは作者が読むための写しなので、新しいほうでよい。
   // 手で直した跡などで時刻を比べられなければ訊く
@@ -269,7 +269,7 @@ function pickEntry(
   if (oursAt === undefined || theirsAt === undefined || oursAt === theirsAt) {
     return {
       kind: "conflict",
-      reason: `${rule.label}の同じ登録の中身が両方で違い、どちらが新しいか決められません`,
+      reason: `${rule.label}の同じ登録の内容が両方で違い、どちらが新しいか決められません`,
     };
   }
   return { kind: "value", value: oursAt > theirsAt ? o : t };

@@ -345,7 +345,7 @@ describe("2台で同じ話を直した → 片方で選んで送り返す", () =
       await b.send();
       const atA = received(await a.receive());
       countConflicts("意図的の控えの祖先の中身が無い", atA, [FILE]);
-      expect(atA.conflicts[0].settingsReason).toContain("分かれる前の控え");
+      expect(atA.conflicts[0].settingsReason).toContain("分かれる前の記録");
       expect(a.work.text(FILE)).toBe(body("残す"));
     });
   });

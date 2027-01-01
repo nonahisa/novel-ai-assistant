@@ -127,7 +127,7 @@ describe("プロットの逆算（generatePlot）", () => {
     holdPlot(Infinity);
     await generatePlot(work, {} as AIRegistry);
     expect(ai.calls).toBe(0);
-    expect(notices.join("\n")).toContain("プロット（plot.md）を読めないので");
+    expect(notices.join("\n")).toContain("プロット（plot.md）を読み込めないため");
     expect(await readFile(plotFile, "utf8")).toBe(PLOT);
   });
 });
@@ -167,7 +167,7 @@ describe("相談の「対話でプロットを作る」の書き込み", () => {
     holdPlot(Infinity);
     const posted = await write();
     expect(await readFile(plotFile, "utf8")).toBe(PLOT);
-    expect(posted.join("\n")).toContain("プロット（plot.md）を読めないので");
+    expect(posted.join("\n")).toContain("プロット（plot.md）を読み込めないため");
     // 決まったことを黙って捨てない
     expect(posted.join("\n")).toContain("問答で決まったテーマ");
   });
@@ -217,6 +217,6 @@ describe("プロットモードで見出しを足す", () => {
     holdPlot(Infinity);
     await send({ type: "addSection", key: "logline" });
     expect(await readFile(plotFile, "utf8")).toBe(PLOT);
-    expect(notices.join("\n")).toContain("プロット（plot.md）を読めないので");
+    expect(notices.join("\n")).toContain("プロット（plot.md）を読み込めないため");
   });
 });

@@ -76,8 +76,8 @@ export class RecordsUnreadableError extends Error {
     const names = errors.slice(0, 3).map((error) => error.file).join("、");
     const rest = errors.length > 3 ? ` ほか${errors.length - 3}件` : "";
     super(
-      `${label}の資料に読めないファイル（${names}${rest}）があり、このまま足すと同じ番号の資料が2つできるためです。` +
-        "中身が壊れていれば直してから、ほかのソフトが使っているだけなら少し待ってから、もう一度お試しください。"
+      `${label}の資料に読み込めないファイル（${names}${rest}）があり、このまま追加すると同じ番号の資料が2つできるためです。` +
+        "中身が破損していれば直してから、ほかのソフトが使っているだけなら少し待ってから、もう一度お試しください。"
     );
     this.name = "RecordsUnreadableError";
   }

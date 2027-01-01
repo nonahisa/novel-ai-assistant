@@ -222,7 +222,7 @@ describe("送って、答えを並べる", () => {
     const turn = lastView().turns[1];
     expect(turn.text).toBe("テーマが決まりましたね。");
     expect(turn.suggestion).toBeUndefined();
-    expect(state.logStep.mock.calls.flat().join("\n")).toContain("形が読めません");
+    expect(state.logStep.mock.calls.flat().join("\n")).toContain("形式を読み取れません");
   });
 
   test("［止める］で止めたら、失敗の知らせにせず「止めました」と並べる", async () => {

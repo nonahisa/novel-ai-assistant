@@ -352,14 +352,14 @@ export function decideLedger(
   const ours = read(input.ours);
   const theirs = read(input.theirs);
   if (!ours || !theirs || ours.schemaVersion !== rule.schemaVersion || theirs.schemaVersion !== rule.schemaVersion) {
-    return { side: "conflict", reason: `${label}を読めない（形が違うか、新しいバージョンで書かれている）ため、足し合わせられません` };
+    return { side: "conflict", reason: `${label}を読み込めない（形式が違うか、新しいバージョンで書かれている）ため、足し合わせられません` };
   }
-  if (same(rule, ours, theirs)) return { side: "ours", reason: `${label}は、両方とも同じ中身です` };
+  if (same(rule, ours, theirs)) return { side: "ours", reason: `${label}は、両方とも同じ内容です` };
   const base = input.base === undefined ? undefined : read(input.base);
   if (input.baseUnreadable === true || (input.base !== undefined && !base)) {
     return {
       side: "conflict",
-      reason: `分かれる前の${label}を読めないため、片方にしか無い件が、足したものか外したものかを決められません`,
+      reason: `分かれる前の${label}を読み込めないため、片方にしか無い項目が、足したものか外したものかを決められません`,
     };
   }
 
@@ -379,7 +379,7 @@ export function decideLedger(
   try {
     rule.parse(value);
   } catch {
-    return { side: "conflict", reason: `両方の${label}を合わせると、読めない形になります` };
+    return { side: "conflict", reason: `両方の${label}を合わせると、読み込めない形式になります` };
   }
   if (same(rule, value, ours)) return { side: "ours", reason: `${label}を足し合わせると、この端末の側と同じになります` };
   if (same(rule, value, theirs)) return { side: "theirs", reason: `${label}を足し合わせると、別の環境の側と同じになります` };

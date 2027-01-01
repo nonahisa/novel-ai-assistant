@@ -45,7 +45,7 @@ const REASON_DASH =
   `文章作法：ダッシュ「${HORIZONTAL_BAR}」は偶数個続けて使う書き方が一般的です。意図的な表現であれば無視してください。`;
 const REASON_DASH_MIXED =
   `文章作法：ダッシュの字が混ざっています（欧文の「${EM_DASH}」と和文の「${HORIZONTAL_BAR}」）。` +
-  `同じ「${HORIZONTAL_BAR}」に揃えると、表示の隙間も消えます。意図的な表現であれば無視してください。`;
+  `同じ「${HORIZONTAL_BAR}」に統一すると、表示の隙間も消えます。意図的な表現であれば無視してください。`;
 const REASON_CLOSING_QUOTE_PERIOD =
   "文章作法：鉤括弧の文末には句点を付けない書き方が一般的です。意図的な表現であれば無視してください。";
 const REASON_MARK_SPACING =

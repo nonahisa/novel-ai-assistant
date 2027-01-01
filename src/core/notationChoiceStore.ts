@@ -76,7 +76,7 @@ export class NotationChoiceStore {
       return parsed;
     } catch (error) {
       throw new NotationChoiceStoreError(
-        `${NOTATION_CHOICES_FILE} を読めませんでした: ${
+        `${NOTATION_CHOICES_FILE} を読み込めませんでした: ${
           error instanceof Error ? error.message : String(error)
         }`,
         [target]

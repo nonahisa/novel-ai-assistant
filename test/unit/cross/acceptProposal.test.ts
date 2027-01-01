@@ -280,7 +280,7 @@ describe("編集部の提案を採る", () => {
 
     test("意見を読んだだけ（本文に触らない）なら、できなかったと答える", async () => {
       const result = await acceptProposal(work(), { ...change, suggestion: "" });
-      expect(result).toMatchObject({ ok: false, reason: expect.stringContaining("読めなかった") });
+      expect(result).toMatchObject({ ok: false, reason: expect.stringContaining("読み込めなかった") });
       expect(await ledger()).toBe('{"kind":"old"}\n');
     });
   });

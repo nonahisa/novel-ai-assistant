@@ -78,7 +78,7 @@ export function describeProtectShortfall(
   const names = left.slice(0, LISTED_NAMES).join("、");
   const rest = left.length > LISTED_NAMES ? ` ほか${left.length - LISTED_NAMES}件` : "";
   return (
-    `守れていない資料が${left.length}件あります：${names}${rest}。ファイルを読めないか、書けないためです（理由は操作ログにあります）。` +
+    `守れていない資料が${left.length}件あります：${names}${rest}。ファイルを読み込めないか、保存できないためです（理由は操作ログにあります）。` +
     "このまま「設定資料を抽出」すると、AIの読みで書き換わることがあります。抽出の前に、設定資料パネルで開いて保存すると守れます。" +
     (protectedCount > 0 ? `守れた分は${protectedCount}件です。` : "")
   );

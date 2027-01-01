@@ -173,6 +173,6 @@ export function findReaderTypeLabels(text: string): string[] {
 export function readerLeakNote(labels: readonly string[]): string {
   return (
     `読者層の呼び名「${labels.join("」「")}」がそのまま入っています。` +
-    "読者には通じない言葉なので、貼る前に言い換えてください。"
+    "読者には通じない言葉のため、貼る前に言い換えてください。"
   );
 }

@@ -124,8 +124,8 @@ export function buildSjisMarkFindings(
   time: string
 ): Finding[] {
   const where = recoveryPath
-    ? `元の字は控え（${path.relative(workFolder, recoveryPath).split("\\").join("/")}）にあります。`
-    : "元の字の控えは残せませんでした。";
+    ? `元の字はバックアップ（${path.relative(workFolder, recoveryPath).split("\\").join("/")}）にあります。`
+    : "元の字のバックアップは残せませんでした。";
   const findings: Finding[] = [];
   marks.forEach((mark, ordinal) => {
     const finding = buildFinding(

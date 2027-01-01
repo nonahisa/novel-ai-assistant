@@ -119,7 +119,7 @@ export function describeEolAudit(audit: EolAudit): string {
   // **読めなかったぶんを黙らせない。** 「LF が18件」だけを見せると、
   // 読めなかった1件が揃っていることになってしまう
   return audit.counts.unreadable > 0
-    ? `${head}（ほかに読めなかったファイルが${audit.counts.unreadable}件）`
+    ? `${head}（ほかに読み込めなかったファイルが${audit.counts.unreadable}件）`
     : head;
 }
 

@@ -148,7 +148,7 @@ function requireTarget(records: readonly Foreshadow[], shown: ForeshadowTarget):
   if (!current) {
     // 読めなかったファイルの中にいる可能性がある
     throw new Error(
-      `伏線「${shown.label}」が見つかりません。伏線の一覧を開いて確かめてください。`
+      `伏線「${shown.label}」が見つかりません。伏線の一覧を開いて確認してください。`
     );
   }
   if (!isSameForeshadow(current, shown, records)) {

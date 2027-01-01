@@ -268,8 +268,8 @@ export function mergeMcpServersJson(
     parsed = JSON.parse(source);
   } catch (error) {
     throw new AiInstructionFormatError(
-      `「${fileLabel}」を読めませんでした（${errorText(error)}）。` +
-        "中身が壊れているかもしれないので、こちらでは直さずに止めました。" +
+      `「${fileLabel}」を読み込めませんでした（${errorText(error)}）。` +
+        "中身が破損している可能性があるため、自動では直さずに中止しました。" +
         "ファイルを開いて直すか、いったん別名へ退避してから、もう一度お試しください。"
     );
   }
@@ -277,14 +277,14 @@ export function mergeMcpServersJson(
   if (!isPlainObject(parsed)) {
     throw new AiInstructionFormatError(
       `「${fileLabel}」が想定と違う形（波かっこで始まる設定）ではありません。` +
-        "こちらでは直さずに止めました。"
+        "自動では直さずに中止しました。"
     );
   }
 
   const servers = parsed.mcpServers;
   if (servers !== undefined && !isPlainObject(servers)) {
     throw new AiInstructionFormatError(
-      `「${fileLabel}」の mcpServers が想定と違う形です。こちらでは直さずに止めました。`
+      `「${fileLabel}」の mcpServers が想定と違う形式です。自動では直さずに中止しました。`
     );
   }
 

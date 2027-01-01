@@ -113,7 +113,7 @@ async function loadForUndo(
       ok: false,
       outcome: {
         kind: "blocked",
-        message: `反映待ちの更新を読めないため、戻すのを見合わせました。${messageOf(error)}`,
+        message: `反映待ちの更新を読み込めないため、元に戻す操作を中止しました。${messageOf(error)}`,
       },
     };
   }
@@ -185,8 +185,8 @@ async function undoUnify(
       return {
         kind: "broken",
         message:
-          `「${keep.name}」のファイルが、いまの場所にありません（${keep.filePath}）。中身は控えにあります。` +
-          `${messageOf(error)}\n次の控えを、上の場所へ写してください（名前も上のとおりに変えます）:\n${keep.recoveryPath}`,
+          `「${keep.name}」のファイルが、いまの場所にありません（${keep.filePath}）。内容はバックアップにあります。` +
+          `${messageOf(error)}\n次のバックアップを、上の場所へコピーしてください（名前も上のとおりに変えます）:\n${keep.recoveryPath}`,
       };
     }
     return {
@@ -247,7 +247,7 @@ async function undoDistinct(
 
   for (const entry of ticket.pair) {
     if (store.snapshotOf(entry.before.id)?.hash !== entry.afterHash) {
-      return refused(`「${entry.before.name}」が、別人として覚えたあとに書き換えられています。`);
+      return refused(`「${entry.before.name}」が、別人として記録したあとに書き換えられています。`);
     }
   }
   if (pendingOfPair(loaded.pendingUpdates, first.before.id, second.before.id).length > 0) {
@@ -270,7 +270,7 @@ async function undoDistinct(
       kind: "broken",
       message:
         `「${first.before.name}」は元に戻しましたが、「${second.before.name}」を戻せませんでした。` +
-        `${messageOf(error)}\n「${second.before.name}」の記録には「${first.before.name}」は別人だという印が残っているので、` +
+        `${messageOf(error)}\n「${second.before.name}」の記録には「${first.before.name}」は別人だという印が残っているため、` +
         "2人はまだ重複の候補に出ません。",
     };
   }
@@ -291,7 +291,7 @@ async function undoDistinct(
   return {
     kind: "done",
     band:
-      `別人として覚えたのを取り消しました。「${first.before.name}」と「${second.before.name}」は、また重複の候補に出ます。` +
+      `別人としての記録を取り消しました。「${first.before.name}」と「${second.before.name}」は、また重複の候補に出ます。` +
       strippedNote +
       pendingNote,
   };

@@ -365,7 +365,7 @@ describe("読んで足して書く口の、書く前の照合", () => {
       expect(text(disk.get(target))).toBe(text(broken));
       expect(isExternalChangeError(failure)).toBe(true);
       // 「もう一度操作すると読み直して保存します」は嘘になる（何度やっても止まる）。直してもらう
-      expect(String(failure)).toMatch(/読めない形/);
+      expect(String(failure)).toMatch(/読み込めない形式/);
       expect(String(failure)).toMatch(/ファイルを直してから/);
       expect(String(failure)).not.toMatch(/読み直してから保存します/);
     });

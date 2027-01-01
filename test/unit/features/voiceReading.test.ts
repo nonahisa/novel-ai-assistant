@@ -266,7 +266,7 @@ describe("偽のエンジンで朗読の音を作る", () => {
     expect(planned).toEqual({
       // どちらのエンジンかを名指しする（0.146.0）
       problem: expect.stringContaining(
-        "音声合成のエンジン（AivisSpeech）に繋がりませんでした。AivisSpeech を起動してから、もう一度押してください"
+        "音声合成のエンジン（AivisSpeech）に接続できませんでした。AivisSpeech を起動してから、もう一度お試しください"
       ),
       // 届かなかったことを印で返す。原稿エディターはこの印で画面の真ん中に窓を出す
       // （右下の知らせ・列の小さな文では、作者がしばらく気づかなかった。2026-11-07 作者の実機確認）
@@ -304,7 +304,7 @@ describe("偽のエンジンで朗読の音を作る", () => {
     }
     expect(state.warnings).toEqual([]);
     expect(shown).toHaveLength(1);
-    expect(shown[0].message).toContain("音声合成のエンジン（AivisSpeech）に繋がりませんでした");
+    expect(shown[0].message).toContain("音声合成のエンジン（AivisSpeech）に接続できませんでした");
     expect(shown[0].options).toMatchObject({
       modal: true,
       detail: expect.stringContaining("AivisSpeech を起動してから、もう一度［声の割り当て］"),
@@ -492,7 +492,7 @@ describe("エンジンを選んだ声の割り当てと、戻したときの代�
     if (!("units" in planned)) throw new Error(planned.problem);
     expect(planned.units[0]).toMatchObject({ who: "灯", styleId: 1325133120, engine: "aivisspeech" });
     expect(planned.notice).toBe(unresolvedVoiceNotice(["灯"], VOICE_ENGINE_LABEL.aivisspeech));
-    expect(planned.notice).toContain(`割り当てた声のうち 灯 の声が ${VOICE_ENGINE_LABEL.aivisspeech} に見つからないので`);
+    expect(planned.notice).toContain(`割り当てた声のうち 灯 の声が ${VOICE_ENGINE_LABEL.aivisspeech} に見つからないため`);
   });
 });
 
@@ -606,7 +606,7 @@ describe("声を選ぶ窓の区切りと、人物ごとの声の調整（作者�
     }
     // まい（ノーマル・上機嫌・怒り・悲しみ）：喜び・怒り・悲しみ・叫びはあり、ほかが無い
     expect(infos).toEqual([
-      "この声（まい）には驚き・恐れ・照れ・ささやきの声（スタイル）がありません。その感情は声を替えず、速さと緩急だけで寄せるので、平静に近く聞こえることがあります。",
+      "この声（まい）には驚き・恐れ・照れ・ささやきの声（スタイル）がありません。その感情は声を替えず、速さと緩急だけで寄せるため、平静に近く聞こえることがあります。",
     ]);
   });
 
@@ -855,8 +855,8 @@ describe("人物ごとにエンジンを混ぜる（2段目。0.151.0）", () =>
     expect(planned.units.every((u) => u.engine === "aivisspeech")).toBe(true);
     expect(planned.units[0]).toMatchObject({ who: "灯", styleId: 1325133120 });
     expect(planned.notice).toBe(
-      "VOICEVOX に繋がらないので、灯 の声は代わりの声（台詞の既定か語りの声）で読みます。" +
-        "VOICEVOX を起動してからもう一度押すと、割り当てた声で読みます。"
+      "VOICEVOX に接続できないため、灯 の声は代わりの声（台詞の既定か語りの声）で読みます。" +
+        "VOICEVOX を起動してからもう一度実行すると、割り当てた声で読みます。"
     );
     expect("wav" in (await service.audio(planned.units, 0, 1))).toBe(true);
     expect(aivis.requests.some((r) => r.path === "/audio_query" && r.query.text === "「やった！」")).toBe(true);
@@ -879,7 +879,7 @@ describe("人物ごとにエンジンを混ぜる（2段目。0.151.0）", () =>
     if (!("units" in again)) throw new Error(again.problem);
     expect(again.units.every((u) => u.engine === "aivisspeech")).toBe(true);
     expect(again.units[0]).toMatchObject({ who: "灯", styleId: 1325133120 });
-    expect(again.notice).toContain("VOICEVOX に繋がらないので、灯 の声は代わりの声");
+    expect(again.notice).toContain("VOICEVOX に接続できないため、灯 の声は代わりの声");
     expect("wav" in (await service.audio(again.units, 0, 1))).toBe(true);
     expect(aivis.requests.some((r) => r.path === "/audio_query" && r.query.text === "「やった！」")).toBe(true);
   });
@@ -1056,8 +1056,8 @@ describe("人物ごとにエンジンを混ぜる（2段目。0.151.0）", () =>
       },
       new Map([["voicevox", "timeout"]])
     );
-    expect(notice).toContain("割り当てた声のうち 蓮 の声が AivisSpeech に見つからないので");
-    expect(notice).toContain("VOICEVOX から話者の一覧を受け取れなかったので、灯・語り手 の声は代わりの声");
+    expect(notice).toContain("割り当てた声のうち 蓮 の声が AivisSpeech に見つからないため");
+    expect(notice).toContain("VOICEVOX から話者の一覧を取得できなかったため、灯・語り手 の声は代わりの声");
   });
 });
 
@@ -1615,6 +1615,6 @@ describe("遅い PC で、声づくりの時間切れを届かないと取り違
     expect(answer).not.toHaveProperty("engineDown");
     const problem = "problem" in answer ? answer.problem : "";
     expect(problem).toContain("［音声に書き出す］");
-    expect(problem).not.toContain("繋がりませんでした");
+    expect(problem).not.toContain("接続できませんでした");
   });
 });

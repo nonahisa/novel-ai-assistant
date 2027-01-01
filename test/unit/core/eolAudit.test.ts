@@ -165,7 +165,7 @@ describe("作者への伝え方", () => {
   test("読めなかったぶんを黙らせない", () => {
     const audit = auditEol([lf("1.txt"), unreadable("2.txt")]);
 
-    expect(describeEolAudit(audit)).toContain("読めなかったファイルが1件");
+    expect(describeEolAudit(audit)).toContain("読み込めなかったファイルが1件");
   });
 
   test("数えられる本文が無ければ、そう言う", () => {

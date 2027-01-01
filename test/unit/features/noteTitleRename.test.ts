@@ -563,7 +563,7 @@ describe("ファイルを見られない・ほかの道の改名", () => {
     await rest(30_000);
     expect(document.isDirty, "見られないまま保存を頼まない").toBe(true);
     expect(warned).toHaveLength(1);
-    expect(warned[0]).toContain("ファイルを確かめられないため");
+    expect(warned[0]).toContain("ファイルを確認できないため");
   });
 
   test("待つ間に作者が F2 で名前を変えたら、何も出さずにやめる", async () => {
@@ -635,7 +635,7 @@ describe("改名のあと", () => {
     answer("変える");
     await rest(8000);
     expect(warned).toHaveLength(1);
-    expect(warned[0]).toContain("保存していない字");
+    expect(warned[0]).toContain("未保存の文章");
     expect(warned[0]).toContain("古い名前のファイルができていたら");
   });
 

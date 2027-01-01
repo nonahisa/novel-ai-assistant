@@ -89,7 +89,7 @@ export class CustomFieldStore {
       return parsed;
     } catch (error) {
       throw new CustomFieldStoreError(
-        `${CUSTOM_FIELDS_FILE} を読めませんでした: ${
+        `${CUSTOM_FIELDS_FILE} を読み込めませんでした: ${
           error instanceof Error ? error.message : String(error)
         }`,
         [target]

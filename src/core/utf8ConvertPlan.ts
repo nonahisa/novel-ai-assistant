@@ -117,18 +117,18 @@ export function describeUtf8Confirm(plan: Utf8ConvertPlanResult): { message: str
   );
   if (plan.bomForSetting) {
     lines.push(
-      "設定「files.encoding」が shiftjis なので、BOM を付けます（付けないと、VS Code が Shift_JIS と読み違えて化けて開きます）。" +
+      "設定「files.encoding」が shiftjis のため、BOM を付けます（付けないと、VS Code が Shift_JIS と誤って判定し、文字化けして開きます）。" +
         "設定はそのままにしています。"
     );
   }
   const skipped = describeSkipped(plan);
   if (skipped) lines.push(skipped);
   lines.push(
-    "本文の字と改行はそのままです。変える前の原稿は控え（.novelai-recovery）に残ります。"
+    "本文の字と改行はそのままです。変える前の原稿はバックアップ（.novelai-recovery）に残ります。"
   );
   lines.push(
-    "Shift_JIS でしか読めないアプリで開いている場合は、そのアプリの設定も変えてください。" +
-      "投稿サイトから Shift_JIS のファイルを落とし直して上書きすると、Shift_JIS に戻ります。"
+    "Shift_JIS にしか対応していないアプリで開いている場合は、そのアプリの設定も変えてください。" +
+      "投稿サイトから Shift_JIS のファイルをダウンロードし直して上書きすると、Shift_JIS に戻ります。"
   );
   return { message, detail: lines.join("\n\n") };
 }
@@ -137,13 +137,13 @@ export function describeUtf8Confirm(plan: Utf8ConvertPlanResult): { message: str
 export function describeSkipped(plan: Pick<Utf8ConvertPlanResult, "undecodable" | "conflicted" | "dirty">): string {
   const parts: string[] = [];
   if (plan.undecodable.length > 0) {
-    parts.push(`Shift_JIS として読めないバイトがある${plan.undecodable.length}話（${plan.undecodable.join("、")}）`);
+    parts.push(`Shift_JIS として読み取れないバイトがある${plan.undecodable.length}話（${plan.undecodable.join("、")}）`);
   }
   if (plan.conflicted.length > 0) {
     parts.push(`競合の印（<<<<<<<）が残っている${plan.conflicted.length}話（${plan.conflicted.join("、")}）`);
   }
   if (plan.dirty.length > 0) {
-    parts.push(`保存していない変更がある${plan.dirty.length}話（${plan.dirty.join("、")}）`);
+    parts.push(`未保存の変更がある${plan.dirty.length}話（${plan.dirty.join("、")}）`);
   }
   return parts.length > 0 ? `変えずに飛ばします：${parts.join("・")}。` : "";
 }

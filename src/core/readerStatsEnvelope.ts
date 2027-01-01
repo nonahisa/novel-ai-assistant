@@ -396,7 +396,7 @@ function readEnvelopeValue(value: Record<string, unknown>): ReaderStatsEnvelopeR
   // 素直な書き方で、そこで断ると数字が正しい封筒まで丸ごと落ちる
   const workId = absent(value.workId) ? undefined : value.workId;
   if (workId !== undefined && typeof workId !== "string") {
-    return reject("コピーしたデータの作品IDを読めませんでした。");
+    return reject("コピーしたデータの作品IDを読み取れませんでした。");
   }
   if (typeof readAt !== "string" || !readAt.trim()) {
     return reject("コピーしたデータに読み取った日時が入っていませんでした。");
@@ -418,7 +418,7 @@ function readEnvelopeValue(value: Record<string, unknown>): ReaderStatsEnvelopeR
   const rawTitle = absent(value.title) ? undefined : value.title;
   if (rawTitle !== undefined && typeof rawTitle !== "string") {
     return reject(
-      "コピーしたデータの作品名を読めませんでした（ヘルパーと拡張機能のバージョンが" +
+      "コピーしたデータの作品名を読み取れませんでした（ヘルパーと拡張機能のバージョンが" +
         "食い違っているかもしれません）。どちらかを更新してからお試しください。"
     );
   }
@@ -447,7 +447,7 @@ function readEnvelopeValue(value: Record<string, unknown>): ReaderStatsEnvelopeR
     // 作者には「取り込んだ」としか見えないまま、抜けた行に気づけない
     if (!entry) {
       return reject(
-        "コピーしたデータの中に、数として読めない値がありました（取り込みを中止しました）。"
+        "コピーしたデータの中に、数として読み取れない値がありました（取り込みを中止しました）。"
       );
     }
     parsedEntries.push(entry);
@@ -463,7 +463,7 @@ function readEnvelopeValue(value: Record<string, unknown>): ReaderStatsEnvelopeR
   if (source !== undefined && !trimmedWorkId) {
     return reject(
       `${READER_STATS_ENVELOPE_SOURCES[source].label}から読んだデータに、` +
-        "作品ID（Nコード）が入っていませんでした。どの作品の数か確かめられないため、" +
+        "作品ID（Nコード）が入っていませんでした。どの作品の数か確認できないため、" +
         "取り込みません。"
     );
   }
@@ -610,7 +610,7 @@ export function parseReaderStatsPaste(raw: string): ReaderStatsPasteResult {
     // 版は合うのに並びが無い——作り手の不具合。直し方はこちらに分からない
     return {
       ok: false,
-      reason: `まとめて渡された読者の反応を読めませんでした。${READER_STATS_BUNDLE_VERSION_MISMATCH}`,
+      reason: `まとめて渡された読者の反応を読み取れませんでした。${READER_STATS_BUNDLE_VERSION_MISMATCH}`,
     };
   }
   /*
@@ -624,7 +624,7 @@ export function parseReaderStatsPaste(raw: string): ReaderStatsPasteResult {
       ok: false,
       reason:
         rankings.length > 0
-          ? "まとめて渡された順位を、1件も読めませんでした。"
+          ? "まとめて渡された順位を、1件も読み取れませんでした。"
           : "まとめて渡された読者の反応が、1件も入っていませんでした。",
     };
   }
@@ -656,7 +656,7 @@ export function parseReaderStatsPaste(raw: string): ReaderStatsPasteResult {
   };
 }
 
-const BUNDLE_ITEM_NOT_ENVELOPE = "読者の反応のデータとして読めませんでした。";
+const BUNDLE_ITEM_NOT_ENVELOPE = "読者の反応のデータとして読み取れませんでした。";
 
 /** 区分の鍵・見出しの長さの上限（ヘルパーの書く上限と同じ。越えたら作り手の不具合） */
 const RANKING_BOARD_MAX_LENGTH = 200;
@@ -669,7 +669,7 @@ const RANKING_LABEL_MAX_LENGTH = 100;
 function parseBundleRankings(raw: unknown): ReaderStatsBundleRanking[] {
   if (absent(raw)) return [];
   if (!Array.isArray(raw)) {
-    return [{ position: 1, result: { ok: false, reason: "順位の並びとして読めませんでした。" } }];
+    return [{ position: 1, result: { ok: false, reason: "順位の並びとして読み取れませんでした。" } }];
   }
   return raw.map((item, index): ReaderStatsBundleRanking => {
     const position = index + 1;
@@ -686,7 +686,7 @@ function parseBundleRankings(raw: unknown): ReaderStatsBundleRanking[] {
  */
 export function parseRanking(raw: unknown): ReaderStatsRanking | string {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
-    return "順位のデータとして読めませんでした。";
+    return "順位のデータとして読み取れませんでした。";
   }
   const value = raw as Record<string, unknown>;
   const site = POSTING_SITES.find((info) => info.id === value.site);
@@ -710,15 +710,15 @@ export function parseRanking(raw: unknown): ReaderStatsRanking | string {
   if (!workId) return "順位に作品IDが入っていませんでした。";
   const board = text(value.board, RANKING_BOARD_MAX_LENGTH);
   const boardLabel = text(value.boardLabel, RANKING_LABEL_MAX_LENGTH);
-  if (!board || !boardLabel) return "順位の一覧の区分を読めませんでした。";
-  if (!isPostingRankingSpan(value.span)) return "順位の期間を読めませんでした。";
+  if (!board || !boardLabel) return "順位の一覧の区分を読み取れませんでした。";
+  if (!isPostingRankingSpan(value.span)) return "順位の期間を読み取れませんでした。";
   // **順位は直さずに捨てる**（0位・1.5位・"3"。台帳の関所 `isRank` と同じ線）
   if (!Number.isSafeInteger(value.rank) || (value.rank as number) < 1) {
-    return "順位の数を読めませんでした。";
+    return "順位の数を読み取れませんでした。";
   }
-  if (!isCalendarDay(value.date)) return "順位の日付を読めませんでした。";
+  if (!isCalendarDay(value.date)) return "順位の日付を読み取れませんでした。";
   if (typeof value.readAt !== "string" || Number.isNaN(Date.parse(value.readAt))) {
-    return "順位を読んだ日時を読めませんでした。";
+    return "順位を取得した日時を読み取れませんでした。";
   }
   // 作品名・ジャンルは添え物。形が違えば欄ごと捨てる（順位そのものは落とさない）
   const title = text(value.title, READER_STATS_TITLE_MAX_LENGTH);
@@ -1058,7 +1058,7 @@ function readAtNote(
 ): string {
   return basis === "fetched"
     ? `（日時は${sourceLabel}のデータ取得の日）`
-    : `（日時は押した時刻。${sourceLabel}のデータ取得の日は読めず）`;
+    : `（日時は押した時刻。${sourceLabel}のデータ取得の日は読み取れませんでした）`;
 }
 
 /**

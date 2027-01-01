@@ -71,7 +71,7 @@ describe("相談パネルの紹介文の書き込み（applyChatEdit）", () => 
         content: "新しい紹介文",
         label: "紹介文を変える",
       })
-    ).rejects.toThrow(/保存していない/);
+    ).rejects.toThrow(/未保存の変更/);
     expect(document.applied).toEqual([]);
     expect(disk.read(synopsisFile)).toBe(initial);
   });
@@ -133,7 +133,7 @@ describe("名前の付け替えの synopsis.md（applyRenameToRecords）", () =>
     const result = await applyRenameToRecords(work, pending);
 
     expect(result.synopsisDocUpdated).toBe(false);
-    expect(result.failures.join("\n")).toMatch(/synopsis\.md.*保存していない/);
+    expect(result.failures.join("\n")).toMatch(/synopsis\.md.*未保存の変更/);
     expect(document.applied).toEqual([]);
     expect(disk.read(synopsisFile)).toBe(initial);
   });

@@ -617,8 +617,8 @@ describe("人物ごとにエンジンを混ぜる（2段目。0.151.0）", () =>
     expect(plan?.unresolved).toEqual([]);
     const notice = voicePlanNotice(plan!, new Map([["voicevox", "unreachable"]]));
     expect(notice).toBe(
-      "VOICEVOX に繋がらないので、灯 の声は代わりの声（台詞の既定か語りの声）で読みます。" +
-        "VOICEVOX を起動してからもう一度押すと、割り当てた声で読みます。"
+      "VOICEVOX に接続できないため、灯 の声は代わりの声（台詞の既定か語りの声）で読みます。" +
+        "VOICEVOX を起動してからもう一度実行すると、割り当てた声で読みます。"
     );
   });
 
@@ -636,6 +636,6 @@ describe("人物ごとにエンジンを混ぜる（2段目。0.151.0）", () =>
     });
     expect(plan?.missing).toEqual([{ engine: "voicevox", slots: ["灯"] }]);
     expect(plan?.unresolved).toEqual(["灯"]);
-    expect(voicePlanNotice(plan!)).toContain("割り当てた声のうち 灯 の声が VOICEVOX に見つからないので");
+    expect(voicePlanNotice(plan!)).toContain("割り当てた声のうち 灯 の声が VOICEVOX に見つからないため");
   });
 });

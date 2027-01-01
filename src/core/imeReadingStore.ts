@@ -43,7 +43,7 @@ export interface LoadedImeReadings {
 /** 書く直前に中身が変わっていた */
 export class ImeReadingsChangedError extends Error {
   constructor() {
-    super("IMEの読みの控えが、読み込んだあとに別の所で書き換えられました。");
+    super("IMEの読みの記録が、読み込んだあとに別の場所で変更されました。");
   }
 }
 
@@ -60,7 +60,7 @@ export async function loadImeReadings(work: WorkEntry): Promise<LoadedImeReading
     return { file: parseImeReadingFile(text), hash: hashText(text) };
   } catch (error) {
     throw new Error(
-      `IMEの読みの控え（${FILE_NAME}）が読めません。ファイルを直すか消してから、もう一度お試しください。` +
+      `IMEの読みの記録（${FILE_NAME}）を読み込めません。ファイルを直すか削除してから、もう一度お試しください。` +
         `（${error instanceof Error ? error.message : String(error)}）`
     );
   }

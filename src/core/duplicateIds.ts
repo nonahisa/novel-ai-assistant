@@ -912,10 +912,10 @@ function rulesFor(file: ParsedFile): ReferenceRule[] {
         return [rule("characters", "characters.*", "朗読の声の割り当て", "characterName")];
       }
       if (file.name === "separation-retraction-offered.json") {
-        return [rule("characters", "offered.[].id", "分けた記録の取り下げの控え", "name")];
+        return [rule("characters", "offered.[].id", "分けた記録を取り下げる案の記録", "name")];
       }
       if (file.name === "role-rename-offers.json") {
-        return [rule("characters", "offers.[].id", "役名を名前に直す案の控え", "from")];
+        return [rule("characters", "offers.[].id", "役名を名前に直す案の記録", "from")];
       }
       return [];
     case "aiwriter/cache":

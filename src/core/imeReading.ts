@@ -316,16 +316,16 @@ export const IME_READING_ENTRY_MAX = 1000;
 export function parseImeReadingFile(text: string): ImeReadingFile {
   const data: unknown = JSON.parse(text);
   if (typeof data !== "object" || data === null) {
-    throw new Error("IMEの読みの控えの形が違います");
+    throw new Error("IMEの読みの記録の形式が違います");
   }
   const record = data as Record<string, unknown>;
   if (record.version !== 1 || !Array.isArray(record.entries)) {
-    throw new Error("IMEの読みの控えの形が違います");
+    throw new Error("IMEの読みの記録の形式が違います");
   }
   const entries: ImeReadingEntry[] = [];
   for (const raw of record.entries) {
     if (typeof raw !== "object" || raw === null) {
-      throw new Error("IMEの読みの控えの項目の形が違います");
+      throw new Error("IMEの読みの記録の項目の形式が違います");
     }
     const item = raw as Record<string, unknown>;
     if (
@@ -334,7 +334,7 @@ export function parseImeReadingFile(text: string): ImeReadingFile {
       typeof item.count !== "number" ||
       typeof item.lastSeen !== "string"
     ) {
-      throw new Error("IMEの読みの控えの項目の形が違います");
+      throw new Error("IMEの読みの記録の項目の形式が違います");
     }
     entries.push({
       surface: item.surface,

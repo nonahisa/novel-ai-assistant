@@ -230,7 +230,7 @@ describe("規則3：決めないもの", () => {
     });
 
     expect(decision.side).toBe("conflict");
-    expect(decision.reason).toContain("JSONとして読めない");
+    expect(decision.reason).toContain("JSONとして読み込めない");
   });
 });
 

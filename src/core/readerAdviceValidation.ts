@@ -170,7 +170,7 @@ export function validateReaderAdviceAnswer(
   }
   if (overflow > 0) {
     notes.push(
-      `見てほしい所が上限（${READER_ADVICE_LIMITS.points}つ）を超えたので、あとの ${overflow} つを外しました。`
+      `見てほしい所が上限（${READER_ADVICE_LIMITS.points}つ）を超えたため、あとの ${overflow} つを外しました。`
     );
   }
   if (ungrounded > 0) {

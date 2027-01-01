@@ -195,7 +195,7 @@ export async function convertTextFileToUtf8(
       reason: "encoding_error",
       detail:
         plan.reason === "undecodable"
-          ? "Shift_JIS として読めないバイトがあります"
+          ? "Shift_JIS として読み取れないバイトがあります"
           : "Shift_JIS の原稿ではありません",
     };
   });
@@ -400,7 +400,7 @@ async function replaceBodyBytes(
   const placed = await replaceFileIfStillSame(filePath, bytes, stillSame);
   if (placed === "refused") return stopped();
   if (placed === "not_staged") {
-    return stoppedUntouched("新しい内容を書けませんでした（ディスクの空きが足りないなど）。原稿は元のままです。");
+    return stoppedUntouched("新しい内容を保存できませんでした（ディスクの空き容量の不足など）。原稿は元のままです。");
   }
   if (placed === "replaced") {
     await pruneManagedRecoveries(filePath, recoveryPath);
@@ -421,7 +421,7 @@ async function replaceBodyBytes(
     await atomicWriteFile(filePath, bytes, { mode: "create" });
   } catch (error) {
     if (await putBackAfterFailedCreate(filePath, recheck)) {
-      return stoppedUntouched("新しい内容を書けませんでした（ディスクの空きが足りないなど）。原稿は元のままです。");
+      return stoppedUntouched("新しい内容を保存できませんでした（ディスクの空き容量の不足など）。原稿は元のままです。");
     }
     // 新しい内容の配置に失敗しても、元の原稿は退避先にそのまま残っている
     const detail =

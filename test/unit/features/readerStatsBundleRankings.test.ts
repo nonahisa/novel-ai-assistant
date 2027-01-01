@@ -255,7 +255,7 @@ describe("束の順位を作品の台帳へ", () => {
       clipboardText: bundleText([], [ranking(), ranking({ rank: 0 })]),
     });
     expect(readLedger(workA).rankings).toHaveLength(1);
-    expect(logged.join("\n")).toContain("順位の2件目：順位の数を読めませんでした。");
+    expect(logged.join("\n")).toContain("順位の2件目：順位の数を読み取れませんでした。");
   });
 
   test("どの作品にも決まらない順位は捨てて記録に残す（未登録の自分の作品でなければ）", async () => {
@@ -283,7 +283,7 @@ describe("束の順位を作品の台帳へ", () => {
     expect(handed).toHaveLength(1);
     expect(handed[0].rankings.map((entry) => entry.workId)).toEqual(["9999"]);
     expect(handed[0].screens).toBe(1);
-    expect(warned.concat(informed).join("\n")).toContain("「未登録の自分の作品」の順位（1件）は控えました");
+    expect(warned.concat(informed).join("\n")).toContain("「未登録の自分の作品」の順位（1件）は保存しました");
   });
 
   test("窓に戻ったとき、順位だけの束でも訊く（黙って捨てない）", async () => {

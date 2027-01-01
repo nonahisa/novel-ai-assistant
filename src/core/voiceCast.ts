@@ -1403,7 +1403,7 @@ export function assignedOtherEngines(
 export function unresolvedVoiceNotice(unresolved: readonly string[], engineLabel: string): string | undefined {
   if (unresolved.length === 0) return undefined;
   return (
-    `割り当てた声のうち ${unresolved.join("・")} の声が ${engineLabel} に見つからないので、代わりの声（台詞の既定か語りの声）で読みます` +
+    `割り当てた声のうち ${unresolved.join("・")} の声が ${engineLabel} に見つからないため、代わりの声（台詞の既定か語りの声）で読みます` +
     `（入れ直して消えた声か、前のバージョンで選んだ声です）。［声の割り当て］で ${engineLabel} の声を選び直してください。`
   );
 }
@@ -1428,11 +1428,11 @@ export function voicePlanNotice(
     // 原因は決め打ちしない（実装ルール5）。届かないときだけ「起動して」と言う
     const unreachable = (downKinds.get(engine) ?? "unreachable") === "unreachable";
     parts.push(
-      (unreachable ? `${name} に繋がらないので` : `${name} から話者の一覧を受け取れなかったので`) +
+      (unreachable ? `${name} に接続できないため` : `${name} から話者の一覧を取得できなかったため`) +
         `、${slots.join("・")} の声は代わりの声（台詞の既定か語りの声）で読みます。` +
         (unreachable
-          ? `${name} を起動してからもう一度押すと、割り当てた声で読みます。`
-          : `${name} が動いているかを確かめてからもう一度押すと、割り当てた声で読みます（詳しくはログにあります）。`)
+          ? `${name} を起動してからもう一度実行すると、割り当てた声で読みます。`
+          : `${name} が起動しているかを確認してからもう一度実行すると、割り当てた声で読みます（詳しくはログにあります）。`)
     );
   }
   for (const { engine, slots } of plan.missing) {

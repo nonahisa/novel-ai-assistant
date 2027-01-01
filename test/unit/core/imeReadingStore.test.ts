@@ -101,10 +101,10 @@ describe("IMEの読みの控え", () => {
 
   test("壊れていたら直さずに投げ、ファイルにも触らない", async () => {
     files.set(FILE, "{ 壊れた");
-    await expect(loadImeReadings(work)).rejects.toThrow(/読めません/);
+    await expect(loadImeReadings(work)).rejects.toThrow(/読み込めません/);
     await expect(
       updateImeReadings(work, (file) => file)
-    ).rejects.toThrow(/読めません/);
+    ).rejects.toThrow(/読み込めません/);
     expect(files.get(FILE)).toBe("{ 壊れた");
   });
 

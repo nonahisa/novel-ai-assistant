@@ -58,7 +58,7 @@ describe("writePlotSections：plot.md が開いているとき", () => {
     disk.write(plotFile, INITIAL);
     const document = openFakeDocument(disk, plotFile, INITIAL + "書きかけ", { dirty: true });
 
-    await expect(writePlotSections(work, { logline: "新しい案" })).rejects.toThrow(/保存していない/);
+    await expect(writePlotSections(work, { logline: "新しい案" })).rejects.toThrow(/未保存の変更/);
     expect(document.applied).toEqual([]);
     expect(document.save).not.toHaveBeenCalled();
     expect(disk.read(plotFile)).toBe(INITIAL);

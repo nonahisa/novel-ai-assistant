@@ -307,19 +307,19 @@ export function parseDwellingsEdit(text: string, ownName: string): CharacterDwel
     const rangeText = at < 0 ? "" : head.slice(at + 1).trim();
     const fail = (why: string): never => {
       throw new DwellingEditError(
-        `「心と体が別の人物」の${index + 1}行目「${raw}」が読めません。${why}` +
+        `「心と体が別の人物」の${index + 1}行目「${raw}」を読み取れません。${why}` +
           "1行に1つ「体の持ち主=第4話〜第16話：補足」の形で書いてください（範囲と補足は省けます）。"
       );
     };
     if (!body) fail("体の持ち主の名前がありません。");
     if (spacingKey(body) === spacingKey(ownName)) {
-      fail("自分自身の体は書けません。");
+      fail("自分自身の体は指定できません。");
     }
     const dwelling: CharacterDwelling = { body };
     if (rangeText) {
       const match = RANGE_PATTERN.exec(rangeText);
       if (!match || (match[1] === undefined && match[2] === undefined)) {
-        fail("話数の範囲が読めません。");
+        fail("話数の範囲を読み取れません。");
       }
       const from = match?.[1] !== undefined ? Number(match[1]) : undefined;
       const until = match?.[2] !== undefined ? Number(match[2]) : undefined;

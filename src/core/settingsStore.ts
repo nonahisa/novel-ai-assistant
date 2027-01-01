@@ -429,7 +429,7 @@ export class SettingsStore<T extends StorableRecord> {
       if (placed === "replaced") return;
       if (placed === "refused") throw changed();
       if (placed === "not_staged") {
-        throw new AtomicWriteFileError("新しい内容を書けませんでした（ディスクの空きが足りないなど）。元のままです。", "path_conflict", "not_saved");
+        throw new AtomicWriteFileError("新しい内容を保存できませんでした（ディスクの空き容量の不足など）。元のままです。", "path_conflict", "not_saved");
       }
       if (!(await stillSame())) throw changed();
     }
@@ -463,7 +463,7 @@ export class SettingsStore<T extends StorableRecord> {
       }
       if (existing) {
         throw new SettingsStoreError(
-          `「${this.options.displayName(record)}」は読み込んだあとに作られました（または読めませんでした）。作者の記録を守るため保存しませんでした。`,
+          `「${this.options.displayName(record)}」は読み込んだあとに作られました（または読み込めませんでした）。作者の記録を守るため保存しませんでした。`,
           "modified_externally",
           [target]
         );

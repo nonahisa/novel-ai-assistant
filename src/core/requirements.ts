@@ -207,15 +207,15 @@ export const REQUIREMENTS: Requirement[] = [
       command: "curl -fsSL https://ollama.com/install.sh | sh",
       page: "https://ollama.com/download",
       note:
-        "Linuxでは、この1行で入ります。取ってきたスクリプトをそのまま実行する形なので、" +
+        "Linuxでは、この1行で入ります。ダウンロードしたスクリプトをそのまま実行する形のため、" +
         "気になる場合は先に https://ollama.com/install.sh を開いて中身をご覧ください。",
       // Mac でもこの1行は Ollama の公式の配布ページが示す入れ方で、アプリを
       // /Applications へ置く（2026-11-06 に配布ページと install.sh で確かめた）。
       // 「管理者のアカウントが要る」かは確かめていないので書かない
       macNote:
-        "Macでも、この1行で入ります。取ってきたスクリプトをそのまま実行する形なので、" +
+        "Macでも、この1行で入ります。ダウンロードしたスクリプトをそのまま実行する形のため、" +
         "気になる場合は先に https://ollama.com/install.sh を開いて中身をご覧ください。" +
-        "配布ページからアプリを取ってきて入れることもできます。",
+        "配布ページからアプリをダウンロードしてインストールすることもできます。",
     },
   },
   {
@@ -264,9 +264,9 @@ export const REQUIREMENTS: Requirement[] = [
     id: "gh",
     label: "GitHub CLI",
     purpose:
-      "非公開のリポジトリをGitHubへ作ったり取り寄せたりするために使います。",
+      "非公開のリポジトリをGitHubへ作成したり、ダウンロードしたりするために使います。",
     withoutIt:
-      "GitHubの同期は使えますが、リポジトリの新規作成と非公開リポジトリの取り寄せは手作業になります。",
+      "GitHubの同期は使えますが、リポジトリの新規作成と非公開リポジトリのダウンロードは手作業になります。",
     level: "任意",
     size: "約12MB",
     wingetId: "GitHub.cli",
@@ -358,9 +358,9 @@ export function setupCompleteMessage(plan: SetupPlan): string {
     ...plan.missingOptional.map((entry) => entry.requirement.label),
     ...plan.needsLogin.map((entry) => `${entry.requirement.label}（ログインがまだ）`),
   ];
-  if (rest.length === 0) return "必要なものはすべて揃っています。";
+  if (rest.length === 0) return "必要なものはすべて準備できています。";
   return (
-    `必須のものはすべて揃いました。任意のものが${rest.length}件まだです（${rest.join("・")}）。` +
+    `必須のものはすべて準備できました。任意のものが${rest.length}件まだです（${rest.join("・")}）。` +
     "あとからでも入れられます。"
   );
 }

@@ -94,7 +94,7 @@ export const MIXED_AUTO_ANSWER = JSON.stringify({
 });
 
 /** 6103 で落ちる1件と理由の文・英字から直した名前 */
-export const MIXED_AUTO_DROP = { name: "ベルナデット", reason: "系統が揃っていません（フランス。この作品はドイツで揃えます）" };
+export const MIXED_AUTO_DROP = { name: "ベルナデット", reason: "系統が合っていません（フランス。この作品はドイツに統一します）" };
 export const MIXED_AUTO_CONVERTED = { from: "Konrad", to: "コンラート" };
 
 /**

@@ -64,7 +64,7 @@ function axisTable(scores: ReaderScores, heading: string): string[] {
 function whyThisName(scores: ReaderScores): string {
   const { main, sub } = readerAxesOf(scores);
   if (!main) {
-    return "3つの軸が**同じ帯にそろっている**ので、どれか一つを主とは呼びません。この名前は、そのそろい方から来ています。";
+    return "3つの軸が**同じ帯に並んでいる**ため、どれか一つを主とは呼びません。この名前は、その並び方から来ています。";
   }
   const mainLabel = READER_AXIS_LABELS[main];
   if (!sub) {

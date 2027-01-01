@@ -130,10 +130,10 @@ describe("原稿 UTF-8 変換", () => {
     const broken = new Uint8Array([...sjis("澪"), 0xa0, 0x0a]);
     const two = episode("第2話.txt", broken);
     await convertToUtf8({ work });
-    expect(confirms[0].detail).toContain("Shift_JIS として読めないバイトがある1話（第2話.txt）");
+    expect(confirms[0].detail).toContain("Shift_JIS として読み取れないバイトがある1話（第2話.txt）");
     expect(disk.get(two)).toEqual(broken);
     expect(decodeBytes(disk.get(one) ?? new Uint8Array()).encoding).toBe("utf8");
-    expect(notices[0]).toContain("変えずに飛ばしました：Shift_JIS として読めないバイトがある1話（第2話.txt）");
+    expect(notices[0]).toContain("変えずに飛ばしました：Shift_JIS として読み取れないバイトがある1話（第2話.txt）");
   });
 
   test("窓を見ているあいだに変わった話は書かず、残りは変える。届いていない話を先に知らせる", async () => {

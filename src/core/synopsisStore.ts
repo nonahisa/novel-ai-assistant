@@ -94,7 +94,7 @@ export class SynopsisStore {
       );
     } catch (error) {
       throw new SynopsisStoreError(
-        `${CHAPTER_SYNOPSES_FILE} を読めませんでした: ${
+        `${CHAPTER_SYNOPSES_FILE} を読み込めませんでした: ${
           error instanceof Error ? error.message : String(error)
         }`,
         [target]

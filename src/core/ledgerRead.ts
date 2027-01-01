@@ -20,7 +20,7 @@ const RETRY_DELAYS_MS: readonly number[] = [50, 200];
 export class LedgerUnreadableError extends Error {
   constructor(target: string, cause: unknown) {
     super(
-      `記録のファイル（${path.basename(target)}）を読めなかったので、書き足すのをやめました。` +
+      `記録のファイル（${path.basename(target)}）を読み込めなかったため、追記を中止しました。` +
         `前の記録は消えていません。少し待ってから、もう一度お試しください（${cause instanceof Error ? cause.message : String(cause)}）。`
     );
     this.name = "LedgerUnreadableError";

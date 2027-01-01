@@ -246,7 +246,7 @@ export const EPISODE_PLOT_CHECK_LABELS: Record<
   contrast: {
     label: "本文と照合",
     detail:
-      "この話の本文と、単話プロットの箇条書きをAIで照らし合わせます。" +
+      "この話の本文と、単話プロットの箇条書きをAIで照合します。" +
       "本文もプロットも書き換えません。箇条書きのほうが古いこともあります。",
   },
 };
@@ -379,7 +379,7 @@ export function misnamedEpisodePlotNotice(
     );
   const rest = misnamed.length - shown.length;
   return (
-    `単話プロットの置き場に、名前が「第N話.md」の形でないため並べていないファイルがあります：` +
+    `単話プロットの保存先に、名前が「第N話.md」の形でないため並べていないファイルがあります：` +
     `${shown.join("、")}${rest > 0 ? `、ほか${rest}件` : ""}。名前は変えていません。`
   );
 }

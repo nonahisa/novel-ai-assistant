@@ -206,19 +206,19 @@ export function describePreferOpenDocumentFailure(
   }
   switch (result.reason) {
     case "unsaved_changes":
-      return `${label}に保存していない変更があります。保存してから、もう一度やり直してください。`;
+      return `${label}に未保存の変更があります。保存してから、もう一度やり直してください。`;
     case "modified_externally":
-      return `${label}が読み込んだあとに変わっていたため、書くのを止めました。もう一度やり直してください。`;
+      return `${label}が読み込んだあとに変わっていたため、保存を中止しました。もう一度やり直してください。`;
     case "conflict_markers":
-      return `${label}に競合の印（<<<<<<<）が残っているため、書くのを止めました。`;
+      return `${label}に競合の印（<<<<<<<）が残っているため、保存を中止しました。`;
     case "edit_rejected":
-      return `開いている${label}へ書けませんでした。${label}を開き直してから、もう一度やり直してください。`;
+      return `開いている${label}へ保存できませんでした。${label}を開き直してから、もう一度やり直してください。`;
     case "path_conflict":
-      return `${label}の保存先に同じ名前の別のものがあるため、書くのを止めました。`;
+      return `${label}の保存先に同じ名前の別のものがあるため、保存を中止しました。`;
     case "encoding_error":
       // 文字コード変換の案内を添える（作者の指示 2026-11-09）。プロットなど話でないファイルもあるので、場所は書かない
-      return `${label}の文字コードで書けない文字があるため、書くのを止めました。${asSentence(result.detail)}${UTF8_CONVERT_HINT}`;
+      return `${label}の文字コードで表せない文字があるため、保存を中止しました。${asSentence(result.detail)}${UTF8_CONVERT_HINT}`;
     case "editor_locked":
-      return `${label}は編集者が校閲中のため、書くのを止めました。`;
+      return `${label}は編集者が校閲中のため、保存を中止しました。`;
   }
 }

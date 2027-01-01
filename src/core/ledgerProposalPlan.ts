@@ -103,7 +103,7 @@ export function checkForeshadowStatus(
   records: readonly Foreshadow[]
 ): string | undefined {
   if (!current) {
-    return `伏線「${proposal.label || proposal.foreshadowId}」が台帳にありません（消されたか、読めないファイルの中にあります）。`;
+    return `伏線「${proposal.label || proposal.foreshadowId}」が記録に見つかりません（削除されたか、読み込めないファイルの中にあります）。`;
   }
   // 番号の重なりを直すと、同じ番号が別の伏線のものになる。作った時刻は書き換えない決まりなので、同じ時刻の伏線が
   // ほかに無ければ、名前が違っても同じ伏線（作者が名前を直しただけ）。時刻の無い古い案は、名前で見る

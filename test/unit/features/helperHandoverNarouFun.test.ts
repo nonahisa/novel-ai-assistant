@@ -193,7 +193,7 @@ describe("3. 記録の日時と、同じページを2度取り込んだとき", 
 
     const total = harness.rowsOf(work).find((row) => row.period === undefined);
     expect(total?.readAt).toBe("2026-11-03T08:00:00.000Z");
-    expect(total?.note).toBe("Narou.funから読み取り（日時は押した時刻。Narou.funのデータ取得の日は読めず）");
+    expect(total?.note).toBe("Narou.funから読み取り（日時は押した時刻。Narou.funのデータ取得の日は読み取れませんでした）");
   });
 
   test("同じ束をもう一度渡しても、記録は1行も増えない", async () => {

@@ -395,8 +395,8 @@ describe("古い名前の知らせ", () => {
     const text = twoFilesNotice({ ...names, oldTime: "13:01", newTime: "13:00", unsaved: false });
     expect(text).toContain("「新.md」は更新 13:00、「古.md」は更新 13:01です。");
     expect(text).toContain("残すほうを決めてください");
-    expect(text).not.toContain("保存していない字");
-    expect(twoFilesNotice({ ...names, oldTime: "", newTime: "", unsaved: true })).toContain("保存していない字");
+    expect(text).not.toContain("未保存の文章");
+    expect(twoFilesNotice({ ...names, oldTime: "", newTime: "", unsaved: true })).toContain("未保存の文章");
   });
   test("どの文にも「削除」と書かない", () => {
     for (const unsaved of [true, false]) {

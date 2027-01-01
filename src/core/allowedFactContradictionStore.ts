@@ -80,7 +80,7 @@ export class AllowedFactContradictionStore {
       return parsed;
     } catch (error) {
       throw new AllowedFactContradictionStoreError(
-        `設定/${ALLOWED_FACT_CONTRADICTIONS_FILE} を読めませんでした: ${
+        `設定/${ALLOWED_FACT_CONTRADICTIONS_FILE} を読み込めませんでした: ${
           error instanceof Error ? error.message : String(error)
         }`,
         [target]
