@@ -42,6 +42,9 @@ const ALLOWED: Record<string, number> = {
   "core/documentSave.ts": 1,
   // 原稿エディターが自分の書き込みを追う所（印の上がり下がりそのものを見る）
   "features/manuscriptEditor.ts": 4,
+  // 読み直しの見込みを絞るだけ。読み直したかは、画面とファイルの中身が同じかで決める（印が嘘でも、覚える中身は正しい）。
+  // タブの印は下りるのが遅れるので、それを待つと読み直しに気づけない
+  "features/outsideChangeKeeper.ts": 2,
 };
 
 test("`isDirty` を直に読む所は、決めた所だけ", () => {

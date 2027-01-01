@@ -1,15 +1,26 @@
 import * as nodeFs from "node:fs/promises";
 import * as os from "node:os";
 import * as nodePath from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { watchOutsideChanges } from "../../../src/features/outsideChangeKeeper";
 import { realDiskFs, type RealDiskHooks } from "../support/realDiskFs";
 import { Uri, window, workspace } from "../support/vscodeStub";
+
+const logged = vi.hoisted((): string[] => []);
+vi.mock("../../../src/core/logger", async (original) => ({
+  ...(await original<object>()),
+  workLog: () => ({ line: (text: string) => void logged.push(text) }),
+}));
 
 /**
  * 保存していない文字がある間に外で書き換えられた原稿を、保存で消える前に控えて知らせる（受付 T0108。設計書6.25.7）。
  *
  * 保存は VS Code 1.141.0 の書く口と同じ決まりで真似る：時刻が新しく、かつ大きさが違うときだけ断る。
+ *
+ * 知らせの順も本物に合わせる。**中身の変更と未保存の印は別々に届く**——打った最初の1字は、印がまだ付いていない
+ * （`isDirty` が偽の）まま届き、そのあと中身が空の知らせで印が付く。読み直しは逆に、印が付いたまま中身が届く。
+ * 保存では、印の下りた知らせの直後に「保存した」が来る。印を先に付けた代役では、本物で働かない直しが通っていた
+ * （2027-01-02、ノートPCの画面の試験）。
  */
 const TEXT = "雨の降る駅。\n二の行。\n";
 const OUTSIDE = TEXT.replace("雨", "雪");
@@ -19,6 +30,7 @@ interface Doc {
   uri: unknown;
   text: string;
   isDirty: boolean;
+  version: number;
   getText(): string;
 }
 
@@ -48,18 +60,30 @@ const remember = async (): Promise<void> => {
   const info = await nodeFs.stat(file);
   known = { mtime: info.mtimeMs, size: info.size };
 };
-const type = (text: string): void => {
+/** 未保存の印だけの知らせ（中身は空） */
+const mark = (isDirty: boolean): void => {
+  document.isDirty = isDirty;
+  on.onDidChangeTextDocument({ document, contentChanges: [] });
+};
+const change = (text: string): void => {
   document.text = text;
-  document.isDirty = true;
+  document.version++;
   on.onDidChangeTextDocument({ document, contentChanges: [{}] });
+};
+const type = (text: string): void => {
+  change(text);
+  mark(true);
 };
 /** VS Code がファイルを読み直した */
 const reload = async (): Promise<void> => {
-  document.text = (await nodeFs.readFile(file, "utf8")).replace(/\r\n/gu, "\n");
-  document.isDirty = false;
   await remember();
-  on.onDidChangeTextDocument({ document, contentChanges: [{}] });
+  change((await nodeFs.readFile(file, "utf8")).replace(/\r\n/gu, "\n"));
+  if (document.isDirty) mark(false);
   await settle();
+};
+const tellSaved = (): void => {
+  mark(false);
+  on.onDidSaveTextDocument(document);
 };
 /** 保存する。断られたら false */
 async function save(options: { tellLate?: boolean; replaced?: string; overwrite?: boolean } = {}): Promise<boolean> {
@@ -67,14 +91,13 @@ async function save(options: { tellLate?: boolean; replaced?: string; overwrite?
   on.onWillSaveTextDocument({ document, waitUntil: (one: Promise<unknown>) => void waits.push(one) });
   await Promise.all(waits);
   // 保存の直前の置き換え（Shift_JIS で書けない字を〓にする）
-  if (options.replaced !== undefined) document.text = options.replaced;
+  if (options.replaced !== undefined) change(options.replaced);
   const now = await nodeFs.stat(file);
   if (!options.overwrite && now.mtimeMs > known.mtime && now.size !== known.size) return false;
   await write(document.text);
   await remember();
-  document.isDirty = false;
   if (!options.tellLate) {
-    on.onDidSaveTextDocument(document);
+    tellSaved();
     await settle();
   }
   return true;
@@ -91,6 +114,7 @@ beforeEach(async () => {
   clock = 1_700_000_000;
   hooks = {};
   warnings = [];
+  logged.length = 0;
   on = {};
   reads = 0;
   registered = true;
@@ -113,6 +137,7 @@ beforeEach(async () => {
     uri: Uri.file(file),
     text: TEXT,
     isDirty: false,
+    version: 1,
     getText() {
       return this.text;
     },
@@ -156,9 +181,9 @@ describe("外の版が保存で消えるとき、控えて知らせる", () => {
   test("打った字を取り消して未保存でなくなっても、外の版を読んだことにしない", async () => {
     type(TYPED);
     await write(OUTSIDE);
-    document.text = TEXT;
-    document.isDirty = false;
-    on.onDidChangeTextDocument({ document, contentChanges: [{}] });
+    await settle();
+    change(TEXT);
+    mark(false);
     await settle();
     type(TYPED);
     await save();
@@ -175,6 +200,19 @@ describe("外の版が保存で消えるとき、控えて知らせる", () => {
     await save();
     expect(await copies()).toEqual([OUTSIDE]);
     expect(warnings).toHaveLength(1);
+  });
+
+  test("保存の途中で打ち足したあとの書き換え", async () => {
+    type(TYPED);
+    await save({ tellLate: true });
+    change(`${TYPED}続`);
+    tellSaved();
+    mark(true);
+    await settle();
+    const outside = TYPED.replace("雨", "雪");
+    await write(outside);
+    await save();
+    expect(await copies()).toEqual([outside]);
   });
 
   test("控えを書けなくても保存は通り、残せなかったと言う", async () => {
@@ -199,7 +237,7 @@ describe("外の版が保存で消えるとき、控えて知らせる", () => {
     const from = Date.now();
     expect(await save({ tellLate: true })).toBe(true);
     expect(Date.now() - from).toBeLessThan(1_200);
-    on.onDidSaveTextDocument(document);
+    tellSaved();
     await settle(2_500);
     expect(await copies()).toEqual([OUTSIDE]);
     expect(warnings).toHaveLength(1);
@@ -253,9 +291,27 @@ describe("外で書き換えられたが、中身を確かめられない", () =
     await write(OUTSIDE);
     hooks.readFile = () => settle(900);
     await save({ tellLate: true, replaced: TEXT.replace("二", "〓") });
-    on.onDidSaveTextDocument(document);
+    tellSaved();
     await settle(1_500);
   });
+});
+
+test("書き終わってから覚え直すまでの間に外が変わり、もう打ち足していたら、外の版を「読んだ中身」にしない", async () => {
+  type(TYPED);
+  await save({ tellLate: true });
+  const late = TYPED.replace("雨", "雪");
+  await write(late);
+  tellSaved();
+  type(`${TYPED}続き`);
+  await settle();
+  // 比べる元が無いので、次の保存では守れない（ログにだけ残る）。その次からは、また守る
+  await save({ overwrite: true });
+  expect(await copies()).toEqual([]);
+  expect(logged.join("\n")).toContain("比べる元の中身を覚えていません");
+  type(`${TYPED}続き続`);
+  await write(`${TYPED}雪き`);
+  await save();
+  expect(await copies()).toEqual([`${TYPED}雪き`]);
 });
 
 describe("何も言わない・控えない", () => {
@@ -275,6 +331,27 @@ describe("何も言わない・控えない", () => {
       // 読むのは、保存のあとに覚え直す1回だけ
       expect(reads).toBe(before + 1);
     }
+  });
+
+  test("保存の途中で打ち足した・保存の直前に本文が整えられた。どちらも、次の保存で外の版と取り違えない", async () => {
+    for (let i = 0; i < 3; i++) {
+      type(`${TEXT}${i}  `);
+      await save({ tellLate: true, replaced: `${TEXT}${i}` });
+      change(`${TEXT}${i}打`);
+      tellSaved();
+      mark(true);
+      await settle(i * 20);
+      type(`${TEXT}${i}打ち`);
+      await save();
+    }
+  });
+
+  test("外の版を読み直して捨てたあと（未保存の印は、中身のあとで下りる）", async () => {
+    type(TYPED);
+    await write(OUTSIDE);
+    await reload();
+    type(`${OUTSIDE}続き`);
+    await save();
   });
 
   test("同期・製品が書いて、VS Code が読み直したあと", async () => {
