@@ -68,7 +68,7 @@ export function pushWaitingNote(status: {
   }
   if (status.ahead > 0) {
     return {
-      note: `この作品ぶんはありません（リポジトリの全作品では送信待ち ${status.ahead}件）`,
+      note: `この作品の変更はありません（リポジトリの全作品では送信待ち ${status.ahead}件）`,
       order: 0,
     };
   }
@@ -98,7 +98,7 @@ export function divergenceNote(status: {
       order: 1,
     };
   }
-  return { note: "そろっています（作業は要りません）", order: 0 };
+  return { note: "同期済みです（操作は必要ありません）", order: 0 };
 }
 
 /**

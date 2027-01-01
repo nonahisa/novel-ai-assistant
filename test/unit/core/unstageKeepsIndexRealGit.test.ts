@@ -144,7 +144,7 @@ describe.each(PLACE_SHAPES)("%s", (shape) => {
       args[0] === "read-tree" || args[0] === "reset" ? { code: 128, stdout: "", stderr: "fatal: 索引を書けない" } : runGit(args, cwd, timeout);
     const result = await commitAllAsking(folder(), "記録", refusing, "send");
     expect(screen.shown).toHaveLength(1);
-    expect(result.detail).toContain("同期をやめました");
+    expect(result.detail).toContain("同期を中止しました");
     expect(result.detail).toContain("記録の準備を元に戻せませんでした");
   });
 

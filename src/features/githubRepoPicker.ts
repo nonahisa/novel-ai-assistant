@@ -87,7 +87,7 @@ export async function pickGithubRepository(deps: RepoPickerDeps): Promise<RepoPi
     gh の鍵を借りる道は外のプロセスを待つので、これまでと同じく上限と進捗の表示を付ける
   */
   let token = await Promise.resolve(
-    withProgress("GitHub のリポジトリを読んでいます…", () =>
+    withProgress("GitHub のリポジトリを読み込んでいます…", () =>
       withTimeout((deps.token ?? peekGithubToken)(), LIST_TIMEOUT_MS)
     )
   ).catch((error: unknown) => {
@@ -131,8 +131,8 @@ export async function pickGithubRepository(deps: RepoPickerDeps): Promise<RepoPi
   */
   const picked = await showLoadingPicker<RepoItem>(
     {
-      title: deps.title ?? "GitHubから作品を取り寄せる",
-      placeholder: "GitHub のリポジトリを読んでいます…",
+      title: deps.title ?? "GitHubから作品を追加",
+      placeholder: "GitHub のリポジトリを読み込んでいます…",
       items: [pasteItem],
       busy: true,
       matchOnDescription: true,
@@ -210,7 +210,7 @@ async function askSignInOrPaste(title: string | undefined): Promise<"signIn" | "
       { label: PASTE_LABEL, choice: "paste" as const },
       cancelItem(),
     ],
-    { title: title ?? "GitHubから作品を取り寄せる", ignoreFocusOut: true }
+    { title: title ?? "GitHubから作品を追加", ignoreFocusOut: true }
   );
   if (!picked || isCancelItem(picked) || !("choice" in picked)) return undefined;
   return picked.choice;

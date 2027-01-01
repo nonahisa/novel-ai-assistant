@@ -163,7 +163,7 @@ export function listLargeFiles(files: readonly LargeFile[]): string {
 /** 記録の前に止めたときの文 */
 export function describeTooLargeToRecord(files: readonly LargeFile[]): string {
   return (
-    "GitHub に送れない大きさ（1ファイル100MB超）のファイルがあるので、記録も送信もしませんでした。\n" +
+    "GitHub に送信できない大きさ（1ファイル100MB超）のファイルがあるため、記録も送信もしませんでした。\n" +
     listLargeFiles(files)
   );
 }
@@ -171,7 +171,7 @@ export function describeTooLargeToRecord(files: readonly LargeFile[]): string {
 /** 送る前に止めたときの文 */
 export function describeTooLargeToSend(files: readonly LargeFile[]): string {
   return (
-    "まだ送っていない記録に、GitHub に送れない大きさ（1ファイル100MB超）のファイルが入っているので、送りませんでした。\n" +
+    "未送信の記録に、GitHub に送信できない大きさ（1ファイル100MB超）のファイルが入っているため、送信しませんでした。\n" +
     listLargeFiles(files) +
     "\n" +
     UNDO_RECORD_STEPS
@@ -192,7 +192,7 @@ export const UNDO_RECORD_STEPS =
   "1. 左の端の「ソース管理」を開く\n" +
   "2. 上の「…」→「コミット」→「前回のコミットを元に戻す」を押す。左下の ↑ の横の数が 0 になるまで繰り返す\n" +
   "3. 「ステージされている変更」に並んだ上のファイルの「−」（変更のステージング解除）を押す\n" +
-  "4. もう一度同期すると［.gitignore に足す］が出るので、押してから、もう一度同期する";
+  "4. もう一度同期すると［.gitignore に足す］が表示されたら押し、もう一度同期する";
 
 /**
  * .gitignore に足す1行。根からの道に固定する（`/` で始める）。

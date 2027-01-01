@@ -177,14 +177,14 @@ export async function inviteCollaborator(
       return {
         ok: false,
         reason: "userNotFound",
-        detail: `GitHubに「${username}」という名前の人が見つかりませんでした。綴りを確かめてください。`,
+        detail: `GitHubに「${username}」という名前の人が見つかりませんでした。つづりを確認してください。`,
       };
     case "forbidden":
       return {
         ok: false,
         reason: "noPermission",
         detail:
-          "このリポジトリへ人を招く権限がありません（GitHubのアカウントを確かめてください）。",
+          "このリポジトリへほかの人を招待する権限がありません（GitHubのアカウントを確認してください）。",
       };
     case "unauthorized":
       return { ok: false, reason: "unauthorized", detail: result.detail };
@@ -192,7 +192,7 @@ export async function inviteCollaborator(
       return {
         ok: false,
         reason: "invalid",
-        detail: `「${username}」さんは招待できませんでした（持ち主自身は招けません）。${result.detail}`,
+        detail: `「${username}」さんは招待できませんでした（リポジトリの所有者自身は招待できません）。${result.detail}`,
       };
     case "network":
       return { ok: false, reason: "network", detail: result.detail };
@@ -285,7 +285,7 @@ export async function revokeEditorAccess(
       ok: false,
       reason: "other",
       detail:
-        "リポジトリを確かめられませんでした（別のGitHubアカウントでサインインしている見込みです）。",
+        "リポジトリを確認できませんでした（別のGitHubアカウントでサインインしている可能性があります）。",
     };
   }
   return revokeFailure(removed);
@@ -297,7 +297,7 @@ function revokeFailure(result: Extract<CallResult, { ok: false }>): RevokeResult
       return {
         ok: false,
         reason: "noPermission",
-        detail: "このリポジトリの権利を外す権限がありません（GitHubのアカウントを確かめてください）。",
+        detail: "このリポジトリの権限を解除する権限がありません（GitHubのアカウントを確認してください）。",
       };
     case "unauthorized":
       return { ok: false, reason: "unauthorized", detail: result.detail };
@@ -437,7 +437,7 @@ export async function acceptEditorInvitation(
       reason: "notInvited",
       detail:
         "招待がまだ届いていないか、別のGitHubアカウントでサインインしています。" +
-        "作者に招待を送り直してもらうか、VS Code のアカウント（GitHub）を確かめてください。",
+        "作者に招待を送り直してもらうか、VS Code のアカウント（GitHub）を確認してください。",
     };
   }
   return {
@@ -508,7 +508,7 @@ export async function deleteRepository(
       ok: false,
       reason: "noPermission",
       detail:
-        "このリポジトリを消す権限がありません（GitHubのアカウントと、削除の許可を確かめてください）。",
+        "このリポジトリを削除する権限がありません（GitHubのアカウントと、削除の許可を確認してください）。",
     };
   }
   if (result.status === 404) {
@@ -516,7 +516,7 @@ export async function deleteRepository(
       ok: false,
       reason: "notFound",
       detail:
-        "リポジトリが見つかりませんでした（すでに消えているか、別のGitHubアカウントでサインインしている見込みです）。",
+        "リポジトリが見つかりませんでした（すでに削除されているか、別のGitHubアカウントでサインインしている可能性があります）。",
     };
   }
   if (result.status === 401) {

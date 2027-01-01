@@ -179,7 +179,7 @@ describe("途中で取りやめたとき", () => {
     const outcome = await mergeOne(plan, token);
 
     expect(outcome.ok).toBe(false);
-    expect(outcome.detail).toBe("取りやめました");
+    expect(outcome.detail).toBe("中止しました");
     // **写し終えた分は消さない**（消すと、途中まで進んだ意味が無くなる）
     expect(has("C:/書庫/いじめられっ子/本文/001.txt")).toBe(true);
     expect(has("C:/書庫/いじめられっ子/本文/003.txt")).toBe(false);
@@ -324,7 +324,7 @@ describe("作品一覧の指す先", () => {
       workId: "w1",
       title: "いじめられっ子",
       ok: false,
-      detail: "写せませんでした",
+      detail: "コピーできませんでした",
     };
 
     await reregister(registry, [failed], [plan]);

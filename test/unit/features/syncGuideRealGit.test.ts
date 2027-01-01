@@ -232,7 +232,7 @@ describe.each(PLACE_SHAPES)("同期の案内（%s・本物の git）", { timeout
     });
     expect(refused).toBe(1);
     expect(screen.text()).not.toMatch(GIT_WORDS);
-    expect(screen.text()).toContain("まだ GitHub へは送っていません");
+    expect(screen.text()).toContain("まだ GitHub へは送信していません");
     expect(two.here.read(EPISODE)).toBe(episode("手元の直し"));
     screen.reset();
     screen.answers.push("同期する", "次へ");
@@ -377,7 +377,7 @@ describe.each(PLACE_SHAPES)("同期の案内（%s・本物の git）", { timeout
     await sync();
     expect(placeholders.join("\n")).toContain("作者メモ");
     expect(placeholders.join("\n")).not.toContain("authorNotes");
-    expect(screen.text()).toContain("古い側のメモも消えます");
+    expect(screen.text()).toContain("古い側のメモも失われます");
     isSent();
   });
 });
@@ -490,7 +490,7 @@ describe("編集用フォルダーの合わせ直し（本物の git）", { time
     expect(refused).toBe(2);
     expect(two.remoteText(EPISODE)).toBe(episode("作者の直し"));
     expect(two.here.git("ls-tree", "-r", "--name-only", "origin/main")).not.toContain("novelai-recovery");
-    expect(screen.shown.filter((one) => one.includes("控えの場所"))).toHaveLength(mine ? 1 : 0);
+    expect(screen.shown.filter((one) => one.includes("バックアップの保存先"))).toHaveLength(mine ? 1 : 0);
     expect(saved(two, EXTRA)).toEqual(mine ? ["写しに直に書いた物。\n"] : []);
     expect(saved(two, EPISODE)).toEqual([]);
     expect(fs.existsSync(nodePath.join(two.here.root, ".novelai-recovery"))).toBe(mine);

@@ -100,7 +100,7 @@ describe.each(PLACE_SHAPES)("復元（%s）", { timeout: 90_000 }, (shape) => {
     await restoreFirst(async (args, cwd, timeout, ...rest) =>
       isPlanning(args) ? { code: -1, stdout: "", stderr: "時間切れ" } : runGit(args, cwd, timeout, ...rest)
     );
-    expect(screen.text()).toContain("復元をやめました。原稿には手を触れていません。");
+    expect(screen.text()).toContain("復元を中止しました。原稿は変更していません。");
     expect(screen.text()).not.toContain("今の内容は同じです");
     expect(one.here.read(EPISODE)).toBe(episode("書き直した二行目"));
   });
@@ -144,7 +144,7 @@ describe.each(PLACE_SHAPES)("復元（%s）", { timeout: 90_000 }, (shape) => {
     one.here.write(THIRD, "記録していない話。\n");
     await restoreFirst();
     expect(screen.text()).toContain("2 個のファイルが、その時点の内容に戻ります。");
-    expect(screen.text()).toContain(`1 個のファイルが消えます（その時点より後に作ったもの）:\n  ${THIRD}`);
+    expect(screen.text()).toContain(`1 個のファイルが削除されます（その時点より後に作ったもの）:\n  ${THIRD}`);
     expect(one.here.read(EPISODE)).toBe(episode("二行目"));
     expect(one.here.exists(THIRD)).toBe(false);
     expect(one.here.git("log", "-p", "--format=%s")).toContain("記録していない二行目");
@@ -233,7 +233,7 @@ describe.each(PLACE_SHAPES)("復元（%s）", { timeout: 90_000 }, (shape) => {
       return runGit(args, cwd, timeout, ...rest);
     });
     expect(count).toBeGreaterThan(1);
-    expect(screen.text()).toContain("復元をやめました。原稿には手を触れていません。");
+    expect(screen.text()).toContain("復元を中止しました。原稿は変更していません。");
     expect(one.here.read(EPISODE)).toBe(episode(`打ち続けた二行目${count}`));
   });
 
@@ -282,7 +282,7 @@ describe.each(PLACE_SHAPES)("復元（%s）", { timeout: 90_000 }, (shape) => {
       await restorePrevious();
 
       expect(one.here.read(MEMO)).toBe(MINE);
-      expect(screen.text()).toContain("同期から外してある");
+      expect(screen.text()).toContain("同期から除外している");
       expect(screen.text()).toContain(MEMO);
       expect(screen.text()).not.toContain("の状態に戻しました。");
       expect(one.here.read(EPISODE)).toBe(episode("書き直した二行目"));

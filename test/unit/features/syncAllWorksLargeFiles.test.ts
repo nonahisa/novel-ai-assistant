@@ -216,7 +216,7 @@ describe("(a) 100MB を超えるファイルは、記録の前に止めて知ら
       const sent = await git(remote, "ls-tree", "-r", "--name-only", "main");
       expect(sent).toContain(".gitignore");
       expect(sent).not.toContain("大きい");
-      expect(allText()).not.toContain("最後まで通りませんでした");
+      expect(allText()).not.toContain("完了しませんでした");
     },
     120_000
   );
@@ -252,7 +252,7 @@ describe("(a) すでに記録してしまった大きいファイルは、送る
 
       expect(await git(remote, "rev-parse", "main")).toBe(sentBefore);
       const text = allText();
-      expect(text).toContain("まだ送っていない記録に");
+      expect(text).toContain("未送信の記録に");
       expect(text).toContain(`・${bigName}（101.0MB）`);
       expect(shown.flatMap((one) => one.buttons)).not.toContain(IGNORE_LARGE_FILES_LABEL);
       expect(globalPushRejections.rejectedReason(root, await headCommit(root))).toContain(
@@ -273,13 +273,13 @@ describe("(b) 断られたときは、断りの文を理由にする", () => {
       await syncAllWorks(depsFor(work));
 
       const text = allText();
-      expect(text).toContain("GitHub に送るのを断られました。");
+      expect(text).toContain("GitHub への送信が拒否されました。");
       expect(text).toContain("GH001: Large files detected.");
       expect(text).toContain("this exceeds GitHub's file size limit of 100.00 MB");
       expect(text).toContain("[remote rejected]");
       expect(text).not.toContain("LF will be replaced");
       // 断られたのに「ネットにつながったら自動で送ります」とは言わない
-      expect(text).not.toContain("ネットにつながったら");
+      expect(text).not.toContain("インターネットに接続");
 
       const logged = vi
         .mocked(logFailure)

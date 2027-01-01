@@ -192,7 +192,7 @@ export function parseMergeTree(result: {
     return {
       kind: "unsupported",
       ...empty,
-      detail: "この操作には Git 2.38 以降が要ります。",
+      detail: "この操作には Git 2.38 以降が必要です。",
     };
   }
 
@@ -267,9 +267,9 @@ export function describeMergePreview(preview: MergePreview): string {
         "どちらを残すかは自動で決められません。"
       );
     case "unsupported":
-      return preview.detail ?? "この操作には新しいGitが要ります。";
+      return preview.detail ?? "この操作には新しいGitが必要です。";
     case "failed":
-      return `畳めるかを調べられませんでした: ${preview.detail ?? "理由は不明です"}`;
+      return `合わせられるかを確認できませんでした: ${preview.detail ?? "理由は不明です"}`;
   }
 }
 

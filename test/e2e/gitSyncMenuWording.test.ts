@@ -222,7 +222,7 @@ test("両方で同じ行を直して「両方の書き換えを合わせる」�
       await openSyncMenu(page);
       await pickQuickPickRow(page, "両方の書き換えを合わせる");
       let confirm: string | undefined;
-      await waitUntil(async () => ((confirm = await dialogText(page)) ?? "").includes("同じ箇所を両方で書き換えたもの"), "そろえる入口の確認の窓が出る", 60_000).catch(
+      await waitUntil(async () => ((confirm = await dialogText(page)) ?? "").includes("同じ箇所を両方で変更したもの"), "そろえる入口の確認の窓が出る", 60_000).catch(
         async (error: unknown) => {
           throw new Error(`${String(error)}（いま出ている窓：${JSON.stringify(confirm)}${await quickInputWaitContext(page)}／${await describeNotices(session)}）`);
         }

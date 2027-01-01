@@ -230,7 +230,7 @@ export async function askFolderName(
   folder: ApartFolder,
   onClosed?: () => Promise<boolean>
 ): Promise<"here" | "there" | "each" | undefined> {
-  const others = "もう片方のフォルダーには、そこだけで足したファイルと、自動の記録が残ります。";
+  const others = "もう片方のフォルダーには、そこにだけ追加したファイルと、自動の記録が残ります。";
   const items: Array<vscode.QuickPickItem & { choice: "here" | "there" | "each" }> = [
     { label: "$(arrow-left) 左の名前にそろえる（このパソコン）", description: `「${folder.here}」`, detail: others, choice: "here" },
     { label: "$(arrow-right) 右の名前にそろえる（もう1台）", description: `「${folder.there}」`, detail: others, choice: "there" },
@@ -238,8 +238,8 @@ export async function askFolderName(
   ];
   for (;;) {
     const picked = await showQuickPickKeepingFocus([...items, cancelItem()], {
-      title: `フォルダー「${folder.from || folder.here}」：2台で別々の名前に変えています。どちらにそろえますか`,
-      placeHolder: `中の${folder.pairs.length}件を、選んだ名前のフォルダーへまとめます。同じ行を直した話は、このあと文を選びます`,
+      title: `フォルダー「${folder.from || folder.here}」：2台で別々の名前に変えています。どちらの名前に統一しますか`,
+      placeHolder: `中の${folder.pairs.length}件を、選んだ名前のフォルダーへまとめます。同じ行を直した話は、このあと残す文を選びます`,
       ignoreFocusOut: true,
     });
     if (picked && "choice" in picked) return picked.choice;
@@ -352,7 +352,7 @@ async function settleChoice(
   // **作者の手が入った文は、何をするより先に控えへ写す。** 写せなければ、何も変えずに止める
   for (const side of [here, there]) {
     if (side.hash === undefined || (options.asMerged && options.asMerged.get(side.relative) === side.hash)) continue;
-    if (!(await options.keepCopy(side.absolute))) return failed(folder, pair, "控えを写せない");
+    if (!(await options.keepCopy(side.absolute))) return failed(folder, pair, "バックアップを保存できない");
     options.kept?.push(side.relative);
     if (oneFile) break;
   }
@@ -363,7 +363,7 @@ async function settleChoice(
   if (choice !== "both" && options.nameFrom && options.nameFrom !== choice) {
     // 文は選んだ側、名前は決めてあるフォルダーの側
     const [text, name] = [sides[choice], sides[options.nameFrom]];
-    if (!text.restoreFrom && name.hash === undefined) return failed(folder, pair, `${name.relative} が無い`);
+    if (!text.restoreFrom && name.hash === undefined) return failed(folder, pair, `${name.relative} がない`);
     keep = [{ ...name, bytes: text.bytes ?? text.current, restoreFrom: text.restoreFrom }];
     drop = [text];
   }
@@ -413,7 +413,7 @@ async function readSide(
   const ref = which === "here" ? "HEAD" : "MERGE_HEAD";
   const side = { relative, absolute: path.join(folder, relative), name: path.basename(relative) };
   const known = await findVersion(folder, pair, which, await readRenames(folder, ref, run), run);
-  if (!known) throw new Error(`${relative} の合わせる前の内容を読めない`);
+  if (!known) throw new Error(`${relative} の合わせる前の内容を読み込めない`);
   const { version, text: recorded } = known;
   let current: Uint8Array;
   try {
@@ -455,7 +455,7 @@ export async function restoreVersion(
   run: GitCommandRunner
 ): Promise<{ ok: boolean; detail?: string }> {
   const id = await run(["rev-parse", "--verify", "-q", version], folder, TIMEOUT_MS);
-  if (id.code !== 0) return { ok: false, detail: `${version} を読めない` };
+  if (id.code !== 0) return { ok: false, detail: `${version} を読み込めない` };
   for (const args of [
     ["update-index", "--add", "--cacheinfo", `100644,${id.stdout.trim()},${relative}`],
     ["checkout-index", "-f", "-u", "--", relative],
@@ -527,10 +527,10 @@ async function ask(
     items.push({
       label: "$(files) 両方とも残す",
       description: nameFrom
-        ? "それぞれのフォルダーに、それぞれの文が残ります（迷ったらこれ）"
+        ? "それぞれのフォルダーに、それぞれの文が残ります（迷ったときのおすすめ）"
         : sameText
           ? "同じ中身が、2つの名前で並びます"
-          : "別々のファイルとして並びます（迷ったらこれ）",
+          : "別々のファイルとして並びます（迷ったときのおすすめ）",
       choice: "both",
     });
   }

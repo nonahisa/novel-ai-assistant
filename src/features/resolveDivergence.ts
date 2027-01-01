@@ -92,7 +92,7 @@ import {
 export function describeHowToSend(editor: boolean): string {
   return editor
     ? `作者へ届けるときは「${finishReviewLabel()}」を押してください。`
-    : `送るときは「${saveAndSyncLabel()}」を押してください。`;
+    : `送信するときは「${saveAndSyncLabel()}」を押してください。`;
 }
 
 /**
@@ -312,9 +312,9 @@ export async function resolveDivergence(
   }
 
   const outcome = await withCancellableProgress(
-    "2台の原稿を調べています…",
+    "2台の原稿を確認しています…",
     async (progress, token) => {
-      progress.report({ message: "もう1台で書いた分を、GitHubから取りに行っています…" });
+      progress.report({ message: "もう1台の変更を、GitHubから受信しています…" });
       await fetchRemote(root, run);
       if (token.isCancellationRequested) return undefined;
 
@@ -324,7 +324,7 @@ export async function resolveDivergence(
         return { kind: "not_diverged" as const, ahead: status.ahead, behind: status.behind };
       }
 
-      progress.report({ message: "そろえられるかを調べています…" });
+      progress.report({ message: "同期できるかを確認しています…" });
       const preview = parseMergeTree(
         await run(mergeTreeArgs("HEAD", status.upstream), root, 60_000)
       );
@@ -346,7 +346,7 @@ export async function resolveDivergence(
 
   if (outcome.kind === "not_tracked") {
     void vscode.window.showInformationMessage(
-      `「${label}」は、GitHubとつながっていません。`
+      `「${label}」は、GitHubと接続していません。`
     );
     return;
   }
@@ -380,7 +380,7 @@ export async function resolveDivergence(
   if (!start) return;
 
   const result = await withCancellableProgress(
-    "2台の原稿をそろえています…",
+    "2台の原稿を同期しています…",
     async (progress) =>
       foldDivergence(
         deps,
@@ -400,19 +400,19 @@ export async function resolveDivergence(
 export function describeNotDiverged(input: { label: string; ahead: number; behind: number; editor: boolean }): string {
   if (input.behind > 0) {
     return (
-      `「${input.label}」には、もう1台で書いて、まだこのパソコンに入れていない分があります。` +
-      `「${saveAndSyncLabel()}」を押すと入ります。`
+      `「${input.label}」には、もう1台での変更のうち、このパソコンに未取り込みのものがあります。` +
+      `「${saveAndSyncLabel()}」を押すと取り込みます。`
     );
   }
   if (input.ahead > 0) {
-    return `「${input.label}」には、まだ GitHub へ送っていない分があります。${describeHowToSend(input.editor)}`;
+    return `「${input.label}」には、GitHub へ未送信の変更があります。${describeHowToSend(input.editor)}`;
   }
   return (
-    `「${input.label}」は、2台の原稿がそろっています（作業は要りません）。` +
+    `「${input.label}」は、2台の原稿が同期済みです（操作は必要ありません）。` +
     // 編集者モードの「保存・同期」は受け取るだけ（作者の判断 2026-11-01）
     (input.editor
-      ? `受け取るのは「${saveAndSyncLabel()}」、作者へ届けるのは「${finishReviewLabel()}」でできます。`
-      : `送るのと取り込むのは「${saveAndSyncLabel()}」でできます。`)
+      ? `受信は「${saveAndSyncLabel()}」、作者への送信は「${finishReviewLabel()}」でできます。`
+      : `送信と取り込みは「${saveAndSyncLabel()}」でできます。`)
   );
 }
 
@@ -481,35 +481,35 @@ export function describeDivergenceConfirm(input: {
   // **窓に出すのは、作者が判断に使うことだけ**（作者の裁定、2026-10-11）。
   // 自動で書かれるもの・履歴・設定資料の内訳は作品のログへ回す
   // （`describeDivergenceBreakdown`）。ここに並べると、読む所が分からない
-  const lines = ["もう1台で書いた分を入れ、このパソコンで書いた分も残します。"];
+  const lines = ["もう1台の変更を取り込み、このパソコンの変更も残します。"];
   if (manuscripts > 0) {
     lines.push(
-      `同じところを両方で書き換えた原稿が ${manuscripts}件あります。` +
-        "このあと両方の文を並べるので、残すほうを選んでください。"
+      `同じ箇所を両方で変更した原稿が ${manuscripts}件あります。` +
+        "このあと両方の文を並べて表示します。残すほうを選んでください。"
     );
     lines.push(describeKeepBoth(input.sideExample));
   }
   if (toChoose > 0) {
     // ボタンが3つに増える理由が分かるように、これだけは窓に残す
     lines.push(
-      `作者が書いたところが両方で違う設定資料が ${toChoose}件あります。` +
+      `作者が書いた項目が両方で違う設定資料が ${toChoose}件あります。` +
         "下のボタンで決め方を選んでください。" +
-        "「新しいほうへ」は資料を丸ごと新しいほうにするので、古い側のメモも消えます。"
+        "「新しいほうへ」は資料を丸ごと新しいほうにするため、古い側のメモも失われます。"
     );
   }
   lines.push(
     input.autoResend
-      ? "そろえ終わったら、数分のうちに自動でGitHubへ送ります。"
-      : `GitHubへは送りません。${describeHowToSend(input.editor ?? false)}`
+      ? "同期が終わると、数分以内に自動でGitHubへ送信します。"
+      : `GitHubへは送信しません。${describeHowToSend(input.editor ?? false)}`
   );
 
   return {
     message: input.autoResend
-      ? `${label}：2台の原稿をそろえて、GitHubへ送ります。`
-      : `${label}：2台の原稿をそろえます。`,
+      ? `${label}：2台の原稿を同期して、GitHubへ送信します。`
+      : `${label}：2台の原稿を同期します。`,
     detail:
       `${lines.join("\n")}\n\n` +
-      "途中でやめれば、原稿は元のままです。そろえたあとでも「そろえる前」へ戻せます。",
+      "途中で中止すれば、原稿は元のままです。同期したあとでも、同期する前の状態へ戻せます。",
     buttons: toChoose > 0 ? [MERGE_NEWEST, MERGE_ONE_BY_ONE] : [MERGE],
   };
 }
@@ -531,7 +531,7 @@ export function describeDivergenceBreakdown(input: {
   manuscripts?: number;
 }): string {
   return (
-    `そろえる前の見込み（${input.label}／もう1台の記録 ${input.behind}件・` +
+    `同期する前の見込み（${input.label}／もう1台の記録 ${input.behind}件・` +
     `このパソコンの記録 ${input.ahead}件／自動で書かれるもの ${input.autoWritten}件は` +
     `このパソコンの側／追記型 ${input.appendOnly ?? 0}件は両方の行／` +
     `設定資料 ${input.settings ?? 0}件（作者が選ぶ ${input.settingsToChoose ?? 0}件）／` +
@@ -653,7 +653,7 @@ async function foldChecked(
         ok: false,
         reason:
           authored === undefined
-            ? "作業ツリーの状態を読めなかったため、自動では合わせませんでした。"
+            ? "作業ツリーの状態を読み込めなかったため、自動では合わせませんでした。"
             : `記録していない変更が${authored}件あるため、自動では合わせませんでした。`,
       };
     }
@@ -696,18 +696,18 @@ async function foldChecked(
     if (!committed.ok) {
       if (committed.stopped && committed.detail) return { ok: false, reason: committed.detail };
       logFailure("合わせる前の自動保存ができなかった", { 置き場: label, 詳細: committed.detail ?? "" });
-      return { ok: false, reason: indexLockedText(committed.detail) ?? describeNotStarted("このパソコンで直した分を記録できなかった") };
+      return { ok: false, reason: indexLockedText(committed.detail) ?? describeNotStarted("このパソコンで直した内容を記録できなかった") };
     }
   }
 
-  report("そろえる前の控えを作っています…");
+  report("同期する前のバックアップを作成しています…");
   const backup = backupBranchName();
   const branched = await run(["branch", backup], root, 15_000);
   if (branched.code !== 0) {
     logFailure("そろえる前の控えのブランチを作れなかった", { 置き場: label, 詳細: (branched.stderr || branched.stdout).trim() });
     return {
       ok: false,
-      reason: indexLockedText(branched.stderr) ?? describeNotStarted("そろえる前の控えを作れなかった"),
+      reason: indexLockedText(branched.stderr) ?? describeNotStarted("同期する前のバックアップを作成できなかった"),
     };
   }
 
@@ -723,7 +723,7 @@ async function foldChecked(
     if (concluded.code !== 0) return notRecorded(label, concluded);
   }
 
-  report("原稿の指紋を控えています…");
+  report("原稿の状態を記録しています…");
   const before = await fingerprints(root, run);
 
   // 外してあるファイルの確かめは、合流のすぐ前に置く（間にできたファイルは、git が断らずに上書きする）。
@@ -750,7 +750,7 @@ async function foldChecked(
     if (bytes) overwritten.set(file, bytes);
   }
 
-  report("そろえています…");
+  report("同期しています…");
   // **確定させずに畳む。** 検査に落ちたときに戻せるようにするため
   const merged = await run(
     // 作者の設定（merge.autoStash）で、合わせている間に保存した文が退避されないようにする（早送りと同じ）
@@ -775,7 +775,7 @@ async function foldChecked(
     return {
       ok: false,
       reason:
-        "もう1台の直しを合わせる途中で止まりました。GitHub へは送っていません。" +
+        "もう1台の直しを合わせる途中で停止しました。GitHub へは送信していません。" +
         "このパソコンの文は、合わせる前に記録してあります。\n" +
         `少し待ってから、もう一度「${saveAndSyncLabel()}」を押してください。`,
       notRestored: true,
@@ -811,7 +811,7 @@ async function foldChecked(
 
   // 話数で呼ぶ作品の投稿の記録は、残す文が全部決まってから合わせる（印がどの話の物かは、話の並びで決まる）
   const postings = await planPostings(root, incomingCommit, run);
-  if (!postings) return await abort(root, run, "投稿の記録と話の並びを調べられませんでした。もう一度お試しください");
+  if (!postings) return await abort(root, run, "投稿の記録と話の並びを確認できませんでした。もう一度お試しください");
   const later = new Set(postings.map((job) => job.file));
 
   const unresolved = await unmergedFiles(root, run);
@@ -830,7 +830,7 @@ async function foldChecked(
   }
 
   if (unresolved.length > 0) {
-    report("食い違いを片づけています…");
+    report("食い違いを処理しています…");
     await keepWorkConfigReadable(root, unresolved, run);
     const waiting = await settleRemovedByBoth(root, unresolved, run);
     // ここで片づけた分も、合流が触ってよいもの（改行を変える設定の git は、置き直すと改行が変わる）
@@ -950,14 +950,14 @@ async function foldChecked(
     settingsAutoResolved.push(...settled.changed.map((file) => ({ file, side: "merged" as const, reason: POSTINGS_MERGED })));
   }
 
-  report("取り込んだ中身を確かめています…");
+  report("取り込んだ中身を確認しています…");
   const incoming = await stagedFiles(root, run);
   // 印つきのまま記録されて届いた追記型の記録は、印の行だけ落として両方の行を
   // 残す。**衝突にはならないので上の片づけを通らず**、検査で毎回止まっていた。
   // 追記型に限るので、原稿や設定資料の印はこれまでどおり下の検査が止める
   const cleaned = await cleanAppendOnlyMarkers(root, incoming, run);
   if (cleaned === undefined) {
-    return await abort(root, run, "競合の印が残った記録を片づけられませんでした", kept);
+    return await abort(root, run, "競合の印が残った記録を処理できませんでした", kept);
   }
   if (cleaned.length > 0) {
     resolved.push(...cleaned);
@@ -987,7 +987,7 @@ async function foldChecked(
     return {
       ok: false,
       reason:
-        "合わせた中身が検査に通らなかったため、元に戻しました。\n" +
+        "合わせた内容に問題が見つかったため、元に戻しました。\n" +
         describeGuardFailure(guard) +
         describeEditedWhileChoosing([...kept, ...undone.kept]),
     };
@@ -1006,7 +1006,7 @@ async function foldChecked(
       return await abort(
         root,
         run,
-        "まだ GitHub へは送っていません。両方とも残した別ファイルを記録に入れられませんでした（詳しくはログにあります）。" +
+        "まだ GitHub へは送信していません。両方とも残した別ファイルを記録に入れられませんでした（詳しくはログにあります）。" +
           `少し待ってから、もう一度「${saveAndSyncLabel()}」を押してください`,
         kept
       );
@@ -1037,7 +1037,7 @@ async function foldChecked(
 /** 合わせるのを始めずに止めたときの文。**届いていないことを先に**、次にすることを1つ */
 function describeNotStarted(why: string): string {
   return (
-    `まだ GitHub へは送っていません。${why}ので、合わせるのを始めずに止めました（詳しくはログにあります）。` +
+    `まだ GitHub へは送信していません。${why}ため、同期を始めずに中止しました（詳しくはログにあります）。` +
     `少し待ってから、もう一度「${saveAndSyncLabel()}」を押してください。`
   );
 }
@@ -1052,9 +1052,9 @@ async function hasNoCommonStart(root: string, incomingCommit: string, run: GitCo
 }
 
 const NO_COMMON_START =
-  "まだ GitHub へは送っていません。このパソコンの記録と GitHub の記録は、はじめから別に作られたもので、" +
-  "押し直しても合わせられません。" +
-  "GitHub の分は、「GitHubから追加」で別のフォルダーへ取り寄せて、このパソコンの原稿と見比べてください。";
+  "まだ GitHub へは送信していません。このパソコンの記録と GitHub の記録は、はじめから別に作られたものであるため、" +
+  "もう一度操作しても、合わせられません。" +
+  "GitHub の原稿は、「GitHubから追加」で別のフォルダーへ追加して、このパソコンの原稿と見比べてください。";
 
 /**
  * 決まらずに残ったファイルのうち、2台の記録で大文字と小文字だけが違う名前になっているもの。片方の名前だけが残ることも
@@ -1284,7 +1284,7 @@ function describeNamesOnOneFile({ here, there }: { here: string; there: string }
     ? [mineParts.slice(0, at + 1).join("/"), theirParts.slice(0, at + 1).join("/")]
     : [baseNameOf(here), baseNameOf(there)];
   return (
-    `大文字と小文字だけが違う${inFolder ? "フォルダーの" : ""}名前（このパソコンは「${mine}」、もう1台は「${theirs}」）があり、両方は置けないので、もう1台の直しを取り込めませんでした。` +
+    `大文字と小文字だけが違う${inFolder ? "フォルダーの" : ""}名前（このパソコンは「${mine}」、もう1台は「${theirs}」）があり、両方を保存できないため、もう1台の直しを取り込めませんでした。` +
     // 「もう1台と同じ名前に」とは言わない。大小だけを変えても git は前の名前が残っていると見て、1度では進まない
     "このパソコンのほうを、まったく別の名前（うしろに「手元」と付けるなど）に変えてから、もう一度お試しください"
   );
@@ -1777,7 +1777,7 @@ function notRecorded(
     ok: false,
     reason:
       "2台の直しは合わせましたが、まだ記録していません（詳しくはログにあります）。" +
-      `もう一度「${saveAndSyncLabel()}」を押すと、記録して送ります。`,
+      `もう一度「${saveAndSyncLabel()}」を押すと、記録して送信します。`,
     notRestored: true,
   };
 }
@@ -1792,10 +1792,10 @@ function notRestoredToKeep(
   return {
     ok: false,
     reason:
-      `選んでいる間に手で入れた文（${failed.map(baseNameOf).join("、")}）の控えを写せなかったので、元の形へ戻さずに止めました。` +
-      "その文は、いまの原稿に入ったままです。GitHub へは送っていません。\n" +
+      `選んでいる間に手で入力した文（${failed.map(baseNameOf).join("、")}）のバックアップを保存できなかったため、元の状態へ戻さずに中止しました。` +
+      "その文は、いまの原稿に入ったままです。GitHub へは送信していません。\n" +
       // 食い違ったまま止まっているので、押しても合わせる画面には進まない。選ぶ画面へ行く道を言う
-      `先にディスクの空きを確かめてください。${conflictFixHint(true)}` +
+      `先にディスクの空き容量を確認してください。${conflictFixHint(true)}` +
       describeEditedWhileChoosing(kept),
     ...(authored ? { authored } : {}),
     notRestored: true,
@@ -1811,9 +1811,9 @@ function notRestored(
   return {
     ok: false,
     reason:
-      "2台の直しを合わせるのを途中で止めましたが、元の形へ戻しきれませんでした。" +
+      "2台の直しを合わせるのを途中で中止しましたが、元の状態へ完全には戻せませんでした。" +
       "もう1台の直しの一部が、このパソコンのファイルに入っていることがあります。" +
-      "このパソコンの文は、合わせる前に記録してあるので失われていません。\n" +
+      "このパソコンの文は、合わせる前に記録してあるため、失われていません。\n" +
       `ほかのアプリで原稿を開いていれば閉じてから、もう一度「${saveAndSyncLabel()}」を押してください。` +
       describeEditedWhileChoosing(kept),
     ...(authored ? { authored } : {}),
@@ -1833,10 +1833,10 @@ export function describeAuthoredStop(files: readonly string[]): string {
   // **「続きから選べます」とは言わない**（2026-10-11）。やめると `merge --abort`
   // で全部戻るので、次は最初から選び直しになる。事実と違う約束をしていた
   return (
-    `同じところを両方で書き換えた原稿・設定資料が ${files.length}件あります` +
+    `同じ箇所を両方で変更した原稿・設定資料が ${files.length}件あります` +
     `（${listed.join("、")}${more}）。` +
-    "そろえるのをやめて、元のままにしました。" +
-    "もう一度そろえる操作をすると、最初から選び直せます。"
+    "同期を中止して、元のままにしました。" +
+    "もう一度同期すると、最初から選び直せます。"
   );
 }
 
@@ -1849,8 +1849,8 @@ export function describeAuthoredStop(files: readonly string[]): string {
  */
 export function resumeFoldStep(): string {
   return (
-    `続けるには、もう一度「${saveAndSyncLabel()}」を押してください（2台の書き換えを合わせる画面へ進みます）。` +
-    "最初から選び直しになります。"
+    `続けるには、もう一度「${saveAndSyncLabel()}」を押してください（2台の変更を合わせる画面へ進みます）。` +
+    "選択は最初からになります。"
   );
 }
 
@@ -1859,7 +1859,7 @@ export function describeFoldStopped(files: readonly string[]): string {
   const listed = files.slice(0, 5).map((file) => baseNameOf(file));
   const more = files.length > 5 ? `、ほか${files.length - 5}件` : "";
   return (
-    `同じところを両方で書き換えた原稿・設定資料が ${files.length}件あります` +
+    `同じ箇所を両方で変更した原稿・設定資料が ${files.length}件あります` +
     `（${listed.join("、")}${more}）。\n\n` +
     resumeFoldStep()
   );
@@ -1879,13 +1879,13 @@ export function describeFoldFailureNotice(
   if (result.stoppedByAuthor) {
     return {
       kind: "stopped",
-      message: "そろえるのを途中でやめました。原稿は元のままです。",
+      message: "同期を途中で中止しました。原稿は元のままです。",
       detail: result.reason,
     };
   }
   return {
     kind: "failed",
-    message: `「${label}」の2台の原稿をそろえられませんでした。`,
+    message: `「${label}」の2台の原稿を同期できませんでした。`,
     detail: result.notRestored ? result.reason : `${result.reason}\n\n原稿は元のままです。`,
   };
 }
@@ -1915,7 +1915,7 @@ export function describeFoldSuccess(
     editor?: boolean;
   } = { sending: false }
 ): string {
-  const parts = [`もう1台から入れたファイル ${result.incoming}件`];
+  const parts = [`もう1台から取り込んだファイル ${result.incoming}件`];
   if (result.settingsAutoResolved.length > 0) {
     // 両方の変更を項目ごとに合わせた分（案3）。**片方へ寄せたとは言わない**。
     // どちらの側を採ったかの内訳は、1件ずつ作品のログに残してある
@@ -1932,7 +1932,7 @@ export function describeFoldSuccess(
   }
   // **作者が1件ずつ選んだ分だけを数える**（一括で寄せた分を混ぜない。2026-09-11）
   if (result.manuscriptConflicts.length > 0) {
-    parts.push(`選んでいただいた原稿 ${result.manuscriptConflicts.length}件`);
+    parts.push(`選択していただいた原稿 ${result.manuscriptConflicts.length}件`);
   }
   // 「両方とも残す」の別ファイルの名前は、選ぶ一覧には出していない（幅に
   // 収まらず文が切れた。2026-10-11）。どこを読めばよいかをここで示す
@@ -1947,21 +1947,21 @@ export function describeFoldSuccess(
   // **別のファイルも GitHub へ行くと書く**（作者、2026-10-13 夜）。別のファイルは
   // そろえた記録に入れてある（`foldDivergence` が記録の直前に足す）ので、
   // 原稿と同じ送り方で一緒に送られる
-  const withSide = sideNames.length > 0 ? "（別のファイルも一緒に送ります）" : "";
+  const withSide = sideNames.length > 0 ? "（別のファイルも一緒に送信します）" : "";
   const sendNote = options.sending
-    ? `続けてGitHubへ送ります${withSide}。`
+    ? `続けてGitHubへ送信します${withSide}。`
     : options.autoResend
-      ? `数分のうちに自動でGitHubへ送ります${withSide}。`
+      ? `数分以内に自動でGitHubへ送信します${withSide}。`
       : options.editor
-        ? `作者へは「${finishReviewLabel()}」で届けます${withSide}。`
-        : `GitHubへは「${saveAndSyncLabel()}」で送ります${withSide}。`;
+        ? `作者へは「${finishReviewLabel()}」で送信します${withSide}。`
+        : `GitHubへは「${saveAndSyncLabel()}」で送信します${withSide}。`;
   return (
     // 届いていないことを先に書く
     describeSavedWhileChoosing(result.unrecorded ?? []) +
-    `「${label}」の2台の原稿をそろえました（${parts.join("／")}）。` +
+    `「${label}」の2台の原稿を同期しました（${parts.join("／")}）。` +
     sideNote +
     sendNote +
-    `そろえる前へ戻したいときは、控え「${result.backup}」から戻せます。`
+    `同期する前に戻したいときは、バックアップ「${result.backup}」から戻せます。`
   );
 }
 
@@ -2217,7 +2217,7 @@ async function keepEditedWhileChoosing(
 
 function describeEditedWhileChoosing(files: readonly string[]): string {
   if (files.length === 0) return "";
-  return `\n\n選んでいる間に直した文（${[...new Set(files.map(baseNameOf))].join("、")}）は、控え（${[...new Set(files.map(recoveryFolderOf))].join("、")}）に残しました。`;
+  return `\n\n選んでいる間に直した文（${[...new Set(files.map(baseNameOf))].join("、")}）は、バックアップ（${[...new Set(files.map(recoveryFolderOf))].join("、")}）に残しました。`;
 }
 
 /** 控えの場所（置き場からの道）。戻したあとは話が別のフォルダーに在ることがあるので、「同じフォルダー」と言わない */

@@ -161,9 +161,9 @@ describe.each(PLACE_SHAPES)("退避の文の画面（%s・本物の git）", { t
     ["改行の混ざった", () => two.here.write(EPISODE, mixed), "改行コード", mixed.replace(/\r/g, "")],
     ["競合の印のある", () => two.here.write(EPISODE, marked), "印", marked],
     ["編集者が校閲中の", () => setBodyWriteGuard(async () => "校閲中です"), "校閲中", episode("二行目")],
-    ["未保存の字のある", () => void (opened = { text: "まだ保存していない字\n", dirty: true }), "保存していない字", "まだ保存していない字\n"],
-    ["VS Code が別の文字コードで開く", () => void (opened = { text: "荳?陦檎岼\n", dirty: false }), "触っていない所", episode("二行目")],
-    ["今の本文が無い", () => two.here.remove(EPISODE), "ファイルが無い", ""],
+    ["未保存の字のある", () => void (opened = { text: "まだ保存していない字\n", dirty: true }), "未保存の文字", "まだ保存していない字\n"],
+    ["VS Code が別の文字コードで開く", () => void (opened = { text: "荳?陦檎岼\n", dirty: false }), "編集していない箇所", episode("二行目")],
+    ["今の本文が無い", () => two.here.remove(EPISODE), "ファイルがない", ""],
   ])("%s話は、右も読むだけにして、理由を出す", async (_name, arrange, reason, right) => {
     leave({ [EPISODE]: episode(DRAFT) });
     await arrange(() => two.here.read(EPISODE));
@@ -235,7 +235,7 @@ describe.each(PLACE_SHAPES)("退避の文の画面（%s・本物の git）", { t
     };
     await choose();
     expect(diff()).toBeUndefined();
-    expect(screen.text()).toContain("今の本文を読めない");
+    expect(screen.text()).toContain("今の本文を読み込めない");
     expect(screen.buttons).toContain(EXTRACT);
   });
 
@@ -275,7 +275,7 @@ describe.each(PLACE_SHAPES)("退避の文の画面（%s・本物の git）", { t
     await chooseLeftDraft(two.here.work, async (args, ...rest) =>
       args[0] === "stash" ? { code: -1, stdout: "", stderr: "" } : runGit(args, ...rest)
     );
-    expect(screen.text()).toContain("調べられませんでした");
+    expect(screen.text()).toContain("確認できませんでした");
     expect(screen.text()).not.toContain("もうありません");
   });
 });

@@ -89,7 +89,7 @@ describe("URL を渡した取り寄せ", () => {
       expect.stringContaining("hoshi")
     );
     const titles = askText.mock.calls.map(([options]) => (options as { title: string }).title);
-    expect(titles).not.toContain("GitHubから作品を取り寄せる");
+    expect(titles).not.toContain("GitHubから作品を追加");
     expect(added.map((entry) => entry.title)).toEqual(["hoshi"]);
   });
 
@@ -115,7 +115,7 @@ describe("URL を渡した取り寄せ", () => {
     askText.mockResolvedValue(undefined);
     await addWorkFromGithub(registry);
     expect((askText.mock.calls[0][0] as { title: string }).title).toBe(
-      "GitHubから作品を取り寄せる"
+      "GitHubから作品を追加"
     );
   });
 });
@@ -134,7 +134,7 @@ describe("一覧から選ぶ取り寄せ（設計書5.5.11.2）", () => {
       expect.stringContaining("hoshi")
     );
     const titles = askText.mock.calls.map(([options]) => (options as { title: string }).title);
-    expect(titles).not.toContain("GitHubから作品を取り寄せる");
+    expect(titles).not.toContain("GitHubから作品を追加");
     expect(added.map((entry) => entry.title)).toEqual(["hoshi"]);
     // 公開のものは鍵を渡さない
     expect(cloneWithCredential).not.toHaveBeenCalled();
@@ -210,6 +210,6 @@ describe("一覧から選ぶ取り寄せ（設計書5.5.11.2）", () => {
   test("手元にある印は「取り寄せ済み」", async () => {
     pickGithubRepository.mockResolvedValue({ kind: "cancel" });
     await addWorkFromGithub(registry);
-    expect(pickGithubRepository.mock.calls[0][0]).toMatchObject({ presentLabel: "取り寄せ済み" });
+    expect(pickGithubRepository.mock.calls[0][0]).toMatchObject({ presentLabel: "追加済み" });
   });
 });

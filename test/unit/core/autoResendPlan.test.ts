@@ -156,14 +156,14 @@ describe("間隔の丸め", () => {
 describe("送れたときの一言", () => {
   test("件数と置き場を短く言う", () => {
     expect(describeResent([{ label: "書庫", ahead: 2 }])).toContain(
-      "送れていなかった 2件を GitHub へ送りました（書庫）"
+      "未送信だった 2件を GitHub へ送信しました（書庫）"
     );
     expect(
       describeResent([
         { label: "書庫", ahead: 2 },
         { label: "別", ahead: 1 },
       ])
-    ).toContain("3件を GitHub へ送りました（2か所）");
+    ).toContain("3件を GitHub へ送信しました（2か所）");
     expect(describeResent([])).toBeUndefined();
   });
 });
@@ -206,7 +206,7 @@ describe("途中の操作（readOperationInProgress）", () => {
   test("読めなかったら送らない側へ倒す", async () => {
     expect(
       await readOperationInProgress("C:/書庫", runner([], ["MERGE_HEAD"]))
-    ).toContain("読めませんでした");
+    ).toContain("読み込めませんでした");
   });
 });
 

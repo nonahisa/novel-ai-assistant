@@ -127,10 +127,10 @@ describe("保存できなかった話の知らせ", () => {
       { filePath: `${作品A}/本文/002.txt`, reason: "conflict" },
       { filePath: `${作品A}/本文/003.txt`, reason: "unsent" },
     ]);
-    expect(text).toContain("記録を止めました");
+    expect(text).toContain("記録を中止しました");
     expect(text).toContain("「001.txt」（保存できませんでした）");
     expect(text).toContain("「002.txt」（競合の印");
-    expect(text).toContain("「003.txt」（原稿エディターの画面の字が、まだ原稿へ届いていません）");
+    expect(text).toContain("「003.txt」（原稿エディターの画面の文字が、まだ原稿に反映されていません）");
   });
 
   test("同じ話は1回だけ出す", () => {

@@ -56,7 +56,7 @@ describe("復元：履歴を読めなかった知らせ", () => {
     };
     await restoreFromHistory(present, { works: harness.registry.list(), run });
     expect(errors).toHaveLength(1);
-    expect(errors[0]).toContain("履歴を読めませんでした");
+    expect(errors[0]).toContain("履歴を読み込めませんでした");
     expect(errors[0]).not.toContain(TOKEN);
   });
 });

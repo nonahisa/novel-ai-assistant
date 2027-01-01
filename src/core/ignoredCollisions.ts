@@ -29,7 +29,7 @@ export interface IgnoredCollisions {
 }
 
 /** 調べられなかったときの文 */
-export const IGNORED_CHECK_FAILED = "同期から外してあるファイルが上書きされないかを、確かめられませんでした";
+export const IGNORED_CHECK_FAILED = "同期から除外しているファイルが上書きされないかを、確認できませんでした";
 
 const TIMEOUT_MS = 10_000;
 /** 合流の結果を作らせる上限（`mergePreview.ts` と同じく、通信はしない） */

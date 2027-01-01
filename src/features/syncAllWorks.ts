@@ -196,7 +196,7 @@ export async function syncAllWorks(deps: SyncAllDeps): Promise<void> {
   }
 
   const states = await withCancellableProgress(
-    "同期の状態を調べています…",
+    "同期の状態を確認しています…",
     async (progress, token) => collectStates(deps, works, progress, token)
   );
   if (!states) return;
@@ -839,7 +839,7 @@ async function runPlan(
     outcome.conflicted = true;
     // 直す画面へは報告のボタン（「残す文を選ぶ」）で進む（作者の判断 2026-11-01）
     outcome.error =
-      "2台で同じ所を直したファイルがあり、どちらの文を残すか決まっていません。まだ記録していません。" +
+      "2台で同じ箇所を直したファイルがあり、どちらの文を残すか決まっていません。まだ記録していません。" +
       `「${CHOOSE_TEXT_TO_KEEP}」を押して、残す文を選んでください。`;
     logFailure("すべて同期：記録の前の早送りのあと、食い違ったままのファイルがある", {
       置き場: name,
@@ -883,8 +883,8 @@ async function runPlan(
       // 編集者モードは記録しない決まり。分かれたときと同じく「校閲終了・返却」へ案内する
       outcome.diverged = true;
       outcome.error =
-        "作者が変えたファイルと、手元のまだ返していない提案の記録が重なっているので、受け取らずに止めました。" +
-        `手元の分はそのまま残っています。「${finishReviewLabel()}」を押すと、そろえて作者へ届けます。`;
+        "作者が変えたファイルと、このパソコンにある未返却の提案の記録が重なっているため、受信を中止しました。" +
+        `このパソコンの記録はそのまま残っています。「${finishReviewLabel()}」を押すと、同期して作者へ送信します。`;
       logFailure("すべて同期：受け取る分と手元の記録していない変更が重なった", {
         置き場: name,
         ファイル: early.files.join("、") || "（調べられませんでした）",
@@ -1049,7 +1049,7 @@ async function runPlan(
         自動の送り直しが同じ記録で試し直さないよう覚える（作者が押せばまた試す）
       */
       outcome.pushRejected = true;
-      outcome.error = `GitHub に送るのを断られました。\n${
+      outcome.error = `GitHub への送信が拒否されました。\n${
         result.reason ?? noReasonText(undefined)
       }`;
       globalPushRejections.remember(cwd, await headCommit(cwd, run), outcome.error);
@@ -1066,7 +1066,7 @@ async function runPlan(
         作品の数と次に起きることは報告のまとめの文が言う（`describeOutcomes`）
       */
       outcome.pushFailed = true;
-      outcome.error = "GitHub へは届いていません（詳しくはログにあります）";
+      outcome.error = "GitHub へは未送信です（詳しくはログにあります）";
       logFailure("すべて同期：送信に失敗", {
         置き場: name,
         詳細: result.detail ?? "（詳細なし）",
@@ -1098,7 +1098,7 @@ async function foldHere(
 > {
   const status = await readSyncStatus(plan.target.folderPath, deps.run);
   if (status.kind !== "tracked") {
-    return { ok: false, reason: "同期の状態を読めませんでした。" };
+    return { ok: false, reason: "同期の状態を読み込めませんでした。" };
   }
 
   const result = await foldDivergence(

@@ -75,10 +75,10 @@ describe("［保存・同期］", () => {
     dropAll();
     answer = "消していない（同期をやめる）";
     await syncAllWorks({ registry: registry(), monitor, run: runGit });
-    expect(shown.some((one) => one.startsWith("原稿が6話、この端末から無くなっています。"))).toBe(true);
+    expect(shown.some((one) => one.startsWith("原稿が6話、この端末で見つからなくなっています。"))).toBe(true);
     expect(onGithub()).toBe(6);
     const report = shown.at(-1) ?? "";
-    expect(report).toContain("原稿が6話、この端末から無くなっているので、同期をやめました");
+    expect(report).toContain("原稿が6話、この端末で見つからなくなっているため、同期を中止しました");
     expect(report).toContain("変更を破棄");
   });
 
@@ -86,7 +86,7 @@ describe("［保存・同期］", () => {
     dropAll();
     answer = "自分で消した（同期する）";
     await syncAllWorks({ registry: registry(), monitor, run: runGit });
-    expect(shown.filter((one) => one.includes("自分で消しましたか？"))).toHaveLength(1);
+    expect(shown.filter((one) => one.includes("ご自身で削除しましたか？"))).toHaveLength(1);
     expect(onGithub()).toBe(0);
   });
 });
@@ -113,7 +113,7 @@ describe("自動の送り直し", () => {
     expect((await attempt())?.sent).toEqual([]);
     await attempt();
     expect(onGithub()).toBe(6);
-    expect(shown.filter((one) => one.includes("原稿が6話、無くなった形で記録に入っているので、自動では GitHub へ送らずに止めました"))).toHaveLength(1);
+    expect(shown.filter((one) => one.includes("原稿が6話、削除された形で記録に入っているため、GitHub への自動の送信を中止しました"))).toHaveLength(1);
   });
 
   test("［自分で消した］と答えたあと送れなかった分は、自動で送る", async () => {

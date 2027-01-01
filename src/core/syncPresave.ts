@@ -103,13 +103,13 @@ export interface PresaveFailure {
 }
 
 export const PRESAVE_FAILURE_TEXT: Record<PresaveFailureReason, string> = {
-  conflict: "競合の印（<<<<<<<）が入っているので保存しませんでした",
+  conflict: "競合の印（<<<<<<<）が入っているため、保存しませんでした",
   saveFailed: "保存できませんでした",
-  typing: "保存しているあいだに打った字が、まだ保存されていません",
-  stillMarked: "ファイルには書けていますが、未保存の印（●）が残っています",
-  rejected: "原稿エディターで打った字を原稿へ入れられませんでした",
-  timeout: "原稿エディターで打った字が原稿へ入り終わるのを待ちきれませんでした",
-  unsent: "原稿エディターの画面の字が、まだ原稿へ届いていません",
+  typing: "保存しているあいだに入力した文字が、まだ保存されていません",
+  stillMarked: "ファイルには保存できていますが、未保存の印（●）が残っています",
+  rejected: "原稿エディターで入力した文字を原稿へ入れられませんでした",
+  timeout: "原稿エディターで入力した文字が原稿へ入り終わるのを待てませんでした",
+  unsent: "原稿エディターの画面の文字が、まだ原稿に反映されていません",
 };
 
 /**
@@ -123,7 +123,7 @@ export const PRESAVE_FAILURE_TEXT: Record<PresaveFailureReason, string> = {
 export function describePresaveFailures(
   failures: readonly PresaveFailure[],
   /** 何を止めたか。Google ドライブの作品には記録が無いので、呼ぶ側が言い替える */
-  stopped = "記録を止めました"
+  stopped = "記録を中止しました"
 ): string {
   const seen = new Set<string>();
   const parts: string[] = [];
@@ -137,8 +137,8 @@ export function describePresaveFailures(
   }
   // 書けている話しか無いのに「保存できなかった」と言うと、書いた字が無くなったと読まれる
   const head = failures.every((one) => one.reason === "stillMarked")
-    ? "保存が終わったと確かめられない話があるので"
-    : "保存できなかった話があるので";
+    ? "保存が終わったと確認できない話があるため"
+    : "保存できなかった話があるため";
   return (
     `${head}、${stopped}：${parts.join("、")}。` +
     "保存してから、もう一度同期してください。"

@@ -164,7 +164,7 @@ describe.each(PLACE_SHAPES)("同じ話を2台で別々の名前に変えたと�
     onlyNames(HERE_NAME);
     expect(two.here.read(HERE_NAME)).toBe(episode(HERE));
     // 訊いたのは1回なので、1件と数える
-    expect(screen.text()).toContain("本文など 1件はお選びいただきました");
+    expect(screen.text()).toContain("本文など 1件は選択していただきました");
   });
 
   test("「両方とも残す」なら、それぞれの名前に、それぞれの文が残る", async () => {
@@ -202,7 +202,7 @@ describe.each(PLACE_SHAPES)("同じ話を2台で別々の名前に変えたと�
     onlyNames(THERE_NAME);
     expect(two.here.read(THERE_NAME)).toBe(episode(THERE));
     expect(two.here.read(OTHER_EPISODE)).toBe("もう1台の別の話。\n");
-    expect(screen.text()).toContain("本文など 2件はお選びいただきました");
+    expect(screen.text()).toContain("本文など 2件は選択していただきました");
   });
 
   test("選ぶ間に手で直して保存したら、訊き直し、直した文は控えにも残る", async () => {
@@ -417,7 +417,7 @@ describe.each(PLACE_SHAPES)("同じ話を2台で別々の名前に変えたと�
       two.here.git("commit", "-qm", "フォルダーの名前を変えた");
       screen.picks.push(pick);
       await sync();
-      expect(screen.text(), pick).not.toContain("検査に通らなかった");
+      expect(screen.text(), pick).not.toContain("問題が見つかった");
       expect(two.here.git("rev-parse", "HEAD"), pick).toBe(two.here.git("rev-parse", "@{u}"));
       expect([mine, placed].filter((name) => two.here.exists(name)), pick).toEqual(names);
       if (names.some((name) => name === placed)) expect(two.remoteText(placed), pick).toBe(recordedWithMarkers("もう1台の直し"));
@@ -431,7 +431,7 @@ describe.each(PLACE_SHAPES)("同じ話を2台で別々の名前に変えたと�
     two.here.git("commit", "-qm", "フォルダーの名前を変えた");
     screen.picks.push("右", "右");
     await sync();
-    expect(screen.text()).not.toContain("検査に通らなかった");
+    expect(screen.text()).not.toContain("問題が見つかった");
     expect(two.here.git("rev-parse", "HEAD")).toBe(two.here.git("rev-parse", "@{u}"));
     expect(two.remoteText("原稿/第9話.txt")).toBe(added);
   });
@@ -577,7 +577,7 @@ describe.each(PLACE_SHAPES)("同じ話を2台で別々の名前に変えたと�
     await resolveWorkConflicts(two.work, { run: runGit, provider: new ConflictContentProvider() });
     expect(two.here.bytes(HERE_NAME).equals(edited)).toBe(true);
     // 控えを写していないのに「控えに残しました」と言わない
-    expect(screen.text()).not.toContain("控え");
+    expect(screen.text()).not.toContain("バックアップ");
   });
 
   test("rebase で止まった置き場の、大小だけ違う名前は、訊かずに片方の文へそろえない", async () => {

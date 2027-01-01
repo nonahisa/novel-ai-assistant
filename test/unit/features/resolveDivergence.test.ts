@@ -217,14 +217,14 @@ describe("分かれた分を合わせる", { timeout: 30_000 }, () => {
   test("この PC だけが進んでいたら、「そろっています」と言わず、送っていないと言う", async () => {
     commitHere([["短編/本文/第1話.txt", "こちら。\n"]], "こちらで加筆");
     await resolveDivergence(deps());
-    expect(shown.join("\n")).toContain("まだ GitHub へ送っていない分があります。送るときは「保存・同期」を押してください。");
-    expect(shown.join("\n")).not.toContain("そろっています");
+    expect(shown.join("\n")).toContain("GitHub へ未送信の変更があります。送信するときは「保存・同期」を押してください。");
+    expect(shown.join("\n")).not.toContain("同期済みです");
     expect(status()).toContain("ahead");
   });
 
   test("どちらも進んでいなければ、そろっていると言う", async () => {
     await resolveDivergence(deps());
-    expect(shown.join("\n")).toContain("2台の原稿がそろっています（作業は要りません）");
+    expect(shown.join("\n")).toContain("2台の原稿が同期済みです（操作は必要ありません）");
   });
 
   test("もう1台だけが進んでいたら、「そろっています」と言わず、受け取る所を言う。ここでは何もしない", async () => {
@@ -233,15 +233,15 @@ describe("分かれた分を合わせる", { timeout: 30_000 }, () => {
     answers.push("そろえる");
     await resolveDivergence(deps());
 
-    expect(shown.join("\n")).toContain("もう1台で書いて、まだこのパソコンに入れていない分があります。「保存・同期」を押すと入ります。");
-    expect(shown.join("\n")).not.toContain("そろっています");
+    expect(shown.join("\n")).toContain("もう1台での変更のうち、このパソコンに未取り込みのものがあります。「保存・同期」を押すと取り込みます。");
+    expect(shown.join("\n")).not.toContain("同期済みです");
     // 取り込みもしない（それは「同期」の仕事である）
     expect(fs.existsSync(nodePath.join(root, "短編/本文/第2話.txt"))).toBe(false);
   });
 
   test("そろえても、その場では送らない。送るのは自動の送り直しで、そう知らせる", async () => {
     // この関数は push しない（設計書5.5.1）。そろえた記録は「送っていない記録」になり、
-    // 自動の送り直しが数分のうちに送る（2026-10-11、窓に「送りません」と書いて
+    // 自動の送り直しが数分以内に送る（2026-10-11、窓に「送りません」と書いて
     // あったのに送られていた。**知らせを事実に合わせる**）
     pushFromOtherMachine([["短編/本文/第2話.txt", "つづき。\n"]]);
     commitHere([["短編/本文/第1話.txt", "こちら。\n"]], "こちらで加筆");
@@ -251,8 +251,8 @@ describe("分かれた分を合わせる", { timeout: 30_000 }, () => {
 
     expect(status()).toContain("ahead");
     // 設定が読めない試験の場では、既定（送り直しが入っている）として扱う
-    expect(shown.join("\n")).toContain("数分のうちに自動でGitHubへ送ります");
-    expect(shown.join("\n")).not.toContain("送りません");
+    expect(shown.join("\n")).toContain("数分以内に自動でGitHubへ送信します");
+    expect(shown.join("\n")).not.toContain("送信しません");
   });
 });
 
@@ -280,17 +280,17 @@ describe("そろえる前の確認に出す中身", () => {
       sideExample: "第1話.conflict-2026-10-13-2240.txt",
     });
 
-    expect(text.message).toBe("「確認用コピー」：2台の原稿をそろえて、GitHubへ送ります。");
+    expect(text.message).toBe("「確認用コピー」：2台の原稿を同期して、GitHubへ送信します。");
     expect(text.detail).toBe(
       [
-        "もう1台で書いた分を入れ、このパソコンで書いた分も残します。",
-        "同じところを両方で書き換えた原稿が 1件あります。このあと両方の文を並べるので、残すほうを選んでください。",
+        "もう1台の変更を取り込み、このパソコンの変更も残します。",
+        "同じ箇所を両方で変更した原稿が 1件あります。このあと両方の文を並べて表示します。残すほうを選んでください。",
         // 「両方とも残す」で何が起きるか（作者、2026-10-13 夜「どうやって統合するかわからない」）
         "「両方とも残す」を選ぶと、このパソコンの文が原稿になり、もう1台の文は同じフォルダーに" +
-          "別のファイル（例：第1話.conflict-2026-10-13-2240.txt）として残ります。あとで読み比べて直せます。",
-        "そろえ終わったら、数分のうちに自動でGitHubへ送ります。",
+          "別のファイル（例：第1話.conflict-2026-10-13-2240.txt）として保存されます。あとで読み比べて直せます。",
+        "同期が終わると、数分以内に自動でGitHubへ送信します。",
         "",
-        "途中でやめれば、原稿は元のままです。そろえたあとでも「そろえる前」へ戻せます。",
+        "途中で中止すれば、原稿は元のままです。同期したあとでも、同期する前の状態へ戻せます。",
       ].join("\n")
     );
   });
@@ -298,11 +298,11 @@ describe("そろえる前の確認に出す中身", () => {
   test("自動の送り直しが切ってあれば、送らないと言い、送り方を示す", () => {
     const text = describeDivergenceConfirm({ ...基本, autoResend: false });
 
-    expect(text.message).toBe("「確認用コピー」：2台の原稿をそろえます。");
+    expect(text.message).toBe("「確認用コピー」：2台の原稿を同期します。");
     expect(text.detail).toContain(
-      "GitHubへは送りません。送るときは「保存・同期」を押してください。"
+      "GitHubへは送信しません。送信するときは「保存・同期」を押してください。"
     );
-    expect(text.detail).not.toContain("自動でGitHubへ送ります");
+    expect(text.detail).not.toContain("自動でGitHubへ送信します");
   });
 
   test("選ぶ原稿が無ければ、選ぶ行を出さない", () => {
@@ -374,9 +374,9 @@ describe("そろえる前の確認に出す中身", () => {
       "そろえる（1件ずつ選ぶ）",
     ]);
     expect(text.detail).toContain(
-      "作者が書いたところが両方で違う設定資料が 2件あります。下のボタンで決め方を選んでください。"
+      "作者が書いた項目が両方で違う設定資料が 2件あります。下のボタンで決め方を選んでください。"
     );
-    expect(text.detail).toContain("途中でやめれば");
+    expect(text.detail).toContain("途中で中止すれば");
   });
 
   test("選ぶ設定資料が無ければ、ボタンは「そろえる」1つ", () => {
@@ -403,9 +403,9 @@ describe("本物のリポジトリでも、確認の窓が出る", { timeout: 30
 
     await resolveDivergence(deps());
 
-    expect(shown.join("\n")).toContain("「短編」：2台の原稿をそろえて、GitHubへ送ります。");
+    expect(shown.join("\n")).toContain("「短編」：2台の原稿を同期して、GitHubへ送信します。");
     expect(shown.join("\n")).toContain(
-      "もう1台で書いた分を入れ、このパソコンで書いた分も残します。"
+      "もう1台の変更を取り込み、このパソコンの変更も残します。"
     );
   });
 });
@@ -445,10 +445,10 @@ describe("そろえた結果の知らせ", () => {
     );
 
     expect(text).toBe(
-      "「確認用コピー」の2台の原稿をそろえました" +
-        "（もう1台から入れたファイル 4件／選んでいただいた原稿 1件）。" +
-        "数分のうちに自動でGitHubへ送ります。" +
-        "そろえる前へ戻したいときは、控え「backup/2026-09-11-101112-合わせる前」から戻せます。"
+      "「確認用コピー」の2台の原稿を同期しました" +
+        "（もう1台から取り込んだファイル 4件／選択していただいた原稿 1件）。" +
+        "数分以内に自動でGitHubへ送信します。" +
+        "同期する前に戻したいときは、バックアップ「backup/2026-09-11-101112-合わせる前」から戻せます。"
     );
   });
 
@@ -458,13 +458,13 @@ describe("そろえた結果の知らせ", () => {
       autoResend: false,
     });
 
-    expect(text).toContain("GitHubへは「保存・同期」で送ります。");
-    expect(text).not.toContain("自動でGitHubへ送ります");
+    expect(text).toContain("GitHubへは「保存・同期」で送信します。");
+    expect(text).not.toContain("自動でGitHubへ送信します");
   });
 
   test("同期の流れの中なら、続けて送ると言う", () => {
     expect(describeFoldSuccess("短編", 結果({}), { sending: true })).toContain(
-      "続けてGitHubへ送ります。"
+      "続けてGitHubへ送信します。"
     );
   });
 
@@ -494,13 +494,13 @@ describe("そろえた結果の知らせ", () => {
 
     expect(
       describeFoldSuccess("短編", withSide, { sending: false, autoResend: true })
-    ).toContain("数分のうちに自動でGitHubへ送ります（別のファイルも一緒に送ります）。");
+    ).toContain("数分以内に自動でGitHubへ送信します（別のファイルも一緒に送信します）。");
     expect(describeFoldSuccess("短編", withSide, { sending: true })).toContain(
-      "続けてGitHubへ送ります（別のファイルも一緒に送ります）。"
+      "続けてGitHubへ送信します（別のファイルも一緒に送信します）。"
     );
     expect(
       describeFoldSuccess("短編", withSide, { sending: false, autoResend: false })
-    ).toContain("GitHubへは「保存・同期」で送ります（別のファイルも一緒に送ります）。");
+    ).toContain("GitHubへは「保存・同期」で送信します（別のファイルも一緒に送信します）。");
     // 別のファイルが無いときは、添えない
     expect(
       describeFoldSuccess("短編", 結果({}), { sending: false, autoResend: true })
@@ -511,7 +511,7 @@ describe("そろえた結果の知らせ", () => {
     const text = describeFoldSuccess("短編", 結果({ bulk: 13 }));
 
     expect(text).toContain("設定資料 13件は、まとめて新しいほうを採りました");
-    expect(text).not.toContain("選んでいただいた");
+    expect(text).not.toContain("選択していただいた");
   });
 
   test("手選びだけなら、選んだ件数だけ", () => {
@@ -520,7 +520,7 @@ describe("そろえた結果の知らせ", () => {
       結果({ picked: ["短編/本文/第1話.txt", "短編/本文/第2話.txt"] })
     );
 
-    expect(text).toContain("選んでいただいた原稿 2件");
+    expect(text).toContain("選択していただいた原稿 2件");
     expect(text).not.toContain("新しいほうを採りました");
   });
 
@@ -531,15 +531,15 @@ describe("そろえた結果の知らせ", () => {
     );
 
     expect(text).toContain("設定資料 13件は、まとめて新しいほうを採りました");
-    expect(text).toContain("選んでいただいた原稿 1件");
+    expect(text).toContain("選択していただいた原稿 1件");
   });
 
   test("どちらも無ければ、入れた件数だけ", () => {
     const text = describeFoldSuccess("短編", 結果({}));
 
-    expect(text).toContain("もう1台から入れたファイル 4件");
+    expect(text).toContain("もう1台から取り込んだファイル 4件");
     expect(text).not.toContain("新しいほうを採りました");
-    expect(text).not.toContain("選んでいただいた");
+    expect(text).not.toContain("選択していただいた");
   });
 
   test("規則で揃えた分とは、別の言い方で並べる", () => {
@@ -578,7 +578,7 @@ describe("選ばずにやめたときの知らせ", () => {
     const text = describeAuthoredStop(["短編/本文/第1話.txt", "短編/設定/x.json"]);
 
     expect(text).not.toContain("続きから");
-    expect(text).toContain("そろえるのをやめて、元のままにしました。");
+    expect(text).toContain("同期を中止して、元のままにしました。");
     expect(text).toContain("最初から選び直せます");
     expect(text).toContain("（第1話.txt、x.json）");
   });

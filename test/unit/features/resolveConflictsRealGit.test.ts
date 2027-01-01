@@ -253,7 +253,7 @@ describe.each(PLACE_SHAPES)("残す文を選ぶ画面（%s・本物の git）", 
           .readdirSync(two.here.work, { recursive: true, withFileTypes: true })
           .filter((one) => one.isFile() && one.parentPath.includes(".novelai-recovery"))
           .map((one) => fs.readFileSync(nodePath.join(one.parentPath, one.name), "utf8"));
-      const NOTE = "控え（同じフォルダーの .novelai-recovery）に残しました";
+      const NOTE = "バックアップ（同じフォルダーの .novelai-recovery）に残しました";
 
       test("規則で決まる設定資料に、印を残したまま書き足した", async () => {
         mergeByHand({ [CHARACTER]: character({ summary: "もう1台の紹介", updatedAt: "2026-12-03T00:00:00.000Z" }) }, () =>
@@ -325,7 +325,7 @@ describe.each(PLACE_SHAPES)("残す文を選ぶ画面（%s・本物の git）", 
         screen.picks.push("config.json", "右の文を残す");
         await choose();
         expect(two.here.read(CONFIG)).toBe(hand);
-        expect(screen.text()).toContain("config.json を読めなかったので、何も変えずに止めました");
+        expect(screen.text()).toContain("config.json を読み込めなかったため、何も変更せずに中止しました");
       });
 
       test.each(["右の文を残す", "両方とも残す"])("読めない話で「%s」を選んでも、別ファイルも作らず、何も変えずに止める", async (choice) => {
@@ -336,7 +336,7 @@ describe.each(PLACE_SHAPES)("残す文を選ぶ画面（%s・本物の git）", 
         await choose();
         expect(two.here.read(EPISODE)).toBe(now);
         expect(fs.readdirSync(nodePath.join(two.here.work, "本文")).sort()).toEqual(["第1話.txt", "第2話.txt"]);
-        expect(screen.text()).toContain("第1話.txt を読めなかったので、何も変えずに止めました");
+        expect(screen.text()).toContain("第1話.txt を読み込めなかったため、何も変更せずに中止しました");
       });
 
       test("履歴の台帳を読めないときは、git の持つ行だけで書き直さない（止まってから書き足した行が落ちる）", async () => {
@@ -416,7 +416,7 @@ describe.each(PLACE_SHAPES)("残す文を選ぶ画面（%s・本物の git）", 
       expect(two.here.read(EPISODE)).toBe(episode(HERE));
       expect(screen.text()).toContain(DONE);
       const items = screen.quickPicks.at(-1)?.items ?? [];
-      expect(items.find((one) => one.label.includes("右の文"))?.description).toBe("もう1台では、この話を消しています");
+      expect(items.find((one) => one.label.includes("右の文"))?.description).toBe("もう1台では、この話を削除しています");
       // 片方が無いので、別のファイルへ残すものが無い
       expect(items.some((one) => one.label.includes("両方とも残す"))).toBe(false);
 
@@ -436,7 +436,7 @@ describe.each(PLACE_SHAPES)("残す文を選ぶ画面（%s・本物の git）", 
         args[0] === "show" ? { code: -1, stdout: "", stderr: "" } : runGit(args, cwd, timeout, options);
       screen.picks.push(cover, "右の文を残す");
       await resolveWorkConflicts(two.works[0], { provider, run: unreadable });
-      expect(screen.quickPicks.at(-1)?.items.map((one) => one.description).join()).not.toContain("消しています");
+      expect(screen.quickPicks.at(-1)?.items.map((one) => one.description).join()).not.toContain("削除しています");
       expect(two.here.bytes(cover).equals(png(1) as unknown as Buffer)).toBe(true);
       expect(two.here.git("ls-files", "-u").trim()).toBe("");
     });
@@ -446,7 +446,7 @@ describe.each(PLACE_SHAPES)("残す文を選ぶ画面（%s・本物の git）", 
       screen.picks.push("第1話.txt", "自分で直す");
       await choose();
       expect(screen.text()).toContain(
-        "この話には、2台の文が両方入ったままです。要らない方の文と、「<<<<<<<」「=======」「>>>>>>>」の行を消して保存してください。"
+        "この話には、2台の文が両方入ったままです。不要なほうの文と、「<<<<<<<」「=======」「>>>>>>>」の行を消して保存してください。"
       );
       expect(screen.text()).toContain("いまの原稿のまま確定");
     });

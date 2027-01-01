@@ -92,7 +92,7 @@ describe("確かめ中の札", () => {
     monitor.onDidChange(changed);
     monitor.setChecking(true);
     vi.advanceTimersByTime(SYNC_CHECKING_SHOW_DELAY_MS);
-    expect(bar.text).toBe("$(sync~spin) 同期を確かめています…");
+    expect(bar.text).toBe("$(sync~spin) 同期を確認しています…");
     expect(SYNC_CHECKING_STATUS_TEXT).toBe(bar.text);
     expect(visible.has(bar)).toBe(true);
     // 押したときの行き先は今と同じ（保存・同期）
@@ -125,7 +125,7 @@ describe("確かめ中の札", () => {
     };
   }
 
-  test("前回の未送信・未記録の警告は、確かめている間も隠さず「（確かめています…）」を添える", async () => {
+  test("前回の未送信・未記録の警告は、確かめている間も隠さず「（確認しています…）」を添える", async () => {
     const { monitor, bar } = newMonitor();
     // 前回の状態：未記録3・未送信2
     readSyncStatus.mockResolvedValue(dirtyStatus(3, 2));
@@ -138,7 +138,7 @@ describe("確かめ中の札", () => {
     vi.advanceTimersByTime(SYNC_CHECKING_SHOW_DELAY_MS);
     // 警告の文と色はそのまま。後ろに確かめ中を添える
     expect(bar.text).toBe(`${warning}${SYNC_CHECKING_SUFFIX}`);
-    expect(SYNC_CHECKING_SUFFIX).toBe("（確かめています…）");
+    expect(SYNC_CHECKING_SUFFIX).toBe("（確認しています…）");
     expect(bar.backgroundColor).toBeDefined();
     expect(visible.has(bar)).toBe(true);
 

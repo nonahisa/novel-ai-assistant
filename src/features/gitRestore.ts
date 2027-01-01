@@ -84,7 +84,7 @@ export async function restoreFromHistory(
   const status = await readSyncStatus(work.folderPath, run);
   if (status.kind === "git_missing") {
     vscode.window.showInformationMessage(
-      "Gitが見つからないため、以前の状態を読めません。" +
+      "Gitが見つからないため、以前の状態を読み込めません。" +
         "「GitHubのセットアップ」から導入方法を確認できます。"
     );
     return;
@@ -98,7 +98,7 @@ export async function restoreFromHistory(
   }
   if (status.kind === "failed") {
     // git の生の失敗文には送り先の URL が入る。鍵入りの URL が残っていても知らせへ出さない
-    vscode.window.showErrorMessage(`履歴を読めませんでした: ${redactSecrets(status.detail)}`);
+    vscode.window.showErrorMessage(`履歴を読み込めませんでした: ${redactSecrets(status.detail)}`);
     return;
   }
 
@@ -139,7 +139,7 @@ export async function restoreFromHistory(
         works: deps.works ?? [work],
         label: "大きすぎるファイルの案内",
         // 「記録も送信もしませんでした」だけでは、戻したのかどうかが読めない
-        tail: "以前の状態へは戻していません。原稿には手を触れていません。",
+        tail: "以前の状態へは戻していません。原稿は変更していません。",
         again: "もう一度お試しください。",
       })
     ) {
@@ -182,7 +182,7 @@ export async function restoreFromHistory(
         whenNoticePicked(
           vscode.window.showErrorMessage(
             "いまの原稿を履歴へ残せなかったため、復元を中止しました。" +
-              "原稿には手を触れていません。" +
+              "原稿は変更していません。" +
               (saved.stopped && saved.detail ? `\n${saved.detail}` : (indexLockedText(saved.detail) ?? "")),
             "ログを表示",
             "閉じる"
@@ -216,7 +216,7 @@ export async function restoreFromHistory(
 
   let plan: RestorePlan;
   try {
-    plan = await withProgress("戻すと何が変わるかを調べています…", () =>
+    plan = await withProgress("戻すと何が変わるかを確認しています…", () =>
       planRestore(work.folderPath, picked.id, run, MACHINE_RULES)
     );
   } catch (error) {
@@ -227,7 +227,7 @@ export async function restoreFromHistory(
       詳細: error instanceof Error ? error.message : String(error),
     });
     vscode.window.showErrorMessage(
-      "戻すと何が変わるかを調べられなかったので、復元をやめました。原稿には手を触れていません。少し待ってから、もう一度お試しください。"
+      "戻すと何が変わるかを確認できなかったため、復元を中止しました。原稿は変更していません。少し待ってから、もう一度お試しください。"
     );
     return;
   }
@@ -258,7 +258,7 @@ export async function restoreFromHistory(
     useLogFile(work.folderPath);
     logFailure("復元しなかった：履歴に残していない変更が無くならない", { 作品: work.title, 版: picked.shortId });
     vscode.window.showWarningMessage(
-      "戻す直前に原稿が保存されたので、復元をやめました。原稿には手を触れていません。書く手を止めてから、もう一度「復元」を押してください。"
+      "戻す直前に原稿が保存されたため、復元を中止しました。原稿は変更していません。書く手を止めてから、もう一度「復元」を押してください。"
     );
     return;
   }
@@ -278,7 +278,7 @@ export async function restoreFromHistory(
     vscode.window.showErrorMessage(
       restored.partial
         ? "復元が途中で止まりました。本文は選んだ時点の内容に戻りましたが、そのあとで書いた話が残っています。" +
-            "戻す前の原稿は履歴に残してあります。もう一度「復元」で同じ日時を選ぶと、続きを済ませます。" +
+            "戻す前の原稿は履歴に残してあります。もう一度「復元」で同じ日時を選ぶと、続きから復元します。" +
             (indexLockedText(restored.detail) ?? "")
         : restored.mixed
           ? "復元が途中で止まりました。選んだ時点の内容に変わった話と、いまの内容のままの話が混ざっています。" +
@@ -348,7 +348,7 @@ function stopForIgnored(work: WorkEntry, picked: CommitEntry, files: readonly st
   void vscode.window.showWarningMessage(
     files
       ? describeIgnoredByRestore(files)
-      : "同期から外してあるファイルが消えないかを確かめられなかったので、復元をやめました。原稿には手を触れていません。少し待ってから、もう一度お試しください。"
+      : "同期から除外しているファイルが消えないかを確認できなかったため、復元を中止しました。原稿は変更していません。少し待ってから、もう一度お試しください。"
   );
 }
 
@@ -392,7 +392,7 @@ async function confirmRestore(
   ];
   if (plan.addedSince.length > 0) {
     lines.push(
-      `${plan.addedSince.length} 個のファイルが消えます（その時点より後に作ったもの）:`,
+      `${plan.addedSince.length} 個のファイルが削除されます（その時点より後に作ったもの）:`,
       `  ${sample(plan.addedSince)}`
     );
   }
@@ -404,7 +404,7 @@ async function confirmRestore(
   }
   lines.push(
     "",
-    "いまの原稿は、戻す前に履歴へ自動で残します。あとから戻し直せます。"
+    "いまの原稿は、戻す前に履歴へ自動で残します。あとから元に戻せます。"
   );
 
   const answer = await vscode.window.showWarningMessage(

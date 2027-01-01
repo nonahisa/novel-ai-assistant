@@ -125,7 +125,7 @@ describe.each(PLACE_SHAPES)("作品の設定と、更新時刻の無い一覧（
       await sync();
       expect(seen).toEqual(["原稿"]);
       expect(fields(two.remoteText(CONFIG)).workTitle).toBe("もう1台の題");
-      expect(screen.text()).not.toContain("手で入れた文");
+      expect(screen.text()).not.toContain("手で入力した文");
     });
 
     test("選ばずにやめたら、作品の設定は前とまったく同じ中身に戻る", async () => {
@@ -138,7 +138,7 @@ describe.each(PLACE_SHAPES)("作品の設定と、更新時刻の無い一覧（
       expect(two.here.read(CONFIG)).toBe(mine);
       expect(two.here.git("ls-files", "-u").trim()).toBe("");
       expect(() => two.here.git("rev-parse", "-q", "--verify", "MERGE_HEAD")).toThrow();
-      expect(screen.text()).not.toContain("手で入れた文");
+      expect(screen.text()).not.toContain("手で入力した文");
     });
   });
 
@@ -171,8 +171,8 @@ describe.each(PLACE_SHAPES)("作品の設定と、更新時刻の無い一覧（
 
       expect(screen.quickPicks.map((one) => one.title)).toEqual(["custom_fields.json：どちらの文を残しますか"]);
       expect(two.remoteText(FIELDS)).toBe(custom("誕生日", "あとから足した家紋"));
-      expect(screen.text()).toContain("設定資料 1件は、更新時刻が無く新しいほうを決められないので、1件ずつ選んでください");
-      expect(screen.text()).not.toContain("新しいほうに揃えました");
+      expect(screen.text()).toContain("設定資料 1件は、更新時刻がなく、新しいほうを判別できないため、1件ずつ選んでください");
+      expect(screen.text()).not.toContain("新しいほうに統一しました");
     });
   });
 });

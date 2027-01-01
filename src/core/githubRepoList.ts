@@ -66,11 +66,11 @@ export async function listGithubRepositories(
       return { ok: false, detail: error instanceof Error ? error.message : String(error) };
     }
     if (response.status !== 200) {
-      return { ok: false, detail: `GitHub の返事 ${response.status}` };
+      return { ok: false, detail: `GitHub の応答 ${response.status}` };
     }
     const data: unknown = await response.json();
     if (!Array.isArray(data)) {
-      return { ok: false, detail: "GitHub の返事が一覧の形ではありませんでした" };
+      return { ok: false, detail: "GitHub の応答を一覧として読み込めませんでした" };
     }
     for (const item of data) {
       const repo = readRepo(item);

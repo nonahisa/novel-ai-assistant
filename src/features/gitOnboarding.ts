@@ -83,8 +83,8 @@ export function nextSetupStep(
         label: "$(cloud-upload) はじめて送信する",
         description: `${status.branch} をGitHubへ`,
         detail:
-          "作品をGitHubへ送ります。原稿が外部のサービスへ渡ります。" +
-          "送る前に件数と送り先を確認します。",
+          "作品をGitHubへ送信します。原稿が外部のサービスへ送信されます。" +
+          "送信する前に件数と送り先を確認します。",
       };
     default:
       return undefined;
@@ -141,10 +141,10 @@ export async function recordChanges(
   const message = await askText({
     title: "この記録に付ける説明",
     value: defaultMessage,
-    prompt: "あとから履歴を辿るときの目印になります",
+    prompt: "あとから履歴を探すときの目印になります",
     ignoreFocusOut: true,
     validateInput: (value) =>
-      value.trim().length === 0 ? "空にはできません。" : undefined,
+      value.trim().length === 0 ? "説明を入力してください。" : undefined,
   });
   if (!message) return false;
 
@@ -299,7 +299,7 @@ async function guideGitInstall(): Promise<void> {
   const answer = await vscode.window.showInformationMessage(
     "Gitが見つかりません。\n\n" +
       "履歴を残すこと（書き直す前へ戻す）と、複数の環境で同期することにGitを使います。\n" +
-      "執筆・文字数・設定資料・あらすじ・誤字脱字などは、Gitが無くてもすべて使えます。\n\n" +
+      "執筆・文字数・設定資料・あらすじ・誤字脱字などは、Gitがなくてもすべて使えます。\n\n" +
       guide.lead +
       (command ? `\n${command}` : ""),
     { modal: true },
@@ -310,7 +310,7 @@ async function guideGitInstall(): Promise<void> {
     await vscode.env.clipboard.writeText(command);
     notifyDone(
       "コピーしました。ターミナルに貼り付けて実行してください。" +
-        "導入後はVS Codeを開き直すと認識されます。"
+        "導入後はVS Codeを再起動すると認識されます。"
     );
     return;
   }
@@ -349,8 +349,8 @@ async function startTracking(
   const confirmed = await confirmRun(
     `${describeSyncTarget(target)} をGitで管理しますか？\n` +
       scope +
-      "キャッシュなど、同期しない設定のものは除きます。残した記録は、あとから消しません。\n" +
-      "この時点ではまだ外部へ何も送りません。",
+      "キャッシュなど、同期しない設定のファイルは除外します。残した記録は、あとから削除しません。\n" +
+      "この時点ではまだ外部へ何も送信しません。",
     "始める",
     { kind: "warning" }
   );
@@ -368,7 +368,7 @@ async function startTracking(
   logStep(`Gitで管理を開始: ${target.label}（${count}件）`);
   // 次の段（送り先）は `runSetupFlow` が続けて出すので、ここでは止めない
   notifyDone(
-    `${target.label} をGitで管理し始めました（${count} 件を記録）。続けてGitHubのリポジトリとつなげます。`
+    `${target.label} をGitで管理し始めました（${count} 件を記録）。続けてGitHubのリポジトリと接続します。`
   );
   return true;
 }
@@ -418,7 +418,7 @@ async function commitFirstRecord(
   if (committed.nothingToCommit) {
     vscode.window.showWarningMessage(
       `${target.label} に記録できるものがありませんでした。` +
-        "本文を1話でも置いてから、もう一度お試しください。"
+        "本文を1話以上追加してから、もう一度お試しください。"
     );
     return undefined;
   }
@@ -446,8 +446,8 @@ async function ensureFirstRecord(
   if (await hasCommits(target.folderPath, run)) return true;
   const confirmed = await confirmRun(
     `${describeSyncTarget(target)} には、まだ最初の記録がありません。いまの原稿を最初の記録として残しますか？\n` +
-      "キャッシュなど、同期しない設定のものは除きます。残した記録は、あとから消しません。\n" +
-      "この時点ではまだ外部へ何も送りません。",
+      "キャッシュなど、同期しない設定のファイルは除外します。残した記録は、あとから削除しません。\n" +
+      "この時点ではまだ外部へ何も送信しません。",
     "記録する",
     { kind: "warning" }
   );
@@ -541,7 +541,7 @@ async function connectRemote(
 
   const picked = await showQuickPickKeepingFocus([...items, cancelItem()], {
     title: `${target.label} の送り先`,
-    placeHolder: "GitHubへ送るか、この端末だけで使うかを決めます",
+    placeHolder: "GitHubへ送信するか、この端末だけで使うかを決めます",
     ignoreFocusOut: true,
   });
   if (!picked || !("action" in picked)) return false;
@@ -554,7 +554,7 @@ async function connectRemote(
       `${target.label} は、この端末だけで履歴を残します。\n` +
         // 同期の入口は「保存・同期」1つ（作者の判断 2026-11-01）。送り先が無い置き場では、
         // 押すと履歴に残すだけで送らない（`planSyncTarget` の no_remote）
-        `書き換えを残したいときは「${saveAndSyncLabel()}」を押してください（送り先が無いので、履歴に残すだけです）。`
+        `書き換えを残したいときは「${saveAndSyncLabel()}」を押してください（送り先がないため、履歴に残すだけです）。`
     );
     return false;
   }
@@ -627,13 +627,13 @@ async function createAndSend(
   const included = describeIncludedWorks(target);
   const detailLines = [
     ...(included ? [included] : []),
-    "原稿と設定資料が外部のサービスへ渡ります。",
+    "原稿と設定資料が外部のサービスへ送信されます。",
     // 日付の名前になったかは、題から英数字の名前が作れたかで見る
     // （「My Novel 2」は My-Novel-2 になり、題とは一致しないので比べない）
     asciiRepositoryName(target.label) !== ""
-      ? "同じ名前のリポジトリが既にあれば、末尾に -2 などの番号を足して作ります。"
+      ? "同じ名前のリポジトリが既にあれば、末尾に -2 などの番号を付けて作ります。"
       : `GitHubのリポジトリ名には日本語を使えないため、日付で名前を付け、題「${description}」は説明欄に入れます。` +
-        "同じ名前が既にあれば、末尾に -2 などの番号を足して作ります。",
+        "同じ名前が既にあれば、末尾に -2 などの番号を付けて作ります。",
     ...(needsSignIn
       ? [
           "次に VS Code の許可と、ブラウザで GitHub の承認を求められます。" +
@@ -643,7 +643,7 @@ async function createAndSend(
   ];
   const sendLabel = "作って送る";
   const confirm = await vscode.window.showWarningMessage(
-    `非公開のリポジトリ ${name} をGitHubに作り、${describeSyncTarget(target)} を送ります。`,
+    `非公開のリポジトリ ${name} をGitHubに作り、${describeSyncTarget(target)} を送信します。`,
     { modal: true, detail: detailLines.join("\n\n") },
     sendLabel
   );
@@ -660,12 +660,12 @@ async function createAndSend(
   if (!sent) return false;
 
   vscode.window.showInformationMessage(
-    `非公開のリポジトリ ${created.name} を作り、${target.label} を GitHub へ送りました。` +
+    `非公開のリポジトリ ${created.name} を作り、${target.label} を GitHub へ送信しました。` +
       // 同期の入口は「保存・同期」1つ（作者の判断 2026-11-01）
-      `以後は「${saveAndSyncLabel()}」で GitHub とそろえられます。` +
+      `以後は「${saveAndSyncLabel()}」で GitHub と同期できます。` +
       (created.remembered === false
         // 送り終えたあとの知らせなので、「次の送信」と言う（今回の送信は済んでいる）
-        ? "（この端末では認証情報を覚えられませんでした。次の送信で Git から一度聞かれることがあります）"
+        ? "（この端末では認証情報を保存できませんでした。次の送信で Git から一度入力を求められることがあります）"
         : "")
   );
   return true;
@@ -734,8 +734,8 @@ async function createViaVscodeAccount(
       内容: `非公開で作られたことを確かめられなかったため送信を止めた: ${createdName}`,
     });
     void warnWithLog(
-      `リポジトリ ${createdName} が非公開で作られたことを確かめられなかったため、送らずに止めました。` +
-        "GitHubの画面で非公開になっているかを確かめてから、もう一度「GitHub初期設定」を押してください。"
+      `リポジトリ ${createdName} が非公開で作成されたことを確認できなかったため、送信を中止しました。` +
+        "GitHubの画面で非公開になっているかを確認してから、もう一度「GitHub初期設定」を押してください。"
     );
     return undefined;
   }
@@ -793,10 +793,10 @@ async function firstPush(
   // 作ったあとの送信が途中で止まったとき。どちらもこちらが非公開を確かめて
   // いないので、確かめてもらう一文は残す
   const confirm = await vscode.window.showWarningMessage(
-    `${describeSyncTarget(target)} をGitHubへ送ります。\n\n` +
+    `${describeSyncTarget(target)} をGitHubへ送信します。\n\n` +
       `送り先: ${remoteUrl}${scope}\n\n` +
-      "原稿と設定資料が外部のサービスへ渡ります。 " +
-      "送り先が非公開かどうかを、GitHubの画面で確かめてから実行してください。",
+      "原稿と設定資料が外部のサービスへ送信されます。 " +
+      "送り先が非公開かどうかを、GitHubの画面で確認してから実行してください。",
     { modal: true },
     "送信する"
   );
@@ -805,7 +805,7 @@ async function firstPush(
   if (!(await sendFirst(target, branch, remoteUrl, run))) return false;
   vscode.window.showInformationMessage(
     // 同期の入口は「保存・同期」1つ（作者の判断 2026-11-01）
-    `${target.label} を GitHub へ送りました。以後は「${saveAndSyncLabel()}」で GitHub とそろえられます。`
+    `${target.label} を GitHub へ送信しました。以後は「${saveAndSyncLabel()}」で GitHub と同期できます。`
   );
   return true;
 }

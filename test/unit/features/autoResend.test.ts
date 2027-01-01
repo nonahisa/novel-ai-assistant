@@ -220,7 +220,7 @@ describe("回線が戻ったら送り直す（2026-10-01 の再現）", () => {
     expect(third?.sent).toEqual([{ label: "書庫 の いじめられっ子・ハイエルフ未亡人", ahead: 2 }]);
     expect(windowsShown).toEqual([]);
     expect(statusBarMessages.map((one) => one.text).join("\n")).toContain(
-      "送れていなかった 2件を GitHub へ送りました"
+      "未送信だった 2件を GitHub へ送信しました"
     );
     // 控えを作り直し、「送らずに閉じた」印を付け直す
     expect(refreshed.sort()).toEqual(["w1", "w2"]);
@@ -249,7 +249,7 @@ describe("回線が戻ったら送り直す（2026-10-01 の再現）", () => {
     const result = await makeResender().attempt("interval");
     expect(result?.sent).toEqual([{ label: "いじめられっ子（書庫 書庫）", ahead: 2 }]);
     expect(statusBarMessages.map((one) => one.text).join("\n")).toContain(
-      "送れていなかった 2件を GitHub へ送りました（いじめられっ子（書庫 書庫））"
+      "未送信だった 2件を GitHub へ送信しました（いじめられっ子（書庫 書庫））"
     );
     const logged = vi.mocked(logStep).mock.calls.flat().join("\n");
     expect(logged).toContain("自動の送り直し：送った（いじめられっ子（書庫 書庫）／2件");
@@ -483,7 +483,7 @@ describe("送り直しの最中に同期が押されたら（逆向きの排他�
     // まだ送り直しが終わっていないので、同期は始まっていない
     expect(order).toEqual([]);
     expect(statusBarMessages.map((one) => one.text).join("\n")).toContain(
-      "送れていなかった分を送っています"
+      "未送信の変更を送信しています"
     );
     expect(windowsShown).toEqual([]);
 

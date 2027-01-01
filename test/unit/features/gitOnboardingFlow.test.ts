@@ -179,7 +179,7 @@ describe("GitHub初期設定を1回押したときの問い（2026-10-26 の裁�
     expect(questions).toEqual([
       "製品の確認［始める］: GitHub試験_確認用 をGitで管理しますか？",
       "製品の選択: GitHub試験_確認用 の送り先",
-      "製品の確認（モーダル）: 非公開のリポジトリ novel-20261026 をGitHubに作り、GitHub試験_確認用 を送ります。",
+      "製品の確認（モーダル）: 非公開のリポジトリ novel-20261026 をGitHubに作り、GitHub試験_確認用 を送信します。",
     ]);
     // 名前は訊かない（入力欄は1度も出ない）
     expect(askText).not.toHaveBeenCalled();
@@ -246,7 +246,7 @@ describe("GitHub初期設定を1回押したときの問い（2026-10-26 の裁�
     state.remote = true;
     modalAnswer = "送信する";
     await runSetupFlow(target(), await readStatus(), { readStatus, run: noRun as never });
-    expect(questions).toEqual(["製品の確認（モーダル）: GitHub試験_確認用 をGitHubへ送ります。"]);
+    expect(questions).toEqual(["製品の確認（モーダル）: GitHub試験_確認用 をGitHubへ送信します。"]);
     expect(push).toHaveBeenCalledTimes(1);
   });
 

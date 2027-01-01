@@ -203,7 +203,7 @@ describe.each(PLACE_SHAPES)("食い違ったままの本文は、どの道から
       const result = await commitAll(cwd, "記録", runGit);
       expect(result).toMatchObject({ ok: false, undecided: [two.inRepo(EPISODE)] });
       expect(result.detail).toBe(
-        "2台で同じ所を直したファイルがあり（第1話.txt）、どちらの文を残すか決まっていません。まだ記録していません。"
+        "2台で同じ箇所を直したファイルがあり（第1話.txt）、どちらの文を残すか決まっていません。まだ記録していません。"
       );
     }
     expect(two.here.git("rev-parse", "HEAD")).toBe(before);
@@ -350,7 +350,7 @@ describe.runIf(process.platform === "win32").each(PLACE_SHAPES)(
       try {
         await sync();
         expect(two.here.read(OTHER_EPISODE)).toBe("手元で直した別の話。\n");
-        expect(screen.text()).toContain("最後まで通りませんでした");
+        expect(screen.text()).toContain("完了しませんでした");
         // git の英語の文は画面に出さない
         expect(screen.text()).not.toMatch(/error:|unlink|fatal/);
       } finally {

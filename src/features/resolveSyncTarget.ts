@@ -104,7 +104,7 @@ async function askHowToGroup(
         description: `${total}作品`,
         detail:
           "隣に並んでいる作品も同じリポジトリに入ります。" +
-          "別の環境へ移るとき、1回の取り寄せで全部そろいます。",
+          "別の環境へ移るとき、1回の操作ですべて追加できます。",
         choice: "together" as const,
       },
       {
@@ -112,7 +112,7 @@ async function askHowToGroup(
         description: "1作品",
         detail:
           "この作品だけを別のリポジトリにします。" +
-          "すでに作品ごとに分けて管理している場合や、この作品だけを人に渡す場合はこちらです。",
+          "すでに作品ごとに分けて管理している場合や、この作品だけをほかの人に渡す場合はこちらです。",
         choice: "alone" as const,
       },
       cancelItem(),

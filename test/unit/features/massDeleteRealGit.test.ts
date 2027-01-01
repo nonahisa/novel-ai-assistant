@@ -83,7 +83,7 @@ describe("記録の前", () => {
     answers = ["消していない（同期をやめる）"];
     const result = await record();
     expect(asked).toHaveLength(1);
-    expect(asked[0].message).toBe("原稿が10話、この端末から無くなっています。");
+    expect(asked[0].message).toBe("原稿が10話、この端末で見つからなくなっています。");
     expect(asked[0].detail).toContain("・第1話\n");
     expect(asked[0].detail).toMatch(/ほか 2話$/);
     expect(asked[0].buttons).toEqual(["消していない（同期をやめる）", "自分で消した（同期する）"]);
@@ -208,9 +208,9 @@ describe("送る前（記録済みで、まだ送っていない分）", () => {
     recordedElsewhere();
     answers = ["消していない（同期をやめる）"];
     const reason = (await checkDeletionBeforeSend(here, runGit, true))?.reason;
-    expect(reason).toContain("原稿が5話、無くなった形で記録に入っているので、同期をやめました。GitHub からは消えていません");
+    expect(reason).toContain("原稿が5話、削除された形で記録に入っているため、同期を中止しました。GitHub からは削除されていません");
     // もう記録に入っているので「変更を破棄」では戻らない。言った「復元」で本当に戻ることも見る
-    expect(reason).toContain("「復元」で、無くなる前の日時を選んでください");
+    expect(reason).toContain("「復元」で、削除される前の日時を選んでください");
     expect(reason).not.toContain("変更を破棄");
     answers = ["自分で消した（同期する）"];
     expect(await checkDeletionBeforeSend(here, runGit, true)).toBeUndefined();
@@ -231,7 +231,7 @@ describe("送る前（記録済みで、まだ送っていない分）", () => {
   test("自動の道では、訊かずに送らず、件数と題を言う", async () => {
     recordedElsewhere();
     const stop = await checkDeletionBeforeSend(here, runGit, false);
-    expect(stop?.reason).toContain("原稿が5話、無くなった形で記録に入っているので、自動では GitHub へ送らずに止めました");
+    expect(stop?.reason).toContain("原稿が5話、削除された形で記録に入っているため、GitHub への自動の送信を中止しました");
     expect(stop?.reason).toContain("・第1話");
     expect(stop?.lasting).toBe(true);
     expect(asked).toEqual([]);
@@ -257,7 +257,7 @@ describe("送る前（記録済みで、まだ送っていない分）", () => {
     git(here, "add", "-A");
     git(here, "commit", "--quiet", "-m", "送り先と比べられない");
     expect(await checkDeletionBeforeSend(here, runGit, false)).toMatchObject({
-      reason: expect.stringContaining("確かめられなかった"),
+      reason: expect.stringContaining("確認できなかった"),
       lasting: false,
     });
   });
@@ -274,7 +274,7 @@ describe("編集者へ渡す送信（記録済みで、まだ送っていない�
       ok: false,
       stopped: true,
       detail:
-        "原稿が5話、無くなった形で記録に入っているので、編集者へは渡していません。" +
+        "原稿が5話、削除された形で記録に入っているため、編集者へは渡していません。" +
         "作品の話を戻してから、もう一度「編集者へ受け渡し」を押してください。",
     });
     expect(storiesOnGithub()).toBe(5);
@@ -288,13 +288,13 @@ describe("編集者へ渡す送信（記録済みで、まだ送っていない�
     drop("本文");
     answers = ["消していない（渡すのをやめる）"];
     const result = await send(true);
-    expect(asked[0].detail).toContain("このまま渡すと、編集者の手元からも、次の受け取りで消えます。");
+    expect(asked[0].detail).toContain("このまま渡すと、編集者のパソコンからも、次の受け取りで削除されます。");
     expect(asked[0].buttons).toEqual(["消していない（渡すのをやめる）", "自分で消した（渡す）"]);
     expect(result).toMatchObject({
       ok: false,
       stopped: true,
       detail:
-        "原稿が5話、この端末から無くなっているので、編集者へは渡していません。" +
+        "原稿が5話、この端末で見つからなくなっているため、編集者へは渡していません。" +
         "作品の話を戻してから、もう一度「編集者へ受け渡し」を押してください。",
     });
     expect(storiesOnGithub()).toBe(5);
@@ -304,7 +304,7 @@ describe("編集者へ渡す送信（記録済みで、まだ送っていない�
     recordedElsewhere();
     const result = await send(false);
     expect(result).toMatchObject({ ok: false, stopped: true });
-    expect(result.detail).toContain("「編集者へ受け渡し」を押すと、確かめてから進めます");
+    expect(result.detail).toContain("「編集者へ受け渡し」を押すと、確認してから進めます");
     expect(asked).toEqual([]);
     expect(storiesOnGithub()).toBe(5);
   });
@@ -336,8 +336,8 @@ describe("編集者の返却の送信（記録済みで、まだ送っていな�
     expect(await finishReviewAndReturn(copy(), { run: runGit })).toMatchObject({
       kind: "failed",
       detail:
-        "原稿が5話、無くなった形で記録に入っているので、作者へは返していません。" +
-        "このまま送らずに、作者へ知らせてください。",
+        "原稿が5話、削除された形で記録に入っているため、作者へは返していません。" +
+        "このまま送信せずに、作者へ知らせてください。",
     });
     expect(storiesOnGithub()).toBe(5);
     answers = ["返す", "自分で消した（返す）"];
@@ -348,7 +348,7 @@ describe("編集者の返却の送信（記録済みで、まだ送っていな�
   test("静かな口（校閲の範囲を知らせる）では、訊かずに送らない", async () => {
     recordedElsewhere();
     const detail = await publishLedger(copy(), "校閲の範囲を知らせる", runGit);
-    expect(detail).toContain("「校閲終了・返却」を押すと、確かめてから進めます");
+    expect(detail).toContain("「校閲終了・返却」を押すと、確認してから進めます");
     expect(asked).toEqual([]);
     expect(storiesOnGithub()).toBe(5);
   });
@@ -372,7 +372,7 @@ test("260字以上の道で git が読めない話は、接続のせいにせず
     expect(result.ok).toBe(!tooLong);
     if (!tooLong) continue;
     expect(head()).toBe(before);
-    expect(result.detail).toContain(`Windows の上限（260字）を超えて、読めない物があるので、記録せずに止めました（${name}）`);
+    expect(result.detail).toContain(`Windows の上限（260字）を超えて、読み込めないものがあるため、記録を中止しました（${name}）`);
     expect(result.detail).toContain("名前を短くしてから");
     expect(result.detail).not.toContain("外付けドライブ");
   }

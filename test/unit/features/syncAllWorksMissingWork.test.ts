@@ -210,9 +210,9 @@ describe("フォルダーが無い作品を含む置き場は、すべて同期�
 
       const text = shown.map((one) => one.message).join("\n");
       expect(text).toContain(
-        "作品のフォルダーが見つからないので、このリポジトリは同期を止めました：たゆたう鉛。"
+        "作品のフォルダーが見つからないため、このリポジトリは同期を止めました：たゆたう鉛。"
       );
-      expect(text).toContain("作品の一覧から外してから同期してください");
+      expect(text).toContain("作品の一覧から登録を解除してから同期してください");
       // git が無いとは言わない（無いフォルダーで git が起動できなかっただけ）
       expect(text).not.toContain("gitが見つかりません");
       expect(text).not.toContain("Gitで管理していません");
@@ -227,7 +227,7 @@ describe("フォルダーが無い作品を含む置き場は、すべて同期�
 
     const confirm = shown.find((one) => one.buttons.includes("同期する"));
     expect(confirm?.message).toContain(
-      "作品のフォルダーが見つからないので、このリポジトリは同期しません：たゆたう鉛。"
+      "作品のフォルダーが見つからないため、このリポジトリは同期しません：たゆたう鉛。"
     );
   });
 
@@ -257,6 +257,6 @@ describe("フォルダーが無い作品を含む置き場は、すべて同期�
 
     expect(wroteIn(library)).toEqual([]);
     const text = shown.map((one) => one.message).join("\n");
-    expect(text).toContain("作品のフォルダーが見つからないので");
+    expect(text).toContain("作品のフォルダーが見つからないため");
   });
 });

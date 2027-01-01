@@ -45,7 +45,7 @@ export async function ignoreLargeFiles(
         .join("、")}）`
     );
     void vscode.window.showInformationMessage(
-      `${files.length}件を .gitignore に足しました。${again}`
+      `${files.length}件を .gitignore に追加しました。${again}`
     );
   } catch (error) {
     logFailure(".gitignore に足せなかった", {
@@ -53,7 +53,7 @@ export async function ignoreLargeFiles(
       詳細: error instanceof Error ? error.message : String(error),
     });
     void vscode.window.showWarningMessage(
-      ".gitignore に足せませんでした（詳しくはログにあります）。"
+      ".gitignore に追加できませんでした（詳しくはログにあります）。"
     );
   }
 }

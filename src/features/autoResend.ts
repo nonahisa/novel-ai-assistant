@@ -261,7 +261,7 @@ export class AutoResender implements vscode.Disposable {
     if (!running) return "idle";
 
     const notice = vscode.window.setStatusBarMessage(
-      "$(sync~spin) 送れていなかった分を送っています…"
+      "$(sync~spin) 未送信の変更を送信しています…"
     );
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -450,7 +450,7 @@ export class AutoResender implements vscode.Disposable {
 
     if (!result.ok && result.rejected) {
       // 断られた。**同じ記録では試し直さない**（上の覚え）。知らせはこの記録につき1回
-      const text = `GitHub に送るのを断られました。\n${result.reason ?? noReasonText(undefined)}`;
+      const text = `GitHub への送信が拒否されました。\n${result.reason ?? noReasonText(undefined)}`;
       rejections.remember(target.root, head, text);
       outcome.failed.push({ label, detail: result.detail ?? text });
       logFailure("自動の送り直しで、送信を断られた（同じ記録では試し直しません）", {

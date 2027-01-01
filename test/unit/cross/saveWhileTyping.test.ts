@@ -204,7 +204,7 @@ describe("同期の記録の前の保存", () => {
     expect({ saved, reasons: failures.map((one) => one.reason) }).toEqual({ saved: 0, reasons: ["stillMarked"] });
     // 書けているので「保存できませんでした」とは言わない。止めることは言う
     expect(describePresaveFailures(failures)).not.toContain("保存できな");
-    expect(describePresaveFailures(failures)).toContain("記録を止めました");
+    expect(describePresaveFailures(failures)).toContain("記録を中止しました");
   });
 
   test("選んでから自動保存が先に済ませていたら、断られても失敗ではない（今までどおり）", async () => {

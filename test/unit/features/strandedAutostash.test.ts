@@ -261,7 +261,7 @@ describe.each(PLACE_SHAPES)("取り残された書きかけがある置き場（
         run: broken,
       });
       expect(two.remoteText(OTHER_EPISODE)).toBe("書き足した。\n");
-      expect(screen.text()).toMatch(/送信|送りました/);
+      expect(screen.text()).toMatch(/送信/);
       expect(noticed()).toBe(0);
     });
 

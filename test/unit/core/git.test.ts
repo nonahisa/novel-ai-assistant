@@ -461,7 +461,7 @@ describe("同期状態の判定", () => {
   test("揃っているときは、揃っていると書く", async () => {
     const status = await readSyncStatus("/work", fakeGit(TRACKED_BASE));
 
-    expect(describeSyncTooltip(status).join("|")).toContain("GitHubと揃っています");
+    expect(describeSyncTooltip(status).join("|")).toContain("GitHubと同期済みです");
   });
 });
 
@@ -589,7 +589,7 @@ describe("状態の説明文", () => {
     });
 
     expect(text).toContain("分かれています：取り込み 3件・送信 2件");
-    expect(text).toContain("同期で自動で合わせられます");
+    expect(text).toContain("同期すると自動で合わせられます");
   });
 });
 

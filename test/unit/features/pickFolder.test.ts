@@ -75,7 +75,7 @@ describe("新しい置き場を選ぶ窓", () => {
     };
 
     await pickNewFolderParent({
-      purpose: "作品フォルダを置く場所を選択",
+      purpose: "作品フォルダーの保存先を選択",
       openLabel: "ここに取り寄せる",
       works: WORKS,
     });
@@ -114,7 +114,7 @@ describe("新しい置き場を選ぶ窓", () => {
     };
 
     await pickNewFolderParent({
-      purpose: "作品フォルダを置く場所を選択",
+      purpose: "作品フォルダーの保存先を選択",
       openLabel: "ここに取り寄せる",
       works: WORKS,
     });

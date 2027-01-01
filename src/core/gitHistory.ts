@@ -173,7 +173,7 @@ export async function planRestore(
   if (result.code !== 0) throw new Error(failureDetail(result.stderr, result.stdout));
   const plan = parseNameStatus(result.stdout);
   const machine = await readMachineRules(cwd, commit, machineRules, run);
-  if (!machine) throw new Error("選んだ時点のファイルの一覧を読めませんでした");
+  if (!machine) throw new Error("選んだ時点のファイルの一覧を読み込めませんでした");
   const kept = (file: string): boolean =>
     file.split("/").at(-1) !== ".gitignore" && !machine.some((rule) => underRule(rule, file));
   return {

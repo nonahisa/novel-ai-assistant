@@ -89,7 +89,7 @@ describe("リポジトリを作ったあとの、認証情報の記憶の知ら�
     const advanced = await runNoRemote();
     expect(advanced).toBe(true);
     expect(infoMessages).toHaveLength(1);
-    expect(infoMessages[0]).toContain("非公開のリポジトリ novel-test を作り、書庫 を GitHub へ送りました。");
+    expect(infoMessages[0]).toContain("非公開のリポジトリ novel-test を作り、書庫 を GitHub へ送信しました。");
     expect(infoMessages[0]).not.toContain("覚えられませんでした");
     expect(logStep.mock.calls.map((call) => call[0]).join("\n")).toContain("認証情報の記憶: 成功");
   });
@@ -99,8 +99,8 @@ describe("リポジトリを作ったあとの、認証情報の記憶の知ら�
     const advanced = await runNoRemote();
     expect(advanced, "覚えられなくてもリポジトリは作れているので、先へ進む").toBe(true);
     expect(infoMessages).toHaveLength(1);
-    expect(infoMessages[0]).toContain("非公開のリポジトリ novel-test を作り、書庫 を GitHub へ送りました。");
-    expect(infoMessages[0]).toContain("（この端末では認証情報を覚えられませんでした。次の送信で Git から一度聞かれることがあります）");
+    expect(infoMessages[0]).toContain("非公開のリポジトリ novel-test を作り、書庫 を GitHub へ送信しました。");
+    expect(infoMessages[0]).toContain("（この端末では認証情報を保存できませんでした。次の送信で Git から一度入力を求められることがあります）");
     expect(logStep.mock.calls.map((call) => call[0]).join("\n")).toContain("認証情報の記憶: できず");
     // 覚えさせる相手は、いま作ったリポジトリの URL と作品の置き場（合言葉は渡すが、知らせ・ログには出さない）
     expect(remember).toHaveBeenCalledWith("テスト用の合言葉", "https://github.com/example/novel-test.git", "/tmp/library");
