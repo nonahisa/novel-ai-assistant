@@ -30,6 +30,12 @@ import { PRINT_PAGINATE_SCRIPT } from "../../../src/core/printPaginate";
 const V40: GridOptions = { columns: 40, rows: 40, hanging: true, vertical: true };
 const BODY = "　朝の駅は、まだ眠っているようだった。「{改札|かいさつ}の向こうで」と彼女は言った。3月5日。".repeat(40);
 
+test("濁点の重なる字は、ルビの親文字でも1つのマスに出る（受付 T0101）", () => {
+  const html = grid("え\u3099{あ\u3099い|よみ}");
+  expect(html).toContain("<i>え\u3099</i>");
+  expect(html).toContain("<b><i>あ\u3099</i><i>い</i>");
+});
+
 function grid(
   body = BODY,
   options: GridOptions = V40,

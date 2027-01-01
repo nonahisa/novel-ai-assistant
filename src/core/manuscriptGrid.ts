@@ -123,7 +123,7 @@ export function unitsOfLine(
       units.push({
         kind: "ruby",
         text: token.base,
-        width: [...token.base].length,
+        width: cellChars(token.base).length,
         reading: token.reading,
       });
     } else if (token.kind === "emphasis") {
@@ -135,9 +135,17 @@ export function unitsOfLine(
   return units;
 }
 
-/** 半角の字（ASCII の表示文字と空白、半角カナ） */
+/**
+ * 1マスに入れる字ごとに割る。**前の字に重なる字（「え゙」の濁点 U+3099、異体字の印など）は、前の字と同じマスに入れる。**
+ * 1字ずつ割ると、濁点だけのマスができ、1行の字数と行の数もずれる
+ */
+export function cellChars(text: string): string[] {
+  return text.match(/\P{M}\p{M}*|\p{M}+/gu) ?? [];
+}
+
+/** 半角の字（ASCII の表示文字と空白、半角カナ）。重なる字が付いていても、元の字で決める */
 function isHalfWidth(ch: string): boolean {
-  return /^[ -~｡-ﾟ]$/.test(ch);
+  return /^[ -~｡-ﾟ]\p{M}*$/u.test(ch);
 }
 
 /** 記法を含まない文字列を部品へ（見出しにも使う） */
@@ -150,28 +158,29 @@ export function unitsOfText(
   const mark = emphasis ? { emphasis: true as const } : {};
 
   if (vertical) {
-    const runs = tcyRuns(text);
-    let next = 0;
-    for (let at = 0; at < text.length; ) {
-      const run = runs[next];
-      if (run && run.start === at) {
-        units.push({ kind: "tcy", text: text.slice(run.start, run.end), width: 1, ...mark });
-        at = run.end;
-        next += 1;
-        continue;
+    const upright = (part: string): void => {
+      for (const ch of cellChars(part)) {
+        const last = units[units.length - 1];
+        // 縦中横のすぐ後ろの重なる字は、その縦中横のマスへ
+        if (last && /^\p{M}/u.test(ch)) last.text += ch;
+        else units.push({ kind: isHalfWidth(ch) ? "half" : "char", text: ch, width: 1, ...mark });
       }
-      const ch = String.fromCodePoint(text.codePointAt(at) ?? 0);
-      at += ch.length;
-      units.push({ kind: isHalfWidth(ch) ? "half" : "char", text: ch, width: 1, ...mark });
+    };
+    let at = 0;
+    for (const run of tcyRuns(text)) {
+      upright(text.slice(at, run.start));
+      units.push({ kind: "tcy", text: text.slice(run.start, run.end), width: 1, ...mark });
+      at = run.end;
     }
+    upright(text.slice(at));
     return units;
   }
 
   // 横書き：半角は2字で1マス。全角の字を挟んだら組み直す
   let pending: GridUnit | undefined;
-  for (const ch of text) {
+  for (const ch of cellChars(text)) {
     if (isHalfWidth(ch)) {
-      if (pending && [...pending.text].length === 1) {
+      if (pending && cellChars(pending.text).length === 1) {
         pending.text += ch;
         pending = undefined;
         continue;
@@ -193,8 +202,8 @@ export function unitsOfText(
  * かたまりにまとめると、後ろの親文字にルビが無いように見える。
  */
 function splitWideRuby(unit: GridUnit, columns: number): GridUnit[] {
-  const base = [...unit.text];
-  const reading = [...(unit.reading ?? "")];
+  const base = cellChars(unit.text);
+  const reading = cellChars(unit.reading ?? "");
   const parts: GridUnit[] = [];
   for (let start = 0; start < base.length; start += columns) {
     const end = Math.min(base.length, start + columns);

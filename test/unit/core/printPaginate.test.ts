@@ -115,6 +115,13 @@ describe("段落の部品", () => {
     expect(atoms.map((atom) => atom.t)).toEqual(["text", "node", "text"]);
   });
 
+  test("前の字に重なる濁点は、前の字と1つ。句読点の追い出しでも離れない（受付 T0101）", () => {
+    const atoms = atomsOf({ childNodes: [text("ああえ\u3099。"), element(["emphasis"], "え\u3099")] });
+    expect(atoms.map((atom) => atom.s)).toEqual(["あ", "あ", "え\u3099", "。", "え\u3099"]);
+    // 「。」から次の面になる切れ目は、濁点の付いた字ごと送る
+    expect(cutForKinsoku()(atoms.map((atom) => atom.s), 3)).toBe(2);
+  });
+
   test("傍点の中の縦中横も、かたまり1つ（傍点として1字ずつにほどかない）", () => {
     const atoms = atomsOf({
       childNodes: [element(["emphasis"], "あい"), element(["emphasis", "tcy"], "12")],

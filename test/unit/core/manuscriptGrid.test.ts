@@ -72,6 +72,41 @@ describe("字数どおりに行を割る", () => {
   });
 });
 
+/** 受付 T0101：「え゙」の濁点（U+3099）が別のマスになり、字数と行がずれていた */
+describe("前の字に重なる字", () => {
+  const E = "え\u3099";
+
+  test.each([true, false])("濁点は前の字と同じマスに入り、字数に数えない（縦書き=%s）", (vertical) => {
+    const result = lines(E.repeat(25), opts(20, true, vertical));
+    expect(result.map(lineWidth)).toEqual([20, 5]);
+    expect(result[0].units.every((unit) => unit.text === E)).toBe(true);
+    expect(allText(result)).toBe(E.repeat(25));
+  });
+
+  test("異体字の印・半角の字・縦中横に付いた物も、前の字と同じマス", () => {
+    const kudzu = "葛\u{E0100}";
+    expect(unitsOfLine(`${kudzu}城`, "curly", true).map((unit) => unit.text)).toEqual([kudzu, "城"]);
+    expect(unitsOfLine("12\u0301月", "curly", true).map((unit) => [unit.kind, unit.text])).toEqual([["tcy", "12\u0301"], ["char", "月"]]);
+    expect(unitsOfLine("e\u0301ab", "curly", false).map((unit) => [unit.kind, unit.text])).toEqual([["half", "e\u0301a"], ["half", "b"]]);
+  });
+
+  test("ルビの親文字と傍点でも、マスの数は重なる字を数えない", () => {
+    const [ruby] = unitsOfLine(`{あ${E}|よみ}`, "curly", true);
+    expect(ruby.width).toBe(2);
+    const wide = lines(`{${E.repeat(6)}|${E.repeat(6)}}`, opts(5));
+    expect(wide.map(lineWidth)).toEqual([5, 1]);
+    expect(wide.map((line) => line.units[0].reading)).toEqual([E.repeat(5), E]);
+    expect(unitsOfLine(`{{${E}い}}`, "curly", true)).toEqual([
+      { kind: "char", text: E, width: 1, emphasis: true },
+      { kind: "char", text: "い", width: 1, emphasis: true },
+    ]);
+  });
+
+  test("行頭の禁則と句読点のぶら下げは、今までどおり", () => {
+    expect(lines(`${E.repeat(5)}。い`, opts(5)).map(show)).toEqual([`${E.repeat(5)}|。`, "い"]);
+  });
+});
+
 describe("禁則", () => {
   const nineteen = "あ".repeat(19);
 

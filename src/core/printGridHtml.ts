@@ -15,6 +15,7 @@ import {
 } from "./printHtml";
 import { PRINT_PAGINATE_SCRIPT } from "./printPaginate";
 import {
+  cellChars,
   gridGeometry,
   layoutGrid,
   type GridLine,
@@ -237,7 +238,7 @@ function renderLine(line: GridLine): string {
  */
 function renderUnit(unit: GridUnit): string {
   if (unit.kind === "ruby") {
-    const base = [...unit.text].map((ch) => `<i>${escapeHtml(ch)}</i>`).join("");
+    const base = cellChars(unit.text).map((ch) => `<i>${escapeHtml(ch)}</i>`).join("");
     return `<b>${base}<span class="rt">${escapeHtml(unit.reading ?? "")}</span></b>`;
   }
   const names: string[] = [];

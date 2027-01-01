@@ -116,20 +116,23 @@ export const PAGINATE_HELPERS = [
   // 段落を部品へ。平文と傍点は1字ずつ、ルビなどの札はかたまりごと。
   // **縦中横（tcy）は傍点の中でも札として1つ**——先に見ないと、傍点として
   // 1字ずつにほどかれ、面に分けたあとで縦中横が消える（作者の裁定、2026-10-09）
+  // **前の字に重なる字（「え゙」の濁点 U+3099 など）は、前の字と1つにする**（公募の升目の cellChars と同じ割り方）。
+  // 別にすると、句読点の追い出しで、濁点だけが次の面の頭へ離れる
+  "function charsOf(text) { return (text || '').match(/\\P{M}\\p{M}*|\\p{M}+/gu) || []; }",
   "function atomsOf(block) {",
   "  var atoms = [];",
   "  for (var i = 0; i < block.childNodes.length; i++) {",
   "    var node = block.childNodes[i];",
   "    if (node.nodeType === 3) {",
-  "      Array.from(node.nodeValue || '').forEach(function (ch) { atoms.push({ t: 'text', s: ch }); });",
+  "      charsOf(node.nodeValue).forEach(function (ch) { atoms.push({ t: 'text', s: ch }); });",
   "    } else if (node.nodeType === 1 && node.classList.contains('tcy')) {",
   "      atoms.push({ t: 'node', s: '', n: node });",
   "    } else if (node.nodeType === 1 && node.classList.contains('emphasis')) {",
-  "      Array.from(node.textContent || '').forEach(function (ch) { atoms.push({ t: 'em', s: ch }); });",
+  "      charsOf(node.textContent).forEach(function (ch) { atoms.push({ t: 'em', s: ch }); });",
   // ダッシュの印（設計書6.33.6）も1字ずつ。かたまりにすると「――――」が切れ目の
   // 単位から外れ、包む前と面の切れ目が変わる。描くときに fill が包み直す
   "    } else if (node.nodeType === 1 && node.classList.contains('dash')) {",
-  "      Array.from(node.textContent || '').forEach(function (ch) { atoms.push({ t: 'dash', s: ch }); });",
+  "      charsOf(node.textContent).forEach(function (ch) { atoms.push({ t: 'dash', s: ch }); });",
   "    } else if (node.nodeType === 1) {",
   "      atoms.push({ t: 'node', s: '', n: node });",
   "    }",
