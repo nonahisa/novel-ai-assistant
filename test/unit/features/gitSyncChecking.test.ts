@@ -92,7 +92,7 @@ describe("確かめ中の札", () => {
     monitor.onDidChange(changed);
     monitor.setChecking(true);
     vi.advanceTimersByTime(SYNC_CHECKING_SHOW_DELAY_MS);
-    expect(bar.text).toBe("$(sync~spin) 同期を確認しています…");
+    expect(bar.text).toBe("$(sync~spin) 同期を確かめています…");
     expect(SYNC_CHECKING_STATUS_TEXT).toBe(bar.text);
     expect(visible.has(bar)).toBe(true);
     // 押したときの行き先は今と同じ（保存・同期）
