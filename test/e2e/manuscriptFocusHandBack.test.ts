@@ -45,25 +45,21 @@ test("飛んだあとに作者が開いた窓からは取り返さず、そこ�
   await h.page.close();
 });
 
-const openWhile = async (where: "outside" | "outer", right = false): Promise<{ h: Harness; outer: Frame; view: Frame }> => {
-  const h = (await open(TEXT, { webviewFrames: true, openWhile: where, compose: !right, vertical: right, compositionLine: right ? "right" : undefined })) as unknown as Harness;
+const openWhile = async (where: "outer"): Promise<{ h: Harness; outer: Frame; view: Frame }> => {
+  const h = (await open(TEXT, { webviewFrames: true, openWhile: where })) as unknown as Harness;
   const view = h.view as Frame;
   return { h, view, outer: view.parentFrame()! };
 };
 
-test.each([false, true])("まだ開いていない話の読み込み中に開いた窓からも取り返さず、戻ってきたら飛んだ所から打てる（右傍線：%s）", async (right) => {
-  const { h, outer, view } = await openWhile("outside", right);
-  await tell(outer, { type: "revealLine", line: 2, caret: "head" });
-  await h.page.waitForTimeout(700);
-  await h.page.keyboard.insertText("ルビ");
-  expect(await h.page.inputValue("#outside")).toBe("ルビ");
-  expect(await h.doc()).toBe(TEXT);
-  // パレットを閉じると、VS Code は外枠へ焦点を移してから、中の画面へ移す
-  await h.page.evaluate(() => (document.getElementById("outer") as HTMLIFrameElement).contentWindow!.focus());
-  await outer.evaluate(() => (document.getElementById("inside") as HTMLIFrameElement).contentWindow!.focus());
-  await view.waitForFunction((id) => document.activeElement?.id === id, right ? "rline" : "compose", { timeout: 5_000 });
+/**
+ * クイックオープンで話を開くと、VS Code の側の焦点がどこにも入らない（本体の BODY）ことがある（Mac、2027-01-01）。
+ * 本文の画面からは「作者がパレットへ移った」と見分けられない。入れないと、打った字がどこにも入らない
+ */
+test.each([[false, TEXT], [true, TEXT], [false, ""], [true, ""]] as const)("読み込みが終わったとき焦点がどこにも無ければ、本文へ入り、そのまま打てる（右傍線：%s、本文：%j）", async (right, text) => {
+  const h = (await open(text, { webviewFrames: true, compose: !right, vertical: right, compositionLine: right ? "right" : undefined })) as unknown as Harness;
+  await (h.view as Frame).waitForFunction((id) => document.hasFocus() && document.activeElement?.id === id, right ? "rline" : "compose", { timeout: 5_000 });
   await h.page.keyboard.insertText("印");
-  expect(await h.doc()).toBe(TEXT.replace("二行目", "印二行目"));
+  expect(await h.doc()).toContain("印");
   await h.page.close();
 });
 
