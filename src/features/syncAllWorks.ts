@@ -984,7 +984,7 @@ async function runPlan(
           result.failure.kind === "ignored_files"
             ? describeIgnoredCollision(result.failure.files)
             : indexLockedText(detail) ??
-              (await describeCaseClash(cwd, run)) ??
+              (await describeCaseClash(cwd, result.failure.kind, run)) ??
               describePullFailure(result.failure.kind);
         logFailure("すべて同期：取り込みに失敗", {
           置き場: name,

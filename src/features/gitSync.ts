@@ -1706,7 +1706,11 @@ export class GitSyncMonitor implements vscode.Disposable {
     if (result.failure.kind === "dirty" || result.failure.kind === "failed") {
       // 大小だけ違う名前の話が2つあると、記録しても「変わった」が残り続ける。わけと抜け方を言う（受付 T0113）
       const { describeCaseClash } = await import("./resolveDivergence.js");
-      const clash = await describeCaseClash((await readRepoRoot(work.folderPath, this.options.run)) ?? work.folderPath, this.options.run ?? runGit);
+      const clash = await describeCaseClash(
+        (await readRepoRoot(work.folderPath, this.options.run)) ?? work.folderPath,
+        result.failure.kind,
+        this.options.run ?? runGit
+      );
       if (clash) {
         void vscode.window.showWarningMessage(`「${work.title}」：${clash}`);
         return false;

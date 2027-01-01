@@ -8,13 +8,16 @@
  * 2. そのあと別の話を直して同期しても、GitHub（送り先）に残るほうの話がある
  * 3. 2つの文が違って決められないときは、文を消さずに止まり、わけと抜け方の知らせが出る
  *
+ * 4. 手元に片方だけある所へもう片方の名前が届いたときは、手元の文を上書きせずに止まり、このパソコンの話の名前を
+ *    変えると両方残る
+ *
  * 単体テスト（`syncCaseTwinsRealGit`）は vscode が代役なので、ここは本物の VS Code・本物の git で見る。
  * **GitHub は呼ばない。** 送り先は同じ一時フォルダーの中の裸の置き場、「もう1台」はその写し。もう1台の記録は
  * ディスクを通さずに作る（同じディスクには2つの名前を置けない）。名前の大小を分けるディスク（Linux など）では飛ばす
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { appendFile, readdir, readFile } from "node:fs/promises";
+import { appendFile, readdir, readFile, rename } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "vitest";
@@ -72,6 +75,12 @@ async function sendFromOther(root: string, files: Record<string, string | undefi
 
 const namesAt = async (root: string): Promise<string[]> =>
   (await git(remoteIn(root), ["ls-tree", "-r", "-z", "--name-only", "main"])).split("\0").filter((name) => name.includes("番外"));
+
+/** 送り先にある話の中身の番号。名前は一覧から探す（引数で渡すと、Mac の git が濁点の書き方をそろえる） */
+async function blobAt(root: string, name: string): Promise<string | undefined> {
+  const rows = (await git(remoteIn(root), ["ls-tree", "-r", "-z", "main"])).split("\0");
+  return rows.find((row) => row.endsWith(`\t本文/${name}`))?.split(/[ \t]/)[2];
+}
 
 const launchWith = (files: Record<string, string>): LaunchOptions => ({
   // 裏の送受信が先に動くと、押して起きたことかが分からない
@@ -190,3 +199,33 @@ test.skipIf(!sameOnDisk("番外A.txt", "番外a.txt"))(
   },
   300_000
 );
+
+for (const [label, mine, arriving] of PAIRS) {
+  test.skipIf(!sameOnDisk(mine, arriving))(
+    `手元の話と${label}だけが違う名前の話が届いたときは、手元の文を上書きせずに止まり、名前を変えると両方残る`,
+    async () => {
+      await withVsCode(
+        `${label}だけが違う名前が届く同期`,
+        [{ name: EPISODE, text: "　一話の本文。\n" }],
+        async (session) => {
+          const { manuscriptFolder } = session;
+          const root = rootOf(session);
+          await settle(session);
+          await sendFromOther(root, { [arriving]: OTHER_TEXT });
+          for (let press = 1; press <= 2; press += 1) {
+            expect(await saveAndSync(session)).toContain("まったく別の名前");
+            expect(await readFile(path.join(manuscriptFolder, mine), "utf8")).toBe(TEXT);
+            expect(await git(remoteIn(root), ["cat-file", "blob", (await blobAt(root, mine)) ?? ""])).toBe(TEXT);
+          }
+          await rename(path.join(manuscriptFolder, mine), path.join(manuscriptFolder, "番外手元.txt"));
+          expect(await saveAndSync(session)).not.toMatch(/最後まで通りませんでした|完了しませんでした/);
+          expect(await readFile(path.join(manuscriptFolder, "番外手元.txt"), "utf8")).toBe(TEXT);
+          expect(await readFile(path.join(manuscriptFolder, arriving), "utf8")).toBe(OTHER_TEXT);
+          expect((await namesAt(root)).sort()).toEqual([`本文/${arriving}`, "本文/番外手元.txt"].sort());
+        },
+        launchWith({ [mine]: TEXT })
+      );
+    },
+    300_000
+  );
+}

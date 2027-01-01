@@ -18,7 +18,7 @@ import {
   type DivergenceConflicts,
   type GitCommandRunner,
 } from "../core/git";
-import { describeBlockingTwins, dropFromIndex, putBack, readBlockingTwins, readVanishingTwins, TWINS_NOT_SETTLED } from "../core/caseTwins";
+import { describeNameClash, dropFromIndex, putBack, readBlockingTwins, readTwinPlan, settleRenamedTwins, TWINS_NOT_SETTLED } from "../core/caseTwins";
 import { IGNORED_CHECK_FAILED, readIgnoredCollisions } from "../core/ignoredCollisions";
 import { atomicWriteFile } from "../core/atomicWrite";
 import { mergeProposalJsonl } from "../core/editingRepo";
@@ -753,14 +753,20 @@ async function foldChecked(
 
   // 大文字と小文字だけが違う名前の片方が消えて届くと、git は残るほうの話のファイルまで消す（受付 T0113）。
   // 合流は、索引が記録と違うと断られるので、外したことを記録してから合わせる
-  const twins = await readVanishingTwins(root, incomingCommit, "merge", run);
+  const plan = await readTwinPlan(root, incomingCommit, "merge", run);
+  if (plan?.clash) {
+    await dropUnusedBackup(root, backup, run);
+    return { ok: false, reason: describeNameClash(plan.clash) };
+  }
+  const twins = plan?.drop;
   const settledTwins = twins !== undefined && (await dropFromIndex(root, twins, run, { onlyThese: true }));
   if (settledTwins && twins.length > 0) {
     const noted = await run(["commit", "-q", "-m", "大文字と小文字だけが違う名前の片方を外す"], root, 60_000);
     if (noted.code !== 0) {
       await putBack(root, twins, run);
       await dropUnusedBackup(root, backup, run);
-      return notRecorded(label, noted);
+      logFailure("合わせる前に、片方の名前を外した記録ができなかった", { 置き場: label, 詳細: (noted.stderr || noted.stdout).trim() });
+      return { ok: false, reason: indexLockedText(noted.stderr) ?? describeNotStarted("このパソコンの記録を準備できなかった") };
     }
   }
   if (!settledTwins) {
@@ -834,13 +840,18 @@ async function foldChecked(
   if (!postings) return await abort(root, run, "投稿の記録と話の並びを調べられませんでした。もう一度お試しください");
   const later = new Set(postings.map((job) => job.file));
 
+  // 外したのは名前だけ。もう1台が別の名前に変えていたら、「消した」と食い違わせずに残す
+  const renamedTwins = await settleRenamedTwins(root, twins, backup, run);
+  if (!renamedTwins) return await abort(root, run, "名前の変わった話を確認できませんでした。もう一度お試しください");
+  resolved.push(...renamedTwins);
+
   const unresolved = await unmergedFiles(root, run);
-  if (unresolved.length === 0 && merged.code !== 0) {
+  if (unresolved.length === 0 && merged.code !== 0 && renamedTwins.length === 0) {
     // git の英語の文は画面に出さず、ログへ（実装ルール5）。原因は当てず、次にできることを1つ言う
     logFailure("合わせられなかった", { 置き場: label, 詳細: (merged.stderr || merged.stdout).trim() });
     const twins = await findNamesOnOneFile(root, incomingCommit, run);
     const same = await readBlockingTwins(root, run);
-    const blocking = same && describeBlockingTwins(same);
+    const blocking = same && describeNameClash(same);
     return await abort(
       root,
       run,
@@ -1293,9 +1304,12 @@ async function findNamesOnOneFile(
  * 取り込めなかったわけが、全角の英字の大小だけの改名なら、その文を返す。早送りの取り込みでも同じ形で git が断る
  * （Windows・Mac では、届いた名前がもう在るように見える）
  */
-export async function describeCaseClash(root: string, run: GitCommandRunner): Promise<string | undefined> {
-  const same = await readBlockingTwins(root, run);
-  if (same) return describeBlockingTwins(same);
+export async function describeCaseClash(root: string, kind: string, run: GitCommandRunner): Promise<string | undefined> {
+  const plan = await readTwinPlan(root, "@{u}", "merge", run);
+  if (plan?.clash) return describeNameClash(plan.clash);
+  // 記録しても「変わった」が残るときだけ。回線の失敗などに、名前の話を出さない
+  const same = kind === "dirty" ? await readBlockingTwins(root, run) : undefined;
+  if (same) return describeNameClash(same);
   const twins = await findNamesOnOneFile(root, "@{u}", run);
   return twins && `まだ取り込んでいません。${describeNamesOnOneFile(twins)}。`;
 }

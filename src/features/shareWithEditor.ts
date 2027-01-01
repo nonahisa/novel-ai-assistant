@@ -12,7 +12,7 @@ import {
   type GitCommandRunner,
 } from "../core/git";
 import { readRepoTop } from "../core/repoTop";
-import { dropFromIndex, putBack, readVanishingTwins, TWINS_NOT_SETTLED } from "../core/caseTwins";
+import { dropFromIndex, putBack, readTwinPlan, TWINS_NOT_SETTLED } from "../core/caseTwins";
 import { findDifferentFrom, findUnrecordedOverwrites, IGNORED_CHECK_FAILED, readIgnoredCollisions } from "../core/ignoredCollisions";
 import { describeIgnoredCollision, describeUnrecordedCollision } from "../core/syncEntryNames";
 import { atomicWriteFile } from "../core/atomicWrite";
@@ -843,7 +843,7 @@ export async function reconcileDiverged(
   }
   // 大文字と小文字だけが違う名前の片方が消えていると、git は残るほうの話のファイルまで消す（受付 T0113）
   const root = await readRepoTop(folder, run);
-  const twins = await readVanishingTwins(root, latest, "replace", run);
+  const twins = (await readTwinPlan(root, latest, "replace", run))?.drop;
   if (!twins || !(await dropFromIndex(root, twins, run))) return { ok: false, detail: TWINS_NOT_SETTLED };
   const reset = await run(["reset", "--hard", latest], folder, 30_000);
   if (reset.code !== 0) {

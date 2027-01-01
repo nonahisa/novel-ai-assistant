@@ -2,7 +2,8 @@ import type { GitCommandRunner } from "./git";
 import { isSameFile, nameOnDisk } from "./ignoredCollisions";
 
 /**
- * 大文字と小文字（Mac では濁点の書き方も）だけが違う名前が2つとも記録に入っている話（`番外A.txt` と `番外a.txt`）の、片方が消えて届く形（受付 T0113）。
+ * 大文字と小文字（Mac では濁点の書き方も）だけが違う名前が2つとも記録に入っている話（`番外A.txt` と `番外a.txt`）や、片方だけある所へもう片方が
+ * 届く形（受付 T0113）。
  *
  * Windows・Mac では2つの名前が同じ1つのファイルを指す。git は消えたほうの名前でファイルを消し、残るほうは
  * 「変わっていない」と見て置き直さない。手元から話が消え、次の同期が「消した」と記録して GitHub からも消す。
@@ -22,53 +23,136 @@ export const TWINS_NOT_SETTLED =
   "大文字と小文字だけが違う名前の話があり、このパソコンの文が消えないことを確認できなかったため、取り込みを中止しました。" +
   "少し待ってから、もう一度お試しください";
 
+/** 同じ1つのファイルを指す2つの名前。`here` がこのパソコンのディスクにある名前 */
+export interface NameClash {
+  here: string;
+  other: string;
+  /** `other` が、これから届く名前か（手元の記録にはまだ無い） */
+  arriving: boolean;
+}
+
+export interface TwinPlan {
+  /** 取り込む前に索引から外す名前。消えて届くが、同じファイルを指すほかの名前が残る */
+  drop: string[];
+  /** 取り込むと、このパソコンの文が別の名前の文で置き換わる。**取り込まずに止める** */
+  clash?: NameClash;
+}
+
+type Tree = Map<string, string>;
+
+async function readTree(root: string, ref: string, run: GitCommandRunner): Promise<Tree | undefined> {
+  const listed = await run(["ls-tree", "-r", "-z", "--full-tree", ref], root, TIMEOUT_MS);
+  if (listed.code !== 0) return undefined;
+  return new Map(fieldsOf(listed.stdout).map((row) => [row.slice(row.indexOf("\t") + 1), row.slice(0, row.indexOf("\t"))]));
+}
+
 /**
- * 消えて届く名前のうち、**残るほうの名前と同じ1つのファイルを指す**もの（置き場の根からの道）。
- * 調べられなければ undefined（取り込まないこと）
+ * `target` を取り込むと、**同じ1つのファイルを指す名前**がどうなるか。調べられなければ undefined（取り込まないこと）。
+ *
+ * 取り込んだ結果に残る名前で決める。
+ * - 1つだけ残り、ほかが消える → 消える名前を索引から外せば、git は残る話のファイルを消さない
+ * - 2つ以上残り、そのどれかの文を取り込みが書く → 書いた文が、手元にある別の名前の話を上書きする。合流をやめると、
+ *   git は「足された名前」を消すつもりで手元の話を消す。どちらも防げないので止める
+ *
+ * 手元の記録にどの名前も無ければ、失う文が無いので止めない
  */
-export async function readVanishingTwins(
+export async function readTwinPlan(
   root: string,
   target: string,
   mode: TwinMode,
   run: GitCommandRunner
-): Promise<string[] | undefined> {
-  let from = "HEAD";
-  if (mode === "merge") {
-    const base = await run(["merge-base", "HEAD", target], root, TIMEOUT_MS);
-    // 始まりが別々の置き場には「消えた」が無い（合流そのものは、呼び手の側で断る）
-    if (base.code === 1) return [];
-    if (base.code !== 0) return undefined;
-    from = base.stdout.trim();
+): Promise<TwinPlan | undefined> {
+  const mine = await readTree(root, "HEAD", run);
+  const theirs = await readTree(root, target, run);
+  if (!mine || !theirs) return undefined;
+  const groups = new Map<string, Set<string>>();
+  for (const name of [...mine.keys(), ...theirs.keys()]) {
+    const key = keyOf(name);
+    groups.set(key, (groups.get(key) ?? new Set()).add(name));
   }
-  const diff = (to: string, filter: string) =>
-    run(["diff-tree", "-r", "-z", "--name-only", "--no-renames", ...(filter ? [filter] : []), from, to], root, TIMEOUT_MS);
-  const removed = await diff(target, "--diff-filter=D");
-  if (removed.code !== 0) return undefined;
-  let gone = fieldsOf(removed.stdout);
-  if (gone.length === 0) return [];
+  const plan: TwinPlan = { drop: [] };
+  const alike = [...groups.values()].filter((names) => names.size > 1);
+  if (alike.length === 0) return plan;
 
-  const names = async (ref: string): Promise<string[] | undefined> => {
-    const listed = await run(["ls-tree", "-r", "-z", "--name-only", "--full-tree", ref], root, TIMEOUT_MS);
-    return listed.code === 0 ? fieldsOf(listed.stdout) : undefined;
-  };
-  const [here, there] = [await names("HEAD"), await names(target)];
-  if (!here || !there) return undefined;
-  const mine = new Set(here);
-  // 手元にも前からある名前だけ。届いて初めて増える名前（大小だけの改名）は、git が自分で合わせる
-  const stays = new Map(there.filter((name) => mine.has(name)).map((name) => [keyOf(name), name]));
-  gone = gone.filter((name) => mine.has(name) && stays.has(keyOf(name)));
-  if (gone.length > 0 && mode === "merge") {
-    // こちらで直した話を、もう1台が消した形。作者に訊くので、外さない
-    const changed = await diff("HEAD", "");
-    if (changed.code !== 0) return undefined;
-    const edited = new Set(fieldsOf(changed.stdout));
-    gone = gone.filter((name) => !edited.has(name));
+  let base = mine;
+  if (mode === "merge") {
+    const from = await run(["merge-base", "HEAD", target], root, TIMEOUT_MS);
+    // 始まりが別々の置き場は、呼び手の側で断る
+    if (from.code === 1) return plan;
+    const tree = from.code === 0 ? await readTree(root, from.stdout.trim(), run) : undefined;
+    if (!tree) return undefined;
+    base = tree;
   }
-  const same: string[] = [];
-  for (const name of gone) {
-    if (await isSameFile(`${root}/${name}`, `${root}/${stays.get(keyOf(name))}`)) same.push(name);
+  for (const names of alike) {
+    const held = [...names].filter((name) => mine.has(name));
+    if (held.length === 0) continue;
+    const real = (await nameOnDisk(root, held[0])) ?? held[0];
+    const here = names.has(real) ? real : held[0];
+    const one: string[] = [];
+    for (const name of names) {
+      if (name === here || (await isSameFile(`${root}/${name}`, `${root}/${here}`))) one.push(name);
+    }
+    const left: string[] = [];
+    let written = false;
+    const gone: string[] = [];
+    for (const name of one) {
+      const [was, now, next] = [base.get(name), mine.get(name), theirs.get(name)];
+      // 片方だけが変えたなら、変えたほう。両方が違うふうに変えたなら、作者に訊くので残るとみる
+      const settled = next === was || next === now ? now : now === was ? next : (now ?? next);
+      if (settled === undefined) {
+        if (now !== undefined) gone.push(name);
+        continue;
+      }
+      left.push(name);
+      if (settled !== now || (next !== was && next !== now)) written = true;
+    }
+    if (left.length > 1 && written) {
+      const other = left.find((name) => name !== here) as string;
+      plan.clash ??= { here, other, arriving: !mine.has(other) };
+      // 届く名前のほうを言う（手元に3つ以上並ぶとき）
+      const arriving = left.find((name) => !mine.has(name));
+      if (arriving !== undefined && mode !== "replace") plan.clash = { here, other: arriving, arriving: true };
+    } else if (left.length === 1 && mine.has(left[0])) {
+      // 残るのが届いて初めて増える名前（大小だけの改名）なら、git が自分で合わせる
+      plan.drop.push(...gone);
+    }
   }
-  return same;
+  // 編集用フォルダーの合わせ直し（`reset --hard`）は、作り直せる写し。手元の直しは先に控えへ写してあるので止めない
+  if (mode === "replace") delete plan.clash;
+  return plan;
+}
+
+/**
+ * 外した名前が、もう1台では別の名前に変わっていた回。git は「こちらが消し、向こうが名前を変えた」と食い違いに数える。
+ * 消したのは名前だけなので、訊かずに向こうの話を残す。残した道を返す。書けなければ undefined
+ */
+export async function settleRenamedTwins(
+  root: string,
+  dropped: readonly string[],
+  before: string,
+  run: GitCommandRunner
+): Promise<string[] | undefined> {
+  if (dropped.length === 0) return [];
+  const tree = await readTree(root, before, run);
+  const listed = await run(["ls-files", "-u", "-z", "--full-name"], root, TIMEOUT_MS);
+  if (!tree || listed.code !== 0) return undefined;
+  const oidOf = (entry: string): string => entry.split(" ")[2] ?? "";
+  const oids = new Set(dropped.map((name) => oidOf(tree.get(name) ?? "")));
+  const stages = new Map<string, Map<string, { mode: string; oid: string }>>();
+  for (const row of fieldsOf(listed.stdout)) {
+    const name = row.slice(row.indexOf("\t") + 1);
+    const [mode, oid, stage] = row.slice(0, row.indexOf("\t")).split(" ");
+    stages.set(name, (stages.get(name) ?? new Map<string, { mode: string; oid: string }>()).set(stage, { mode, oid }));
+  }
+  const rows: string[] = [];
+  const settled: string[] = [];
+  for (const [name, at] of stages) {
+    const [from, ours, theirs] = [at.get("1"), at.get("2"), at.get("3")];
+    if (!from || ours || !theirs || tree.has(name) || !oids.has(from.oid)) continue;
+    rows.push(`0 ${"0".repeat(theirs.oid.length)}\t${name}`, `${theirs.mode} ${theirs.oid}\t${name}`);
+    settled.push(name);
+  }
+  return rows.length === 0 || (await writeIndex(root, rows, run)) ? settled : undefined;
 }
 
 /**
@@ -77,7 +161,7 @@ export async function readVanishingTwins(
  * 片方の名前の文は、このパソコンには置けない。git は「変わった」と数え続けるので、取り込みが毎回止まる。
  * どちらの文を残すかは決められないので、直さずに作者へ伝える。調べられなければ undefined（ふつうの知らせになるだけ）
  */
-export async function readBlockingTwins(root: string, run: GitCommandRunner): Promise<{ here: string; other: string } | undefined> {
+export async function readBlockingTwins(root: string, run: GitCommandRunner): Promise<NameClash | undefined> {
   const status = await run(["status", "--porcelain", "-z", "--no-renames", "--untracked-files=no"], root, TIMEOUT_MS);
   const listed = await run(["ls-tree", "-r", "-z", "--name-only", "--full-tree", "HEAD"], root, TIMEOUT_MS);
   if (status.code !== 0 || listed.code !== 0) return undefined;
@@ -89,18 +173,38 @@ export async function readBlockingTwins(root: string, run: GitCommandRunner): Pr
     if (before === undefined) first.set(key, name);
     else if (changed.has(key) && (await isSameFile(`${root}/${before}`, `${root}/${name}`))) {
       const here = (await nameOnDisk(root, name)) ?? name;
-      return { here, other: here === name ? before : name };
+      return { here, other: here === name ? before : name, arriving: false };
     }
   }
   return undefined;
 }
 
-/** 取り込めないわけと、抜け方。**GitHub から消える物があるので、先に写すことを言う** */
-export function describeBlockingTwins({ here, other }: { here: string; other: string }): string {
+const DIFFERENT_NAME = "まったく別の名前（うしろに「手元」と付けるなど）";
+
+/** 取り込めないわけと、抜け方。**消える物があるときは、先に写すことを言う** */
+export function describeNameClash({ here, other, arriving }: NameClash): string {
+  // 違うのがフォルダーの名前なら、そのフォルダーまでの道で言う（変えるのは中の話ではない）
+  const [mine, theirs] = [here.split("/"), other.split("/")];
+  const at = mine.findIndex((part, index) => part !== theirs[index]);
+  const upTo = (parts: string[]): string => parts.slice(0, at + 1).join("/");
+  const [a, b] = [upTo(mine), upTo(theirs)];
+  const kind = at < mine.length - 1 ? "フォルダー" : "ファイル";
+  // 濁点の書き方だけの違いは、並べても同じ字に見える
+  const looksSame = here.normalize("NFC") === other.normalize("NFC");
+  const why = looksSame
+    ? `「${a}」という${kind}が2つあります。濁点や半濁点の記録のしかたが違うだけで、同じ名前に見えます。このパソコンには片方しか保存できません。`
+    : `「${a}」と「${b}」は、大文字と小文字だけが違う名前です。このパソコンには片方しか保存できません。`;
+  if (arriving) {
+    return (
+      `まだ取り込んでいません。${why}\n` +
+      `このパソコンの「${a}」を${DIFFERENT_NAME}に変えてから、もう一度お試しください。両方とも残ります。`
+    );
+  }
   return (
-    `まだ取り込んでいません。「${here}」と「${other}」は、大文字と小文字など書き方だけが違う名前で、このパソコンには片方しか保存できません。\n` +
-    `「${other}」の文が必要なときは、先に GitHub の画面で開いてコピーしてください。次に、このパソコンの「${here}」をまったく別の名前（うしろに「手元」と付けるなど）に変えてから、もう一度お試しください。どちらの文を残すか選ぶ画面が出たら、このパソコンの文を選びます。` +
-    "送信すると、GitHub では前の2つの名前が消え、新しい名前の話になります。"
+    `まだ取り込んでいません。${why}\n` +
+    `先に、GitHub の画面で${looksSame ? "2つとも" : `「${a}」と「${b}」`}を開き、必要な文をコピーしてください（もう無いものは、GitHub の変更の履歴で開けます）。` +
+    `次に、このパソコンの「${a}」を${DIFFERENT_NAME}に変えてから、もう一度お試しください。どちらの文を残すか選ぶ画面が出たら、このパソコンの文を選びます。` +
+    "送信すると、GitHub では前の2つの名前が消え、新しい名前になります。"
   );
 }
 
