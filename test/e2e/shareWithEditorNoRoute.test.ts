@@ -24,7 +24,7 @@ const SHARE_KEY = "ctrl+alt+shift+f";
 const SHARE_PRESS = "Control+Alt+Shift+KeyF";
 const LOGIN_TITLE = "編集者の GitHub ユーザー名";
 const CONFIRM = `「${E2E_WORK_TITLE}」を編集者へ渡します。`;
-const NO_ROUTE = "まだ編集者へ送っていません";
+const NO_ROUTE = "まだ編集者へ送信していません";
 const SIGN_IN = "サインインする";
 
 const LAUNCH: LaunchOptions = {

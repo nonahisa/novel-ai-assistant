@@ -27,7 +27,7 @@ describe("提案と編集の記録だけを送るとき、読めない記録（�
     const before = head();
     const detail = await publishLedger(two.work, "校閲の範囲を知らせる", runGit, { stateOf: async () => "unreadable" });
     expect(detail).toContain("other.jsonl");
-    expect(detail).toContain("読めない");
+    expect(detail).toContain("読み込めない");
     expect(head()).toBe(before);
     expect(two.remoteText(OTHER)).toBe('{"at":"1"}\n');
   });

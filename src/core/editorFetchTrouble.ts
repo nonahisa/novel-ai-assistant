@@ -51,13 +51,13 @@ export function githubHttpsRef(originUrl: string): GithubRepoRef | undefined {
 
 /** 回線の知らせ（ブラウザ版の書き方と、`describeNetworkFailure` の文に揃える） */
 export const OFFLINE_RECEIVE_MESSAGE =
-  "ネットにつながっていないようです。つながってから、もう一度押してください。";
+  "インターネットに接続していないようです。接続してから、もう一度お試しください。";
 
 /** 置き場に届かないときの知らせ */
 export function revokedMessage(workTitle: string): string {
   return (
-    `「${workTitle}」のリポジトリに届きませんでした。` +
-    "作者が連携を解除したか、リポジトリが無くなった見込みです。"
+    `「${workTitle}」のリポジトリに接続できませんでした。` +
+    "作者が連携を解除したか、リポジトリが削除された可能性があります。"
   );
 }
 

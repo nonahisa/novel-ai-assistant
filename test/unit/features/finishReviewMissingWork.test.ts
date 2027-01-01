@@ -49,7 +49,7 @@ describe("校閲終了・返却：編集者の写しのフォルダーが見つ�
       harness.calls.filter((args) => args.join(" ") === "rev-parse --show-toplevel")
     );
     expect(confirmed).toBe(0);
-    expect(harness.warned.some((one) => one.message.includes("GitHub とつながっていません"))).toBe(false);
+    expect(harness.warned.some((one) => one.message.includes("GitHub と接続していません"))).toBe(false);
     const notices = harness.missingNotices();
     expect(notices).toHaveLength(1);
     expect(notices[0].message).toContain("たゆたう鉛");

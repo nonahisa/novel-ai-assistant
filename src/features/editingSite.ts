@@ -110,7 +110,7 @@ export async function forgetEditorLogin(work: WorkEntry, login?: string): Promis
   const record = await readSiteRecord(work);
   if (!record) {
     throw new Error(
-      "`.aiwriter/editing.json` が読めないため、編集者の名前の記録を外せませんでした（ファイルは直していません）。"
+      "`.aiwriter/editing.json` を読み込めないため、編集者の名前の記録を削除できませんでした（ファイルは変更していません）。"
     );
   }
   const current = typeof record.editorLogin === "string" && record.editorLogin ? record.editorLogin : login;
@@ -133,7 +133,7 @@ export async function forgetRemoteUrl(work: WorkEntry): Promise<boolean> {
     text = await readLedgerText(sitePath(work));
   } catch {
     throw new Error(
-      "`.aiwriter/editing.json` が読めないため、送り先の記録を外せませんでした（ファイルは直していません）。"
+      "`.aiwriter/editing.json` を読み込めないため、送り先の記録を削除できませんでした（ファイルは変更していません）。"
     );
   }
   if (text.trim().length === 0) return false;
@@ -142,12 +142,12 @@ export async function forgetRemoteUrl(work: WorkEntry): Promise<boolean> {
     parsed = JSON.parse(text);
   } catch {
     throw new Error(
-      "`.aiwriter/editing.json` が読めないため、送り先の記録を外せませんでした（ファイルは直していません）。"
+      "`.aiwriter/editing.json` を読み込めないため、送り先の記録を削除できませんでした（ファイルは変更していません）。"
     );
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
     throw new Error(
-      "`.aiwriter/editing.json` の形が違うため、送り先の記録を外せませんでした（ファイルは直していません）。"
+      "`.aiwriter/editing.json` の形式が違うため、送り先の記録を削除できませんでした（ファイルは変更していません）。"
     );
   }
   const record = { ...(parsed as Record<string, unknown>) };

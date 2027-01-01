@@ -124,7 +124,7 @@ export async function revokeEditorAccessFlow(
         actor: "author",
         action: "編集者との連携を解除（校閲の鍵を外した）",
         file: range ?? "",
-        detail: login ? `${login} さんの権利を外します` : "",
+        detail: login ? `${login} さんの権限を解除します` : "",
       });
     }
 
@@ -143,7 +143,7 @@ export async function revokeEditorAccessFlow(
         useLogFile(work.folderPath);
         logFailure("連携の解除を編集用リポジトリへ送る", { 作品: work.title, 詳細: sent.detail });
         void vscode.window.showWarningMessage(
-          "解除の記録を編集用リポジトリへ送れませんでした。あとで「編集者へ受け渡し」を押すと送れます。" +
+          "解除の記録を編集用リポジトリへ送信できませんでした。あとで「編集者へ受け渡し」を押すと送信できます。" +
             `（${sent.detail}）`
         );
       }
@@ -176,7 +176,7 @@ export async function revokeEditorAccessFlow(
       github = "failed";
       reportNotRevoked(
         work,
-        "だれの権利を外すかの記録（.aiwriter/editing.json）を読めないためです。ほかのソフトが使っているだけなら、少し待ってからもう一度押すと外せます。外せないときは、"
+        "だれの権限を解除するかの記録（.aiwriter/editing.json）を読み込めないためです。ほかのアプリが使用しているだけなら、少し待ってからもう一度お試しください。それでも解除できないときは、"
       );
     }
 
@@ -195,7 +195,7 @@ export async function revokeEditorAccessFlow(
       // 読めなかった回は、上でもう言ってある。ここは「権利は外せたが、名前が残った」回
       if (readable) {
         void vscode.window.showWarningMessage(
-          "編集者の名前の記録を消せませんでした。次に「編集者へ受け渡し」を押すと、同じ人へ渡す形で始まります。" +
+          "編集者の名前の記録を削除できませんでした。次に「編集者へ受け渡し」を押すと、同じ人へ渡す設定で始まります。" +
             "別の人へ渡すときは、先に、もう一度「編集者連携を解除」を押してください。"
         );
       }
@@ -221,14 +221,14 @@ export async function revokeEditorAccessFlow(
       // **権利を外したとは言わない。** 名前の記録が無ければ、製品からは招待していない見込みだが、
       // 作者が GitHub で直に招いた人がいるかもしれない
       void vscode.window.showWarningMessage(
-        (range ? `${range}の校閲中の印を外しました。` : "") +
-          "GitHub の権利には触っていません。編集者の名前の記録が無いためです。" +
-          "招待した人がいれば、GitHub の「Settings」→「Collaborators」で手で外してください。"
+        (range ? `${range}の校閲中の印を解除しました。` : "") +
+          "GitHub の権限は変更していません。編集者の名前の記録がないためです。" +
+          "招待した人がいれば、GitHub の「Settings」→「Collaborators」で手動で解除してください。"
       );
     } else {
       notifyDone(
         "編集者との連携を解除しました。" +
-          (range ? `${range}の校閲中の印を外しました。` : "")
+          (range ? `${range}の校閲中の印を解除しました。` : "")
       );
     }
     // **解除の終わりに、編集用リポジトリも消すかを訊く**（作者の決定 2026-11-07）。権利を
@@ -282,8 +282,8 @@ function reportRevokeFailure(
   const open = ref ? "GitHubで開く" : undefined;
   void vscode.window
     .showWarningMessage(
-      `校閲中の印は外しましたが、${login} さんの権利は GitHub から外せませんでした（${detail}）。` +
-        "GitHub の「Settings」→「Collaborators」で手で外してください。",
+      `校閲中の印は解除しましたが、${login} さんの権限は GitHub から解除できませんでした（${detail}）。` +
+        "GitHub の「Settings」→「Collaborators」で手動で解除してください。",
       ...(open ? [open] : [])
     )
     .then((action) => {
@@ -300,8 +300,8 @@ function reportNotRevoked(work: WorkEntry, why: string): void {
   useLogFile(work.folderPath);
   logFailure("編集者の権利を外す", { 作品: work.title, 詳細: "送り先と相手の記録を読めない" });
   void vscode.window.showWarningMessage(
-    `編集者の権利は GitHub から外していません（校閲中の印は外しました）。${why}` +
-      "GitHub の「Settings」→「Collaborators」で手で外してください。"
+    `編集者の権限は GitHub から解除していません（校閲中の印は解除しました）。${why}` +
+      "GitHub の「Settings」→「Collaborators」で手動で解除してください。"
   );
 }
 
@@ -311,12 +311,12 @@ async function confirmWithModal(
   login: string | undefined
 ): Promise<boolean> {
   const lines = [
-    range ? `・${range}の校閲中の印を外します` : "・校閲中の印はありません",
+    range ? `・${range}の校閲中の印を解除します` : "・校閲中の印はありません",
     login
-      ? `・${login} さんの書き込みの権利を GitHub から外します`
-      : "・編集者の名前が分からないため、GitHub の権利は外せません（GitHub の Settings で手で外してください）",
+      ? `・${login} さんの書き込みの権限を GitHub から解除します`
+      : "・編集者の名前が分からないため、GitHub の権限は解除できません（GitHub の Settings で手動で解除してください）",
     "・編集者はこの作品に提案を返せなくなります",
-    "・解除の記録は編集用リポジトリへも送ります",
+    "・解除の記録は編集用リポジトリへも送信します",
   ];
   const answer = await vscode.window.showWarningMessage(
     `「${work.title}」の編集者との連携を解除しますか。`,
@@ -324,7 +324,7 @@ async function confirmWithModal(
       modal: true,
       detail:
         (range && login
-          ? `${range}の校閲中の印を外し、${login} さんの書き込みの権利を外します。編集者はこの作品に提案を返せなくなります。\n\n`
+          ? `${range}の校閲中の印を解除し、${login} さんの書き込みの権限を解除します。編集者はこの作品に提案を返せなくなります。\n\n`
           : "") + lines.join("\n"),
     },
     "解除する"

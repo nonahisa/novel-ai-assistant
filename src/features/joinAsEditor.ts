@@ -103,7 +103,7 @@ export async function joinAsEditor(
     void vscode.window.showWarningMessage(
       "編集者として参加すると、この環境は編集者モードになります。" +
         `いま ${registered.length} 件の作品が登録されているため、このままでは参加できません。` +
-        "登録を外すか、別の VS Code の環境（プロファイル）で参加してください。"
+        "登録を解除するか、別の VS Code の環境（プロファイル）で参加してください。"
     );
     return;
   }
@@ -111,7 +111,7 @@ export async function joinAsEditor(
     // ボタンが押されるのを待たずに戻る（`whenNoticePicked`。待つと「いま動いています」が出続ける）
     whenNoticePicked(
       vscode.window.showInformationMessage(
-        "Gitが見つかりませんでした。作品を取り寄せるにはGitが必要です。",
+        "Gitが見つかりませんでした。作品を追加するにはGitが必要です。",
         "導入方法を見る",
         "閉じる"
       ),
@@ -142,8 +142,8 @@ export async function joinAsEditor(
     const already = await findJoinedWork(registered, ref);
     if (already) {
       void vscode.window.showInformationMessage(
-        `「${already.title}」には、もう編集者として参加しています。` +
-          `作者の最新の原稿を受け取るには、メニューの「${RECEIVE_STEP_LABEL}」を押してください。`
+        `「${already.title}」には、すでに編集者として参加しています。` +
+          `作者の最新の原稿を受信するには、メニューの「${RECEIVE_STEP_LABEL}」を押してください。`
       );
       return { kind: "already", work: already };
     }
@@ -154,7 +154,7 @@ export async function joinAsEditor(
   let home = await defaultParentForNewFolder(registered);
   if (!home) {
     home = await pickNewFolderParent({
-      purpose: "編集者の作品を置く場所を選択",
+      purpose: "編集者の作品の保存先を選択",
       openLabel: "ここに置く",
       works: registered,
     });
@@ -166,7 +166,7 @@ export async function joinAsEditor(
     void vscode.window.showErrorMessage(
       `「${destination}」はすでに存在します。` +
         "中身を失わないため、参加を中止しました。" +
-        "そのフォルダーが前に取り寄せた同じ作品なら、「フォルダから追加」で登録できます。"
+        "そのフォルダーが前に追加した同じ作品なら、「フォルダから追加」で登録できます。"
     );
     return;
   }
@@ -179,8 +179,8 @@ export async function joinAsEditor(
     {
       modal: true,
       detail: [
-        "GitHubの招待を受け、作品をこの環境へ取り寄せて登録します。",
-        `置き場所: ${destination}`,
+        "GitHubの招待を受け、作品をこの環境へダウンロードして登録します。",
+        `保存先: ${destination}`,
         ...(switching
           ? [
               "",
@@ -205,7 +205,7 @@ export async function joinAsEditor(
     return;
   }
 
-  const accepted = await withProgress("招待を確かめています…", () =>
+  const accepted = await withProgress("招待を確認しています…", () =>
     acceptEditorInvitation(token, ref)
   );
   if (!accepted.ok) {
@@ -217,7 +217,7 @@ export async function joinAsEditor(
     void vscode.window.showErrorMessage(
       accepted.reason === "notInvited"
         ? accepted.detail
-        : `招待を受けられませんでした: ${accepted.detail}`
+        : `招待を承諾できませんでした: ${accepted.detail}`
     );
     return;
   }
@@ -234,7 +234,7 @@ export async function joinAsEditor(
     });
     whenNoticePicked(
       vscode.window.showErrorMessage(
-        `取り寄せられませんでした: ${cloned.detail}`,
+        `ダウンロードできませんでした: ${cloned.detail}`,
         "ログを表示",
         "閉じる"
       ),
@@ -255,8 +255,8 @@ export async function joinAsEditor(
     // 登録の側が断った理由（重複など）は、登録簿が別に知らせている。
     // ここでは、取り寄せた場所が残っていることと、次の手を言う
     void vscode.window.showWarningMessage(
-      "取り寄せは終わりましたが、作品として登録できませんでした。" +
-        `取り寄せた場所は ${destination} です。登録の理由は直前の知らせを確かめ、` +
+      "ダウンロードは完了しましたが、作品として登録できませんでした。" +
+        `保存先は ${destination} です。登録できなかった理由を直前の通知で確認し、` +
         "解決したら「フォルダから追加」で登録してください（編集者モードへは切り替えていません）。"
     );
     return;
@@ -281,7 +281,7 @@ export async function joinAsEditor(
  * つないでいない・招待が無い・一覧が取れないときと［リンクを貼り付ける］は、これまでの入力欄
  */
 async function chooseInvitation(deps: JoinAsEditorDeps): Promise<string | undefined> {
-  const invitations = await withProgress("GitHub の招待を確かめています…", async () => {
+  const invitations = await withProgress("GitHub の招待を確認しています…", async () => {
     const token = await (deps.peekToken ?? peekGithubToken)().catch(() => undefined);
     if (!token) return [];
     const listed = await (deps.listInvitations ?? listRepositoryInvitations)(token);
@@ -324,7 +324,7 @@ async function cloneIntoPlace(
 ): Promise<{ ok: true } | { ok: false; detail: string }> {
   // 鍵を覚えさせ、取り寄せる。**失敗したら途中のフォルダーを消す**（残ると次の回が
   // 「すでに存在します」で止まる。取り寄せる前にこの場所が無かったことは確かめてある）
-  return withProgress("作品を取り寄せています…", () =>
+  return withProgress("作品をダウンロードしています…", () =>
     cloneWithCredential(token, cloneUrlOf(ref), destination)
   );
 }

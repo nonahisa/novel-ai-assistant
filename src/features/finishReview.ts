@@ -91,7 +91,7 @@ export const OPEN_SOURCE_CONTROL = "ソース管理を開く";
  */
 export const BODY_CHANGE_UNDO_HINT =
   keysForHost("［ソース管理を開く］で開く一覧で、戻す話を右クリックして「変更を破棄」を選ぶと元に戻せます。") +
-  "その話に書いた直しは消えるので、残したい直しは、先に提案にしてください。戻してから、もう一度押してください。";
+  "その話に書いた直しは失われるため、残したい直しは、先に提案にしてください。戻してから、もう一度お試しください。";
 
 export async function finishReviewAndReturn(
   work: WorkEntry,
@@ -127,8 +127,8 @@ export async function finishReviewAndReturn(
     // 「GitHubと同期」は詳細メニューから外した（作者の判断 2026-11-01）。編集者が
     // 作品を受け取る入口は「編集者として参加」
     void vscode.window.showWarningMessage(
-      "この作品はまだ GitHub とつながっていません。" +
-        `先に「${findAction("novelai.joinAsEditor")?.label ?? "編集者として参加"}」で受け取ってください。`
+      "この作品はまだ GitHub と接続していません。" +
+        `先に「${findAction("novelai.joinAsEditor")?.label ?? "編集者として参加"}」で受信してください。`
     );
     return { kind: "notTracked" };
   }
@@ -137,7 +137,7 @@ export async function finishReviewAndReturn(
     // **答えは待たない**（押さずに置かれても、この操作は終わっている）
     whenNoticePicked(
       vscode.window.showWarningMessage(
-        "どちらの文を残すか決まっていない原稿があります。残す文を選んでから、もう一度押してください。",
+        "どちらの文を残すか決まっていない原稿があります。残す文を選んでから、もう一度お試しください。",
         CHOOSE_TEXT_TO_KEEP
       ),
       async (picked) => {
@@ -159,7 +159,7 @@ export async function finishReviewAndReturn(
     15_000
   );
   if (working.code !== 0) {
-    return fail(work, "作業フォルダーの状態を読めませんでした");
+    return fail(work, "作業フォルダーの状態を読み込めませんでした");
   }
   const outside = changesOutsideLedger(parseStatusPorcelainPaths(working.stdout));
   if (outside.length > 0) {
@@ -175,9 +175,9 @@ export async function finishReviewAndReturn(
     */
     whenNoticePicked(
       vscode.window.showWarningMessage(
-        "本文に未記録の変更があるため、送らずに止めました" +
+        "本文に未記録の変更があるため、送信を中止しました" +
           `（${shown}${outside.length > 5 ? " ほか" : ""}）。` +
-          "編集者モードは本文を書き換えない作りです。" +
+          "編集者モードは本文を変更できません。" +
           BODY_CHANGE_UNDO_HINT,
         OPEN_SOURCE_CONTROL
       ),
@@ -368,11 +368,11 @@ async function publishLedgerResult(
     work.folderPath,
     15_000
   );
-  if (working.code !== 0) return local("作業フォルダーの状態を読めませんでした");
+  if (working.code !== 0) return local("作業フォルダーの状態を読み込めませんでした");
   const outside = changesOutsideLedger(parseStatusPorcelainPaths(working.stdout));
   if (outside.length > 0) {
     return local(
-      `本文などに未記録の変更があるため、送りませんでした（${outside.slice(0, 3).join("、")}）`
+      `本文などに未記録の変更があるため、送信しませんでした（${outside.slice(0, 3).join("、")}）`
     );
   }
 
@@ -427,9 +427,9 @@ async function confirmWithModal(
     {
       modal: true,
       detail: [
-        `・校閲中にしているファイルのロック ${locks} 件を外します`,
-        `・提案 ${proposals} 件（未決）を含む、提案・ロック・編集履歴を GitHub へ送ります`,
-        "・本文は送りません",
+        `・校閲中にしているファイルのロック ${locks} 件を解除します`,
+        `・提案 ${proposals} 件（未決）を含む、提案・ロック・編集履歴を GitHub へ送信します`,
+        "・本文は送信しません",
       ].join("\n"),
     },
     "返す"

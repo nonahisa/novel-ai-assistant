@@ -74,7 +74,7 @@ describe("採否の自動の送り返し", () => {
     lockedByOtherApp("proposals.jsonl");
     expect(await returnDecisionsIfFinished(two.work, deps)).toBe("failed");
     expect(notes.join()).toContain("proposals.jsonl");
-    expect(notes.join()).not.toContain("送り返しました");
+    expect(notes.join()).not.toContain("返送しました");
   });
 });
 

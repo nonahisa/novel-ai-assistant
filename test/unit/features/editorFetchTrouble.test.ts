@@ -126,7 +126,7 @@ describe("開いたときの自動の取りに行きの知らせ", () => {
     expect(await noticeAutoFetchFailure(work, deps)).toBe("revoked");
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(shown).toHaveLength(1);
-    expect(shown[0]?.message).toContain("「預かった作品」のリポジトリに届きませんでした");
+    expect(shown[0]?.message).toContain("「預かった作品」のリポジトリに接続できませんでした");
     expect(shown[0]?.buttons).toEqual(["この作品の編集終了"]);
     expect(executed).toEqual([{ command: "novelai.removeWork", arg: { type: "work", work } }]);
 
@@ -178,7 +178,7 @@ describe("押した操作の知らせ", () => {
       }) as unknown as typeof fetch,
     });
     expect(offline).toEqual({ trouble: "offline", shown: true });
-    expect(shown[0]?.message).toContain("ネットにつながっていないようです");
+    expect(shown[0]?.message).toContain("インターネットに接続していないようです");
     expect(shown[0]?.buttons).toEqual([]);
 
     const unknown = await noticeManualFetchFailure(work, {

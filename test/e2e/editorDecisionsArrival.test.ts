@@ -277,7 +277,7 @@ test("起きている間に作者が採否を送り、「保存・同期」の�
       /* ── 保存・同期 → 確認の窓［受け取る］ ── */
       await runCommand(page, "保存・同期");
       let dialog = "";
-      await waitUntil(async () => (dialog = (await dialogText(page)) ?? "").includes("作者の最新の原稿を受け取ります"), "受け取りの確認の窓が出る", 60_000).catch(
+      await waitUntil(async () => (dialog = (await dialogText(page)) ?? "").includes("作者の最新の原稿を受信します"), "受け取りの確認の窓が出る", 60_000).catch(
         async (error: unknown) => {
           throw new Error(`${String(error)}（窓：${JSON.stringify(dialog)}／知らせ：${JSON.stringify(await notificationTexts(page))}）${await quickInputWaitContext(page)}`);
         }
@@ -362,7 +362,7 @@ test("作者が見送りを含む採否を返すと、編集者の側に「作�
       /* ── 保存・同期 → ［受け取る］→ 届いた知らせ ── */
       await runCommand(page, "保存・同期");
       let dialog = "";
-      await waitUntil(async () => (dialog = (await dialogText(page)) ?? "").includes("作者の最新の原稿を受け取ります"), "受け取りの確認の窓が出る", 60_000).catch(
+      await waitUntil(async () => (dialog = (await dialogText(page)) ?? "").includes("作者の最新の原稿を受信します"), "受け取りの確認の窓が出る", 60_000).catch(
         async (error: unknown) => {
           throw new Error(`${String(error)}（窓：${JSON.stringify(dialog)}／知らせ：${JSON.stringify(await notificationTexts(page))}）${await quickInputWaitContext(page)}`);
         }

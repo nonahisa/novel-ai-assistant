@@ -244,7 +244,7 @@ test("編集者が押さえているファイルを作者が［適用］で直�
       // 次の確認の窓がすぐ出るので、窓が消えるのを待たずに押す（pressDialogButton は消えるのを待つ）
       await page.locator(".monaco-dialog-box .monaco-button", { hasText: "連携を解除…" }).first().click();
       const revoke = await waitDialog(session, "編集者との連携を解除しますか。", "連携の解除の確認の窓が出る");
-      expect(revoke.replace(/\s+/g, " "), "解除の確認に、外す校閲中の印の範囲がありません").toContain("校閲中の印を外します");
+      expect(revoke.replace(/\s+/g, " "), "解除の確認に、外す校閲中の印の範囲がありません").toContain("校閲中の印を解除します");
       await pressDialogButton(page, "解除する");
       await waitUntil(async () => (await lockEvents(workFolder)).length === 2, "ロックの台帳に外した1行が増える", 15_000).catch(async (error: unknown) => {
         throw new Error(`${String(error)}（台帳：${await readFile(locksFile(workFolder), "utf8").catch(() => "読めない")}）`);
@@ -259,7 +259,7 @@ test("編集者が押さえているファイルを作者が［適用］で直�
         成功の「連携を解除しました」は下の帯に出るが、この見本では出ない）。鍵は外れている。
       */
       await waitUntil(
-        async () => (await notificationTexts(page)).some((text) => text.includes("手で外してください")),
+        async () => (await notificationTexts(page)).some((text) => text.includes("手動で解除してください")),
         "権利を外せなかった案内（手で外してください）が右下の知らせに出る",
         15_000
       ).catch(async (error: unknown) => {

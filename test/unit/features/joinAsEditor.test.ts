@@ -107,9 +107,9 @@ describe("編集者として参加：編集者モードで、もう作品に参�
     Object.assign(window, { showInputBox: vi.fn(async () => "https://github.com/author/tayutau") });
     const result = await joinAsEditor({ list: () => joined } as never);
 
-    expect(infos.join("\n")).toContain("には、もう編集者として参加しています");
+    expect(infos.join("\n")).toContain("には、すでに編集者として参加しています");
     expect(infos.join("\n")).toContain(`「${RECEIVE_STEP_LABEL}」`);
-    expect(warnings.join("\n")).not.toContain("登録を外して");
+    expect(warnings.join("\n")).not.toContain("登録を解除するか");
     // 参加済みの作品を返す（編集者メニューがその作品を選ぶ）
     expect(result?.kind).toBe("already");
   });
@@ -124,8 +124,8 @@ describe("編集者として参加：編集者モードで、もう作品に参�
     Object.assign(window, { showInputBox: ask });
     await joinAsEditor({ list: () => joined } as never);
 
-    expect(warnings.join("\n")).not.toContain("登録を外して");
-    expect(infos.join("\n")).not.toContain("もう編集者として参加しています");
+    expect(warnings.join("\n")).not.toContain("登録を解除するか");
+    expect(infos.join("\n")).not.toContain("すでに編集者として参加しています");
   });
 });
 

@@ -69,8 +69,8 @@ export const defaultReturnDeps: ReturnDeps = {
     useLogFile(work.folderPath);
     logFailure("採否の送り返し", { 作品: work.title, 詳細: detail });
     void vscode.window.showWarningMessage(
-      "採否を編集者へ送り返せませんでした。採否そのものは記録してあります。" +
-        `（${detail}）あとで「編集者へ受け渡し」を押すと送り直せます。`
+      "採否を編集者へ返送できませんでした。採否そのものは記録してあります。" +
+        `（${detail}）あとで「編集者へ受け渡し」を押すと再送信できます。`
     );
   },
 };
@@ -155,7 +155,7 @@ async function runReturn(work: WorkEntry, deps: ReturnDeps): Promise<ReturnOutco
       breakdown = "";
     }
     logStep(`採否を編集者へ送り返した（${work.title}）${breakdown}`);
-    deps.notifyDone(`採否を編集者へ送り返しました${breakdown}。`);
+    deps.notifyDone(`採否を編集者へ返送しました${breakdown}。`);
     return "sent";
   } catch (error) {
     deps.notifyFailure(

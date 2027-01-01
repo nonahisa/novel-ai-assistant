@@ -322,7 +322,7 @@ describe("編集用リポジトリの立ち直り", { timeout: REAL_GIT_TIMEOUT_
         allowCreate: false,
       });
     const notices = (): string[] =>
-      vi.mocked(window.showInformationMessage).mock.calls.map((call) => String(call[0])).filter((one) => one.includes("控えの場所："));
+      vi.mocked(window.showInformationMessage).mock.calls.map((call) => String(call[0])).filter((one) => one.includes("バックアップの保存先："));
     /** 控えの1回分ずつの、中のファイルと中身 */
     const kept = async (home = nodePath.join(folder, ".novelai-recovery")): Promise<Record<string, string>[]> => {
       const rounds = (await fsp.readdir(home).catch(() => [] as string[])).sort();
@@ -558,7 +558,7 @@ describe("編集用リポジトリの立ち直り", { timeout: REAL_GIT_TIMEOUT_
         hasSession: async () => true,
       });
       expect(refused?.ok).toBe(false);
-      expect(refused?.detail).toContain("GitHub のリポジトリとして読めません");
+      expect(refused?.detail).toContain("GitHub のリポジトリとして確認できません");
     });
   });
 

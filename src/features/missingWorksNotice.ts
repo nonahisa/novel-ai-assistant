@@ -66,9 +66,9 @@ export function noticeMissingWorks(
 export function describeMissingWorksForEditor(missing: readonly WorkEntry[]): string {
   const names = missing.map((work) => work.title).join("、");
   return (
-    `作品のフォルダーが見つからないので、作者へ返していません：${names}。` +
-    "フォルダーを移したなら、元の場所へ戻してからもう一度押してください。" +
-    "使わなくなった写しなら、「この作品の編集終了」で一覧から外せます。"
+    `作品のフォルダーが見つからないため、作者へ返していません：${names}。` +
+    "フォルダーを移動した場合は、元の場所へ戻してからもう一度お試しください。" +
+    "使わなくなったコピーの場合は、「この作品の編集終了」で一覧から登録を解除できます。"
   );
 }
 

@@ -45,7 +45,7 @@ const EDITED = "　終電を逃した駅のホームに、雨の音だけが残�
  * 止まったときの知らせの文の芯（`features/finishReview.ts`。features は vscode を読むので
  * テストからは呼べず、文をここへ写す。文を直したらここも直す）
  */
-const STOPPED_HEAD = "本文に未記録の変更があるため、送らずに止めました";
+const STOPPED_HEAD = "本文に未記録の変更があるため、送信を中止しました";
 // Mac では製品が「右クリック（Mac は control＋クリック）」と添える（keysForHost）。期待も同じ規則で組む（2026-11-13 Mac の全件で落ちた）
 const UNDO_HINT = keysInTextFor("戻す話を右クリックして「変更を破棄」を選ぶと元に戻せます。");
 const OPEN_SCM = "ソース管理を開く";

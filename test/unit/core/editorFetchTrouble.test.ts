@@ -74,10 +74,10 @@ describe("判定：API の返事から理由へ", () => {
 
   test("知らせの文：解除は題を入れ、回線はもう一度押すよう言う。分からないときは今までの文へ任せる", () => {
     expect(fetchTroubleMessage("revoked", "氷の街")).toBe(
-      "「氷の街」のリポジトリに届きませんでした。作者が連携を解除したか、リポジトリが無くなった見込みです。"
+      "「氷の街」のリポジトリに接続できませんでした。作者が連携を解除したか、リポジトリが削除された可能性があります。"
     );
     expect(fetchTroubleMessage("offline", "氷の街")).toBe(OFFLINE_RECEIVE_MESSAGE);
-    expect(OFFLINE_RECEIVE_MESSAGE).toContain("もう一度押してください");
+    expect(OFFLINE_RECEIVE_MESSAGE).toContain("もう一度お試しください");
     expect(fetchTroubleMessage("unknown", "氷の街")).toBeUndefined();
     expect(END_WORK_BUTTON).toBe("この作品の編集終了");
   });
