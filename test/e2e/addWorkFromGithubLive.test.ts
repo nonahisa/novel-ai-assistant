@@ -46,10 +46,10 @@ const LIVE = process.env.NOVELAI_E2E_LIVE_GITHUB === "1";
 const ADD_KEY = "ctrl+alt+shift+g";
 const ADD_PRESS = "Control+Alt+Shift+KeyG";
 
-const TITLE = "GitHubから作品を取り寄せる";
+const TITLE = "GitHubから作品を追加";
 const URL_PROMPT = "リポジトリのURLを貼り付けてください";
 const PASTE = "URL を貼り付ける";
-const PLACE_DIALOG_TITLE = "作品フォルダを置く場所を選択";
+const PLACE_DIALOG_TITLE = "作品フォルダーの保存先を選択";
 
 /** 試験の作品の origin にする確認用リポジトリ（一覧で「取り寄せ済み」と出るはず） */
 const PRESENT_REPO = "novelai-field-test-20261023-b";
@@ -116,7 +116,7 @@ test.skipIf(!LIVE)(
 
           // 手元の作品のリポジトリには印
           const present = await filterTo(page, PRESENT_REPO);
-          expect(present[0]?.description, `${PRESENT_REPO} の行の印`).toBe("取り寄せ済み");
+          expect(present[0]?.description, `${PRESENT_REPO} の行の印`).toBe("追加済み");
           // 取り寄せるほうには印が無い
           const target = await filterTo(page, CLONE_REPO);
           expect(target[0]?.description ?? "", `${CLONE_REPO} の行の印`).toBe("");
@@ -129,8 +129,8 @@ test.skipIf(!LIVE)(
           await waitForQuickInput(page, "作品名", 120_000);
           await answerInput(page, WORK_TITLE);
           // 済みの知らせはステータスバーに出る（`notifyDone`）
-          const done = `「${WORK_TITLE}」を取り寄せて登録しました`;
-          await waitUntil(async () => (await statusBarTexts(page)).some((text) => text.includes(done)), "取り寄せて登録の知らせが出る", 60_000).catch(
+          const done = `「${WORK_TITLE}」を追加しました`;
+          await waitUntil(async () => (await statusBarTexts(page)).some((text) => text.includes(done)), "追加の知らせが出る", 60_000).catch(
             async (error: unknown) => {
               throw new Error(`${String(error)}（ステータスバー：${JSON.stringify(await statusBarTexts(page))}／${await describeNotices(session, since - 1_000)}）`);
             }

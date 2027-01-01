@@ -132,7 +132,7 @@ describe("編集用リポジトリを消す", () => {
       pendingCount.mockRestore();
     }
     expect(remove).not.toHaveBeenCalled();
-    expect(warnings.join("\n")).toContain("まだ決めていない編集者の提案が 1 件");
+    expect(warnings.join("\n")).toContain("未決定の編集者の提案が 1 件");
     expect((await readSite(work())).remoteUrl).toBe("https://github.com/hisa/ice-editing.git");
   });
 
@@ -154,7 +154,7 @@ describe("編集用リポジトリを消す", () => {
 
     expect(result).toEqual({ kind: "blocked", reason: "unreadable" });
     expect(remove).not.toHaveBeenCalled();
-    expect(warnings.join("\n")).toContain("編集用リポジトリは消していません");
+    expect(warnings.join("\n")).toContain("編集用リポジトリは削除していません");
   });
 
   test("編集者の校閲中の印が残っていれば、消さない", async () => {
@@ -224,7 +224,7 @@ describe("編集用リポジトリを消す", () => {
   test("GitHub が断ったら（403 など）、送り先の記録は外さない", async () => {
     const result = await deleteEditingRepositoryFlow(work(), {}, {
       ...allow,
-      remove: async () => ({ ok: false, reason: "noPermission", detail: "このリポジトリを消す権限がありません" }),
+      remove: async () => ({ ok: false, reason: "noPermission", detail: "このリポジトリを削除する権限がありません" }),
     });
     expect(result.kind).toBe("failed");
     expect((await readSite(work())).remoteUrl).toBe("https://github.com/hisa/ice-editing.git");

@@ -185,7 +185,7 @@ describe("受け取るだけの口", () => {
         kind: "skipped",
         // 機械の記録（edits.jsonl）は、作者が直したファイルとしては出さない
         reason:
-          "GitHub で変わったファイルを、このパソコンでも直しているため（第1話.txt）、GitHub からは受け取りませんでした。" +
+          "GitHub で変わったファイルを、このパソコンでも直しているため（第1話.txt）、GitHub からは受信しませんでした。" +
           "「保存・同期」を押すと、2台の直しを合わせます。",
         next: "saveAndSync",
       });
@@ -236,7 +236,7 @@ describe("受け取るだけの口：取りに行けなかったとき", () => {
       const outcome = await monitor.receive(target);
       expect(outcome.kind).toBe("failed");
       if (outcome.kind === "failed") {
-        expect(outcome.reason).toContain("受け取れませんでした");
+        expect(outcome.reason).toContain("受信できませんでした");
         // **エラー文から原因を当てない**（実装ルール5）。git の文をそのまま見せもしない
         expect(outcome.reason).not.toContain("fatal");
       }

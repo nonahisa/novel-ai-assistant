@@ -200,7 +200,7 @@ describe("知らせの文", () => {
       dirty: 1,
       labels: ["書庫"],
     });
-    expect(text).toContain("前回、送らずに閉じました");
+    expect(text).toContain("前回、未送信のまま閉じました");
     expect(text).toContain("書庫");
     expect(text).toContain("送信待ち 3件");
     expect(text).toContain("記録待ち 1件");

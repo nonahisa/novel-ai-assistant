@@ -165,7 +165,7 @@ describe("断られた記録は、記録が変わるまで送り直さない", (
     expect(second?.skipped.map((one) => one.reason)).toEqual(["同じ記録を GitHub に断られた"]);
 
     expect(shown).toHaveLength(1);
-    expect(shown[0]).toContain("GitHub に送るのを断られました。");
+    expect(shown[0]).toContain("GitHub への送信が拒否されました。");
     expect(shown[0]).toContain("this exceeds GitHub's file size limit of 100.00 MB");
     expect(shown[0]).not.toContain("LF will be replaced");
   });

@@ -88,7 +88,7 @@ describe("置き場を選ぶ", () => {
     answerName("編集用");
 
     expect(await chooseDestination(work(), [work()])).toBeUndefined();
-    expect(errors.join("\n")).toContain("作品フォルダーの中には置けません");
+    expect(errors.join("\n")).toContain("作品フォルダーの中には保存できません");
   });
 });
 

@@ -65,7 +65,7 @@ export async function writeDestination(
  * （1つの作品で GitHub と併用しない。設計書5.10.1・5.10.9）
  */
 export function driveWorkGitRefusal(title: string): string {
-  return `「${title}」は送り先が Google ドライブなので、GitHub とはそろえません。GitHub でそろえるときは「送り先の切り替え」で戻してください。`;
+  return `「${title}」は送り先が Google ドライブのため、GitHub とは同期しません。GitHub で同期するときは「送り先の切り替え」で戻してください。`;
 }
 
 /** 受け取りを飛ばした理由（ログと受け取りの報告に） */
@@ -74,7 +74,7 @@ export const DRIVE_WORK_GIT_SKIP = "送り先が Google ドライブの作品";
 /** 「すべて同期」で飛ばした作品の一言（結果の知らせの末尾に添える） */
 export function describeSkippedDriveWorks(titles: readonly string[]): string {
   if (titles.length === 0) return "";
-  return `\n\n${titles.map((title) => `「${title}」`).join("")}は送り先が Google ドライブなので、GitHub とはそろえていません（［保存・同期］でドライブとそろえます）。`;
+  return `\n\n${titles.map((title) => `「${title}」`).join("")}は送り先が Google ドライブのため、GitHub とは同期していません（［保存・同期］でドライブと同期します）。`;
 }
 
 /**
@@ -145,11 +145,11 @@ export function checkSwitchToDrive(input: {
       );
     }
     if (input.git.conflicted) reasons.push("GitHub との食い違いが残っています");
-    if (input.git.unsent) reasons.push("GitHub へ送っていない変更があります");
-    if (input.git.behind) reasons.push("GitHub から受け取っていない変更があります");
+    if (input.git.unsent) reasons.push("GitHub へ未送信の変更があります");
+    if (input.git.behind) reasons.push("GitHub から未受信の変更があります");
   }
   if (input.workUid === "invalid") {
-    reasons.push("作品設定の workUid の形が違います（直さずに止めました）");
+    reasons.push("作品設定の workUid の形が違います（変更せずに中止しました）");
   }
   return reasons.length === 0 ? { ok: true } : { ok: false, reasons };
 }
@@ -168,10 +168,10 @@ export function checkSwitchToGithub(input: {
 }): SwitchCheck {
   const reasons: string[] = [];
   if (input.unsavedFiles > 0) reasons.push(`保存していないファイルがあります（${input.unsavedFiles}件）`);
-  if (input.unsent === undefined) reasons.push("ドライブの控えが読めません（直さずに止めました）");
-  else if (input.unsent.length > 0) reasons.push(`ドライブへ送っていない変更があります（${input.unsent.length}件）`);
+  if (input.unsent === undefined) reasons.push("ドライブの同期の記録を読み込めません（変更せずに中止しました）");
+  else if (input.unsent.length > 0) reasons.push(`ドライブへ未送信の変更があります（${input.unsent.length}件）`);
   if (input.pendingConflicts.length > 0) {
-    reasons.push(`どれを残すか選んでいない食い違いがあります（${input.pendingConflicts.length}件）`);
+    reasons.push(`どれを残すか選択していない食い違いがあります（${input.pendingConflicts.length}件）`);
   }
   return reasons.length === 0 ? { ok: true } : { ok: false, reasons };
 }

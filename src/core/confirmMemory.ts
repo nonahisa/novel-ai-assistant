@@ -165,6 +165,9 @@ export const REMEMBERABLE_CONFIRMS: readonly RememberableConfirm[] = [
     label: "原稿の画面：本文を .md にする案内",
   },
   { id: "suggest.eolUnify", label: "原稿の画面：改行コードを揃える案内" },
+
+  // ── 投稿の案内 ──
+  { id: "posting.helperGuide", label: "新話投稿：ヘルパーのアイコンを押す案内" },
 ];
 
 /**

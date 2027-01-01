@@ -116,7 +116,7 @@ export function noteUnreadableGitignore(work: WorkEntry, unreadable: readonly { 
     .map((item) => `${item.line}行目「${item.text}」`)
     .join("・");
   const more = unreadable.length > 3 ? `ほか${unreadable.length - 3}行` : "";
-  return `\n「${work.title}」の .gitignore に、送らないものとして読めない行があります（${shown}${more}）。その行はドライブへ送るかどうかに使っていません。送りたくないものは、読める形（名前・「*」・「?」・末尾の「/」）で書き直してください。`;
+  return `\n「${work.title}」の .gitignore に、送信の対象から外す指定として解釈できない行があります（${shown}${more}）。その行はドライブへ送信するかどうかの判断に使っていません。送信しないものは、解釈できる形式（名前・「*」・「?」・末尾の「/」）で書き直してください。`;
 }
 
 export interface DriveSyncDeps {
@@ -223,7 +223,7 @@ async function syncDriveWorksNow(deps: DriveSyncDeps, options: DriveSyncOptions)
     const login = "ログインする";
     whenNoticePicked(
       vscode.window.showWarningMessage(
-        `Google ドライブ${options.receiveOnly ? "から受け取って" : "へ送って"}いません（${works.length}作品）。Google にログインしていません。`,
+        `Google ドライブ${options.receiveOnly ? "から受信して" : "へ送信して"}いません（${works.length}作品）。Google にログインしていません。`,
         login
       ),
       (picked) => (picked === login ? deps.auth.login() : undefined),
@@ -242,8 +242,8 @@ async function syncDriveWorksNow(deps: DriveSyncDeps, options: DriveSyncOptions)
     for (const group of groups) {
       lines.push({
         text:
-          `「${group.map((work) => work.title).join("」と「")}」は作品の番号が重なっているので、どちらも Google ドライブとそろえていません（作品フォルダーを複製すると、番号も写ります）。` +
-          "そろえると、ドライブの同じ場所で互いの中身を上書きします。使わないほうの登録を解除してから、もう一度［保存・同期］を押してください。",
+          `「${group.map((work) => work.title).join("」と「")}」は作品の番号が重複しているため、どちらも Google ドライブと同期していません（作品フォルダーを複製すると、番号もコピーされます）。` +
+          "同期すると、ドライブの同じ場所で互いの中身を上書きします。使わないほうの登録を解除してから、もう一度［保存・同期］を押してください。",
         problem: true,
       });
     }
@@ -264,7 +264,7 @@ async function syncDriveWorksNow(deps: DriveSyncDeps, options: DriveSyncOptions)
           作品: work.title,
           詳細: error instanceof Error ? error.message : String(error),
         });
-        lines.push({ text: `「${work.title}」は Google ドライブとそろえられませんでした。ログを開いて、記録された内容を確かめてください。`, problem: true });
+        lines.push({ text: `「${work.title}」は Google ドライブと同期できませんでした。ログを開いて、記録された内容を確認してください。`, problem: true });
       }
     }
   } finally {
@@ -307,18 +307,18 @@ async function syncOneWork(
   if (hasUnsavedInside(work.folderPath)) {
     // 書きかけを勝手に確定させない・受け取りで上書きしない（設計書5.10.1・6.15.1）
     return {
-      line: { text: `「${work.title}」は保存していないファイルがあるので、Google ドライブとそろえていません。保存してから、もう一度［保存・同期］を押してください。`, problem: true },
+      line: { text: `「${work.title}」は保存していないファイルがあるため、Google ドライブと同期していません。保存してから、もう一度［保存・同期］を押してください。`, problem: true },
       reports: [],
     };
   }
   const uid = await ensureWorkUid(work, { allowAdd: !isEditorMode() });
   if (uid.kind !== "ready") {
-    return { line: { text: `「${work.title}」は Google ドライブとそろえていません。${uid.reason}。`, problem: true }, reports: [] };
+    return { line: { text: `「${work.title}」は Google ドライブと同期していません。${uid.reason}。`, problem: true }, reports: [] };
   }
   const loaded = await readRecord(work, deps.deviceId);
   if (!loaded.ok) {
     return {
-      line: { text: `「${work.title}」は Google ドライブとそろえていません。この端末の控え（${driveSyncRecordPath(deps.deviceId)}）が読めません（直さずに止めました：${loaded.reason}）。`, problem: true },
+      line: { text: `「${work.title}」は Google ドライブと同期していません。この端末の同期の記録（${driveSyncRecordPath(deps.deviceId)}）を読み込めません（変更せずに中止しました：${loaded.reason}）。`, problem: true },
       reports: [],
     };
   }
@@ -329,7 +329,7 @@ async function syncOneWork(
   if (ignore.stopped !== undefined) {
     return {
       line: {
-        text: `「${work.title}」は Google ドライブとそろえていません。作品の .gitignore が読めず、送りたくないものを見分けられません（${ignore.stopped}）。.gitignore をほかのソフトで開いていれば閉じてから、もう一度［保存・同期］を押してください。`,
+        text: `「${work.title}」は Google ドライブと同期していません。作品の .gitignore を読み込めず、送信しないものを判別できません（${ignore.stopped}）。.gitignore をほかのアプリで開いていれば閉じてから、もう一度［保存・同期］を押してください。`,
         problem: true,
       },
       reports: [],
@@ -395,11 +395,11 @@ export async function chooseDriveConflicts(
       return { kind: "done" as const };
     });
     if (outcome.kind === "unreadable") {
-      void vscode.window.showWarningMessage(`「${work.title}」の控えが読めないので、選んだものを書いていません（${outcome.reason}）。`);
+      void vscode.window.showWarningMessage(`「${work.title}」の同期の記録を読み込めないため、選んだ内容を保存していません（${outcome.reason}）。`);
       break;
     }
     if (outcome.kind === "failed") {
-      void vscode.window.showWarningMessage(`「${entry}」は書いていません。${outcome.reason}。`);
+      void vscode.window.showWarningMessage(`「${entry}」は保存していません。${outcome.reason}。`);
       continue;
     }
     chosen.afterApplied?.();
@@ -408,7 +408,7 @@ export async function chooseDriveConflicts(
   if (wrote) {
     await deps.afterReceived?.(work);
     void vscode.window.showInformationMessage(
-      `「${work.title}」で選んだ文を残しました。もう1台へは次の［保存・同期］で届きます。`
+      `「${work.title}」で選んだ文を残しました。もう1台へは次の［保存・同期］で送信します。`
     );
   }
 }
@@ -495,7 +495,7 @@ async function chooseWholeFile(
       },
       afterApplied: () => {
         if (!sidePaths) return;
-        void vscode.window.showInformationMessage(`もう1台の文は「${[...sidePaths.values()].join("」「")}」に残しました。`);
+        void vscode.window.showInformationMessage(`もう1台の文は「${[...sidePaths.values()].join("」「")}」に保存しました。`);
       },
     };
   }
@@ -522,7 +522,7 @@ async function chooseRegions(report: DriveConflictReport, writer: LocalWorkWrite
     }));
     const base = region.baseLines.join(" ⏎ ");
     const picked = await showQuickPickKeepingFocus([...items, cancelItem()], {
-      title: `${fileName}：2台で同じ所を書き換えています（${i + 1}／${regions.length}）`,
+      title: `${fileName}：2台で同じ箇所を変更しています（${i + 1}／${regions.length}）`,
       placeHolder: base === "" ? "元の文：（ここには何もありませんでした）" : `元の文：${base}`,
       ignoreFocusOut: true,
       matchOnDetail: true,
@@ -563,7 +563,7 @@ async function switchTo(deps: DriveSyncDeps, work: WorkEntry, to: "github" | "go
     const uid = await workUidState(work);
     const check = checkSwitchToDrive({ unsavedFiles, git: git ?? { kind: "none" }, workUid: uid, loggedIn });
     const reasons = check.ok ? [] : [...check.reasons];
-    if (git === undefined) reasons.push("GitHub の様子をまだ読めていません。少し待ってから、もう一度切り替えてください");
+    if (git === undefined) reasons.push("GitHub の状態をまだ読み込めていません。少し待ってから、もう一度切り替えてください");
     if (reasons.length > 0) {
       await refuse(work, reasons, !loggedIn ? deps.auth : undefined);
       return;
@@ -578,7 +578,7 @@ async function switchTo(deps: DriveSyncDeps, work: WorkEntry, to: "github" | "go
     const same = (await sameUidGroups([work, ...others])).find((group) => group.includes(work));
     if (same) {
       const titles = same.filter((other) => other !== work).map((other) => other.title).join("」「");
-      await refuse(work, [`「${titles}」と作品の番号が重なっています（作品フォルダーを複製すると、番号も写ります）。ドライブの同じ場所で互いの中身を上書きします`], undefined);
+      await refuse(work, [`「${titles}」と作品の番号が重複しています（作品フォルダーを複製すると、番号もコピーされます）。ドライブの同じ場所で互いの中身を上書きします`], undefined);
       return;
     }
     // Git の除外の行は切り替えるときに足す（2台とも、送る前に同じ1行が入る）
@@ -588,7 +588,7 @@ async function switchTo(deps: DriveSyncDeps, work: WorkEntry, to: "github" | "go
     const sync = "保存・同期";
     whenNoticePicked(
       vscode.window.showInformationMessage(
-        `「${work.title}」の送り先を Google ドライブにしました。［保存・同期］で送ります。もう1台でも同じように切り替えてください。`,
+        `「${work.title}」の送り先を Google ドライブにしました。［保存・同期］で送信します。もう1台でも同じように切り替えてください。`,
         sync
       ),
       (answer) => (answer === sync ? vscode.commands.executeCommand("novelai.saveAndSync") : undefined),
@@ -603,7 +603,7 @@ async function switchTo(deps: DriveSyncDeps, work: WorkEntry, to: "github" | "go
   if (loaded.ok) {
     const ignore = await driveIgnoredPathsFor(work);
     if (ignore.stopped !== undefined) {
-      await refuse(work, [`作品の .gitignore が読めず、送っていない変更を数えられません（${ignore.stopped}）`], undefined);
+      await refuse(work, [`作品の .gitignore を読み込めず、未送信の変更を数えられません（${ignore.stopped}）`], undefined);
       return;
     }
     const files = workFiles(work, deps.deviceId, ignore.paths);
@@ -630,7 +630,7 @@ async function switchTo(deps: DriveSyncDeps, work: WorkEntry, to: "github" | "go
   await writeDestination(deps.storage, work.id, "github");
   logLine(`[drive] 送り先を GitHub に戻しました：${work.title}`);
   void vscode.window.showInformationMessage(
-    `「${work.title}」の送り先を GitHub に戻しました。Google ドライブの写しは消していません。`
+    `「${work.title}」の送り先を GitHub に戻しました。Google ドライブのコピーは削除していません。`
   );
 }
 
@@ -650,7 +650,7 @@ async function refuse(work: WorkEntry, reasons: readonly string[], auth: GoogleD
 async function workUidState(work: WorkEntry): Promise<"present" | "absent" | "invalid"> {
   const result = await ensureWorkUid(work, { allowAdd: false });
   if (result.kind === "ready") return "present";
-  return /形が違います|読めません/.test(result.reason) ? "invalid" : "absent";
+  return /形が違います|読み込めません/.test(result.reason) ? "invalid" : "absent";
 }
 
 /** git の置き場の様子（切り替えの判断に要る所だけ）。まだ読めていなければ undefined */
@@ -757,10 +757,10 @@ export function workFiles(
       await vscode.workspace.fs.createDirectory(path.toUri(path.dirname(location)));
       await atomicWriteFile(location, bytes, { mode: "create" });
     } catch (error) {
-      return { ok: false, reason: `新しく置けませんでした（${error instanceof Error ? error.message : String(error)}）` };
+      return { ok: false, reason: `新しく保存できませんでした（${error instanceof Error ? error.message : String(error)}）` };
     }
     const written = await readOrUndefined(location);
-    return written ? { ok: true, writtenHash: hashBytes(written) } : { ok: false, reason: "置いたファイルが読めません" };
+    return written ? { ok: true, writtenHash: hashBytes(written) } : { ok: false, reason: "保存したファイルを読み込めません" };
   };
 
   const writer: LocalWorkWriter = {
@@ -769,7 +769,7 @@ export function workFiles(
       const result = await replaceFileWithReceivedBytes(location, bytes, expectedLocalHash);
       if (!result.ok) return { ok: false, reason: describeWriteFailure(result.reason, result.detail) };
       const written = await readOrUndefined(location);
-      return written ? { ok: true, writtenHash: hashBytes(written) } : { ok: false, reason: "書いたファイルが読めません" };
+      return written ? { ok: true, writtenHash: hashBytes(written) } : { ok: false, reason: "保存したファイルを読み込めません" };
     },
     create: async (entry, bytes) => {
       const location = abs(entry);
@@ -822,7 +822,7 @@ function describeWriteFailure(reason: string, detail: string | undefined): strin
     case "editor_locked":
       return detail ?? "編集部が校閲中です";
     default:
-      return detail ?? "書けませんでした";
+      return detail ?? "保存できませんでした";
   }
 }
 

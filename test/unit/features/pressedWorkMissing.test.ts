@@ -54,7 +54,7 @@ function expectNoGitMissing(extra: string[] = []): void {
 function expectMissingNotice(): void {
   const notices = harness.missingNotices();
   expect(notices).toHaveLength(1);
-  expect(notices[0].message).toContain("作品のフォルダーが見つからないので");
+  expect(notices[0].message).toContain("作品のフォルダーが見つからないため");
   expect(notices[0].message).toContain("たゆたう鉛");
   expect(notices[0].buttons).toEqual([UNREGISTER_BUTTON]);
 }

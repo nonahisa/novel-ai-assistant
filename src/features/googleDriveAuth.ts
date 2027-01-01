@@ -154,7 +154,7 @@ export function createGoogleDriveAuth(secrets: vscode.SecretStorage): GoogleDriv
       );
       if (!result.ok) {
         void vscode.window.showWarningMessage(
-          `Google へのログインは済んでいません。${googleLoginNextAction(result.kind)}`
+          `Google へのログインは完了していません。${googleLoginNextAction(result.kind)}`
         );
         return false;
       }
@@ -165,7 +165,7 @@ export function createGoogleDriveAuth(secrets: vscode.SecretStorage): GoogleDriv
     async logout() {
       await logoutGoogle({ vault, tokens });
       void vscode.window.showInformationMessage(
-        "Google ドライブからログアウトしました（このパソコンに置いていた鍵を消しました）。"
+        "Google ドライブからログアウトしました（このパソコンに保存していたログイン情報を削除しました）。"
       );
     },
     async setup() {
@@ -202,7 +202,7 @@ async function clientFromFile() {
   try {
     return parseGoogleClientJson(new TextDecoder().decode(await vscode.workspace.fs.readFile(picked[0])));
   } catch {
-    return { ok: false as const, reason: "ファイルを読めません" };
+    return { ok: false as const, reason: "ファイルを読み込めません" };
   }
 }
 
@@ -216,7 +216,7 @@ async function clientFromInput() {
   if (clientId === undefined) return undefined;
   const clientSecret = await askText({
     title: "Google ドライブの接続を設定（2/2）",
-    prompt: "クライアント シークレット（無ければ空のまま Enter）",
+    prompt: "クライアント シークレット（なければ空のまま Enter）",
     password: true,
     ignoreFocusOut: true,
   });

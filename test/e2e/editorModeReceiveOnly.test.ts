@@ -192,15 +192,15 @@ test("編集者メニューの「1. 最新原稿の受け取り」は、確認�
       await waitUntil(async () => (await menuRows(page, "editor")).some((row) => row.label === RECEIVE_STEP), `メニューに「${RECEIVE_STEP}」が並ぶ`, 20_000);
       await pressMenuRow(page, "editor", { exact: RECEIVE_STEP });
       let dialog = "";
-      await waitUntil(async () => (dialog = (await dialogText(page)) ?? "").includes("作者の最新の原稿を受け取ります"), "受け取りの確認の窓が出る", 60_000).catch(
+      await waitUntil(async () => (dialog = (await dialogText(page)) ?? "").includes("作者の最新の原稿を受信します"), "受け取りの確認の窓が出る", 60_000).catch(
         async (error: unknown) => {
           throw new Error(`${String(error)}（窓：${JSON.stringify(dialog)}／知らせ：${JSON.stringify(await notificationTexts(page))}／${await describeNotices(session)}）${await quickInputWaitContext(page)}`);
         }
       );
       const oneLine = dialog.replace(/\s+/g, " ");
-      expect(oneLine, `窓の文：${oneLine}`).toContain("1か所で、作者の最新の原稿を受け取ります。");
-      expect(oneLine, `窓の文：${oneLine}`).toContain("受け取るだけで、GitHubへは何も送りません。");
-      expect(oneLine, `窓の文：${oneLine}`).toContain("提案は「校閲終了・返却」で作者へ届きます。");
+      expect(oneLine, `窓の文：${oneLine}`).toContain("1か所で、作者の最新の原稿を受信します。");
+      expect(oneLine, `窓の文：${oneLine}`).toContain("受信だけを行い、GitHubへは何も送信しません。");
+      expect(oneLine, `窓の文：${oneLine}`).toContain("提案は「校閲終了・返却」で作者へ送信されます。");
       expect(await dialogButtons(page), `窓の文：${oneLine}`).toEqual(["受け取る"]);
 
       /* ── 2. ［受け取る］→ 受け取るだけ ── */

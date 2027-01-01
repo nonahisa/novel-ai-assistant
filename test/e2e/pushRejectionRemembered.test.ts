@@ -45,8 +45,8 @@ const HANDOFF_STOPPED_LOG = "開いたとき：送る記録に GitHub に送れ�
  */
 function isResendNotice(entry: NoticeEntry): boolean {
   return (
-    entry.message.includes("GitHub に送れない大きさ") &&
-    !entry.message.includes("最後まで通りませんでした") &&
+    entry.message.includes("GitHub に送信できない大きさ") &&
+    !entry.message.includes("完了しませんでした") &&
     entry.items.length === 1 &&
     entry.items[0] === "ログを表示"
   );

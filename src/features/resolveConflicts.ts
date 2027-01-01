@@ -300,7 +300,7 @@ export async function resolveWorkConflicts(
     if (files.length === 0) {
       vscode.window.showInformationMessage(
         settled > 0
-          ? `残す文がすべて決まりました。「${saveAndSyncLabel()}」を押すと、記録して送ります。`
+          ? `残す文がすべて決まりました。「${saveAndSyncLabel()}」を押すと、記録して送信します。`
           : `「${work.title}」に、どちらの文を残すか決まっていない話はありません。`
       );
       return;
@@ -313,7 +313,7 @@ export async function resolveWorkConflicts(
           description:
             one.file.parsed.hunks.length > 0 || one.file.parsed.malformed
               ? describeConflict(one.file.parsed)
-              : "印は残っていません（中身を確かめて決めます）",
+              : "印は残っていません（内容を確認して決めます）",
           detail: one.file.relativePath,
           one,
         })),
@@ -450,7 +450,7 @@ async function settleRuledFiles(place: ConflictScope, run: GitCommandRunner = ru
     .map(([file]) => file);
   if (replaced.length > 0) {
     vscode.window.showInformationMessage(
-      `訊かずに片づけたファイル（${listFileNames(replaced)}）の前の中身は、控え（同じフォルダーの .novelai-recovery）に残しました。`
+      `自動で処理したファイル（${listFileNames(replaced)}）の前の中身は、バックアップ（同じフォルダーの .novelai-recovery）に残しました。`
     );
   }
   return count;
@@ -528,7 +528,7 @@ async function reviewOnce(
   const prepared = await prepareSides(work, file, fromStash, options.run);
   if (!prepared) {
     await vscode.window.showWarningMessage(
-      `${fileName} の印（「<<<<<<<」や「=======」）から2台の文の境目を決められず、2台の文を分けられませんでした。` +
+      `${fileName} の印（「<<<<<<<」や「=======」）から2台の文の境目を判別できず、2台の文を分けられませんでした。` +
         FIX_BY_HAND_GUIDE
     );
     await openFile(file.absolutePath);
@@ -593,25 +593,25 @@ async function reviewOnce(
       ? "資料"
       : "話";
   const kept = (side: "left" | "right"): string => {
-    if (!names.ofMachines) return "原稿は選んだ文になります。もう一方の文は、履歴と控えに残ります。";
+    if (!names.ofMachines) return "原稿は選んだ文になります。もう一方の文は、履歴とバックアップに残ります。";
     const [mine, other] = side === "left" ? ["このパソコン", "もう1台"] : ["もう1台", "このパソコン"];
     // detail は全角40字ほどに収める。画面の幅を超えると途中で切れる
     // （2026-10-11、ノートPCで「別の機械 の直しを採り…」と切れていた）
     // 片側の版を丸ごと残す形（設定資料など）では、食い違っていない所も選んだ側の中身になる
     return ours.bytes
-      ? `食い違った所は${mine}の文になり、${other}の文は原稿に残りません。`
+      ? `食い違った箇所は${mine}の文になり、${other}の文は原稿に残りません。`
       : `全体が${mine}の中身になり、${other}の中身は残りません。`;
   };
   const removedNote = (name: string): string =>
-    prepared.added ? `${name}には、この名前の${noun}がありません` : `${name}では、この${noun}を消しています`;
-  const removedDetail = `選ぶと、この${noun}は消えます。もう一方の文は、履歴か控えに残ります。`;
+    prepared.added ? `${name}には、この名前の${noun}がありません` : `${name}では、この${noun}を削除しています`;
+  const removedDetail = `選ぶと、この${noun}は削除されます。もう一方の文は、履歴かバックアップに残ります。`;
   const items: Array<vscode.QuickPickItem & { action: ConflictAction }> = [
     {
       label: `$(arrow-left) 左の文を残す（${names.left}）`,
       description: ours.removed
         ? removedNote(names.left)
         : `${formatCount(oursCount)}字` +
-          (oursAuthor ? `／最後に触ったのは ${oursAuthor}` : ""),
+          (oursAuthor ? `／最後に編集したのは ${oursAuthor}` : ""),
       detail: ours.removed ? removedDetail : kept("left"),
       action: "ours",
     },
@@ -642,7 +642,7 @@ async function reviewOnce(
     items.push({
       label: "$(files) 両方とも残す",
       // 別ファイルの名前は出さない（長く、detail が切れる）。名前は書いたあとの知らせで出す
-      description: "原稿は左の文、右の文は別のファイルへ（迷ったらこれ）",
+      description: "原稿は左の文、右の文は別のファイルへ（迷ったときのおすすめ）",
       detail:
         `${names.ofMachines ? "もう1台の文" : "右の文"}は同じフォルダーの別のファイルへ残します。` +
         "あとで読み比べて直せます。",
@@ -666,7 +666,7 @@ async function reviewOnce(
       label: "$(edit) 自分で直す",
       description: "ファイルを開く",
       detail: isMarked
-        ? "2台の文が両方入った原稿を開きます。要らない方を消して保存してください。"
+        ? "2台の文が両方入った原稿を開きます。不要なほうを消して保存してください。"
         : `${holdsOnlyHere ? "いま入っているのは、このパソコンの内容だけです。" : ""}残したい形に直して保存してください。`,
       action: "manual",
     });
@@ -700,7 +700,7 @@ async function reviewOnce(
         : `${holdsOnlyHere ? `${fileName} に入っているのは、このパソコンの内容だけです。` : ""}残したい形に直して保存してください。`) +
         (file.unmerged
           ? `保存したら、もう一度「残す文を選ぶ」で「${asIsName}」を選びます。`
-          : `保存したら、「${saveAndSyncLabel()}」を押すと送れます。`)
+          : `保存したら、「${saveAndSyncLabel()}」を押すと送信できます。`)
     );
     return "manual";
   }
@@ -1003,7 +1003,7 @@ async function applyChoice(
     );
   } else if (action !== "asIs" && isTouchedByAuthor(file, context)) {
     vscode.window.showInformationMessage(
-      `${fileName} に手で入れた文は、控え（同じフォルダーの .novelai-recovery）に残しました。`
+      `${fileName} に手で入力した文は、バックアップ（同じフォルダーの .novelai-recovery）に残しました。`
     );
   }
   return true;
@@ -1011,7 +1011,7 @@ async function applyChoice(
 
 /** 控えを写せなかったので、何も変えずに止めた、と伝える文 */
 const RECOVERY_FAILED =
-  "手で入れた文の控えを写せなかったので、何も変えずに止めました。ディスクの空きを確かめてから、もう一度お試しください。";
+  "手で入力した文のバックアップを保存できなかったため、何も変更せずに中止しました。ディスクの空き容量を確認してから、もう一度お試しください。";
 
 /** 決めた結果。`shown` は画面に出すわけ */
 interface SettleResult {
@@ -1032,14 +1032,14 @@ async function keepTouchedText(file: ConflictedFile, context: ApplyContext): Pro
   if (context.prepared.unreadable) {
     return {
       ok: false,
-      detail: "いまのファイルを読めない",
+      detail: "いまのファイルを読み込めない",
       shown:
-        `${path.basename(file.relativePath)} を読めなかったので、何も変えずに止めました。` +
+        `${path.basename(file.relativePath)} を読み込めなかったため、何も変更せずに中止しました。` +
         "ほかのアプリで開いていれば閉じてから、もう一度お試しください。",
     };
   }
   if (isTouchedByAuthor(file, context)) {
-    if (!(await keepRecoveryCopy(file.absolutePath))) return { ok: false, detail: "控えを写せない", shown: RECOVERY_FAILED };
+    if (!(await keepRecoveryCopy(file.absolutePath))) return { ok: false, detail: "バックアップを保存できない", shown: RECOVERY_FAILED };
     context.options.kept?.push(file.relativePath);
   }
   return { ok: true };
@@ -1057,12 +1057,12 @@ async function settle(
 
   const chosen = context.prepared[side];
   if (chosen.removed) {
-    if (!(await keepUnrecordedText(file, context))) return { ok: false, detail: "控えを写せない", shown: RECOVERY_FAILED };
+    if (!(await keepUnrecordedText(file, context))) return { ok: false, detail: "バックアップを保存できない", shown: RECOVERY_FAILED };
     return settleAsRemoved(work.folderPath, file.relativePath, run);
   }
   if (!chosen.bytes || !context.prepared.current) {
     const gitSide = context.fromStash ? (side === "ours" ? "theirs" : "ours") : side;
-    if (!(await keepUnrecordedText(file, context))) return { ok: false, detail: "控えを写せない", shown: RECOVERY_FAILED };
+    if (!(await keepUnrecordedText(file, context))) return { ok: false, detail: "バックアップを保存できない", shown: RECOVERY_FAILED };
     return checkoutSide(work.folderPath, file.relativePath, gitSide, run);
   }
 
@@ -1114,7 +1114,7 @@ async function writeSideFile(
   if (!bytes) {
     await vscode.window.showErrorMessage(
       `${name} を元の文字コード${current ? `（${current.content.encoding}）` : ""}で書き出せませんでした。` +
-        "表せない文字が含まれています。手で解決してください。"
+        "表せない文字が含まれています。手動で解決してください。"
     );
     return false;
   }
@@ -1124,7 +1124,7 @@ async function writeSideFile(
   } catch (error) {
     await vscode.window.showErrorMessage(
       `${name} を作成できませんでした。すでに同じ名前のファイルがあるか、` +
-        `書き込めない状態です。\n${
+        `保存できない状態です。\n${
           error instanceof Error ? error.message : String(error)
         }`
     );
@@ -1255,7 +1255,7 @@ export async function walkConflicts(
     // 見比べる場所が無い。**確定させずに手を引く**——選ばせずに片側へ
     // 寄せるくらいなら、そろえるのをやめたほうがよい
     await vscode.window.showWarningMessage(
-      "見比べの画面を用意できませんでした。そろえるのを取りやめます。"
+      "見比べの画面を用意できませんでした。同期を中止します。"
     );
     return finish(true, true);
   }
@@ -1287,7 +1287,7 @@ export async function walkConflicts(
     if (!(await keepRecoveryCopy(path.join(scope.folderPath, relative)))) return false;
     kept.push(relative);
     vscode.window.showInformationMessage(
-      `${path.basename(relative)} に手で入れた文は、控え（同じフォルダーの .novelai-recovery）に残しました。`
+      `${path.basename(relative)} に手で入力した文は、バックアップ（同じフォルダーの .novelai-recovery）に残しました。`
     );
     return true;
   };
@@ -1319,7 +1319,7 @@ export async function walkConflicts(
       // 押したのに片づかなかったわけを言う。いつもこのパソコンの側を残して「新しいほうに揃えました」と
       // 言うと、もう1台であとから直した分が知らせなく消える（2026-12-24）
       vscode.window.showInformationMessage(
-        `設定資料 ${noNewest}件は、更新時刻が無く新しいほうを決められないので、1件ずつ選んでください。`
+        `設定資料 ${noNewest}件は、更新時刻がなく、新しいほうを判別できないため、1件ずつ選んでください。`
       );
     }
     toReview = [
@@ -1411,7 +1411,7 @@ async function askNext(relative: string, remaining: number): Promise<boolean> {
       modal: true,
       detail:
         `残り ${remaining} 件です。\n\n` +
-        "途中でやめると、ここまで選んだ分もふくめて元へ戻します" +
+        "途中で中止すると、ここまで選んだ分も含めて元に戻します" +
         "（原稿が半分だけ入れ替わった状態を作らないためです）。",
     },
     "次へ"
@@ -1487,7 +1487,7 @@ async function keepNewestSide(
 export function describeWalkStart(files: readonly string[]): string {
   const settings = files.filter((file) => isSettingsJsonPath(file)).length;
   return (
-    `同じ箇所を両方で書き換えたものが ${files.length}件あります` +
+    `同じ箇所を両方で変更したものが ${files.length}件あります` +
     `（設定資料 ${settings}件・原稿 ${files.length - settings}件）。`
   );
 }
@@ -1512,10 +1512,10 @@ export function describeWalkStartDetail(
 
   const guidance =
     settings > 0
-      ? `設定資料は「${KEEP_ALL_NEWEST}」で一度に片づきます（資料を丸ごと新しいほうにするので、古い側のメモも消えます）。` +
-        "原稿と、更新時刻の無い設定資料は、1件ずつ見ていただきます。"
-      : "どちらを残すかは、書いたご本人にしか分かりません。" +
-        "1件ずつ両方を並べますので、お選びください。";
+      ? `設定資料は「${KEEP_ALL_NEWEST}」で一度に決められます（資料を丸ごと新しいほうにするため、古い側のメモも失われます）。` +
+        "原稿と、更新時刻のない設定資料は、1件ずつ確認していただきます。"
+      : "どちらを残すかは、自動では判断できません。" +
+        "1件ずつ両方を並べて表示します。残すほうを選択してください。";
 
   // 「両方とも残す」で何が起きるかを、選ぶ前に（作者、2026-10-13 夜）。
   // 原稿が無ければ「両方とも残す」は出ないので、添えない
@@ -1526,8 +1526,8 @@ export function describeWalkStartDetail(
     "",
     guidance,
     ...(example ? [describeKeepBoth(example)] : []),
-    "途中でやめれば、原稿は元のままです。",
-    "そろえたあとでも、控えから「そろえる前」へ丸ごと戻せます。",
+    "途中で中止すれば、原稿は元のままです。",
+    "同期したあとでも、バックアップから同期する前の状態へすべて戻せます。",
   ].join("\n");
 }
 

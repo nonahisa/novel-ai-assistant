@@ -45,7 +45,7 @@ export async function addWorkFromGithub(
 ): Promise<WorkEntry[]> {
   if (!(await isGitAvailable())) {
     const action = await vscode.window.showInformationMessage(
-      "Gitが見つかりませんでした。GitHubから取り寄せるにはGitが必要です。",
+      "Gitが見つかりませんでした。GitHubから作品を追加するにはGitが必要です。",
       "導入方法を見る",
       "閉じる"
     );
@@ -62,7 +62,7 @@ export async function addWorkFromGithub(
   const given = options.url?.trim();
   if (given !== undefined && validateRepositoryUrl(given)) {
     vscode.window.showErrorMessage(
-      "取り寄せ先の URL が読めない形だったため、取り寄せを中止しました。"
+      "URL の形式が正しくないため、追加を中止しました。"
     );
     return [];
   }
@@ -74,7 +74,7 @@ export async function addWorkFromGithub(
   // 「最後に使った場所」を開き、直前に原稿を触っていれば**作品フォルダーの中**
   // が開いた状態で立ち上がる。そのまま押せば、原稿の中に別の書庫が入る
   const parentPath = await pickNewFolderParent({
-    purpose: "作品フォルダを置く場所を選択",
+    purpose: "作品フォルダーの保存先を選択",
     openLabel: "ここに取り寄せる",
     works: registry.list(),
   });
@@ -101,13 +101,13 @@ export async function addWorkFromGithub(
   if (await pathExists(destination)) {
     vscode.window.showErrorMessage(
       `「${destination}」はすでに存在します。` +
-        "中身を失わないため、取り寄せを中止しました。別の名前を指定してください。"
+        "中身を失わないため、追加を中止しました。別の名前を指定してください。"
     );
     return [];
   }
 
   const listToken = chosen.privateToken;
-  let result = await withProgress("GitHubから取り寄せています…", () =>
+  let result = await withProgress("GitHubからダウンロードしています…", () =>
     listToken
       ? cloneWithListToken(listToken, url.trim(), destination)
       : cloneRepository(url.trim(), destination)
@@ -117,12 +117,12 @@ export async function addWorkFromGithub(
   // ghが使えるならそちらへ回すと、認証を持っているので通る
   if (!result.ok && result.needsAuth && (await ghAvailable())) {
     const retry = await vscode.window.showWarningMessage(
-      "認証が必要なリポジトリのようです。GitHub CLI（gh）で取り寄せますか？",
+      "認証が必要なリポジトリのようです。GitHub CLI（gh）でダウンロードしますか？",
       "ghで取り寄せる",
       "中止"
     );
     if (retry === "ghで取り寄せる") {
-      result = await withProgress("GitHub CLIで取り寄せています…", () =>
+      result = await withProgress("GitHub CLIでダウンロードしています…", () =>
         cloneWithGh(url.trim(), destination)
       );
     }
@@ -135,9 +135,9 @@ export async function addWorkFromGithub(
     });
     const action = await vscode.window.showErrorMessage(
       result.needsAuth
-        ? "取り寄せられませんでした。非公開のリポジトリなら、GitHub CLI（gh）を入れて " +
-            "`gh auth login` を済ませてからもう一度お試しください。"
-        : `取り寄せられませんでした: ${result.detail ?? "理由は不明です"}`,
+        ? "ダウンロードできませんでした。非公開のリポジトリなら、GitHub CLI（gh）をインストールし、" +
+            "`gh auth login` を実行してから、もう一度お試しください。"
+        : `ダウンロードできませんでした: ${result.detail ?? "理由は不明です"}`,
       "ログを表示",
       "閉じる"
     );
@@ -169,7 +169,7 @@ export async function addWorkFromGithub(
   if (!entry) return [];
 
   notifyDone(
-    `「${entry.title}」を取り寄せて登録しました。`
+    `「${entry.title}」を追加しました。`
   );
   return [entry];
 }
@@ -184,7 +184,7 @@ async function chooseRepositoryUrl(
   registry: WorkRegistry
 ): Promise<{ url: string | undefined; privateToken?: string } | undefined> {
   const picked = await pickGithubRepository({
-    presentLabel: "取り寄せ済み",
+    presentLabel: "追加済み",
     localKeys: async () =>
       localRepositoryKeys(
         await Promise.all(
@@ -204,7 +204,7 @@ async function chooseRepositoryUrl(
     };
   }
   const pasted = await askText({
-    title: "GitHubから作品を取り寄せる",
+    title: "GitHubから作品を追加",
     prompt: "リポジトリのURLを貼り付けてください",
     placeHolder: "https://github.com/ユーザー名/リポジトリ名.git",
     ignoreFocusOut: true,

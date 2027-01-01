@@ -82,12 +82,12 @@ export function describeSyncTooltip(
       return ["- gitが見つかりません"];
     case "no_remote":
       return [
-        line("記録待ち", status.dirtyHere, "書いたまま、まだ履歴に残していない"),
+        line("記録待ち", status.dirtyHere, "保存済みで、まだ履歴に残していないもの"),
         "- 送り先（GitHub）が未設定です",
       ].filter(isText);
     case "no_upstream":
       return [
-        line("記録待ち", status.dirtyHere, "書いたまま、まだ履歴に残していない"),
+        line("記録待ち", status.dirtyHere, "保存済みで、まだ履歴に残していないもの"),
         "- **まだ一度も送信していません**",
       ].filter(isText);
     case "tracked":
@@ -96,17 +96,17 @@ export function describeSyncTooltip(
           ? `- **どちらの文を残すか決まっていないファイルが ${status.unmerged} 件あります**（先に選んでください）`
           : undefined,
         divergenceLine(status) ? `- ${divergenceLine(status)}` : undefined,
-        line("記録待ち", status.dirtyHere, "書いたまま、まだ履歴に残していない"),
-        line("送信待ち", status.aheadHere, "記録したが、まだGitHubへ出していない"),
+        line("記録待ち", status.dirtyHere, "保存済みで、まだ履歴に残していないもの"),
+        line("送信待ち", status.aheadHere, "記録済みで、GitHubへ未送信のもの"),
         line(
           "受け取り",
           status.behindHere,
-          "別の環境で書かれた分。まだ取り込んでいない"
+          "別の環境での変更で、未取り込みのもの"
         ),
         // **置き場ぜんぶの数は、ここでだけ出す。** 送信は置き場が単位で、
         // 1つ送れば同じ置き場の作品はまとめて出ていく（設計書5.7.9）
         wholeRepository(status),
-        isSynced(status) ? "- GitHubと揃っています" : undefined,
+        isSynced(status) ? "- GitHubと同期済みです" : undefined,
       ].filter(isText);
     default:
       return [];
@@ -489,9 +489,9 @@ export function divergenceLine(
 export function describeConflictCounts(
   conflicts: DivergenceConflicts | undefined
 ): string {
-  if (!conflicts) return "同じ箇所の衝突は調べられませんでした";
+  if (!conflicts) return "同じ箇所の衝突は確認できませんでした";
   const total = authoredConflictCount(conflicts);
-  if (total === 0) return "同じ箇所の衝突はありません（同期で自動で合わせられます）";
+  if (total === 0) return "同じ箇所の衝突はありません（同期すると自動で合わせられます）";
   return (
     `同じ箇所の衝突 ${total}件` +
     `（設定資料 ${conflicts.settings.length}・本文 ${conflicts.manuscripts.length}）`
@@ -608,7 +608,7 @@ function wholeRepository(status: {
     status.behind > 0 ? `受け取り ${status.behind}件` : undefined,
   ].filter(isText);
   if (parts.length === 0) return undefined;
-  return `- 同じリポジトリの全作品では: ${parts.join("、")}（1つ送ると、まとめて出ていきます）`;
+  return `- 同じリポジトリの全作品では: ${parts.join("、")}（1つ送信すると、まとめて送信されます）`;
 }
 
 function pending(label: string, count: number): string | undefined {

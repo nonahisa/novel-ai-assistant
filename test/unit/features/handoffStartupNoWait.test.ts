@@ -102,7 +102,7 @@ describe("開いたときの点検：知らせの答えを待たない", () => {
       new Promise<"hung">((resolve) => setTimeout(() => resolve("hung"), 200)),
     ]);
     expect(shown).toHaveLength(1);
-    expect(shown[0].message).toContain("前回、送らずに閉じました");
+    expect(shown[0].message).toContain("前回、未送信のまま閉じました");
     expect(finished).toBe("finished");
   });
 

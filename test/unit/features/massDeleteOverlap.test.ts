@@ -39,7 +39,7 @@ vi.mock("../../../src/core/logger", async (importOriginal) => {
 const screen = useRealFilesAndScreen();
 const NEWER = character({ summary: "もう1台の紹介", updatedAt: "2026-12-03T00:00:00.000Z" });
 const MINE = character({ summary: "手元の紹介", updatedAt: "2026-12-02T00:00:00.000Z" });
-const ASKED = "自分で消しましたか？";
+const ASKED = "ご自身で削除しましたか？";
 
 describe.each(PLACE_SHAPES)("まとめて消えた形と、もう1台の分（%s・本物の git）", { timeout: 60_000 }, (shape) => {
   const template = twoMachinesTemplate(shape);
@@ -81,7 +81,7 @@ describe.each(PLACE_SHAPES)("まとめて消えた形と、もう1台の分（%s
     await sync();
 
     expect(screen.shown.filter((one) => one.includes(ASKED))).toHaveLength(1);
-    expect(screen.text()).toContain("原稿が2話、この端末から無くなっているので、同期をやめました");
+    expect(screen.text()).toContain("原稿が2話、この端末で見つからなくなっているため、同期を中止しました");
     expect(state()).toEqual(before);
     expect(two.remoteText(EPISODE)).toContain("もう1台が直した二行目");
     expect(two.remoteText(OTHER_EPISODE)).toBe("別の話。\n");
@@ -223,7 +223,7 @@ describe.each(PLACE_SHAPES)("まとめて消えた形と、もう1台の分（%s
 
     await sync();
 
-    expect(screen.text()).toContain("読めないファイルかフォルダーがある");
+    expect(screen.text()).toContain("読み込めないファイルかフォルダーがある");
     // Mac では、一覧を拒んでも git が中のファイルを書けるので、もう1台の直しを受け取る所までは進む。
     // 見るのは、消した記録が無いこと・こちらの記録が増えていないこと・手元の直しが残っていること
     expect(two.here.git("diff", "--name-only", "--diff-filter=D", before.trim(), "HEAD")).toBe("");

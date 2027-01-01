@@ -5,7 +5,7 @@ import { POSTING_SITES, siteFactsFor, siteProfile, type PostingLedger } from "..
 import type { WorkEntry } from "../models/types";
 import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import { readSynopsisDoc } from "./generateBlurb";
-import { openSiteLink } from "./openSiteLink";
+import { openForHelper } from "./openForHelper";
 
 /** ほかのサイトのタグを集める。作者が打った値を先に、無いサイトは届いた値を使う */
 export function tagsForNewWork(ledger: PostingLedger): string[] {
@@ -38,10 +38,7 @@ export async function copyNewWorkForHelper(work: WorkEntry): Promise<void> {
     return;
   }
   await vscode.env.clipboard.writeText(envelope.text);
-  const how =
-    "作品の登録用にコピーしました。開いたネオページの登録画面で、統合小説執筆環境ヘルパーのボタンを押すと入ります。" +
-    "ジャンルと登録のボタンは、ご自身で押してください。";
-  if (envelope.omitted) void vscode.window.showWarningMessage(envelope.omitted + how);
-  else void vscode.window.showInformationMessage(how);
-  await openSiteLink(NEOPAGE_NEW_WORK_URL);
+  // 入らなかった項目は、案内の窓を「以降は訊かない」にした人にも必ず伝える
+  if (envelope.omitted) void vscode.window.showWarningMessage(envelope.omitted);
+  await openForHelper(NEOPAGE_NEW_WORK_URL, { site: "neopage", label: "ネオページ", screen: "newWork" });
 }

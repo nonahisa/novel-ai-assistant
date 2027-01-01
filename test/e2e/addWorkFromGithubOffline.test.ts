@@ -32,7 +32,7 @@ const ADD_KEY = "ctrl+alt+shift+g";
 const ADD_PRESS = "Control+Alt+Shift+KeyG";
 
 /** 一覧の窓と URL の入力欄は、同じ題で出る（`githubRepoPicker.ts`・`addWorkFromGithub.ts`） */
-const TITLE = "GitHubから作品を取り寄せる";
+const TITLE = "GitHubから作品を追加";
 const URL_PROMPT = "リポジトリのURLを貼り付けてください";
 
 const LAUNCH: LaunchOptions = {

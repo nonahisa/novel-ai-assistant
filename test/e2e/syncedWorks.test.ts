@@ -37,8 +37,8 @@ const OTHER_TITLE = "霧の港の記録";
 const OTHER_URL = "https://github.com/example-owner/kiri-no-minato.git";
 
 /** 製品の `addWorkFromGithub.ts` の入力欄・窓の題 */
-const URL_INPUT_TITLE = "GitHubから作品を取り寄せる";
-const PLACE_DIALOG_TITLE = "作品フォルダを置く場所を選択";
+const URL_INPUT_TITLE = "GitHubから作品を追加";
+const PLACE_DIALOG_TITLE = "作品フォルダーの保存先を選択";
 const FOLDER_NAME_TITLE = "フォルダー名";
 
 /** 起動のあと20秒待ってから読み直す作り。起動の遅い機械でも足りるよう、その上に余裕を持たせる */

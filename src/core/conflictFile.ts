@@ -352,7 +352,7 @@ export function sideFileStamp(when: Date): string {
 export function describeKeepBoth(example?: string): string {
   return (
     "「両方とも残す」を選ぶと、このパソコンの文が原稿になり、もう1台の文は同じフォルダーに" +
-    `別のファイル${example ? `（例：${example}）` : ""}として残ります。` +
+    `別のファイル${example ? `（例：${example}）` : ""}として保存されます。` +
     "あとで読み比べて直せます。"
   );
 }
@@ -381,7 +381,7 @@ export function keepBothExample(
  */
 export function describeUndecidedText(files: readonly string[]): string {
   return (
-    `2台で同じ所を直したファイルがあり（${listFileNames(files)}）、どちらの文を残すか決まっていません。` +
+    `2台で同じ箇所を直したファイルがあり（${listFileNames(files)}）、どちらの文を残すか決まっていません。` +
     "まだ記録していません。"
   );
 }
@@ -392,7 +392,7 @@ export function describeUndecidedText(files: readonly string[]): string {
  */
 export function describeNewMarkerLines(files: readonly string[]): string {
   return (
-    `2台の文が両方入ったままに見える行（「<<<<<<<」「=======」「>>>>>>>」）があるので（${listFileNames(files)}）、まだ記録していません。` +
+    `2台の文が両方入ったままに見える行（「<<<<<<<」「=======」「>>>>>>>」）があるため（${listFileNames(files)}）、まだ記録していません。` +
     "自分で書いた行なら、それぞれの行の頭に空白を入れて保存すると、記録できます。"
   );
 }
@@ -425,13 +425,13 @@ export function sideNames(
 /** 手で直すときの案内。**消す行を、そのままの字で言う** */
 export const FIX_BY_HAND_GUIDE =
   "この話には、2台の文が両方入ったままです。" +
-  "要らない方の文と、「<<<<<<<」「=======」「>>>>>>>」の行を消して保存してください。";
+  "不要なほうの文と、「<<<<<<<」「=======」「>>>>>>>」の行を消して保存してください。";
 
 /** 競合の規模を1文で伝える */
 export function describeConflict(parsed: ConflictParseResult): string {
   if (parsed.hunks.length === 0) {
     return parsed.malformed
-      ? "競合マーカーが閉じていません。手で確認してください。"
+      ? "競合マーカーが閉じていません。手動で確認してください。"
       : "競合はありません。";
   }
   const lines = parsed.hunks.reduce(

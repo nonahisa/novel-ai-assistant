@@ -170,11 +170,11 @@ export function planResend<W>(
 export function describeHoldReason(reason: ResendHold<unknown>["reason"]): string {
   switch (reason) {
     case "behind":
-      return "別の環境のほうが進んでいる（取り込みか分岐合流が要る）";
+      return "別の環境のほうが新しい状態です（取り込みか分岐合流が必要です）";
     case "unmerged":
-      return "競合が解けていない";
+      return "競合が解決していません";
     case "not_tracked":
-      return "GitHub の送り先が決まっていない";
+      return "GitHub の送り先が決まっていません";
   }
 }
 
@@ -217,7 +217,7 @@ export function describeResent(
   const total = sent.reduce((sum, one) => sum + one.ahead, 0);
   const where =
     sent.length === 1 ? `（${sent[0].label}）` : `（${sent.length}か所）`;
-  return `$(cloud-upload) 送れていなかった ${total}件を GitHub へ送りました${where}`;
+  return `$(cloud-upload) 未送信だった ${total}件を GitHub へ送信しました${where}`;
 }
 
 /**

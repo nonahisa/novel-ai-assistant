@@ -426,7 +426,7 @@ describe("確認の窓で選んだあとは、入口の窓を出さない", { ti
     setUpConflict();
   }, 30_000);
 
-  const 入口 = (text: string) => text.includes("同じ箇所を両方で書き換えたものが");
+  const 入口 = (text: string) => text.includes("同じ箇所を両方で変更したものが");
 
   test("「新しいほうへ」を選んであれば、設定資料はそのまま一括で片づける", async () => {
     picks.push("左の文を残す");
@@ -555,7 +555,7 @@ describe("どちらの文を残すかの一覧", { timeout: 30_000 }, () => {
     expect(theirs?.detail).not.toContain("作者");
     const both = choices.find((item) => item.label?.includes("両方とも残す"));
     expect(both?.detail).toContain("別のファイルへ残します");
-    expect(both?.description).toContain("迷ったらこれ");
+    expect(both?.description).toContain("迷ったときのおすすめ");
   });
 
   test("選ばずに閉じたら、すぐ戻さずに訊く。［もう一度選ぶ］で同じ一覧が出る", async () => {
@@ -706,7 +706,7 @@ describe("見比べを始める前に出す中身", () => {
 
   test("合計と内訳を先頭行に出す", () => {
     expect(describeWalkStart([いじめ設定, いじめ原稿, 短編設定])).toContain(
-      "同じ箇所を両方で書き換えたものが 3件あります（設定資料 2件・原稿 1件）"
+      "同じ箇所を両方で変更したものが 3件あります（設定資料 2件・原稿 1件）"
     );
   });
 
@@ -729,7 +729,7 @@ describe("見比べを始める前に出す中身", () => {
     const detail = describeWalkStartDetail([いじめ設定, いじめ原稿]);
 
     expect(detail).toContain("全部、新しいほうを採る");
-    expect(detail).toContain("原稿と、更新時刻の無い設定資料は、1件ずつ");
+    expect(detail).toContain("原稿と、更新時刻のない設定資料は、1件ずつ");
   });
 
   test("設定資料が0件なら、一括の案内を出さない", () => {
@@ -737,7 +737,7 @@ describe("見比べを始める前に出す中身", () => {
     const detail = describeWalkStartDetail([いじめ原稿]);
 
     expect(detail).not.toContain("全部、新しいほうを採る");
-    expect(detail).toContain("1件ずつ両方を並べます");
+    expect(detail).toContain("1件ずつ両方を並べて表示します");
   });
 
   test("原稿があれば、「両方とも残す」で何が起きるかを名前の例つきで添える", () => {
@@ -748,7 +748,7 @@ describe("見比べを始める前に出す中身", () => {
     );
     expect(detail).toContain(
       "「両方とも残す」を選ぶと、このパソコンの文が原稿になり、もう1台の文は同じフォルダーに" +
-        "別のファイル（例：第1話.conflict-2026-10-13-2240.txt）として残ります。あとで読み比べて直せます。"
+        "別のファイル（例：第1話.conflict-2026-10-13-2240.txt）として保存されます。あとで読み比べて直せます。"
     );
     // 設定資料だけなら「両方とも残す」は出ない（JSON を別ファイルへ逃がさない）ので、添えない
     expect(describeWalkStartDetail([いじめ設定])).not.toContain("両方とも残す");
@@ -757,7 +757,7 @@ describe("見比べを始める前に出す中身", () => {
   test("そろえる前へ丸ごと戻せることを、必ず添える", () => {
     // **選んだあとで後悔しても戻れる**と分かれば、押す手がとまらない
     const detail = describeWalkStartDetail([いじめ原稿]);
-    expect(detail).toContain("「そろえる前」へ丸ごと戻せます");
+    expect(detail).toContain("同期する前の状態へすべて戻せます");
     // 作者の目に触れる文に、開発の言葉（枝・環境）を出さない（2026-10-11）
     expect(detail).not.toContain("枝");
     expect(detail).not.toContain("環境");

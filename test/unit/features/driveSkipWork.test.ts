@@ -98,11 +98,11 @@ describe("git の同期から外す", () => {
     works = [driveWork];
     await syncAllWorks({ registry, monitor, run, skipWork: isDrive, noteSkippedWorks: true });
     expect(cwds).toEqual([]);
-    expect(shown.join("\n")).toContain("「ドライブの作品」は送り先が Google ドライブなので、GitHub とはそろえていません");
+    expect(shown.join("\n")).toContain("「ドライブの作品」は送り先が Google ドライブのため、GitHub とは同期していません");
     shown = [];
     works = [driveWork, gitWork];
     await syncAllWorks({ registry, monitor, run, skipWork: isDrive, noteSkippedWorks: true });
-    expect(shown.join("\n")).toContain("「ドライブの作品」は送り先が Google ドライブなので");
+    expect(shown.join("\n")).toContain("「ドライブの作品」は送り先が Google ドライブのため");
   });
 
   test("渡さなければ今までどおり（全作品で git を起こす）", async () => {

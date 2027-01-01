@@ -296,7 +296,7 @@ describe("copyForEditor", () => {
       ["鍵の台帳", "readFile", nodePath.join("氷の街", ledger)],
     ] as const)("%sを読めなければ、写しは1バイトも変えずに止める", async (_name, method, tail) => {
       failOn(method, tail);
-      await expect(share()).rejects.toThrow(/読め/);
+      await expect(share()).rejects.toThrow(/読め|読み込めなかった/);
       expect(await snapshot(destination)).toEqual(before);
     });
 
@@ -304,7 +304,7 @@ describe("copyForEditor", () => {
       await share();
       const now = await snapshot(destination);
       failOn("readFile", nodePath.join("氷の街-編集用", ledger));
-      await expect(share()).rejects.toThrow(/読め/);
+      await expect(share()).rejects.toThrow(/読め|読み込めなかった/);
       expect(await snapshot(destination)).toEqual(now);
     });
 
@@ -331,7 +331,7 @@ describe("copyForEditor", () => {
           await fsp.rm(nodePath.join(destination, chapter), { recursive: true, force: true });
         },
       });
-      await expect(share()).rejects.toThrow(/そろって/);
+      await expect(share()).rejects.toThrow(/一致していません/);
     });
 
     test("本文が1話も無ければ、写しを消さずに止める", async () => {

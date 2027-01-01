@@ -225,7 +225,7 @@ describe("競合の説明", () => {
   test("閉じていない場合は手で確認するよう促す", () => {
     const parsed = parseConflicts("<<<<<<< HEAD\n途中");
 
-    expect(describeConflict(parsed)).toContain("手で確認");
+    expect(describeConflict(parsed)).toContain("手動で確認");
   });
 });
 

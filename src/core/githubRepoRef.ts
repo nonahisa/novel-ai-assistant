@@ -127,7 +127,7 @@ export function describeRepoRefProblem(input: string): string | undefined {
     return `リポジトリを入力してください（例：${EXAMPLE_REPO}）`;
   }
   if (parseGithubRepoRef(input)) return undefined;
-  return "「持ち主/リポジトリ名」か、GitHubのURLを入力してください";
+  return "「所有者/リポジトリ名」か、GitHubのURLを入力してください";
 }
 
 /**

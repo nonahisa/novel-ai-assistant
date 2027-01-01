@@ -33,7 +33,7 @@ beforeEach(async () => {
   workspace.textDocuments.length = 0;
   drive = createFakeDrive({ reportsSha256: true });
   const work = createFakeWork({
-    ".aiwriter/config.json": JSON.stringify({ title: "取り寄せる作品", workUid: UID }),
+    ".aiwriter/config.json": JSON.stringify({ title: "追加する作品", workUid: UID }),
     "本文/第1話.txt": "一行目\r\n",
     ".gitignore": ".aiwriter/drive-sync/\n",
   });
@@ -51,7 +51,7 @@ beforeEach(async () => {
 
 describe("新しいフォルダーへ取り寄せる", () => {
   test("全部を受け取ってバイトのまま置き、この端末の控えを書く", async () => {
-    const destination = nodePath.join(PARENT, "取り寄せる作品");
+    const destination = nodePath.join(PARENT, "追加する作品");
     const result = await importDriveWorkInto(
       { client: client(), deviceId: "note-c3d4", deviceName: "ノートPC" },
       UID,

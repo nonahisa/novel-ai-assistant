@@ -81,7 +81,7 @@ export async function deleteEditingRepositoryFlow(
   const afterRevoke = options.afterRevoke === true;
   if (isEditorMode()) {
     void vscode.window.showWarningMessage(
-      "編集用リポジトリを消せるのは作者です（編集者モードでは使えません）。"
+      "編集用リポジトリを削除できるのは作者です（編集者モードでは使えません）。"
     );
     return { kind: "notAuthorMode" };
   }
@@ -95,7 +95,7 @@ export async function deleteEditingRepositoryFlow(
   let editorLocks: FileLock[];
   let pending: number;
   try {
-    if (!site) throw new Error("`.aiwriter/editing.json` を読めません");
+    if (!site) throw new Error("`.aiwriter/editing.json` を読み込めません");
     editorLocks = [...(await new FileLockStore(work).loadOrThrow()).values()].filter(
       (lock) => lock.holderKind === "editor"
     );
@@ -107,7 +107,7 @@ export async function deleteEditingRepositoryFlow(
       詳細: error instanceof Error ? error.message : String(error),
     });
     void vscode.window.showWarningMessage(
-      "編集用リポジトリは消していません。編集者との連携の記録（送り先・校閲中の印・提案）を読めず、残っているものがあるか分からないためです。" +
+      "編集用リポジトリは削除していません。編集者との連携の記録（送り先・校閲中の印・提案）を読み込めず、残っているものがあるか分からないためです。" +
         "少し待ってから、もう一度お試しください。"
     );
     return { kind: "blocked", reason: "unreadable" };
@@ -120,7 +120,7 @@ export async function deleteEditingRepositoryFlow(
     if (!afterRevoke) {
       void vscode.window.showInformationMessage(
         `「${work.title}」の編集用リポジトリの場所が分かりません。` +
-          "まだ編集者へ渡していないか、送り先の記録が無い見込みです。消すものはありません。"
+          "まだ編集者へ渡していないか、送り先の記録がない可能性があります。削除するものはありません。"
       );
     }
     return { kind: "blocked", reason: "noRemote" };
@@ -129,7 +129,7 @@ export async function deleteEditingRepositoryFlow(
   if (site.editorLogin) {
     void vscode.window.showWarningMessage(
       `${site.editorLogin} さんとの連携が、まだ解除されていません。` +
-        `先に「${revokeLabel}」を押してから、もう一度押してください。`
+        `先に「${revokeLabel}」を押してから、もう一度お試しください。`
     );
     return { kind: "blocked", reason: "notRevoked" };
   }
@@ -137,15 +137,15 @@ export async function deleteEditingRepositoryFlow(
     const range = describeLockRange(editorLocks.map((lock) => lock.file));
     void vscode.window.showWarningMessage(
       `編集者の校閲中の印が残っています（${range}）。` +
-        `先に「${revokeLabel}」で外してから、もう一度押してください。`
+        `先に「${revokeLabel}」で解除してから、もう一度お試しください。`
     );
     return { kind: "blocked", reason: "locks" };
   }
   if (pending > 0) {
     const viewLabel = findAction("novelai.viewEditorProposals")?.label ?? "編集者の提案一覧";
     void vscode.window.showWarningMessage(
-      `まだ決めていない編集者の提案が ${pending} 件あるため、編集用リポジトリは消していません。` +
-        `「${viewLabel}」で採るか見送るかを決めてから、もう一度押してください。`
+      `未決定の編集者の提案が ${pending} 件あるため、編集用リポジトリは削除していません。` +
+        `「${viewLabel}」で採るか見送るかを決めてから、もう一度お試しください。`
     );
     return { kind: "blocked", reason: "pending" };
   }
@@ -161,7 +161,7 @@ export async function deleteEditingRepositoryFlow(
     showManualGuide(
       work,
       ref,
-      "GitHub の削除の許可が得られなかったため、編集用リポジトリは消していません。"
+      "GitHub の削除の許可が得られなかったため、編集用リポジトリは削除していません。"
     );
     return { kind: "noToken" };
   }
@@ -181,7 +181,7 @@ export async function deleteEditingRepositoryFlow(
     }
     return result;
   };
-  const result = await withProgress("編集用リポジトリを消しています…", () =>
+  const result = await withProgress("編集用リポジトリを削除しています…", () =>
     pointer ? runSerialized(editingQueueKey(pointer.folderPath), act) : act()
   );
 
@@ -197,8 +197,8 @@ export async function deleteEditingRepositoryFlow(
       work,
       ref,
       result.reason === "network"
-        ? "ネットにつながっていないようです。編集用リポジトリは消していません。つながってから、もう一度押してください。"
-        : `編集用リポジトリを消せませんでした（${result.detail}）。`
+        ? "インターネットに接続していないようです。編集用リポジトリは削除していません。接続してから、もう一度お試しください。"
+        : `編集用リポジトリを削除できませんでした（${result.detail}）。`
     );
     return { kind: "failed", detail: result.detail };
   }
@@ -210,15 +210,15 @@ export async function deleteEditingRepositoryFlow(
       詳細: forgetProblem,
     });
     void vscode.window.showWarningMessage(
-      `編集用のリポジトリ（${fullName}）は GitHub から消しましたが、${forgetProblem}` +
-        "次に「編集者へ受け渡し」を押す前に、`.aiwriter/editing.json` の remoteUrl の行を手で消してください。"
+      `編集用のリポジトリ（${fullName}）は GitHub から削除しましたが、${forgetProblem}` +
+        "次に「編集者へ受け渡し」を押す前に、`.aiwriter/editing.json` の remoteUrl の行を手動で削除してください。"
     );
     return { kind: "deleted", fullName };
   }
   void vscode.window.showInformationMessage(
-    `編集用のリポジトリ（${fullName}）を GitHub から消しました。` +
+    `編集用のリポジトリ（${fullName}）を GitHub から削除しました。` +
       (pointer
-        ? `このパソコンの編集用フォルダーは残してあります（${pointer.folderPath}）。要らなければ手で消してください。`
+        ? `このパソコンの編集用フォルダーは残してあります（${pointer.folderPath}）。不要な場合は手動で削除してください。`
         : "")
   );
   return { kind: "deleted", fullName };
@@ -256,7 +256,7 @@ function showManualGuide(work: WorkEntry, ref: GithubRepoRef, head: string): voi
   whenNoticePicked(
     vscode.window.showWarningMessage(
       head +
-        "手で消すときは、GitHub のリポジトリの「Settings」を開き、一番下の「Danger Zone」の" +
+        "手動で削除するときは、GitHub のリポジトリの「Settings」を開き、一番下の「Danger Zone」の" +
         "「Delete this repository」を押してください。",
       OPEN_ON_GITHUB
     ),
@@ -275,24 +275,24 @@ async function confirmWithModal(summary: {
   needsSignIn: boolean;
 }): Promise<boolean> {
   const lines = [
-    "消すと元に戻せません。",
+    "削除すると元に戻せません。",
     "",
-    `【消すもの】GitHub の ${summary.fullName}（編集者とやり取りした提案・校閲中の印・編集履歴の記録を含む）`,
-    "【消さないもの】作品の原稿・設定資料・作品の台帳" +
+    `【削除するもの】GitHub の ${summary.fullName}（編集者とやり取りした提案・校閲中の印・編集履歴の記録を含む）`,
+    "【削除しないもの】作品の原稿・設定資料・作品の記録" +
       (summary.folder ? `、このパソコンの編集用フォルダー（${summary.folder}）` : ""),
-    ...(summary.afterRevoke ? ["", "閉じれば、リポジトリは残します。"] : []),
+    ...(summary.afterRevoke ? ["", "閉じれば、リポジトリは残ります。"] : []),
     ...(summary.needsSignIn
       ? [
           "",
           "次に VS Code の［許可］と、ブラウザで GitHub の承認を求められます。" +
-            "消すための許可（削除の権限）を足すためです。どちらも［許可］／［Authorize］を押してください。",
+            "削除の権限を追加するためです。どちらも［許可］／［Authorize］を押してください。",
         ]
       : []),
   ];
   const answer = await vscode.window.showWarningMessage(
     summary.afterRevoke
-      ? `編集用のリポジトリ（${summary.fullName}）も GitHub から消しますか。`
-      : `編集用のリポジトリ（${summary.fullName}）を GitHub から消しますか。`,
+      ? `編集用のリポジトリ（${summary.fullName}）も GitHub から削除しますか。`
+      : `編集用のリポジトリ（${summary.fullName}）を GitHub から削除しますか。`,
     { modal: true, detail: lines.join("\n") },
     DELETE
   );

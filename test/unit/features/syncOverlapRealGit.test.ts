@@ -140,7 +140,7 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
     expect(two.remoteText(OTHER_EPISODE)).toBe("手元で直した別の話。\n");
     expect(two.remoteText("本文/第3話.txt")).toBe("手元で書いた新しい話。\n");
     expect(two.here.git("log", "--merges", "--format=%s").trim()).toBe("");
-    expect(screen.text()).toContain("記録より先に、GitHubの分を取り込みました");
+    expect(screen.text()).toContain("記録より先に、GitHubの変更を取り込みました");
     expectClean();
   });
 
@@ -184,7 +184,7 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
     two.here.write(LEDGER, '{"at":"0"}\n{"at":"here"}\n');
     await sync();
     expect(screen.text()).toContain(
-      "もう1台で直したファイルを、このパソコンでも直していたので（第1話.txt）、先に記録してから合わせました。"
+      "もう1台で直したファイルを、このパソコンでも直していたため（第1話.txt）、先に記録してから合わせました。"
     );
     expect(screen.text()).not.toContain("edits.jsonl");
   });
@@ -209,7 +209,7 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
     expect(two.here.read(EPISODE)).toBe(episode(THERE));
     expect((JSON.parse(two.here.read(STATS)) as { days: unknown[] }).days).toEqual([day]);
     expect(screen.text()).toContain(
-      "もう1台で変わった字数の記録が、このパソコンでも変わっていたので、記録してから合わせました。"
+      "もう1台で変わった字数の記録が、このパソコンでも変わっていたため、記録してから合わせました。"
     );
     expectClean();
   });
@@ -234,7 +234,7 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
     expect(two.here.read(proposals)).toBe('{"id":"編集者の提案"}\n');
     expect(two.here.read(EPISODE)).toBe(episode("二行目"));
     expect(two.here.git("log", "--format=%s").trim()).toBe("最初の記録");
-    expect(screen.text()).toContain("手元のまだ返していない提案の記録が重なっているので、受け取らずに止めました。");
+    expect(screen.text()).toContain("このパソコンにある未返却の提案の記録が重なっているため、受信を中止しました。");
     expect(screen.executed).toEqual([
       { command: "novelai.finishReviewAndReturn", args: [{ type: "work", work: two.work }] },
     ]);
@@ -322,7 +322,7 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
     expect(two.here.exists(EPISODE)).toBe(false);
     expect(two.here.exists("本文/第1話_もう1台の題.txt")).toBe(false);
     expect(two.remoteText("本文/第1話_手元の題.txt")).toBe(episode("二行目"));
-    expect(screen.text()).toContain("を済ませました。");
+    expect(screen.text()).toContain("を完了しました。");
     expectClean();
   });
 
@@ -330,8 +330,8 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
     /** 訊かれず、「消しています」とも言われず、GitHub にも残る */
     const expectKept = (): void => {
       expect(screen.quickPicks).toEqual([]);
-      expect(screen.text()).not.toContain("消しています");
-      expect(screen.text()).toContain("を済ませました。");
+      expect(screen.text()).not.toContain("削除しています");
+      expect(screen.text()).toContain("を完了しました。");
       expectClean();
     };
 
@@ -386,7 +386,7 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
       ? fs.readdirSync(kept, { recursive: true, withFileTypes: true }).filter((one) => one.isFile()).map((one) => fs.readFileSync(nodePath.join(one.parentPath, one.name), "utf8"))
       : [];
     expect(texts).toContain(byHand);
-    expect(screen.text()).toContain(`${edited.slice(3)}）は、控え`);
+    expect(screen.text()).toContain(`${edited.slice(3)}）は、バックアップ`);
   });
 
   describe("選ぶ窓が出ている間に、手で合わせて保存した話", () => {
@@ -469,7 +469,7 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
       await sync();
       expect(two.here.read(OTHER_EPISODE)).toBe("手元の二話。\n");
       expect(recovered()).toContain(SECOND_BY_HAND);
-      expect(screen.text()).toContain("第2話.txt）は、控え");
+      expect(screen.text()).toContain("第2話.txt）は、バックアップ");
     });
 
     test("手を入れたあとにその話を読めなくなったら、「手を入れていない」とみなして戻さず、そのまま止める", async () => {
@@ -482,9 +482,9 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
       screen.answers.push("そろえるのをやめる");
       await sync();
       expect(two.here.read(THIRD)).toBe("手で合わせた三話。\n");
-      expect(screen.text()).toContain("（第3話.txt）の控えを写せなかったので、元の形へ戻さずに止めました");
+      expect(screen.text()).toContain("（第3話.txt）のバックアップを保存できなかったため、元の状態へ戻さずに中止しました");
       // 次に押す所。言われたとおりに押すと、そのボタンが出る
-      expect(screen.text()).toContain("「保存・同期」を押すと、終わりの知らせの「残す文を選ぶ」から、残す文を選べます。");
+      expect(screen.text()).toContain("「保存・同期」を押すと、完了の通知の「残す文を選ぶ」から、残す文を選べます。");
       screen.buttons.length = 0;
       await sync();
       expect(screen.buttons).toContain("残す文を選ぶ");
@@ -493,7 +493,7 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
 
     /** やめたあとの形。本文は押す前のまま、合流の途中でもない */
     const expectBackToStart = (): void => {
-      expect(screen.text()).not.toContain("戻しきれませんでした");
+      expect(screen.text()).not.toContain("完全には戻せませんでした");
       expect(fs.existsSync(nodePath.join(two.here.root, ".git", "MERGE_HEAD"))).toBe(false);
       expect(two.here.read(EPISODE)).toBe(episode(HERE));
     };
@@ -508,7 +508,7 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
       expectBackToStart();
       expect(two.here.read(OTHER_EPISODE)).toBe("別の話。\n");
       expect(recovered()).toContain("もう1台の二話に、書き足した。\n");
-      expect(screen.text()).toContain("第2話.txt）は、控え");
+      expect(screen.text()).toContain("第2話.txt）は、バックアップ");
       expectClean();
     });
 
@@ -523,7 +523,7 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
       expectBackToStart();
       expect(two.here.read(LEDGER)).toBe('{"at":"0"}\n{"at":"手元"}\n{"at":"窓の間"}\n');
       // 記録のファイルは作者が書いた文ではないので、控えの知らせには出さない
-      expect(screen.text()).not.toContain("は、控え");
+      expect(screen.text()).not.toContain("は、バックアップ");
       expectClean();
     });
 
@@ -538,12 +538,12 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
       screen.picks.push(choice, "左の文を残す", undefined);
       screen.answers.push("そろえるのをやめる");
       await sync();
-      expect(screen.text()).not.toContain("戻しきれませんでした");
+      expect(screen.text()).not.toContain("完全には戻せませんでした");
       expect(fs.existsSync(nodePath.join(two.here.root, ".git", "MERGE_HEAD"))).toBe(false);
       expect(two.here.read(EPISODE)).toBe(where === "原稿" ? later : episode(HERE));
       if (where === "控え") {
         expect(recovered()).toContain(later);
-        expect(screen.text()).toContain("第1話.txt）は、控え");
+        expect(screen.text()).toContain("第1話.txt）は、バックアップ");
       }
       expectClean();
     });
@@ -607,7 +607,7 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
       });
       expect(two.here.read(OTHER_EPISODE)).toBe("戻す直前の、もっと長い直し。\n");
       expect(recovered()).toContain("1回目の直し。\n");
-      expect(screen.text()).toContain("元の形へ戻しきれませんでした。");
+      expect(screen.text()).toContain("元の状態へ完全には戻せませんでした。");
     });
 
     test("窓が出ている間に関係ない話を保存しても、選んだ分は戻らずに送られる。保存した文はそのまま残る", async () => {
@@ -615,7 +615,7 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
       duringPick(2, () => two.here.write(UNRELATED, "窓の間に書いた四話。\n"));
       screen.picks.push("左の文を残す", "右の文を残す", "左の文を残す");
       await sync();
-      expect(screen.text()).not.toContain("検査に通らなかった");
+      expect(screen.text()).not.toContain("問題が見つかった");
       expect(screen.quickPicks).toHaveLength(3);
       expect(two.remoteText(EPISODE)).toBe(episode(HERE));
       expect(two.remoteText(OTHER_EPISODE)).toBe("もう1台の二話。\n");
@@ -645,10 +645,10 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
         return result;
       });
       expect(changed).toBeGreaterThan(0);
-      expect(screen.text()).toContain("検査に通らなかった");
+      expect(screen.text()).toContain("問題が見つかった");
       expect(two.remoteText(EPISODE)).toBe(episode(THERE));
       expect(recovered()).toContain(SECOND_BY_HAND);
-      expect(screen.text()).toContain("第2話.txt）は、控え");
+      expect(screen.text()).toContain("第2話.txt）は、バックアップ");
     });
 
     test("手を入れたあとで止めて、元の形へ戻せなかったときも、控えの場所を言う", async () => {
@@ -661,9 +661,9 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
           ? { code: 128, stdout: "", stderr: "fatal: Could not reset index file to revision" }
           : runGit(args, cwd, timeout, options)
       );
-      expect(screen.text()).toContain("元の形へ戻しきれませんでした。");
+      expect(screen.text()).toContain("元の状態へ完全には戻せませんでした。");
       expect(recovered()).toContain(SECOND_BY_HAND);
-      expect(screen.text()).toContain("第2話.txt）は、控え");
+      expect(screen.text()).toContain("第2話.txt）は、バックアップ");
     });
 
     test("書き戻せなくて止めた（作者がやめたのではない）ときも、控えの場所を言う", async () => {
@@ -677,7 +677,7 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
       );
       expect(two.here.read(OTHER_EPISODE)).toBe("手元の二話。\n");
       expect(recovered()).toContain(SECOND_BY_HAND);
-      expect(screen.text()).toContain("第2話.txt）は、控え");
+      expect(screen.text()).toContain("第2話.txt）は、バックアップ");
     });
 
     test("印の行がまだ残っているのに「いまの原稿のまま確定」を選んだら、確定せずに、消して選び直すよう言う", async () => {
@@ -729,7 +729,7 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
         await sync();
         expect(hand).not.toBe("");
         expect(recovered()).toContain(hand);
-        expect(screen.text()).toContain("控え（同じフォルダーの .novelai-recovery）に残しました");
+        expect(screen.text()).toContain("バックアップ（同じフォルダーの .novelai-recovery）に残しました");
       });
 
       test("設定資料に、印を残したまま書き足した", async () => {
@@ -780,7 +780,7 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
       screen.answers.push("もう一度選ぶ");
       screen.picks.push("左の文を残す", "両方とも残す");
       await sync();
-      expect(screen.text()).toContain("手で入れた文の控えを写せなかったので、何も変えずに止めました");
+      expect(screen.text()).toContain("手で入力した文のバックアップを保存できなかったため、何も変更せずに中止しました");
       expect(two.here.read(EPISODE)).toBe(byHand);
       expect(fs.readdirSync(nodePath.join(two.here.work, "本文")).filter((name) => name.includes(".conflict-"))).toEqual([]);
     });
@@ -799,7 +799,7 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
       await sync();
       expect(two.here.read(OTHER_EPISODE)).toBe(SECOND_BY_HAND);
       expect(two.remoteText(OTHER_EPISODE)).toBe("もう1台の二話。\n");
-      expect(screen.text()).toContain("控えを写せなかった");
+      expect(screen.text()).toContain("バックアップを保存できなかった");
     });
 
     test("手を付けていない話には「いまの原稿のまま確定」を出さない（もう1台が消した話でも）", async () => {
@@ -825,7 +825,7 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
       });
       screen.picks.push("左の文を残す");
       await sync();
-      expect(screen.text()).not.toContain("検査に通らなかった");
+      expect(screen.text()).not.toContain("問題が見つかった");
       expect(two.remoteText(EPISODE)).toBe(episode(HERE));
       expect(two.here.read(LEDGER)).toContain("選んでいる間");
     });
@@ -852,8 +852,8 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
         ? { code: 128, stdout: "", stderr: "fatal: Could not reset index file to revision" }
         : runGit(args, cwd, timeout, options)
     );
-    expect(screen.text()).toContain("元の形へ戻しきれませんでした。");
-    expect(screen.text()).toContain("合わせる前に記録してあるので失われていません。");
+    expect(screen.text()).toContain("元の状態へ完全には戻せませんでした。");
+    expect(screen.text()).toContain("合わせる前に記録してあるため、失われていません。");
     expect(screen.text()).not.toMatch(/元のまま|元に戻しました|fatal/);
     expect(history()).toContain(HERE);
   });
@@ -867,7 +867,7 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
       return args.includes("--no-commit") ? { code: -1, stdout: "", stderr: "" } : runGit(args, cwd, timeout, options);
     });
     expect(calls.filter((line) => line.startsWith("push") || line.includes("--abort"))).toEqual([]);
-    expect(screen.text()).toContain("もう1台の直しを合わせる途中で止まりました。GitHub へは送っていません。");
+    expect(screen.text()).toContain("もう1台の直しを合わせる途中で停止しました。GitHub へは送信していません。");
     expect(two.here.read(EPISODE)).toBe(episode(HERE));
   });
 
@@ -927,7 +927,7 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
     ]);
     expect(two.here.git("log", "--format=%s").trim()).toBe("最初の記録");
     expect(two.here.read(OTHER_EPISODE)).toBe("手元で直した別の話。\n");
-    expect(screen.text()).toContain("取り込みが途中で止まったので、記録も送信もしていません。");
+    expect(screen.text()).toContain("取り込みが途中で止まったため、記録も送信もしていません。");
 
     await sync();
     expect(two.remoteText(OTHER_EPISODE)).toBe("手元で直した別の話。\n");

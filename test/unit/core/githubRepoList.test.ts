@@ -74,7 +74,7 @@ describe("listGithubRepositories", () => {
     const status: RepoListFetch = async () => ({ status: 401, json: async () => ({}) });
     expect(await listGithubRepositories("t", status)).toEqual({
       ok: false,
-      detail: "GitHub の返事 401",
+      detail: "GitHub の応答 401",
     });
     const shape: RepoListFetch = async () => ({ status: 200, json: async () => ({ message: "x" }) });
     expect((await listGithubRepositories("t", shape)).ok).toBe(false);

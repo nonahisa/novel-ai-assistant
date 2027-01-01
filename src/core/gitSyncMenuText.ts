@@ -28,11 +28,11 @@ export function describeStoppedByConflict(
   return {
     message: reason
       ? `「${title}」：${reason}`
-      : `「${title}」に、2台で同じ所を直して、どちらの文を残すか決まっていないファイルがあります。`,
+      : `「${title}」に、2台で同じ箇所を直して、どちらの文を残すか決まっていないファイルがあります。`,
     detail:
       `${reason ? "" : "まだ記録していません。"}2台の文は、どちらも残っています。\n` +
       `「${CHOOSE_TEXT_TO_KEEP}」を押して、残す文を選んでください（迷ったら「両方とも残す」を選ぶと、どちらも消えません）。` +
-      `選び終わったら、もう一度「${saveAndSyncLabel()}」を押すと、記録して送ります。`,
+      `選び終わったら、もう一度「${saveAndSyncLabel()}」を押すと、記録して送信します。`,
   };
 }
 

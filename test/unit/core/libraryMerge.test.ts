@@ -190,7 +190,7 @@ describe("履歴を引き継がないことを伝える", () => {
       const lines = describeHistoryNotCarried(["いじめられっ子", "教科書チート"]).join(
         "\n"
       );
-      expect(lines).toContain("写りません");
+      expect(lines).toContain("コピーされません");
       expect(lines).toContain("いじめられっ子");
       expect(lines).toContain("教科書チート");
       // どこを見れば過去の版があるかまで言う
@@ -210,17 +210,17 @@ describe("履歴を引き継がないことを伝える", () => {
      */
     it("消すと履歴を失う作品があるなら、消す前に警告する", () => {
       const lines = describeOriginalsNote(["いじめられっ子"]).join("\n");
-      expect(lines).toContain("消す前に");
+      expect(lines).toContain("削除する前に");
       expect(lines).toContain("いじめられっ子");
       expect(lines).toContain("以前の状態に戻せなくなります");
       // 迂闊に消すよう勧めない
-      expect(lines).not.toContain("ご自身で消してください");
+      expect(lines).not.toContain("ご自身で削除してください");
     });
 
     it("履歴が無ければ、これまでどおり消してよいと伝える", () => {
       const lines = describeOriginalsNote([]).join("\n");
       expect(lines).toContain("そのまま残っています");
-      expect(lines).toContain("ご自身で消してください");
+      expect(lines).toContain("ご自身で削除してください");
     });
 
     it("どちらの場合も、元が残っていることは必ず言う", () => {

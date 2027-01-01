@@ -90,7 +90,7 @@ describe.each(PLACE_SHAPES)("印だけが本文に残った話（%s・本物の 
     await sync();
     expect(subjects()).toEqual(["最初の記録"]);
     expect(screen.text()).toContain("自分で書いた行なら、それぞれの行の頭に空白を入れて保存すると、記録できます。");
-    expect(screen.text()).not.toContain("2台で同じ所を直した");
+    expect(screen.text()).not.toContain("2台で同じ箇所を直した");
 
     const spaced = episode(lines.map((one) => (/^[<=>]/.test(one) ? ` ${one}` : one)).join("\n"));
     two.here.write(EPISODE, spaced);

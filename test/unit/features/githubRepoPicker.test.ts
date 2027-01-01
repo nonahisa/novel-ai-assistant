@@ -72,7 +72,7 @@ describe("pickGithubRepository", () => {
     const result = pickGithubRepository({ token: async () => "t", fetchImpl: slow, presentLabel: "x" });
     const picker = await openedPicker();
     expect(picker.busy).toBe(true);
-    expect(picker.placeholder).toBe("GitHub のリポジトリを読んでいます…");
+    expect(picker.placeholder).toBe("GitHub のリポジトリを読み込んでいます…");
     expect(picker.ignoreFocusOut).toBe(true);
     expect(picker.items.map((i) => [Boolean(i.paste), Boolean(i.__cancel)])).toEqual([
       [true, false],
@@ -92,7 +92,7 @@ describe("pickGithubRepository", () => {
       token: async () => "t",
       fetchImpl: twoRepos,
       localKeys: async () => new Set(["github.com/nonahisa/hoshi"]),
-      presentLabel: "取り寄せ済み",
+      presentLabel: "追加済み",
     });
     const picker = await loadedPicker();
     expect(picker.placeholder).toBe("リポジトリを選んでください");
@@ -100,7 +100,7 @@ describe("pickGithubRepository", () => {
     expect(picker.items.at(-1)?.__cancel).toBe(true);
     const rows = picker.items.filter((i) => i.repo);
     expect(rows.map((i) => [i.label, i.description])).toEqual([
-      ["nonahisa/hoshi", "取り寄せ済み"],
+      ["nonahisa/hoshi", "追加済み"],
       ["nonahisa/kumo", undefined],
     ]);
     picker.accept(rows[1]);
@@ -112,7 +112,7 @@ describe("pickGithubRepository", () => {
   });
 
   test("［URL を貼り付ける］を選べば paste、取りやめる・閉じれば cancel", async () => {
-    const deps = { token: async () => "t", fetchImpl: twoRepos, presentLabel: "取り寄せ済み" };
+    const deps = { token: async () => "t", fetchImpl: twoRepos, presentLabel: "追加済み" };
     let result = pickGithubRepository(deps);
     let picker = await loadedPicker();
     picker.accept(picker.items[0]);
@@ -136,7 +136,7 @@ describe("pickGithubRepository", () => {
     const result = await pickGithubRepository({
       token: async () => undefined,
       fetchImpl,
-      presentLabel: "取り寄せ済み",
+      presentLabel: "追加済み",
     });
     expect(result).toEqual({ kind: "paste" });
     expect(fetchImpl).not.toHaveBeenCalled();
@@ -148,12 +148,12 @@ describe("pickGithubRepository", () => {
     const result = await pickGithubRepository({
       token: async () => "t",
       fetchImpl: async () => ({ status: 403, json: async () => ({}) }),
-      presentLabel: "取り寄せ済み",
+      presentLabel: "追加済み",
     });
     expect(result).toEqual({ kind: "paste" });
     expect(lastQuickPick?.disposed).toBe(true);
     expect(logFailure).toHaveBeenCalledWith("GitHub のリポジトリの一覧", {
-      詳細: "GitHub の返事 403",
+      詳細: "GitHub の応答 403",
     });
   });
 
@@ -181,7 +181,7 @@ describe("pickGithubRepository", () => {
       await pickGithubRepository({
         token: async () => "t",
         fetchImpl: async () => ({ status: 200, json: async () => [] }),
-        presentLabel: "取り寄せ済み",
+        presentLabel: "追加済み",
       })
     ).toEqual({ kind: "paste" });
     resetLastQuickPick();
@@ -191,7 +191,7 @@ describe("pickGithubRepository", () => {
       localKeys: async () => {
         throw new Error("git が無い");
       },
-      presentLabel: "取り寄せ済み",
+      presentLabel: "追加済み",
     });
     const picker = await loadedPicker();
     expect(picker.items.filter((i) => i.repo)).toHaveLength(2);

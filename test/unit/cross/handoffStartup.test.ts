@@ -188,10 +188,10 @@ describe("開いたときの点検（作者の裁定の表）", () => {
     expect(calls.some(isFastForward)).toBe(false);
     expect(called("push")).toBe(false);
     expect(called("merge")).toBe(false);
-    expect(notice).toContain("同じ原稿の同じところが、両方で書き換えられています");
+    expect(notice).toContain("同じ原稿の同じ箇所が、両方で変更されています");
     // 名前は拡張子と置き場の道を落とす（2026-10-11）
     expect(notice).toContain("（1件：008）");
-    expect(notice).toContain("この作品はGitHubへ送りません");
+    expect(notice).toContain("この作品はGitHubへ送信しません");
   });
 
   test("両側の変更を調べられなかったら、混ぜずに止める", async () => {
@@ -303,7 +303,7 @@ describe("「送らずに閉じた」印", () => {
       run: fakeRepo({}),
     });
 
-    expect(notice).toContain("前回、送らずに閉じました");
+    expect(notice).toContain("前回、未送信のまま閉じました");
   });
 
   test("送り残しがあれば印を付け、無くなれば消す", async () => {
@@ -335,7 +335,7 @@ describe("「送らずに閉じた」印", () => {
     });
 
     expect(storage.raw()[UNSENT_MARK_KEY]).toMatchObject({ ahead: 5 });
-    expect(notice).toContain("前回、送らずに閉じました");
+    expect(notice).toContain("前回、未送信のまま閉じました");
   });
 
   test("送り残しが無ければ、閉じる前に問わない", () => {
@@ -454,9 +454,9 @@ describe("2台で同じ原稿を書き換えていたときの知らせ", () => 
       "確認用コピー/本文/episode_9999_同期の確認.md",
     ]);
     expect(text).toBe(
-      "「確認用コピー」を、このパソコン（書斎のPC）ともう1台の両方で書き進めていました。" +
-        "同じ原稿の同じところが、両方で書き換えられています（1件：episode_9999_同期の確認）。" +
-        "どちらの文を残すか選ぶまで、この作品はGitHubへ送りません。"
+      "「確認用コピー」を、このパソコン（書斎のPC）ともう1台の両方で編集していました。" +
+        "同じ原稿の同じ箇所が、両方で変更されています（1件：episode_9999_同期の確認）。" +
+        "どちらの文を残すか選ぶまで、この作品はGitHubへ送信しません。"
     );
   });
 
@@ -474,14 +474,14 @@ describe("2台で同じ原稿を書き換えていたときの知らせ", () => 
   });
 
   test("調べられなかった印は、ファイル名として並べない", () => {
-    expect(describeAskStop("短編", null, ["（調べられませんでした）"])).not.toContain(
-      "調べられませんでした"
+    expect(describeAskStop("短編", null, ["（確認できませんでした）"])).not.toContain(
+      "確認できませんでした"
     );
   });
 
   test("「選ぶまで送りません」は、自動の送り直しの判断と合っている", () => {
     // 止めて訊く（ask）のは、両方が先へ進んでいるとき。そのとき送り直しは送らない
-    expect(describeAskStop("短編", null, ["本文/1.txt"])).toContain("GitHubへ送りません");
+    expect(describeAskStop("短編", null, ["本文/1.txt"])).toContain("GitHubへ送信しません");
     expect(resendDecision(tracked({ ahead: 2, behind: 3 }))).toEqual({
       send: false,
       reason: "behind",

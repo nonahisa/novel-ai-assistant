@@ -504,7 +504,7 @@ async function readOverlap(
   if (!sides.ok) {
     logFailure("分かれた両側の変更を調べられなかった", { 置き場: root });
     // 中身は使わないが、**空でない**ことが「訊く」へ倒す合図になる
-    return ["（調べられませんでした）"];
+    return ["（確認できませんでした）"];
   }
   // **自動で片づくものは「重なり」に数えない**（案1、2026-10-01）。
   // 設定資料も外す——合わせる側が規則で決め、作者が選ぶものが出たら
@@ -672,7 +672,7 @@ async function foldBoth(
       label: target.label,
       action,
       done: false,
-      detail: `合わせましたが送りませんでした。${blocked}`,
+      detail: `合わせましたが、送信しませんでした。${blocked}`,
       target,
     };
   }
@@ -682,7 +682,7 @@ async function foldBoth(
       置き場: target.label,
       詳細: sent.detail ?? "（詳細なし）",
     });
-    return { label: target.label, action, done: false, detail: "合わせましたが送信できませんでした", target };
+    return { label: target.label, action, done: false, detail: "合わせましたが、送信できませんでした", target };
   }
 
   await forgetSentDeletions(target.root, deps.run ?? runGit);
@@ -720,7 +720,7 @@ async function reportStartup(
   if (lines.length === 0) return;
   if (deferred > 0) {
     lines.push(
-      `他に ${deferred}か所は、開いたときには点検していません（作品を開いたときに確かめます）。`
+      `他に ${deferred}か所は、開いたときには確認していません（作品を開いたときに確認します）。`
     );
   }
 
@@ -764,7 +764,7 @@ function describeDone(outcomes: readonly HandoffOutcome[]): string {
   if (took > 0) parts.push(`取り込み ${took}か所`);
   if (sent > 0) parts.push(`送信 ${sent}か所`);
   if (folded > 0) parts.push(`合わせて送信 ${folded}か所`);
-  return `開いたときの点検で、${parts.join("・")}を済ませました。`;
+  return `開いたときの確認で、${parts.join("・")}を完了しました。`;
 }
 
 /** 止めたときの知らせのボタン。押された文字で分けるので1か所に置く */
@@ -788,9 +788,9 @@ export function describeAskStop(
 ): string {
   const here = machineName ? `このパソコン（${machineName}）` : "このパソコン";
   return (
-    `「${label}」を、${here}ともう1台の両方で書き進めていました。` +
-    `同じ原稿の同じところが、両方で書き換えられています${describeOverlapNames(overlap)}。` +
-    "どちらの文を残すか選ぶまで、この作品はGitHubへ送りません。"
+    `「${label}」を、${here}ともう1台の両方で編集していました。` +
+    `同じ原稿の同じ箇所が、両方で変更されています${describeOverlapNames(overlap)}。` +
+    "どちらの文を残すか選ぶまで、この作品はGitHubへ送信しません。"
   );
 }
 
@@ -834,8 +834,8 @@ function describeStopped(
         return `「${outcome.label}」に、どちらの文を残すか決まっていない話があります。先に「残す文を選ぶ」で選んでください。`;
       case "unsaved":
         return (
-          `「${outcome.label}」に保存していない原稿があるので、同期していません。` +
-          `保存してから「${saveAndSyncLabel()}」をお使いください。`
+          `「${outcome.label}」に保存していない原稿があるため、同期していません。` +
+          `保存してから「${saveAndSyncLabel()}」を押してください。`
         );
       case "dirty":
         return (
@@ -843,12 +843,12 @@ function describeStopped(
           (action.behind > 0 ? `（もう1台で書いた分 ${action.behind}件も未反映です）` : "") +
           // 編集者モードの「保存・同期」は受け取るだけ（作者の判断 2026-11-01）
           (isEditorMode()
-            ? `。作者へは「${finishReviewLabel()}」で届けます。`
-            : `。「${saveAndSyncLabel()}」で記録して送れます。`)
+            ? `。作者へは「${finishReviewLabel()}」で送信します。`
+            : `。「${saveAndSyncLabel()}」で記録して送信できます。`)
         );
     }
   }
-  return `「${outcome.label}」は最後まで通りませんでした（${outcome.detail ?? "詳細なし"}）。`;
+  return `「${outcome.label}」は同期が完了しませんでした（${outcome.detail ?? "詳細なし"}）。`;
 }
 
 /**
@@ -889,7 +889,7 @@ export async function saveAndSyncAll(
     logFailure("保存して同期：保存しきれなかったファイルがある", {});
     const go = await vscode.window.showWarningMessage(
       "保存できなかったファイルがあります。そのまま同期しますか？",
-      { modal: true, detail: "保存できていない中身は、同期に含まれません。" },
+      { modal: true, detail: "保存できていない内容は、同期に含まれません。" },
       "このまま同期する"
     );
     if (go !== "このまま同期する") return;
@@ -929,7 +929,7 @@ async function syncOnlyWork(
   if (presaved && presaved.failures.length > 0) {
     const text = describePresaveFailures(
       presaved.failures,
-      `「${work.title}」は Google ドライブとそろえていません`
+      `「${work.title}」は Google ドライブと同期していません`
     );
     logFailure("保存して同期：ドライブへ送る前の保存ができなかった", { 作品: work.title, 詳細: text });
     void vscode.window.showWarningMessage(text);
@@ -1017,7 +1017,7 @@ export function noticeBeforeClose(deps: HandoffDeps): void {
   // 待たれない前提なので、投げっぱなしにする（await できる相手がいない）
   void writeUnsentMark(deps.storage, summary);
   void vscode.window.showWarningMessage(
-    `${describeUnsentMark(summary)}このまま閉じると、別の機械からは見えません。`,
+    `${describeUnsentMark(summary)}このまま閉じると、別のパソコンでは確認できません。`,
     "保存・同期"
   ).then((answer) => {
     if (answer === "保存・同期") {

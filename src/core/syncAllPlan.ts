@@ -181,26 +181,26 @@ export function skipReasonText(reason: SkipReason): string {
     case "no_remote":
       return `送り先が未設定です（「${setupGithubLabel()}」で決められます）`;
     case "no_upstream":
-      return `まだ一度も送信していません（「${setupGithubLabel()}」で送れます）`;
+      return `まだ一度も送信していません（「${setupGithubLabel()}」で送信できます）`;
     case "detached":
-      return "ブランチを見ていません";
+      return "ブランチを開いていません";
     case "unmerged":
       return "どちらの文を残すか決まっていない原稿があります（「残す文を選ぶ」で選べます）";
     case "failed":
-      return "状態を読めませんでした";
+      return "状態を読み込めませんでした";
     case "editor_diverged":
       return (
-        "作者の側と、手元の提案の記録が分かれています" +
-        `（「${finishReviewLabel()}」で、そろえて作者へ届けます）`
+        "作者の側と、このパソコンの提案の記録が食い違っています" +
+        `（「${finishReviewLabel()}」で、同期して作者へ送信します）`
       );
     case "fetch_failed":
       // 理由は当てない（実装ルール5）。git の文はログに残してある
-      return "GitHub から受け取れませんでした（詳しくはログにあります）";
+      return "GitHub から受信できませんでした（詳しくはログにあります）";
     case "fetch_revoked":
       // 見分けは git の文でなく GitHub の API の返事（404）で決めてある（`fetchTrouble`）
-      return "リポジトリに届きませんでした（作者が連携を解除したか、リポジトリが無くなった見込みです）";
+      return "リポジトリに接続できませんでした（作者が連携を解除したか、リポジトリが削除された可能性があります）";
     case "fetch_offline":
-      return "ネットにつながっていないようです（つながってから、もう一度押してください）";
+      return "インターネットに接続していないようです（接続してから、もう一度お試しください）";
     case "work_missing":
       // 作品名を入れた文は `describeMissingWorks`（理由だけでは名前が分からない）
       return "作品のフォルダーが見つかりません";
@@ -223,14 +223,14 @@ export function describeMissingWorks(
   // 「編集者へ受け渡し」は同期ではないので、同期の言葉を使わない（2026-11-14）
   if (when === "share") {
     return (
-      `作品のフォルダーが見つからないので、編集者へ渡していません：${names}。` +
-      "消したり移したりした作品なら、作品の一覧から外してから渡してください。"
+      `作品のフォルダーが見つからないため、編集者へ渡していません：${names}。` +
+      "削除または移動した作品の場合は、作品の一覧から登録を解除してから渡してください。"
     );
   }
   const stop = when === "before" ? "このリポジトリは同期しません" : "このリポジトリは同期を止めました";
   return (
-    `作品のフォルダーが見つからないので、${stop}：${names}。` +
-    "消したり移したりした作品なら、作品の一覧から外してから同期してください。"
+    `作品のフォルダーが見つからないため、${stop}：${names}。` +
+    "削除または移動した作品の場合は、作品の一覧から登録を解除してから同期してください。"
   );
 }
 
@@ -407,7 +407,7 @@ export function describePlan(plan: SyncTargetPlan): string {
     const ahead = status.kind === "tracked" ? status.ahead : 0;
     // 記録するぶんも送られる。数字だけ出すと足りなく見える
     parts.push(
-      plan.commit ? `送信 ${ahead}件＋記録したぶん` : `送信 ${ahead}件`
+      plan.commit ? `送信 ${ahead}件＋記録した分` : `送信 ${ahead}件`
     );
   }
   if (parts.length === 0) {
@@ -595,11 +595,11 @@ export function describeSyncConfirm(
   */
   if (doing.length > 0 && doing.every((plan) => plan.receiveOnly)) {
     return {
-      message: `${doing.length}か所で、作者の最新の原稿を受け取ります。`,
+      message: `${doing.length}か所で、作者の最新の原稿を受信します。`,
       detail:
         `${lines.join("\n")}\n\n` +
-        "受け取るだけで、GitHubへは何も送りません。" +
-        `提案は「${finishReviewLabel()}」で作者へ届きます。` +
+        "受信だけを行い、GitHubへは何も送信しません。" +
+        `提案は「${finishReviewLabel()}」で作者へ送信されます。` +
         describeSyncSkips(all),
       buttons: [RECEIVE],
     };
@@ -619,19 +619,19 @@ export function describeSyncConfirm(
   const choosing: string[] = [];
   if (settings > 0 || manuscripts > 0) {
     choosing.push(
-      `作者が選ぶものがあります（設定資料 ${settings}件・本文 ${manuscripts}件）。`
+      `選択が必要な項目があります（設定資料 ${settings}件・本文 ${manuscripts}件）。`
     );
     if (settings > 0) {
       choosing.push(
-        "設定資料は、押したボタンで決めます（新しいほうへまとめて／1件ずつ）。" +
-          "新しいほうへまとめると、資料が丸ごと新しいほうになり、古い側のメモも消えます。" +
-          "更新時刻の無いものは、どちらを押しても1件ずつです。"
+        "設定資料は、押したボタンで決まります（新しいほうへまとめて／1件ずつ）。" +
+          "新しいほうへまとめると、資料が丸ごと新しいほうになり、古い側のメモも失われます。" +
+          "更新時刻がないものは、どちらを押しても1件ずつです。"
       );
     }
-    if (manuscripts > 0) choosing.push("本文は1件ずつお選びいただきます。");
+    if (manuscripts > 0) choosing.push("本文は1件ずつ選択していただきます。");
     choosing.push(
-      "途中でやめると、合わせるのをやめて元の状態へ戻します。" +
-        "合わせる前の状態を残しておくので、あとから丸ごと戻せます。"
+      "途中でやめると、同期を中止して元の状態へ戻します。" +
+        "合わせる前の状態を保存しておくため、あとからすべて元に戻せます。"
     );
   }
 
@@ -768,7 +768,7 @@ export interface FoldSummary {
 export function describeSavedWhileChoosing(files: readonly string[]): string {
   if (files.length === 0) return "";
   return (
-    `残す文を選んでいる間に保存した分（${listFileNames(files)}）は、まだ記録していません（GitHub へも送っていません）。` +
+    `残す文を選んでいる間に保存した変更（${listFileNames(files)}）は、まだ記録していません（GitHub へも送信していません）。` +
     `もう一度「${saveAndSyncLabel()}」を押してください。`
   );
 }
@@ -807,9 +807,9 @@ export function describeOutcomes(
     return "同期するものはありませんでした。";
   }
 
-  const head = parts.length > 0 ? `${parts.join("・")}を済ませました。` : "";
+  const head = parts.length > 0 ? `${parts.join("・")}を完了しました。` : "";
   const tail =
-    failed > 0 ? `${failed}か所は最後まで通りませんでした。` : "";
+    failed > 0 ? `${failed}か所は完了しませんでした。` : "";
   // **止まったことを先に、済んだことはあとに**（2026-11-03 の決まり）。2026-11-14 の作者の
   // 実機では「記録 1か所・…を済ませました。1か所は最後まで通りませんでした」で始まり、
   // 止まった置き場が読み飛ばされた。送信だけ届かなかった文（`unsent`）の並びは、作者の
@@ -833,7 +833,7 @@ export function describeOverlaps(outcomes: readonly SyncTargetOutcome[]): string
     if (!one.overlapped || !one.folded) continue;
     const name = describeTargetWorks(one.plan.target);
     if (one.overlapped.statsOnly) {
-      lines.push(`\n${name}：もう1台で変わった字数の記録が、このパソコンでも変わっていたので、記録してから合わせました。`);
+      lines.push(`\n${name}：もう1台で変わった字数の記録が、このパソコンでも変わっていたため、記録してから合わせました。`);
       continue;
     }
     const classified = classifyConflicts(one.overlapped.files);
@@ -844,7 +844,7 @@ export function describeOverlaps(outcomes: readonly SyncTargetOutcome[]): string
       continue;
     }
     lines.push(
-      `\n${name}：もう1台で直したファイルを、このパソコンでも直していたので（${listFileNames(authored)}）、` +
+      `\n${name}：もう1台で直したファイルを、このパソコンでも直していたため（${listFileNames(authored)}）、` +
         "先に記録してから合わせました。"
     );
   }
@@ -872,11 +872,11 @@ function describeUnsent(
     0
   );
   // 記録していない置き場（前からの未送信だけ）で「記録しました」と言うと事実と違う
-  const recorded = unsent.some((one) => one.committed) ? "手元には記録しました。" : "";
+  const recorded = unsent.some((one) => one.committed) ? "このパソコンには記録しました。" : "";
   const next = autoResend
-    ? "ネットにつながったら自動で送ります。"
-    : `ネットにつながったら「${saveAndSyncLabel()}」をもう一度押してください。`;
-  return `${recorded}GitHub へは届いていません（${works}作品）。${next}`;
+    ? "インターネットに接続すると、自動で送信します。"
+    : `インターネットに接続してから、もう一度「${saveAndSyncLabel()}」を押してください。`;
+  return `${recorded}GitHub へは未送信です（${works}作品）。${next}`;
 }
 
 /**
@@ -903,7 +903,7 @@ export function describePreRecordPulls(
         `${describeTargetWorks(one.plan.target)}（${one.preRecordPulled}件）`
     )
     .join("、");
-  return `\n記録より先に、GitHubの分を取り込みました：${detail}。`;
+  return `\n記録より先に、GitHubの変更を取り込みました：${detail}。`;
 }
 
 /**
@@ -931,9 +931,9 @@ export function describeFolds(
   const detail: string[] = [];
   // 規則は項目ごとに合わせる。「新しいほうに揃えた」と言うのは、作者がそれを押した分だけ
   if (settings > 0) detail.push(`設定資料など ${settings}件は自動で合わせました`);
-  if (newest > 0) detail.push(`設定資料 ${newest}件は新しいほうに揃えました`);
+  if (newest > 0) detail.push(`設定資料 ${newest}件は新しいほうに統一しました`);
   if (manuscripts > 0) {
-    detail.push(`本文など ${manuscripts}件はお選びいただきました`);
+    detail.push(`本文など ${manuscripts}件は選択していただきました`);
   }
   if (detail.length === 0) {
     // 機械の記録はぶつかっていて、訊かずに片づけた。無かったとは言わない

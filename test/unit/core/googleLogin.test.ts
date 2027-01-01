@@ -49,7 +49,7 @@ describe("ログインの1往復", () => {
     expect(vault.value()).toMatchObject({ scope: DRIVE_FILE_SCOPE, obtainedAt: "2026-11-18T09:00:00.000Z" });
     expect(vault.value()?.refreshToken).toMatch(/^1\/\/fake-refresh-/);
     expect(google.responses.at(-1)).toMatchObject({ status: 200 });
-    expect(google.responses.at(-1)?.html).toContain("ログインが済みました");
+    expect(google.responses.at(-1)?.html).toContain("ログインが完了しました");
     expect(google.isListening()).toBe(false);
     // トークンの要求に client secret と verifier を載せた（偽物が S256 で照らした）
     expect(google.tokenRequests[0].get("client_secret")).toBe(CLIENT.clientSecret);

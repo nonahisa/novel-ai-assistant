@@ -44,7 +44,7 @@ const SHARE_KEY = "ctrl+alt+shift+f";
 const SHARE_PRESS = "Control+Alt+Shift+KeyF";
 
 const FORMER_EDITOR = "e2e-former-editor";
-const PICK_TITLE = "招く編集者";
+const PICK_TITLE = "招待する編集者";
 const INVITE_LINE = `${FORMER_EDITOR} さんを共同編集者として招待します。`;
 
 /** 作品の記録（編集者を外し、編集用リポジトリも消したあとの形） */

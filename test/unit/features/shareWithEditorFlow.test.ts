@@ -172,7 +172,7 @@ describe("編集用リポジトリの作り方と、送る前の非公開の確�
     expect(git.pushed()).toBe(false);
     const notice = shareNoticeFor("noRoute", work.title);
     // 届いていないことを先に言い、その場でサインインして渡し直す道を出す（設計書5.5.11.2）
-    expect(notice.message.startsWith("「氷の街」は、まだ編集者へ送っていません。")).toBe(true);
+    expect(notice.message.startsWith("「氷の街」は、まだ編集者へ送信していません。")).toBe(true);
     expect(notice.message).toContain("用意してあります");
     expect(notice.message).toContain("gh");
     expect(notice.actions).toEqual(["サインインする", "閉じる"]);
@@ -241,7 +241,7 @@ describe("渡し終わったときの知らせ", () => {
 
   test("送り直しは、招待には触れない", () => {
     const notice = shareNoticeFor("pushed", "氷の街");
-    expect(notice.message).toContain("送り直しました");
+    expect(notice.message).toContain("再送信しました");
     expect(notice.message).not.toContain("招待");
   });
 });

@@ -47,6 +47,6 @@ describe("送る前の競合マーカー", () => {
     });
     expect(result).toEqual({ kind: "conflict_markers", paths: ["本文/第2話.txt"] });
     expect(describeDriveWorkSync("作品", result)).toMatchObject({ problem: true });
-    expect(describeDriveWorkSync("作品", result).text).toMatch(/^「作品」は Google ドライブへ送っていません。.*本文\/第2話\.txt/);
+    expect(describeDriveWorkSync("作品", result).text).toMatch(/^「作品」は Google ドライブへ送信していません。.*本文\/第2話\.txt/);
   });
 });

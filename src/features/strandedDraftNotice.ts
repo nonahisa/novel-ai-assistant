@@ -95,7 +95,7 @@ async function checkLeftDrafts(cwd: string, run: GitCommandRunner): Promise<void
     vscode.window.showWarningMessage(
       "前の同期のとき、原稿に戻っていない書きかけがありました" +
         `（${names.join("、")}${stories.size > SHOWN ? ` ほか${stories.size - SHOWN}話` : ""}）。` +
-        "書きかけは消えていません。いまの原稿も変えていません。",
+        "書きかけは削除されていません。いまの原稿も変更していません。",
       SHOW_DRAFTS
     ),
     async (picked) => {

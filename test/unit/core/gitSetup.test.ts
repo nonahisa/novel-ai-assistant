@@ -355,7 +355,7 @@ describe("失敗の理由を言い分ける", () => {
     "fatal: unable to access '...': Failed to connect to github.com port 443 after 21000 ms",
   ])("つながらない: %s", (detail) => {
     expect(describeNetworkFailure(detail)).toContain(
-      "インターネットにつながっていない"
+      "インターネットに接続していない"
     );
   });
 

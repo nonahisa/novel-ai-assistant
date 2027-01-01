@@ -162,7 +162,7 @@ async function chooseWorks(
       placeHolder:
         blocked.length > 0
           ? `${blocked.length}件は名前が重なるなどの理由で選べません`
-          : "外したいもののチェックを外して、OKを押してください",
+          : "まとめない作品のチェックを外して、OKを押してください",
       ignoreFocusOut: true,
     }
   );
@@ -195,8 +195,8 @@ async function confirm(
       detail: [
         describeMergePlans(plans),
         "",
-        "元のフォルダーは消しません。中身を写したうえで、作品一覧の指す先だけを",
-        "新しい場所へ移します。",
+        "元のフォルダーは削除しません。中身をコピーしたうえで、作品一覧の参照先だけを",
+        "新しい場所へ変更します。",
         ...describeHistoryNotCarried(historyTitles),
       ].join("\n"),
     },
@@ -253,12 +253,12 @@ export async function mergeOne(
 
     const files = await collectFiles(plan.work.folderPath);
     if (files.length === 0) {
-      return { workId, title, ok: false, detail: "写すファイルがありませんでした" };
+      return { workId, title, ok: false, detail: "コピーするファイルがありませんでした" };
     }
 
     for (const relative of files) {
       if (token.isCancellationRequested) {
-        return { workId, title, ok: false, detail: "取りやめました" };
+        return { workId, title, ok: false, detail: "中止しました" };
       }
       const from = path.join(plan.work.folderPath, relative);
       const to = path.join(plan.destination, relative);
@@ -274,7 +274,7 @@ export async function mergeOne(
           workId,
           title,
           ok: false,
-          detail: `写した中身が一致しませんでした（${relative}）`,
+          detail: `コピーした中身が一致しませんでした（${relative}）`,
         };
       }
     }
@@ -290,7 +290,7 @@ export async function mergeOne(
         workId,
         title,
         ok: false,
-        detail: `元と写しがそろっていません（${gap}）。元の作品はそのままです。途中まで写したものは「${plan.destination}」にあります`,
+        detail: `元のフォルダーとコピーの内容が一致していません（${gap}）。元の作品はそのままです。途中までコピーしたものは「${plan.destination}」にあります`,
       };
     }
 
@@ -353,7 +353,7 @@ async function collectFiles(root: string): Promise<string[]> {
       entries = await vscode.workspace.fs.readDirectory(path.toUri(current));
     } catch (error) {
       throw new Error(
-        `「${relative || path.basename(root)}」の中を読めませんでした（${error instanceof Error ? error.message : String(error)}）`
+        `「${relative || path.basename(root)}」の中を読み込めませんでした（${error instanceof Error ? error.message : String(error)}）`
       );
     }
     for (const [name, kind] of entries) {
@@ -366,7 +366,7 @@ async function collectFiles(root: string): Promise<string[]> {
         found.push(next);
       } else {
         // リンクのフォルダーは中をたどらない（輪になりうる）。黙って落とさず、写せないと言う
-        throw new Error(`「${next}」はほかの場所へのリンクなどのため、写せません`);
+        throw new Error(`「${next}」はほかの場所へのリンクなどのため、コピーできません`);
       }
     }
   }
@@ -455,7 +455,7 @@ async function report(
     "",
     ...describeOriginalsNote(losing),
     "",
-    "この書庫をGitHubへ載せるには、「GitHub初期設定」をお使いください。",
+    "この書庫をGitHubに保存するには、「GitHub初期設定」をお使いください。",
   ].join("\n");
 
   await vscode.window.showInformationMessage(

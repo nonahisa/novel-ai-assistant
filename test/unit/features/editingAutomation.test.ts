@@ -41,7 +41,7 @@ describe("採否を決め終えたときの自動の送り返し", () => {
     const deps = returnDeps();
     expect(await returnDecisionsIfFinished(work("a"), deps)).toBe("sent");
     expect(deps.resend).toHaveBeenCalledOnce();
-    expect(deps.notifyDone).toHaveBeenCalledWith("採否を編集者へ送り返しました。");
+    expect(deps.notifyDone).toHaveBeenCalledWith("採否を編集者へ返送しました。");
   });
 
   test("送り返した知らせに、採用・見送り・読まれたの内訳を添える（意見は採用に数えない）", async () => {
@@ -50,7 +50,7 @@ describe("採否を決め終えたときの自動の送り返し", () => {
     });
     expect(await returnDecisionsIfFinished(work("counts"), deps)).toBe("sent");
     expect(deps.notifyDone).toHaveBeenCalledWith(
-      "採否を編集者へ送り返しました（採用 2・見送り 1・読まれた 3）。"
+      "採否を編集者へ返送しました（採用 2・見送り 1・読まれた 3）。"
     );
   });
 

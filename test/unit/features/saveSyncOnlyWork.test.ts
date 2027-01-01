@@ -339,7 +339,7 @@ describe("開いている作品だけの［保存・同期］", () => {
     await press(works.kumo);
     expect(driveCalls).toBe(0);
     expect(warned.join("\n")).toContain("003.txt");
-    expect(warned.join("\n")).toContain("「雲の作品」は Google ドライブとそろえていません");
-    expect(warned.join("\n")).not.toContain("記録を止めました");
+    expect(warned.join("\n")).toContain("「雲の作品」は Google ドライブと同期していません");
+    expect(warned.join("\n")).not.toContain("記録を中止しました");
   });
 });

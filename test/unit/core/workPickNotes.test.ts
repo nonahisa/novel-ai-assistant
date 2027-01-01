@@ -65,7 +65,7 @@ describe("GitHubへ送る", () => {
   /** 送信は置き場が単位。作品ぶんが0でも送信そのものは動く */
   test("作品ぶんが0でも、「ありません」で終わらせない（実機確認リスト F-15 の代わり）", () => {
     expect(pushWaitingNote({ ahead: 5, aheadHere: 0 })).toEqual({
-      note: "この作品ぶんはありません（リポジトリの全作品では送信待ち 5件）",
+      note: "この作品の変更はありません（リポジトリの全作品では送信待ち 5件）",
       order: 0,
     });
     expect(pushWaitingNote({ ahead: 0, aheadHere: 0 })).toEqual({
@@ -86,11 +86,11 @@ describe("分かれた分を合わせる", () => {
 
   test("分かれていなければ、そう言って下へ回す（実機確認リスト F-15 の代わり）", () => {
     expect(divergenceNote({ ahead: 3, behind: 0 })).toEqual({
-      note: "そろっています（作業は要りません）",
+      note: "同期済みです（操作は必要ありません）",
       order: 0,
     });
     expect(divergenceNote({ ahead: 0, behind: 4 })).toEqual({
-      note: "そろっています（作業は要りません）",
+      note: "同期済みです（操作は必要ありません）",
       order: 0,
     });
   });

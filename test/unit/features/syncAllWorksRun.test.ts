@@ -310,7 +310,7 @@ describe("記録の前の早送り", () => {
   test("報告に、先に取り込んだ置き場と件数が出る", async () => {
     await syncAllWorks({ registry, monitor, run: behindOnlyRepo });
 
-    expect(shown.join("\n")).toContain("記録より先に、GitHubの分を取り込みました");
+    expect(shown.join("\n")).toContain("記録より先に、GitHubの変更を取り込みました");
     expect(shown.join("\n")).toContain("（2件）");
   });
 
@@ -411,7 +411,7 @@ describe("取り込んだあとに食い違ったままのファイルがあっ�
 
     const text = shown.join("\n");
     expect(text).toContain("こじれた作品");
-    expect(text).toContain("2台で同じ所を直したファイルがあり、どちらの文を残すか決まっていません");
+    expect(text).toContain("2台で同じ箇所を直したファイルがあり、どちらの文を残すか決まっていません");
     expect(text).toContain("まだ記録していません");
     // 開発の言葉（退避・stash）を画面に出さない
     expect(text).not.toMatch(/stash|退避/);
@@ -505,7 +505,7 @@ describe("編集者モードの保存・同期", () => {
   test("確認の窓は、送るのは「校閲終了・返却」だと言う", async () => {
     await syncAllWorks({ registry: copyRegistry, monitor, run: editorCopy, editor: true });
 
-    const confirm = shown.find((text) => text.includes("受け取ります")) ?? "";
+    const confirm = shown.find((text) => text.includes("受信します")) ?? "";
     expect(confirm).not.toBe("");
     expect(confirm).not.toContain("送信します");
     expect(confirm).toContain("「校閲終了・返却」");
@@ -543,7 +543,7 @@ describe("編集者モードの保存・同期", () => {
     expect(calls.map((args) => args[0])).toContain("fetch");
     const said = shown.join("\n");
     expect(said).toContain("同期するものはありませんでした。");
-    expect(said).toContain("GitHub から受け取れませんでした");
+    expect(said).toContain("GitHub から受信できませんでした");
     // エラー文は画面に出さない（ログだけ。実装ルール5）
     expect(said).not.toContain("fatal");
   });
@@ -603,7 +603,7 @@ describe("編集者モードの保存・同期", () => {
       showFetchTrouble: (_work, trouble) => troubles.push(trouble),
     });
     expect(troubles).toEqual([]);
-    expect(shown.join("\n")).toContain("GitHub から受け取れませんでした");
+    expect(shown.join("\n")).toContain("GitHub から受信できませんでした");
   });
 
   /**
@@ -862,10 +862,10 @@ describe("送信が届かなかったとき", () => {
 
     expect(calls.some((args) => args[0] === "commit")).toBe(true);
     expect(calls.some((args) => args[0] === "push")).toBe(true);
-    const told = warnings.filter((one) => one.message.includes("GitHub へは届いていません"));
+    const told = warnings.filter((one) => one.message.includes("GitHub へは未送信です"));
     expect(told).toHaveLength(1);
-    expect(told[0].message).toContain("手元には記録しました。GitHub へは届いていません（1作品）。");
-    expect(told[0].message).toContain("ネットにつながったら自動で送ります。");
+    expect(told[0].message).toContain("このパソコンには記録しました。GitHub へは未送信です（1作品）。");
+    expect(told[0].message).toContain("インターネットに接続すると、自動で送信します。");
     // git の文（原因の当て推量の材料）は画面に出さない
     expect(shown.join("\n")).not.toContain("fatal");
   });
@@ -874,9 +874,9 @@ describe("送信が届かなかったとき", () => {
     await syncAllWorks({ registry, monitor, run: offlineRepo, autoResend: false });
 
     const said = warnings.map((one) => one.message).join("\n");
-    expect(said).toContain("GitHub へは届いていません（1作品）。");
-    expect(said).toContain("もう一度押してください");
-    expect(said).not.toContain("自動で送ります");
+    expect(said).toContain("GitHub へは未送信です（1作品）。");
+    expect(said).toContain("もう一度「");
+    expect(said).not.toContain("自動で送信します");
   });
 });
 

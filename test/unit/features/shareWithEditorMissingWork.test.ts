@@ -59,7 +59,7 @@ function expectStopped(): void {
   expect(notices).toHaveLength(1);
   // 渡す操作なので「同期を止めました」とは言わない（2026-11-14。担当の気づき）
   expect(notices[0].message).toContain(
-    "作品のフォルダーが見つからないので、編集者へ渡していません：たゆたう鉛。消したり移したりした作品なら、作品の一覧から外してから渡してください。"
+    "作品のフォルダーが見つからないため、編集者へ渡していません：たゆたう鉛。削除または移動した作品の場合は、作品の一覧から登録を解除してから渡してください。"
   );
   expect(notices[0].message).not.toContain("同期");
   expect(notices[0].buttons).toEqual([UNREGISTER_BUTTON]);

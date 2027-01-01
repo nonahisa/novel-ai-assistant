@@ -69,7 +69,7 @@ export async function importWorkFromDrive(deps: DriveSyncDeps): Promise<WorkEntr
   if (!(await deps.auth.isLoggedIn())) {
     const login = "ログインする";
     whenNoticePicked(
-      vscode.window.showWarningMessage("Google ドライブから取り寄せていません。Google にログインしていません。", login),
+      vscode.window.showWarningMessage("Google ドライブから作品を追加していません。Google にログインしていません。", login),
       (picked) => (picked === login ? deps.auth.login() : undefined),
       { label: "Google ドライブのログイン" }
     );
@@ -84,16 +84,16 @@ export async function importWorkFromDrive(deps: DriveSyncDeps): Promise<WorkEntr
   const client = deps.auth.driveClient();
   let candidates: DriveWorkCandidate[];
   try {
-    candidates = await withProgress("Google ドライブの作品を調べています…", () => listDriveWorks({ client, exclude }));
+    candidates = await withProgress("Google ドライブの作品を確認しています…", () => listDriveWorks({ client, exclude }));
   } catch (error) {
     logLine(`[drive] 作品の一覧を読めませんでした（${error instanceof Error ? error.message : String(error)}）`);
     void vscode.window.showWarningMessage(
-      "Google ドライブの作品の一覧を読めませんでした。ネットにつながっているか確かめてから、もう一度押してください。"
+      "Google ドライブの作品の一覧を読み込めませんでした。インターネットに接続しているか確認してから、もう一度お試しください。"
     );
     return undefined;
   }
   if (candidates.length === 0) {
-    void vscode.window.showInformationMessage("Google ドライブに、この機械へまだ取り寄せていない作品はありません。");
+    void vscode.window.showInformationMessage("Google ドライブに、このパソコンに未追加の作品はありません。");
     return undefined;
   }
   const picked = await showQuickPickKeepingFocus(
@@ -105,13 +105,13 @@ export async function importWorkFromDrive(deps: DriveSyncDeps): Promise<WorkEntr
       })),
       cancelItem(),
     ],
-    { title: "Google ドライブから取り寄せる作品", ignoreFocusOut: true }
+    { title: "Google ドライブから追加する作品", ignoreFocusOut: true }
   );
   if (!picked || !("candidate" in picked)) return undefined;
   const { candidate } = picked;
 
   const parentPath = await pickNewFolderParent({
-    purpose: "作品フォルダを置く場所を選択",
+    purpose: "作品フォルダーの保存先を選択",
     openLabel: "ここに取り寄せる",
     works: deps.registry.list(),
   });
@@ -132,12 +132,12 @@ export async function importWorkFromDrive(deps: DriveSyncDeps): Promise<WorkEntr
   if (!folderName) return undefined;
   const destination = path.join(parentPath, folderName.trim());
 
-  const result = await withProgress("Google ドライブから取り寄せています…", () =>
+  const result = await withProgress("Google ドライブからダウンロードしています…", () =>
     importDriveWorkInto({ client, deviceId: deps.deviceId, deviceName: deps.deviceName }, candidate.workUid, destination)
   );
   if (result.kind === "exists") {
     void vscode.window.showErrorMessage(
-      `「${destination}」はすでに存在します。中身を失わないため、取り寄せを中止しました。別の名前を指定してください。`
+      `「${destination}」はすでに存在します。中身を失わないため、追加を中止しました。別の名前を指定してください。`
     );
     return undefined;
   }
@@ -153,7 +153,7 @@ export async function importWorkFromDrive(deps: DriveSyncDeps): Promise<WorkEntr
       recordChanged: false,
     }).text;
     void vscode.window.showWarningMessage(
-      `${text}作品としては登録していません。「${destination}」に途中まで置いたファイルがあれば、消すか別の名前でもう一度取り寄せてください。`
+      `${text}作品としては登録していません。「${destination}」に途中まで保存したファイルがある場合は、削除するか、別の名前でもう一度追加してください。`
     );
     return undefined;
   }
@@ -166,10 +166,10 @@ export async function importWorkFromDrive(deps: DriveSyncDeps): Promise<WorkEntr
   await writeDestination(deps.storage, entry.id, "googleDrive");
   await deps.afterReceived?.(entry);
   const problems = [
-    receive.failures.length > 0 ? `置けなかったファイルがあります（${receive.failures.length}件）：${receive.failures.map((f) => f.path).join("、")}。` : "",
-    receive.conflicts.length > 0 ? `機械ごとに中身の違うファイルがあります（${receive.conflicts.length}件）。残す文を選んでください。` : "",
+    receive.failures.length > 0 ? `保存できなかったファイルがあります（${receive.failures.length}件）：${receive.failures.map((f) => f.path).join("、")}。` : "",
+    receive.conflicts.length > 0 ? `端末ごとに内容の違うファイルがあります（${receive.conflicts.length}件）。残す文を選んでください。` : "",
   ].join("");
-  const text = `${problems}「${entry.title}」を Google ドライブから取り寄せて登録しました（${receive.written.length}件）。送り先は Google ドライブです。`;
+  const text = `${problems}「${entry.title}」を Google ドライブから追加しました（${receive.written.length}件）。送り先は Google ドライブです。`;
   const buttons = receive.conflicts.length > 0 ? [CHOOSE_TEXT_TO_KEEP] : [];
   whenNoticePicked(
     problems ? vscode.window.showWarningMessage(text, ...buttons) : vscode.window.showInformationMessage(text, ...buttons),

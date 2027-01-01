@@ -69,8 +69,8 @@ describe.each(PLACE_SHAPES)("フォルダーを2台で別々の名前に変え�
       run: runGit,
     });
 
-    expect(screen.text()).not.toContain("検査に通らなかった");
-    expect(screen.text()).toContain("を済ませました。");
+    expect(screen.text()).not.toContain("問題が見つかった");
+    expect(screen.text()).toContain("を完了しました。");
     expect(two.here.git("status", "--porcelain").trim()).toBe("");
     expect(two.here.git("rev-parse", "HEAD"), screen.text()).toBe(two.here.git("rev-parse", "@{u}"));
     expect(fs.readFileSync(at(two.here, hereFolder), "utf8")).toBe(body("手元"));

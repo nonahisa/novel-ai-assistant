@@ -119,7 +119,7 @@ describe("編集部との連携を解除", () => {
 
     expect(result).toEqual({ kind: "done", released: 2, github: "failed" });
     expect(await remainingEditorLocks()).toEqual([]);
-    expect(warnings.join("\n")).toContain("手で外してください");
+    expect(warnings.join("\n")).toContain("手動で解除してください");
     expect((await readSite(work())).editorLogin).toBeUndefined();
   });
 
@@ -215,7 +215,7 @@ describe("編集部との連携を解除", () => {
       });
       expect(result).toEqual({ kind: "done", released: 2, github: "removed" });
       expect(revoke).toHaveBeenCalledTimes(1);
-      expect(warnings.join("\n")).toContain("解除の記録を編集用リポジトリへ送れませんでした");
+      expect(warnings.join("\n")).toContain("解除の記録を編集用リポジトリへ送信できませんでした");
     });
   });
 
@@ -278,10 +278,10 @@ describe("編集部との連携を解除", () => {
       expect(result).toEqual({ kind: "done", released: 2, github: "failed" });
       expect(await remainingEditorLocks()).toEqual([]);
       expect(told()).not.toContain("編集者との連携を解除しました");
-      expect(told()).toContain("権利は GitHub から外していません");
+      expect(told()).toContain("権限は GitHub から解除していません");
       expect(told()).toContain("もう一度");
       // 記録が壊れているなら、押し直しても外せない。手で外す場所まで言う
-      expect(told()).toContain("外せないときは、GitHub の「Settings」");
+      expect(told()).toContain("解除できないときは、GitHub の「Settings」");
       expect(offered).toEqual([]);
       // 読めなかっただけの記録を、書き換えていない
       workspace.fs.readFile = real;
@@ -292,14 +292,14 @@ describe("編集部との連携を解除", () => {
       await fsp.rm(nodePath.join(root, LOCKS));
       await fsp.writeFile(nodePath.join(root, EDITING), "{ 壊れている");
       expect((await flow()).kind).toBe("done");
-      expect(told()).toContain("権利は GitHub から外していません");
+      expect(told()).toContain("権限は GitHub から解除していません");
     });
 
     test("名前の記録が無ければ、権利に触っていないことを言う（招待した人がいれば手で外せるように）", async () => {
       await writeSite(work(), { remoteUrl: "https://github.com/hisa/ice-editing.git" });
       const result = await flow();
       expect(result).toEqual({ kind: "done", released: 2, github: "skipped" });
-      expect(told()).toContain("GitHub の権利には触っていません");
+      expect(told()).toContain("GitHub の権限は変更していません");
     });
   });
 

@@ -105,8 +105,8 @@ export interface GoogleLoginDeps {
 }
 
 /** ログインできたあとにブラウザへ返す頁（作者が見る） */
-export const LOGIN_DONE_HTML = page("Google へのログインが済みました。この画面は閉じてかまいません。");
-const LOGIN_FAILED_HTML = page("Google へのログインは済んでいません。VS Code に戻って、知らせを確かめてください。");
+export const LOGIN_DONE_HTML = page("Google へのログインが完了しました。この画面は閉じてください。");
+const LOGIN_FAILED_HTML = page("Google へのログインは完了していません。VS Code に戻って、通知を確認してください。");
 
 /**
  * ログインの1往復（上の1〜4）。鍵の置き場へ置くのは、トークンの応答が確かめに
@@ -203,21 +203,21 @@ export async function runGoogleLogin(deps: GoogleLoginDeps): Promise<GoogleLogin
 export function googleLoginNextAction(kind: GoogleLoginFailureKind): string {
   switch (kind) {
     case "browser_not_opened":
-      return "ブラウザを開けませんでした。既定のブラウザが設定されているか確かめてから、もう一度ログインしてください。";
+      return "ブラウザを開けませんでした。既定のブラウザが設定されているか確認してから、もう一度ログインしてください。";
     case "listen_failed":
-      return "このパソコンでログインの戻りを待てませんでした。VS Code を開き直してから、もう一度ログインしてください。";
+      return "このパソコンでログインの戻りを待てませんでした。VS Code を再起動してから、もう一度ログインしてください。";
     case "timeout":
-      return "ログインの画面が時間内に終わりませんでした。もう一度ログインしてください。";
+      return "ログインの画面が時間内に完了しませんでした。もう一度ログインしてください。";
     case "cancelled":
-      return "ログインをやめました。続けるときは、もう一度ログインしてください。";
+      return "ログインを中止しました。続けるときは、もう一度ログインしてください。";
     case "access_denied":
       return "許可の画面で許可されませんでした。続けるときは、もう一度ログインして［続行］を押してください。";
     case "state_mismatch":
-      return "ほかの画面からの戻りだったので使いませんでした。もう一度ログインしてください。";
+      return "ほかの画面からの応答だったため、使用しませんでした。もう一度ログインしてください。";
     case "redirect_error":
-      return "Google から戻ってきた中身が読めませんでした。ログを開いて、記録された内容を確かめてください。";
+      return "Google から受け取った応答を読み込めませんでした。ログを開いて、記録された内容を確認してください。";
     case "network":
-      return "ネットにつながっているか確かめてから、もう一度ログインしてください。";
+      return "インターネットに接続しているか確認してから、もう一度ログインしてください。";
     case "reauthorize":
     case "scope_missing":
     case "no_refresh_token":

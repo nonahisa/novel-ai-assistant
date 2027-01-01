@@ -234,8 +234,8 @@ async function readTextIfAny(target: string): Promise<string> {
 /** 読めなかったので止めた。文は作者に見せられる形 */
 function unreadable(target: string, cause: unknown): Error {
   return new Error(
-    `「${path.basename(target)}」を読めなかったので、止めました。写しは前のままです。` +
-      `外付けドライブやクラウドの接続と、フォルダーを開けるかを確かめてから、もう一度お試しください` +
+    `「${path.basename(target)}」を読み込めなかったため、中止しました。編集者用のコピーは前のままです。` +
+      `外付けドライブやクラウドの接続と、フォルダーを開けるかを確認してから、もう一度お試しください` +
       `（${messageOf(cause)}）。`
   );
 }
@@ -310,7 +310,7 @@ export async function askEditorLogin(
       { label: "$(clock) あとで招く", choice: "later" },
     ];
     const picked = await showQuickPickKeepingFocus([...rows, cancelItem()], {
-      title: "招く編集者",
+      title: "招待する編集者",
       placeHolder: "編集者の GitHub ユーザー名を選んでください",
       ignoreFocusOut: true,
     });
@@ -327,7 +327,7 @@ async function typeEditorLogin(initial: string | undefined): Promise<string | un
   const asked = await askText({
     title: "編集者の GitHub ユーザー名",
     prompt:
-      "編集者の方の GitHub ユーザー名（招待を送ります。あとで招くなら空のまま Enter）",
+      "編集者の方の GitHub ユーザー名（招待を送ります。あとで招待する場合は空のまま Enter）",
     placeHolder: "例: octocat",
     ...(initial ? { value: initial } : {}),
     ignoreFocusOut: true,
@@ -400,8 +400,8 @@ export async function shareWithEditor(
     useLogFile(work.folderPath);
     logFailure("編集者へ渡す：送り先の記録を読めない", { 作品: work.title });
     void vscode.window.showErrorMessage(
-      "編集者へ渡していません。送り先の記録（.aiwriter/editing.json）を読めず、前に渡したリポジトリが分からないためです。" +
-        "少し待ってから、もう一度お試しください。続くときは、そのファイルの中身が壊れていないかを確かめてください。"
+      "編集者へ渡していません。送り先の記録（.aiwriter/editing.json）を読み込めず、前に渡したリポジトリが分からないためです。" +
+        "少し待ってから、もう一度お試しください。続くときは、そのファイルの中身が破損していないかを確認してください。"
     );
     return;
   }
@@ -431,11 +431,11 @@ export async function shareWithEditor(
           送り先: site.remoteUrl ?? "（無し）",
         });
         void vscode.window.showErrorMessage(
-          "編集部へ渡すのを止めました。作品フォルダーの .aiwriter/editing.json に書かれた送り先が、github.com のリポジトリではありません。",
+          "編集部へ渡すのを中止しました。作品フォルダーの .aiwriter/editing.json に書かれた送り先が、github.com のリポジトリではありません。",
           {
             modal: true,
             detail:
-              "GitHub の鍵を別の場所へ送らないため、取り寄せませんでした。心当たりがなければ、そのファイルの remoteUrl を消してから、もう一度渡してください（新しいリポジトリを作ります）。",
+              "GitHub の認証情報を別の場所へ送信しないため、ダウンロードしませんでした。心当たりがなければ、そのファイルの remoteUrl を削除してから、もう一度渡してください（新しいリポジトリを作ります）。",
           }
         );
         return;
@@ -462,26 +462,26 @@ export async function shareWithEditor(
   const needsSignIn = !repositoryExists && !(await hasGithubSession());
   const confirmed = await vscode.window.showWarningMessage(
     repositoryExists
-      ? `「${work.title}」の本文と設定資料を、編集者へ送り直しますか。`
+      ? `「${work.title}」の本文と設定資料を、編集者へ再送信しますか。`
       : `「${work.title}」を編集者へ渡します。` +
-          "GitHubに非公開のリポジトリを作って送ります。",
+          "GitHubに非公開のリポジトリを作って送信します。",
     {
       modal: true,
       detail: [
-        "本文と設定資料を、編集用のフォルダーへまるごと写して送ります。",
+        "本文と設定資料を、編集用のフォルダーへすべてコピーして送信します。",
         "",
-        "【送るもの】本文・設定資料・提案のやり取り",
-        "【送らないもの】キャッシュ・ログ・回復用の退避・これまでの履歴",
+        "【送信するもの】本文・設定資料・提案のやり取り",
+        "【送信しないもの】キャッシュ・ログ・回復用のファイル・これまでの履歴",
         "",
-        "編集者はこのリポジトリだけを見ます。ほかの作品は渡りません。",
-        "編集者が書けるのは提案だけで、本文は書き換わりません。",
+        "編集者はこのリポジトリだけを閲覧できます。ほかの作品は渡りません。",
+        "編集者が書けるのは提案だけで、本文は変更されません。",
         ...(repositoryExists
           ? []
           : [
               "",
-              "原稿が外部のサービス（GitHub）へ渡ります。" +
-                "リポジトリは非公開で作り、非公開になったことを確かめてから送ります。" +
-                "名前はこちらで付けます（同じ名前があれば末尾に -2 などを足します）。",
+              "原稿が外部のサービス（GitHub）へ送信されます。" +
+                "リポジトリは非公開で作り、非公開になったことを確認してから送信します。" +
+                "名前は自動で付けます（同じ名前があれば末尾に -2 などを付けます）。",
             ]),
         ...(!(site.editorLogin ?? pointer?.editorLogin) && editorLogin
           ? ["", `${editorLogin} さんを共同編集者として招待します。`]
@@ -494,7 +494,7 @@ export async function shareWithEditor(
             ]
           : []),
         "",
-        `置き場所: ${target}`,
+        `保存先: ${target}`,
       ].join("\n"),
     },
     repositoryExists ? "送り直す" : "渡す"
@@ -503,7 +503,7 @@ export async function shareWithEditor(
 
   // **同じ編集用フォルダーの作業は1本ずつ**（自動の送り返し・取り込みと重ならない）
   const result = await runSerialized(editingQueueKey(target), async () =>
-    withProgress("編集者へ渡す形にしています…", async (): Promise<PushOutcome> => {
+    withProgress("編集者へ渡す準備をしています…", async (): Promise<PushOutcome> => {
       if (cloneFrom) {
         const cloned = await cloneEditingRepository(cloneFrom, target);
         if (!cloned.ok) return { ok: false, detail: cloned.detail };
@@ -770,14 +770,14 @@ export async function reconcileDiverged(
       return {
         ok: false,
         detail:
-          "この場所は登録済みの作品を含む／作品の中にあるため、合わせ直し（reset）を実行しませんでした。" +
+          "この場所は登録済みの作品を含む／作品の中にあるため、GitHub の最新の内容への更新（reset）を実行しませんでした。" +
           "編集用フォルダーは、作品とは別の新しい場所にしてください。",
       };
     }
   }
   const fetched = await fetchRemote(folder, run);
   if (!fetched.ok) {
-    return { ok: false, detail: fetched.detail ?? "GitHub から取り寄せられませんでした" };
+    return { ok: false, detail: fetched.detail ?? "GitHub からダウンロードできませんでした" };
   }
   if (options.ledgerOnly) {
     const outside = await changesBeyondLedgers(folder, run);
@@ -786,14 +786,14 @@ export async function reconcileDiverged(
         ok: false,
         detail:
           outside === undefined
-            ? "作業フォルダーの状態を読めなかったため、合わせ直しませんでした。"
-            : `台帳（提案・鍵・編集履歴）以外に、変更か送れていない記録があるため、合わせ直さずに止めました（${outside
+            ? "作業フォルダーの状態を読み込めなかったため、GitHub の最新の内容に更新しませんでした。"
+            : `記録（提案・ロック・編集履歴）以外に、変更か未送信の記録があるため、GitHub の最新の内容への更新を中止しました（${outside
                 .slice(0, 3)
                 .join("、")}${outside.length > 3 ? " ほか" : ""}）。` +
               // 編集部の側でだけ通る道（`ledgerOnly`）。「GitHubと同期」は詳細メニューから外し、
               // 編集者の「保存・同期」は受け取るだけなので、書き換えの戻し方を言う（2026-11-01）
-              keysForHost("本文などの書き換えは、VS Code のソース管理（左の枝分かれの印）で、その話を右クリックして") +
-              "「変更を破棄」を選ぶと戻せます。戻してから、もう一度押してください。",
+              keysForHost("本文などの変更は、VS Code のソース管理（左の枝分かれの印）で、その話を右クリックして") +
+              "「変更を破棄」を選ぶと戻せます。戻してから、もう一度お試しください。",
       };
     }
   }
@@ -826,7 +826,7 @@ export async function reconcileDiverged(
       // 「読めない」を「無い」と読むと、下の書き戻しが GitHub の側の行を消す。無いと分かったときだけ空とみなす
       const listed = await run(["ls-tree", "-z", "--name-only", latest, "--", relative], folder, 15_000);
       if (listed.code !== 0 || listed.stdout !== "") {
-        return { ok: false, detail: `GitHub の側の ${relative} を読めなかったため、合わせ直しませんでした。もう一度お試しください。` };
+        return { ok: false, detail: `GitHub の ${relative} を読み込めなかったため、GitHub の最新の内容に更新しませんでした。もう一度お試しください。` };
       }
     }
     const remote = shown.code === 0 ? shown.stdout : "";
@@ -843,7 +843,7 @@ export async function reconcileDiverged(
   if (reset.code !== 0) {
     return {
       ok: false,
-      detail: `相手の最新に合わせられませんでした: ${
+      detail: `GitHub の最新の内容に更新できませんでした: ${
         indexLockedText(reset.stderr) ?? (reset.stderr || reset.stdout).trim()
       }`,
     };
@@ -881,16 +881,16 @@ async function keepBeforeReset(
   const stopped = (why: string) => ({
     ok: false as const,
     detail:
-      `編集用フォルダー（${folder}）を GitHub の最新に合わせ直す前に、消える物の控えを作れなかったため、何も変えずに止めました。` +
-      `そのフォルダーを開いているアプリを閉じてから、もう一度押してください（${why}）。`,
+      `編集用フォルダー（${folder}）を GitHub の最新の内容に更新する前に、失われるファイルのバックアップを作成できなかったため、何も変更せずに中止しました。` +
+      `そのフォルダーを開いているアプリを閉じてから、もう一度お試しください（${why}）。`,
   });
   const changed = await changesBeyondLedgers(folder, run);
   const untracked = await run(["ls-files", "--others", "--exclude-standard", "-z"], folder, 15_000);
-  if (!changed || untracked.code !== 0) return stopped("変わった物を調べられませんでした");
+  if (!changed || untracked.code !== 0) return stopped("変わったファイルを確認できませんでした");
   // 記録していない新しいファイルは、届く物とぶつかる分（`unrecorded`）だけが消える
   const survives = new Set(untracked.stdout.split(String.fromCharCode(0)).map(normalizeRelativeKey));
   const different = await findDifferentFrom(folder, latest, changed.filter((one) => !survives.has(one)), run);
-  if (!different) return stopped("届く中身と比べられませんでした");
+  if (!different) return stopped("受信する内容と比較できませんでした");
   try {
     const candidates = new Set([...different, ...(await expandFolders(folder, unrecorded))]);
     // 送り直すたびに変わる控えは、写し直しが作り直す
@@ -993,8 +993,8 @@ async function keepBeforeCopy(
     return kept;
   } catch (error) {
     throw new Error(
-      `編集用フォルダー（${folder}）に直接書いた物の控えを作れなかったので、編集者へは渡していません。` +
-        `そのフォルダーを開いているアプリを閉じてから、もう一度押してください（${messageOf(error)}）。`
+      `編集用フォルダー（${folder}）に直接保存したファイルのバックアップを作成できなかったため、編集者へは渡していません。` +
+        `そのフォルダーを開いているアプリを閉じてから、もう一度お試しください（${messageOf(error)}）。`
     );
   }
 }
@@ -1006,7 +1006,7 @@ type Touches = (relative: string) => boolean;
 async function unrecordedFiles(folder: string, touches: Touches, run: GitCommandRunner): Promise<Map<string, Uint8Array>> {
   const changed = await run(["status", "--porcelain", "-z", "--untracked-files=all"], folder, 15_000);
   const ignored = await run(["ls-files", "--others", "--ignored", "--exclude-standard", "-z"], folder, 15_000);
-  if (changed.code !== 0 || ignored.code !== 0) throw new Error("変わった物を調べられませんでした");
+  if (changed.code !== 0 || ignored.code !== 0) throw new Error("変わったファイルを確認できませんでした");
   const names = [
     ...parseStatusPorcelainPaths(changed.stdout),
     ...ignored.stdout.split(String.fromCharCode(0)).filter((one) => one !== ""),
@@ -1045,7 +1045,7 @@ const COPIED_FILE = "novelai-copied.json";
 async function copiedPath(folder: string, run: GitCommandRunner): Promise<string> {
   const asked = await run(["rev-parse", "--git-path", COPIED_FILE], folder, 15_000);
   const answer = asked.stdout.trim();
-  if (asked.code !== 0 || answer === "") throw new Error("写した物の控えの場所が分かりませんでした");
+  if (asked.code !== 0 || answer === "") throw new Error("バックアップの保存先を確認できませんでした");
   return path.isAbsolute(answer) ? answer : path.join(folder, answer);
 }
 
@@ -1098,7 +1098,7 @@ async function recoveryHomeOutOfGit(folder: string, run: GitCommandRunner): Prom
   if (asked.code === 0 && ignored.length === samples.length) return path.join(folder, RECOVERY_DIRECTORY_NAME);
   const inside = await run(["rev-parse", "--git-path", RECOVERY_DIRECTORY_NAME], folder, 15_000);
   const answer = inside.stdout.trim();
-  if (inside.code !== 0 || answer === "") throw new Error("控えを送信から外せませんでした");
+  if (inside.code !== 0 || answer === "") throw new Error("バックアップを送信の対象から外せませんでした");
   return path.isAbsolute(answer) ? answer : path.join(folder, answer);
 }
 
@@ -1106,7 +1106,7 @@ async function recoveryHomeOutOfGit(folder: string, run: GitCommandRunner): Prom
 async function excludeRecoveryFromGit(folder: string, run: GitCommandRunner): Promise<void> {
   const rule = `/${RECOVERY_DIRECTORY_NAME}/`;
   const asked = await run(["rev-parse", "--git-path", "info/exclude"], folder, 15_000);
-  if (asked.code !== 0 || asked.stdout.trim() === "") throw new Error("控えを送信から外せませんでした");
+  if (asked.code !== 0 || asked.stdout.trim() === "") throw new Error("バックアップを送信の対象から外せませんでした");
   const answer = asked.stdout.trim();
   const file = path.isAbsolute(answer) ? answer : path.join(folder, answer);
   const current = await readTextIfAny(file);
@@ -1120,7 +1120,7 @@ async function excludeRecoveryFromGit(folder: string, run: GitCommandRunner): Pr
 function tellKeptBeforeReset(kept: readonly KeptBeforeReset[]): void {
   for (const { place, count } of kept) {
     void vscode.window.showInformationMessage(
-      `編集用フォルダーにあった、いまの作品と中身が違う ${count}件を控えに残しました。控えの場所：${place}`
+      `編集用フォルダーにあった、いまの作品と内容が違うファイル ${count}件をバックアップに残しました。バックアップの保存先：${place}`
     );
   }
 }
@@ -1235,13 +1235,13 @@ export async function verifyKnownDestination(
   const refuse = (why: string): PushOutcome => ({
     ok: false,
     detail:
-      `この編集用フォルダーの送り先が非公開かどうかを確かめられなかったため、送らずに止めました（${why}）。` +
-      "原稿が公開のリポジトリへ出る事故を防ぐためです。",
+      `この編集用フォルダーの送り先が非公開かどうかを確認できなかったため、送信を中止しました（${why}）。` +
+      "原稿が公開のリポジトリへ送信されるのを防ぐためです。",
   });
   const ref = parseGithubRepoRef(origin);
-  if (!ref) return refuse("送り先が GitHub のリポジトリとして読めません");
+  if (!ref) return refuse("送り先を GitHub のリポジトリとして確認できません");
   const token = await acquireGithubToken(false, deps);
-  if (!token) return refuse("確かめるための GitHub のサインインがありません");
+  if (!token) return refuse("確認に必要な GitHub のサインインがありません");
   const privacy = await fetchRepositoryPrivacy(token, ref, deps.fetchImpl);
   if (!privacy.ok) return refuse(privacy.detail);
   if (!privacy.isPrivate) return refuse("公開のリポジトリです");
@@ -1286,7 +1286,7 @@ async function sendToEditorUnguarded(
   if (!(await isWorkFolderPresent(work.folderPath))) {
     return {
       ok: false,
-      detail: `作品のフォルダーが見つからないので、編集者へ写していません（${work.title}）。`,
+      detail: `作品のフォルダーが見つからないため、編集者用のコピーを作成していません（${work.title}）。`,
     };
   }
 
@@ -1306,7 +1306,7 @@ async function sendToEditorUnguarded(
       ok: false,
       detail:
         "この編集用フォルダーは、登録済みの作品を含む／作品の中にあるため、使えません" +
-        "（作者の原稿を巻き込むおそれがあります）。作品とは別の新しい場所へ渡し直してください。",
+        "（作者の原稿を上書きするおそれがあります）。作品とは別の新しい場所へ渡し直してください。",
     };
   }
 
@@ -1370,7 +1370,7 @@ export async function cloneWithCredential(
   if (await exists(destination)) {
     return {
       ok: false,
-      detail: `「${destination}」はすでに存在します。中身を失わないため、取り寄せませんでした。`,
+      detail: `「${destination}」はすでに存在します。中身を失わないため、ダウンロードしませんでした。`,
     };
   }
   /*
@@ -1383,7 +1383,7 @@ export async function cloneWithCredential(
     if (!ref) {
       return {
         ok: false,
-        detail: "送り先が github.com のリポジトリではないため、GitHub の鍵を渡さずに止めました。",
+        detail: "送り先が github.com のリポジトリではないため、GitHub の認証情報を送信せずに中止しました。",
       };
     }
     source = cloneUrlOf(ref);
@@ -1423,7 +1423,7 @@ async function cloneEditingRepository(
 
 /** 送り返しで範囲を飛ばしたときの知らせ */
 export function skippedLockedMessage(skipped: readonly string[]): string {
-  return `${describeLockRange([...skipped])}は編集者が校閲中のため送っていません。`;
+  return `${describeLockRange([...skipped])}は編集者が校閲中のため送信していません。`;
 }
 
 /** 置き場所を聞く。**作品フォルダーの中には置かせない**（入れ子のリポジトリになる） */
@@ -1438,7 +1438,7 @@ export async function chooseDestination(
   // **渡すのはこの作品だけ。** `shareWithEditor` は登録簿を受け取らないので、
   // ほかの作品の場所は見ていない。この作品の書庫の1つ上が既定になる
   const parentPath = await pickNewFolderParent({
-    purpose: "編集用フォルダーを置く場所を選択（書庫の外を勧めます）",
+    purpose: "編集用フォルダーの保存先を選択（書庫の外をおすすめします）",
     openLabel: "ここに置く",
     works: [work],
   });
@@ -1472,8 +1472,8 @@ export async function chooseDestination(
   ]);
   if (problem === "insideWork") {
     void vscode.window.showErrorMessage(
-      "作品フォルダーの中には置けません。リポジトリが入れ子になり、" +
-        "書庫の側へ巻き込まれます。別の場所を選んでください。"
+      "作品フォルダーの中には保存できません。リポジトリが入れ子になり、" +
+        "書庫の記録に混ざります。別の場所を選んでください。"
     );
     return undefined;
   }
@@ -1489,7 +1489,7 @@ export async function chooseDestination(
   if (await exists(destination)) {
     void vscode.window.showErrorMessage(
       `「${destination}」はすでに存在します。中身を失わないため、使えません。` +
-        "まだ無い名前を指定してください。"
+        "まだ使っていない名前を指定してください。"
     );
     return undefined;
   }
@@ -1762,14 +1762,14 @@ async function inspectSource(paths: ReturnType<typeof workPaths>): Promise<Sourc
   // 置き場の決め方は、一覧を読めないと「本文フォルダーは空」と読む。中に話があるのに直下と決まったら、
   // 読みが揺れている。そのまま進むと本文フォルダーを写しから消す
   if (manuscriptAtRoot && inside.length > 0 && !sameLocation(paths.manuscript, paths.root)) {
-    throw unreadable(paths.manuscript, "本文の置き場を決められませんでした");
+    throw unreadable(paths.manuscript, "本文の保存先を決められませんでした");
   }
   const rootCopies = manuscriptAtRoot ? await listRootManuscripts(paths.root, paths.settings) : [];
   const stories = manuscriptAtRoot
     ? rootCopies.map(manifestKey)
     : inside.map((full) => manifestKey(path.relative(paths.root, full)));
   if (stories.length === 0) {
-    throw new Error("この作品には本文が1話もないので、編集者へ渡していません。写しは前のままです。");
+    throw new Error("この作品には本文が1話もないため、編集者へ渡していません。編集者用のコピーは前のままです。");
   }
   return { present, manuscriptAtRoot, rootCopies, stories };
 }
@@ -1787,7 +1787,7 @@ async function assertCopied(
     if (isLocked(story)) continue;
     if (await exists(path.join(destination, ...story.split("/")))) continue;
     throw new Error(
-      `写しの話が、作品とそろっていません（${story}）。編集者へは送っていません。もう一度お試しください。`
+      `編集者用のコピーの話が、作品と一致していません（${story}）。編集者へは送信していません。もう一度お試しください。`
     );
   }
 }
@@ -2162,8 +2162,8 @@ export async function setUpAndPush(
         return {
           ok: false,
           detail:
-            `リポジトリ ${createdName} が非公開で作られたことを確かめられなかったため、` +
-            "送らずに止めました。GitHubの画面で非公開になっているかを確かめてください。",
+            `リポジトリ ${createdName} が非公開で作成されたことを確認できなかったため、` +
+            "送信を中止しました。GitHubの画面で非公開になっているかを確認してください。",
         };
       }
       viaAccount = true;
@@ -2181,8 +2181,8 @@ export async function setUpAndPush(
         return {
           ok: false,
           detail:
-            `リポジトリ ${createdName} が非公開で作られたことを確かめられなかったため、` +
-            "送らずに止めました。GitHubの画面で非公開になっているかを確かめてください。",
+            `リポジトリ ${createdName} が非公開で作成されたことを確認できなかったため、` +
+            "送信を中止しました。GitHubの画面で非公開になっているかを確認してください。",
         };
       }
       logStep(`編集用リポジトリを作成（gh）: ${createdName}（private）`);
@@ -2244,9 +2244,9 @@ export function shareNoticeFor(
   if (outcome === "noRoute") {
     return {
       message:
-        `「${workTitle}」は、まだ編集者へ送っていません。GitHub へのサインインが済んでいないためです` +
-        "（VS Code の GitHub アカウントか `gh`（GitHub CLI）が要ります）。" +
-        `［${SIGN_IN_ACTION}］を押すと、サインインしてから渡し直します。編集用フォルダーは用意してあります。`,
+        `「${workTitle}」は、まだ編集者へ送信していません。GitHub へのサインインが完了していないためです` +
+        "（VS Code の GitHub アカウントか `gh`（GitHub CLI）が必要です）。" +
+        `［${SIGN_IN_ACTION}］を押すと、サインインしてからもう一度渡します。編集用フォルダーは用意してあります。`,
       actions: [SIGN_IN_ACTION, "閉じる"],
     };
   }
@@ -2270,19 +2270,19 @@ export function shareNoticeFor(
       return {
         message:
           `「${workTitle}」を編集者へ渡しました。ただし招待はできませんでした` +
-          `（${invite.detail}）。GitHubの「Settings」→「Collaborators」から編集者を招いてください。`,
+          `（${invite.detail}）。GitHubの「Settings」→「Collaborators」から編集者を招待してください。`,
         actions: ["GitHubで開く", "閉じる"],
       };
     case "skipped":
       return {
         message:
-          `「${workTitle}」を編集者へ渡しました。編集者はまだ招いていません。` +
-          "GitHubの「Settings」→「Collaborators」から招いてください。",
+          `「${workTitle}」を編集者へ渡しました。編集者はまだ招待していません。` +
+          "GitHubの「Settings」→「Collaborators」から招待してください。",
         actions: ["GitHubで開く", "閉じる"],
       };
     case "none":
       return {
-        message: `「${workTitle}」を編集者へ送り直しました。`,
+        message: `「${workTitle}」を編集者へ再送信しました。`,
         actions: ["GitHubで開く", "閉じる"],
       };
   }
@@ -2520,7 +2520,7 @@ export function describeLockChanges(result: {
   if (result.locksAcquired.length > 0) {
     messages.push(
       `編集者が${describeLockRange([...result.locksAcquired])}を校閲中です。` +
-        "終わるまで、この範囲は書けません。"
+        "終わるまで、この範囲は編集できません。"
     );
   }
   if (result.locksReleased.length > 0) {
@@ -2544,7 +2544,7 @@ export async function receiveEditorProposals(
   run?: GitCommandRunner
 ): Promise<EditorReceiveOutcome> {
   try {
-    const result = await withProgress("編集者の提案を受け取っています…", () =>
+    const result = await withProgress("編集者の提案を受信しています…", () =>
       importEditorProposalsQuietly(work, run)
     );
     if (result.status === "noPointer") return { kind: "notShared" };

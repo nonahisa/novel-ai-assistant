@@ -146,5 +146,5 @@ export function describeUnsentMark(mark: UnsentMark): string {
   if (mark.dirty > 0) parts.push(`記録待ち ${mark.dirty}件`);
   const where =
     mark.labels.length > 0 ? `（${mark.labels.join("、")}）` : "";
-  return `前回、送らずに閉じました${where}：${parts.join("・")}。`;
+  return `前回、未送信のまま閉じました${where}：${parts.join("・")}。`;
 }

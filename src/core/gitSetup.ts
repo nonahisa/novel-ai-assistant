@@ -194,7 +194,7 @@ export async function countTrackableFiles(
 }
 
 const CONFLICT_UNKNOWN =
-  "2台の文が食い違ったままのファイルが無いかを確かめられなかったので、まだ記録していません。もう一度お試しください。";
+  "2台の文が食い違ったままのファイルがないかを確認できなかったため、まだ記録していません。もう一度お試しください。";
 
 export interface CommitAllOptions {
   /** ファイルが在るかの調べ方（試験で差し替える） */
@@ -342,8 +342,8 @@ function describeTooLongPaths(files: readonly string[]): string {
   const name = files[0].slice(files[0].lastIndexOf("/") + 1);
   const shown = name.length > 40 ? `${name.slice(0, 40)}…` : name;
   return (
-    "まだ記録も送信もしていません。フォルダーの名前まで合わせた長さが長すぎて、記録できないファイルがあります" +
-    `（「${shown}」${more}）。ファイルかフォルダーの名前を短くしてから、もう一度押してください。`
+    "まだ記録も送信もしていません。フォルダーの名前まで合わせた長さが長すぎるため、記録できないファイルがあります" +
+    `（「${shown}」${more}）。ファイルかフォルダーの名前を短くしてから、もう一度お試しください。`
   );
 }
 
@@ -395,7 +395,7 @@ async function dropOldCaseNames(cwd: string, run: GitCommandRunner): Promise<boo
 
 const CASE_NAMES_NOT_SETTLED =
   "まだ記録も送信もしていません。大文字と小文字だけを変えた話の、古いほうの名前を記録から外せませんでした（詳しくはログにあります）。" +
-  "少し待ってから、もう一度押してください。";
+  "少し待ってから、もう一度お試しください。";
 
 /** `add -A` の前の索引 */
 interface IndexBefore {
@@ -475,7 +475,7 @@ export function withIndexLeft(detail: string | undefined): string {
   // 話の名前を並べて終わる文には、行を分けて足す
   return (
     `${said}${said.includes("\n") ? "\n" : ""}記録の準備を元に戻せませんでした。` +
-    "ほかに git を使うアプリがあれば閉じてから、もう一度押してください。"
+    "ほかに git を使うアプリがあれば閉じてから、もう一度お試しください。"
   );
 }
 
@@ -1012,7 +1012,7 @@ export function describeNetworkFailure(
     "unable to access",
   ];
   if (offline.some((pattern) => text.includes(pattern))) {
-    return "インターネットにつながっていないようです。接続してからもう一度お試しください。";
+    return "インターネットに接続していないようです。接続してからもう一度お試しください。";
   }
 
   const auth = [
@@ -1026,13 +1026,13 @@ export function describeNetworkFailure(
   if (auth.some((pattern) => text.includes(pattern))) {
     return (
       "GitHubへのログインができませんでした。" +
-      "リポジトリのURLと、GitHubの認証（Git Credential Manager や SSH鍵）を確かめてください。"
+      "リポジトリのURLと、GitHubの認証（Git Credential Manager や SSH鍵）を確認してください。"
     );
   }
 
   const notFound = ["repository not found", "does not appear to be a git repository"];
   if (notFound.some((pattern) => text.includes(pattern))) {
-    return "送り先のリポジトリが見つかりません。URLを確かめてください。";
+    return "送り先のリポジトリが見つかりません。URLを確認してください。";
   }
 
   return undefined;

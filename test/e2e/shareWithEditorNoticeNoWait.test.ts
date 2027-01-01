@@ -119,7 +119,7 @@ async function shareOnce(session: E2ESession, round: string): Promise<number> {
   if (shown === undefined || shown === "") {
     throw new Error(`${round}：確認の窓が出ず、「${BUSY}」と断られました（${await describeNotices(session, since - 1_000)}）`);
   }
-  if (!shown.includes("送り直しますか")) {
+  if (!shown.includes("再送信しますか")) {
     await closeDialog(page);
     throw new Error(`${round}：送り直しの確認の窓ではありません（GitHub に作る側へ進んだおそれ。押さずに閉じた）：${shown}`);
   }
@@ -138,7 +138,7 @@ async function shareOnce(session: E2ESession, round: string): Promise<number> {
   });
   const entry = fresh as NoticeEntry;
   // 手元の送り先は GitHub のリポジトリとして読めないので、トークンを取る前に断った（この道であることの確かめ）
-  expect(entry.message, `${round}：GitHub に触れる前に断った知らせ`).toContain("GitHub のリポジトリとして読めません");
+  expect(entry.message, `${round}：GitHub に触れる前に断った知らせ`).toContain("GitHub のリポジトリとして確認できません");
   expect(entry.items, `${round}：ボタンつきの知らせ（直しの対象の形）`).toEqual(["ログを表示", "閉じる"]);
   return entry.seq;
 }

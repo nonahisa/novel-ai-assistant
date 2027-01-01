@@ -235,7 +235,7 @@ test("両方で同じ行を直した作品で「保存・同期」を押し、�
         async () => {
           if ((await quickPickTitle(page)) === "どの作品の原稿をそろえますか") return true;
           entry = (await dialogText(page)) ?? "";
-          return entry.includes("2台の原稿をそろえます");
+          return entry.includes("2台の原稿を同期します");
         },
         "［どちらを残すか選ぶ］で分岐合流が始まる",
         60_000
@@ -243,7 +243,7 @@ test("両方で同じ行を直した作品で「保存・同期」を押し、�
         throw new Error(`${String(error)}（いまの窓：${JSON.stringify(entry)}／知らせ：${JSON.stringify(await notificationTexts(page))}）${await quickInputWaitContext(page)}`);
       });
       expect(await quickPickTitle(page), "［どちらを残すか選ぶ］を押したのに、作品を選ぶ画面が出ました").toBeUndefined();
-      expect(entry, `分岐合流の入口の窓：${entry}`).toContain(`「${E2E_WORK_TITLE}」：2台の原稿をそろえます。`);
+      expect(entry, `分岐合流の入口の窓：${entry}`).toContain(`「${E2E_WORK_TITLE}」：2台の原稿を同期します。`);
       await page.keyboard.press("Escape");
       await holdsFor(async () => (await gitWhileRunning(workFolder, ["show", `HEAD:本文/${EPISODE}`])).replace(/\r\n/g, "\n") === `${HERE_LINE}\n`, "閉じたら原稿は変わらない", 2_000);
     },

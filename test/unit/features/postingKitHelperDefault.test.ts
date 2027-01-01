@@ -284,7 +284,8 @@ describe("出し直しのヘルパー用コピー", () => {
     const shown = stubQuickPick(reviseAnswers("kakuyomu", pick("revised")));
     await run();
 
-    expect(env.opened).toEqual([`https://kakuyomu.jp/my/works/16816927859/episodes/${EPISODE_ID}`]);
+    // 開いた画面でヘルパーが吹き出しを出す印（T0105）
+    expect(env.opened).toEqual([`https://kakuyomu.jp/my/works/16816927859/episodes/${EPISODE_ID}#novelai-helper`]);
     const envelope = parsePostingEnvelope(clipboardAtOpen[0]);
     expect(envelope?.title).toBe("邂逅");
     expect(envelope?.body).toBe(body);

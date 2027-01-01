@@ -263,7 +263,7 @@ test.skipIf(!REMOTE_URL_READABLE)("校正・メモパネルで編集者の提案
       /* ── 1. 決め終える前は送らない ── */
       await decide(panel, TO_READ.reason, "proposalAccept", "意見を［読んだ］");
       await decide(panel, TO_ACCEPT.reason, "proposalAccept", "直しを［採る］");
-      await holdsFor(async () => (await remoteHead(remote, root)) === before && (await shownWith(page, "採否を編集者へ送り返しました")) === undefined, "未決が残っている間は送り返さない", 3_000).catch(
+      await holdsFor(async () => (await remoteHead(remote, root)) === before && (await shownWith(page, "採否を編集者へ返送しました")) === undefined, "未決が残っている間は送り返さない", 3_000).catch(
         async (error: unknown) => {
           throw new Error(`${String(error)}（下の帯：${JSON.stringify(await statusBarTexts(page))}／知らせ：${JSON.stringify(await notificationTexts(page))}）`);
         }
@@ -275,12 +275,12 @@ test.skipIf(!REMOTE_URL_READABLE)("校正・メモパネルで編集者の提案
       await decide(panel, TO_REJECT.reason, "proposalReject", "直しを［見送る］");
       let shown: string | undefined;
       // 下の帯の完了の知らせは6秒だけ出るので、押した直後から見続ける
-      await waitUntil(async () => (shown = await shownWith(page, "採否を編集者へ送り返しました")) !== undefined, "「採否を編集者へ送り返しました」が出る", 30_000).catch(
+      await waitUntil(async () => (shown = await shownWith(page, "採否を編集者へ返送しました")) !== undefined, "「採否を編集者へ返送しました」が出る", 30_000).catch(
         async (error: unknown) => {
           throw new Error(`${String(error)}（下の帯：${JSON.stringify(await statusBarTexts(page))}／知らせ：${JSON.stringify(await notificationTexts(page))}）`);
         }
       );
-      expect(shown, `送り返しの知らせ：${shown}`).toContain("採否を編集者へ送り返しました（採用 1・見送り 1・読まれた 1）。");
+      expect(shown, `送り返しの知らせ：${shown}`).toContain("採否を編集者へ返送しました（採用 1・見送り 1・読まれた 1）。");
 
       /* ── 3. 送り先に3件の採否が届いた ── */
       await waitUntil(async () => (await remoteHead(remote, root)) !== before, "送り先の記録が進む", 15_000);

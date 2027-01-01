@@ -52,11 +52,11 @@ export async function chooseLeftDraft(cwd: string, run: GitCommandRunner): Promi
   const scene: Scene = { cwd, root: await readRepoTop(cwd, run), run };
   // 知らせが出てから押すまでに、戻し終えた話があるかもしれない。押すたびに全部の退避を調べ直す
   const { drafts, unread } = await collectLeftDrafts(scene);
-  const missed = unread ? "調べられなかった退避があります。" : "";
+  const missed = unread ? "確認できなかった退避があります。" : "";
   if (drafts.length === 0) {
     void (unread
-      ? vscode.window.showWarningMessage("退避の文を調べられませんでした。退避は消えていません。")
-      : vscode.window.showInformationMessage("今の本文に無い退避の文はもうありません。"));
+      ? vscode.window.showWarningMessage("退避の文を確認できませんでした。退避は削除されていません。")
+      : vscode.window.showInformationMessage("今の本文にない退避の文はもうありません。"));
     return;
   }
   const picked = await showQuickPickKeepingFocus(
@@ -96,7 +96,7 @@ async function showLeftDraft(scene: Scene, draft: LeftDraft): Promise<void> {
   const name = nameOf(draft.story);
   const shown = await scene.run(["show", `${draft.id}:${draft.story}`], scene.cwd, TIMEOUT_MS, { asBytes: true });
   if (shown.code !== 0) {
-    void vscode.window.showWarningMessage(`「${name}」の退避の文を読めませんでした。退避は消えていません。`);
+    void vscode.window.showWarningMessage(`「${name}」の退避の文を読み込めませんでした。退避は削除されていません。`);
     return;
   }
   const bytes = bytesOfOutput(shown.stdout);
@@ -104,14 +104,14 @@ async function showLeftDraft(scene: Scene, draft: LeftDraft): Promise<void> {
   const now = await readCurrent(path.join(scene.root, draft.story));
   let message: string;
   if (kept.includes(REPLACEMENT_CHARACTER)) {
-    message = `「${name}」の退避の文は文字コードを読み取れないため並べられません。`;
+    message = `「${name}」の退避の文は文字コードを読み取れないため並べて表示できません。`;
   } else if (now.kind === "unreadable") {
-    message = `「${name}」の今の本文を読めないため並べられません。`;
+    message = `「${name}」の今の本文を読み込めないため並べて表示できません。`;
   } else {
     await openDiff(name, kept, now);
     message = now.why
-      ? `「${name}」は${now.why}、見るだけです。左が退避の文、右が今の本文です。`
-      : `「${name}」：左が退避の文、右が今の本文です。変わった所の矢印を押して保存すると、その所だけ退避の文に戻ります。`;
+      ? `「${name}」は${now.why}、閲覧のみ可能です。左が退避の文、右が今の本文です。`
+      : `「${name}」：左が退避の文、右が今の本文です。変わった箇所の矢印を押して保存すると、その箇所だけ退避の文に戻ります。`;
   }
   const close = showEntrance();
   whenNoticePicked(
@@ -162,7 +162,7 @@ async function readCurrent(filePath: string): Promise<Current> {
     bytes = await (await fileReader()).readFile(filePath);
   } catch (error) {
     return isFileAbsent(error)
-      ? { kind: "read", uri, text: "", why: "今の本文のファイルが無いため" }
+      ? { kind: "read", uri, text: "", why: "今の本文のファイルがないため" }
       : { kind: "unreadable" };
   }
   const { text, encoding, hasMixedEol, hasConflictMarkers } = decodeBytes(bytes);
@@ -173,9 +173,9 @@ async function readCurrent(filePath: string): Promise<Current> {
   if (hasMixedEol) return only("改行コードが混ざっているため");
   if (await bodyWriteRefusal(filePath)) return only("編集者が校閲中のため");
   const document = await vscode.workspace.openTextDocument(uri);
-  if (hasUnsavedEdits(document)) return only("保存していない字があるため", document.getText());
+  if (hasUnsavedEdits(document)) return only("未保存の文字があるため", document.getText());
   if (!savesBackAsIs(document.getText(), bytes, encoding === "utf8-bom")) {
-    return only("保存すると触っていない所も変わるため");
+    return only("保存すると編集していない箇所も変わるため");
   }
   return { kind: "read", uri, text };
 }
@@ -189,7 +189,7 @@ function savesBackAsIs(opened: string, bytes: Uint8Array, bom: boolean): boolean
 /** 差分の画面を開く。左はいつも読むだけ */
 async function openDiff(name: string, kept: string, now: Extract<Current, { kind: "read" }>): Promise<void> {
   const provider = registeredConflictProvider();
-  if (!provider) throw new Error("見比べる画面の用意ができていません");
+  if (!provider) throw new Error("見比べる画面の準備ができていません");
   const key = `stranded-${Date.now()}`;
   await vscode.commands.executeCommand(
     "vscode.diff",
@@ -227,7 +227,7 @@ async function extract(scene: Scene, draft: LeftDraft, bytes: Uint8Array): Promi
   logStep(`退避の文を取り出した（${draft.story} → ${kept.filePath}）`);
   whenNoticePicked(
     vscode.window.showInformationMessage(
-      `「${PREVIOUS_VERSIONS_DIR}」フォルダーに「${path.basename(kept.filePath)}」を作りました。`,
+      `「${PREVIOUS_VERSIONS_DIR}」フォルダーに「${path.basename(kept.filePath)}」を作成しました。`,
       OPEN,
       OTHERS
     ),

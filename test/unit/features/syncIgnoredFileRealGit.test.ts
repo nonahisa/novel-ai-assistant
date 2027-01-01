@@ -67,7 +67,7 @@ describe.each(PLACE_SHAPES)("同期から外してあるファイルと同じ名
   };
   const expectStopped = (file = MEMO): void => {
     expect(two.here.read(file)).toBe(MINE);
-    expect(screen.text()).toContain("同期から外してある");
+    expect(screen.text()).toContain("同期から除外している");
     expect(screen.text()).toContain(file);
     expect(two.here.git("branch", "--list", "backup/*").trim(), "使わない控えのブランチが残っています").toBe("");
   };
@@ -126,7 +126,7 @@ describe.each(PLACE_SHAPES)("同期から外してあるファイルと同じ名
     two.here.write(MEMO, THEIRS.replace("\n", "\r\n"));
     await sync();
 
-    expect(screen.text()).not.toContain("同期から外してある");
+    expect(screen.text()).not.toContain("同期から除外している");
     expect(two.here.git("rev-parse", "HEAD")).toBe(two.here.git("rev-parse", "@{u}"));
   });
 
@@ -156,7 +156,7 @@ describe.each(PLACE_SHAPES)("同期から外してあるファイルと同じ名
     commitHere("このパソコンの直し");
     await sync();
     expect(two.here.read("memo/x.txt")).toBe(MINE);
-    expect(screen.text()).toContain("同期から外してある");
+    expect(screen.text()).toContain("同期から除外している");
   });
 
   test("中身が Thumbs.db だけのフォルダーと同じ名前のファイルは、止めずに取り込む", async () => {
@@ -248,7 +248,7 @@ describe.each(PLACE_SHAPES)("同期から外してあるファイルと同じ名
     two.sendFromThere({ "メモ/メモＡ.txt": THEIRS });
     await sync();
     expect(two.here.read("メモ/メモａ.txt")).toBe(MINE);
-    expect(screen.text()).toContain("同期から外してある");
+    expect(screen.text()).toContain("同期から除外している");
   });
 
   test("もう1台が話の名前の大小だけを変えたときは、止めない", async () => {
@@ -258,7 +258,7 @@ describe.each(PLACE_SHAPES)("同期から外してあるファイルと同じ名
     two.there.git("mv", two.inRepo("本文/Extra.txt"), two.inRepo("本文/extra.txt"));
     two.sendFromThere({});
     await sync();
-    expect(screen.text()).not.toContain("同期から外してある");
+    expect(screen.text()).not.toContain("同期から除外している");
     expect(two.here.git("rev-parse", "HEAD")).toBe(two.here.git("rev-parse", "@{u}"));
   });
 
@@ -275,7 +275,7 @@ describe.each(PLACE_SHAPES)("同期から外してあるファイルと同じ名
     two.sendFromThere({ "メモ/Thumbs.db": THEIRS });
     two.here.write("メモ/Thumbs.db", MINE);
     await sync();
-    expect(screen.text()).not.toContain("同期から外してある");
+    expect(screen.text()).not.toContain("同期から除外している");
     expect(two.here.git("rev-parse", "HEAD")).toBe(two.here.git("rev-parse", "@{u}"));
   });
 
@@ -284,7 +284,7 @@ describe.each(PLACE_SHAPES)("同期から外してあるファイルと同じ名
     two.sendFromThere({ [MEMO]: "一\r\n二\r\n" });
     two.here.write(MEMO, "一\r\n二\r\n");
     await sync();
-    expect(screen.text()).not.toContain("同期から外してある");
+    expect(screen.text()).not.toContain("同期から除外している");
   });
 
   describe("古い git（merge-tree で結果を作れない）でも", () => {
@@ -333,7 +333,7 @@ describe.each(PLACE_SHAPES)("同期から外してあるファイルと同じ名
     two.here.write(log, "このパソコンの記録\n");
     await sync();
 
-    expect(screen.text()).not.toContain("同期から外してある");
+    expect(screen.text()).not.toContain("同期から除外している");
     expect(two.here.git("rev-parse", "HEAD")).toBe(two.here.git("rev-parse", "@{u}"));
   });
 
@@ -350,7 +350,7 @@ describe.each(PLACE_SHAPES)("同期から外してあるファイルと同じ名
       two.sendFromThere({ [EPISODE]: episode("もう1台の直し") });
       await sync();
 
-      expect(screen.text()).not.toContain("同期から外してある");
+      expect(screen.text()).not.toContain("同期から除外している");
       expect(two.here.read(EPISODE)).toBe(episode("もう1台の直し"));
       expect(two.here.read(MEMO)).toBe(MINE);
     });

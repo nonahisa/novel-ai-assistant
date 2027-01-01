@@ -654,7 +654,7 @@ export async function readSyncStatus(
   if (inside !== "true") return { kind: "not_a_repo" };
   const root = rootLine.trim();
   if (!root) {
-    return { kind: "failed", detail: "リポジトリの場所を読めませんでした" };
+    return { kind: "failed", detail: "リポジトリの場所を読み込めませんでした" };
   }
   await learnRealPlaces([root], [cwd]);
 
@@ -662,7 +662,7 @@ export async function readSyncStatus(
   // 「記録していない変更が何件あるか」は作者に見せたい
   const working = await readWorkingTree(cwd, root, run, batch);
   if (!working) {
-    return { kind: "failed", detail: "作業ツリーの状態を読めませんでした" };
+    return { kind: "failed", detail: "作業ツリーの状態を読み込めませんでした" };
   }
 
   const remotes = await runWholeRepo(["remote"], cwd, root, run, batch);
@@ -1050,7 +1050,7 @@ export async function fastForwardKeepingEdits(
   if (merged?.code === 0) {
     // 最後の守り。**終了コード0だけで「取り込めた」と言わない**（2026-12-23）
     const left = await readUnmergedFiles(cwd, run);
-    if (!left) return failed("取り込んだあとの状態を読めませんでした");
+    if (!left) return failed("取り込んだあとの状態を読み込めませんでした");
     return left.length === 0 ? { ok: true } : { ok: false, failure: { kind: "conflicted" } };
   }
 
@@ -1069,7 +1069,7 @@ async function fetchTarget(
   run: GitCommandRunner
 ): Promise<{ ok: true; target: string } | { ok: false; detail: string }> {
   const fetched = await fetchRemote(cwd, run);
-  if (!fetched.ok) return { ok: false, detail: fetched.detail ?? "GitHub から取り寄せられませんでした" };
+  if (!fetched.ok) return { ok: false, detail: fetched.detail ?? "GitHub からダウンロードできませんでした" };
   const upstream = await run(["rev-parse", "-q", "--verify", "@{upstream}^{commit}"], cwd, LOCAL_TIMEOUT_MS);
   const target = upstream.stdout.trim();
   if (upstream.code !== 0 || target === "") return { ok: false, detail: describeFailure(upstream) };
@@ -1578,7 +1578,7 @@ export async function readOperationInProgress(
     );
     // 0 は「ある」、1 は「無い」（-q で黙って1を返す）。それ以外は読めていない
     if (result.code === 0) return ref;
-    if (result.code !== 1) return `${ref}（読めませんでした）`;
+    if (result.code !== 1) return `${ref}（読み込めませんでした）`;
   }
   return undefined;
 }
@@ -1733,7 +1733,7 @@ export function describeAutoCrlfRisk(): string {
     "Gitの設定（core.autocrlf）が有効なため、取り込みのときに改行コードが" +
     "書き換わることがあります。\n\n" +
     "この拡張機能は改行を保ったまま書き戻しますが、Gitによる書き換えまでは" +
-    "止められません。投稿サイトからダウンロードした原稿をそのまま置いている" +
+    "止められません。投稿サイトからダウンロードした原稿をそのまま保存している" +
     "場合、元の形と変わってしまうことがあります。\n\n" +
     "気になる場合は、この作品のフォルダーで次を実行してください。\n\n" +
     "  git config core.autocrlf false"

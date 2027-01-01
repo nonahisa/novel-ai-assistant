@@ -56,25 +56,25 @@ export function describeReceiveOverlap(files: readonly string[]): string {
   const classified = classifyConflicts(files);
   const authored = [...classified.manuscripts, ...classified.settings];
   if (authored.length > 0 && authored.every(isPostingLedgerPath)) {
-    return `投稿の記録を2台の話の並びに合わせる必要があるため、GitHub からは受け取りませんでした。「${saveAndSyncLabel()}」を押すと合わせます。`;
+    return `投稿の記録を2台の話の並びに合わせる必要があるため、GitHub からは受信しませんでした。「${saveAndSyncLabel()}」を押すと合わせます。`;
   }
   // ファイルの一覧が空なのは、調べられなかったとき。そのときは記録だけとは言わない
   if (files.length > 0 && authored.length === 0) {
     return (
-      "自動で書かれる記録（字数や編集の履歴など）が、もう1台とこのパソコンの両方で変わっているため、GitHub からは受け取りませんでした。" +
+      "自動で書かれる記録（字数や編集の履歴など）が、もう1台とこのパソコンの両方で変わっているため、GitHub からは受信しませんでした。" +
       `「${saveAndSyncLabel()}」を押すと合わせます。`
     );
   }
   return (
     "GitHub で変わったファイルを、このパソコンでも直しているため" +
     (authored.length > 0 ? `（${listFileNames(authored)}）` : "") +
-    `、GitHub からは受け取りませんでした。「${saveAndSyncLabel()}」を押すと、2台の直しを合わせます。`
+    `、GitHub からは受信しませんでした。「${saveAndSyncLabel()}」を押すと、2台の直しを合わせます。`
   );
 }
 
 /** 作品のフォルダーが見つからず、受け取らなかったときの答え（受け取りの呼び出し側が出す） */
 const MISSING_WORKS_RECEIVE_SKIP =
-  "同じリポジトリに、フォルダーが見つからない作品があるため、GitHub からは受け取りませんでした。";
+  "同じリポジトリに、フォルダーが見つからない作品があるため、GitHub からは受信しませんでした。";
 import { rescueEditorGitignore } from "./editorGitignoreRescue";
 import { withProgress } from "../views/progress";
 import { isEditorMode } from "../core/actorContext";
@@ -173,15 +173,15 @@ export const RECORD_THEN_PULL = "記録してから取り込む";
 export function describeDirtyPull(title: string, autoResend: boolean): string {
   return (
     `「${title}」に未記録の変更があるため取り込みませんでした。` +
-    "書きかけの原稿を巻き込まないためです。" +
-    `「${RECORD_THEN_PULL}」を押すと、いまの状態を手元の履歴へ残してから` +
+    "書きかけの原稿を守るためです。" +
+    `「${RECORD_THEN_PULL}」を押すと、いまの状態をこのパソコンの履歴へ残してから` +
     "取り込みます" +
     // **送り直しが入っていれば、記録した分は数分のうちに送られる**（2026-10-11）。
     // 記録は「送っていない記録」になり、取り込んだあとは相手より遅れてもいない
     // ので、`autoResend` が拾う。「送りません」と書くと事実と違う
     (autoResend
-      ? "（記録した分は、取り込んだあと数分のうちに自動でGitHubへ送ります）。"
-      : "（記録はこのパソコンに残るだけで、GitHubへは送りません）。")
+      ? "（記録した変更は、取り込んだあと数分以内に自動でGitHubへ送信します）。"
+      : "（記録はこのパソコンにだけ残り、GitHubへは送信しません）。")
   );
 }
 
@@ -263,7 +263,7 @@ export async function pullBeforeRecording(
     detail:
       result.failure.kind === "failed"
         ? result.failure.detail
-        : "早送りできませんでした（取り込む間に分かれました）",
+        : "取り込めませんでした（取り込みの途中で、両方に変更ができました）",
   };
 }
 
@@ -1396,7 +1396,7 @@ export class GitSyncMonitor implements vscode.Disposable {
     if (answer === "設定の直し方をコピー") {
       await vscode.env.clipboard.writeText("git config core.autocrlf false");
       notifyDone(
-        "コマンドをクリップボードへ入れました。" +
+        "コマンドをクリップボードへコピーしました。" +
           "作品のフォルダーでターミナルを開いて貼り付けてください。"
       );
     }
@@ -1472,7 +1472,7 @@ export class GitSyncMonitor implements vscode.Disposable {
           });
           return {
             kind: "failed",
-            reason: "GitHub から受け取れませんでした（詳しくはログにあります）。",
+            reason: "GitHub から受信できませんでした（詳しくはログにあります）。",
           };
         }
       }
@@ -1484,20 +1484,20 @@ export class GitSyncMonitor implements vscode.Disposable {
       if (status.kind === "not_a_repo" || status.kind === "no_remote") {
         return {
           kind: "skipped",
-          reason: "この作品は GitHub と同期していないため、GitHub からは受け取りませんでした。",
+          reason: "この作品は GitHub と同期していないため、GitHub からは受信しませんでした。",
         };
       }
       if (status.kind !== "tracked") {
         return {
           kind: "skipped",
-          reason: `GitHub からは受け取りませんでした（${describeSyncMenuStatus(status)}）。`,
+          reason: `GitHub からは受信しませんでした（${describeSyncMenuStatus(status)}）。`,
         };
       }
       if (status.unmerged > 0) {
         return {
           kind: "skipped",
           reason:
-            "どちらの文を残すか決まっていない原稿があるため、GitHub からは受け取りませんでした。" +
+            "どちらの文を残すか決まっていない原稿があるため、GitHub からは受信しませんでした。" +
             conflictFixHint(true),
         };
       }
@@ -1506,8 +1506,8 @@ export class GitSyncMonitor implements vscode.Disposable {
         return {
           kind: "skipped",
           reason:
-            "このパソコンと GitHub の両方で書き換えがあるため、ここでは受け取りませんでした。" +
-            `「${saveAndSyncLabel()}」を押すと、合わせて送ります。`,
+            "このパソコンと GitHub の両方で書き換えがあるため、ここでは受信しませんでした。" +
+            `「${saveAndSyncLabel()}」を押すと、合わせて送信します。`,
         };
       }
 
@@ -1521,7 +1521,7 @@ export class GitSyncMonitor implements vscode.Disposable {
       await this.countedPull(work, async () => {
         const resume = this.settingsPause?.(work);
         try {
-          result = await withProgress("GitHub の分を受け取っています…", () =>
+          result = await withProgress("GitHub の変更を受信しています…", () =>
             pullBeforeRecording(work.folderPath, status, run)
           );
         } finally {
@@ -1529,7 +1529,7 @@ export class GitSyncMonitor implements vscode.Disposable {
         }
         return result.kind === "pulled";
       });
-      if (!result) return { kind: "failed", reason: "GitHub から受け取れませんでした。" };
+      if (!result) return { kind: "failed", reason: "GitHub から受信できませんでした。" };
       switch (result.kind) {
         case "pulled":
           this.lastFetchAt.set(work.id, Date.now());
@@ -1566,7 +1566,7 @@ export class GitSyncMonitor implements vscode.Disposable {
           return {
             kind: "failed",
             reason:
-              "GitHub から受け取れませんでした" +
+              "GitHub から受信できませんでした" +
               `（${describeNetworkFailure(result.detail) ?? "詳しくはログにあります"}）。`,
           };
         case "diverged":
@@ -1709,7 +1709,7 @@ export class GitSyncMonitor implements vscode.Disposable {
       if (afterRecording) {
         vscode.window.showWarningMessage(
           `「${work.title}」に未記録の変更が残っているため取り込めませんでした。` +
-            "変更を元に戻すか、内容を確かめてから、もう一度実行してください。"
+            "変更を元に戻すか、内容を確認してから、もう一度実行してください。"
         );
         return false;
       }
@@ -1930,7 +1930,7 @@ ${reason}` : ""}`,
     const resume = this.settingsPause?.(work);
     let result: PreRecordPull;
     try {
-      result = await withProgress("GitHubの分を先に取り込んでいます…", () =>
+      result = await withProgress("GitHubの変更を先に取り込んでいます…", () =>
         pullBeforeRecording(work.folderPath, status, run)
       );
     } finally {
@@ -2000,7 +2000,7 @@ ${reason}` : ""}`,
         // **記録する前に、合流になると伝える**（設計書5.5.18）。
         // ここへ来るのはこの操作で一度きりなので、重ねて出ることはない
         vscode.window.setStatusBarMessage(
-          `GitHub に ${result.behind}件、こちらに ${result.ahead}件。取り込むと合流になります`,
+          `GitHub に ${result.behind}件、このパソコンに ${result.ahead}件。取り込むと、両方の変更を合わせます`,
           5000
         );
         return true;
@@ -2068,7 +2068,7 @@ ${reason}` : ""}`,
     let result: Awaited<ReturnType<typeof foldDivergence>>;
     try {
       result = await withProgress(
-        "2台の原稿をそろえています…",
+        "2台の原稿を同期しています…",
         (progress) =>
           foldDivergence(
             { registry: this.registry, run: this.options.run },
@@ -2212,7 +2212,7 @@ ${reason}` : ""}`,
     // 自動の送り直しが同じ記録で試し直さないよう覚える
     const refused = result.rejected
       ? rejectedText ??
-        `GitHub に送るのを断られました。\n${result.reason ?? noReasonText(undefined)}`
+        `GitHub への送信が拒否されました。\n${result.reason ?? noReasonText(undefined)}`
       : undefined;
     if (refused) {
       globalPushRejections.remember(status.root, await headCommit(status.root, sendRun), refused);
@@ -2228,7 +2228,7 @@ ${reason}` : ""}`,
           (reason
             ? `
 ${reason}`
-            : "別の環境の変更が先に送られている場合は、先に取り込んでください。"),
+            : "別の環境の変更が先に送信されている場合は、先に取り込んでください。"),
         "ログを表示",
         "閉じる"
       ),
@@ -2277,7 +2277,7 @@ ${reason}`
       if (this.checkingShown) {
         this.statusBar.text = SYNC_CHECKING_STATUS_TEXT;
         this.statusBar.backgroundColor = undefined;
-        this.statusBar.tooltip = "GitHub との同期の状態を確かめています";
+        this.statusBar.tooltip = "GitHub との同期の状態を確認しています";
         this.statusBar.show();
         return;
       }
@@ -2295,7 +2295,7 @@ ${reason}`
         "",
         ...warnings.map(({ work, status }) => describeForTooltip(work, status)),
         "",
-        ...(this.checkingShown ? ["いまの状態を確かめています。", ""] : []),
+        ...(this.checkingShown ? ["いまの状態を確認しています。", ""] : []),
         "押すと操作を選べます。",
       ].join("\n")
     );
@@ -2423,7 +2423,7 @@ function describeForTooltip(work: WorkEntry, status: GitSyncStatus): string {
 export function describeStatus(status: GitSyncStatus): string {
   switch (status.kind) {
     case "git_missing":
-      return "gitコマンドが見つかりません。Gitを導入すると同期の状態を見られます。";
+      return "gitコマンドが見つかりません。Gitを導入すると同期の状態を確認できます。";
     case "not_a_repo":
       return "まだGitで管理していません。「Gitで管理を始める」から始められます。";
     case "no_remote":
@@ -2431,7 +2431,7 @@ export function describeStatus(status: GitSyncStatus): string {
     case "detached":
       return "特定のコミットを直接開いています（ブランチ上にありません）。";
     case "no_upstream":
-      return `ブランチ「${status.branch}」はまだ送信していません。「はじめて送信する」から送れます。`;
+      return `ブランチ「${status.branch}」はまだ送信していません。「はじめて送信する」から送信できます。`;
     case "tracked": {
       const parts: string[] = [];
       // **分かれているときは、そう書く**（設計書5.5.18）。
@@ -2472,7 +2472,7 @@ export async function showGitSyncActions(
         作品: work.title,
         詳細: error instanceof Error ? error.message : String(error),
       });
-      return { kind: "failed", detail: "状態を読めませんでした" };
+      return { kind: "failed", detail: "状態を読み込めませんでした" };
     }
   );
   /** 取りに行ったあとの状態。**届くまでは undefined**（その間に出す行は状態に依らない） */

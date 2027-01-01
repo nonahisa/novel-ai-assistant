@@ -45,23 +45,23 @@ function listed(found: MassDeletion): string {
 function consequence(step: MassDeletionStep, place: SendPlace): { what: string; stop: string; go: string } {
   if (step === "record") {
     return {
-      what: "このまま記録すると、次の同期で GitHub からも消えます。ほかの端末でも、そのあとの同期で消えます。",
+      what: "このまま記録すると、次の同期で GitHub からも削除されます。ほかの端末でも、そのあとの同期で削除されます。",
       stop: "記録をやめる",
       go: "記録する",
     };
   }
   switch (place) {
     case "share":
-      return { what: "このまま渡すと、編集者の手元からも、次の受け取りで消えます。", stop: "渡すのをやめる", go: "渡す" };
+      return { what: "このまま渡すと、編集者のパソコンからも、次の受け取りで削除されます。", stop: "渡すのをやめる", go: "渡す" };
     case "finishReview":
       return {
-        what: "このまま返すと、GitHub からも消えます。作者の端末でも、次の同期で消えます。",
+        what: "このまま返すと、GitHub からも削除されます。作者の端末でも、次の同期で削除されます。",
         stop: "返すのをやめる",
         go: "返す",
       };
     case "sync":
       return {
-        what: "このまま同期すると、GitHub からも消えます。ほかの端末でも、次の同期で消えます。",
+        what: "このまま同期すると、GitHub からも削除されます。ほかの端末でも、次の同期で削除されます。",
         stop: "同期をやめる",
         go: "同期する",
       };
@@ -76,8 +76,8 @@ export function massDeletionQuestion(
 ): { message: string; detail: string; keep: string; proceed: string } {
   const { what, stop, go } = consequence(step, place);
   return {
-    message: `${massDeletionCount(found)}、この端末から無くなっています。`,
-    detail: `${what}\n自分で消しましたか？\n${listed(found)}`,
+    message: `${massDeletionCount(found)}、この端末で見つからなくなっています。`,
+    detail: `${what}\nご自身で削除しましたか？\n${listed(found)}`,
     keep: `消していない（${stop}）`,
     proceed: `自分で消した（${go}）`,
   };
@@ -97,7 +97,7 @@ function sendLabelOf(place: SendPlace): string {
  * 戻し方は押した場所で違う。写しは作品から作り直すので作品の側を戻し、編集者の手元には戻す道が無いので作者へ知らせる
  */
 export function massDeletionNotSent(found: MassDeletion, place: SendPlace): string {
-  return `${massDeletionCount(found)}、無くなった形で記録に入っているので、${notSentAt(place)}`;
+  return `${massDeletionCount(found)}、削除された形で記録に入っているため、${notSentAt(place)}`;
 }
 
 /** 渡さず・返さず・送らずに止めたことと、戻し方 */
@@ -105,23 +105,23 @@ function notSentAt(place: SendPlace): string {
   switch (place) {
     case "sync":
       return (
-        "同期をやめました。GitHub からは消えていません。" +
-        `戻すときは、「${findAction("novelai.gitRestore")?.label ?? "復元"}」で、無くなる前の日時を選んでください。`
+        "同期を中止しました。GitHub からは削除されていません。" +
+        `戻すときは、「${findAction("novelai.gitRestore")?.label ?? "復元"}」で、削除される前の日時を選んでください。`
       );
     case "share":
       return `編集者へは渡していません。作品の話を戻してから、もう一度「${sendLabelOf("share")}」を押してください。`;
     case "finishReview":
-      return "作者へは返していません。このまま送らずに、作者へ知らせてください。";
+      return "作者へは返していません。このまま送信せずに、作者へ知らせてください。";
   }
 }
 
 /** 記録の前に、作者が［消していない］を選んだあとの報告 */
 export function massDeletionDeclined(found: MassDeletion, step: MassDeletionStep, place: SendPlace = "sync"): string {
-  const gone = `${massDeletionCount(found)}、この端末から無くなっているので、`;
+  const gone = `${massDeletionCount(found)}、この端末で見つからなくなっているため、`;
   // 写しは作品から作り直すので、写しの側の「変更を破棄」では戻らない
   if (place !== "sync") return `${gone}${notSentAt(place)}`;
   return (
-    `${gone}${step === "send" ? "同期" : "記録"}をやめました。` +
+    `${gone}${step === "send" ? "同期" : "記録"}を中止しました。` +
     keysForHost("前の記録には残っています。戻すときは、左の端の「ソース管理」で、その話を右クリックして「変更を破棄」を選んでください。")
   );
 }
@@ -129,28 +129,28 @@ export function massDeletionDeclined(found: MassDeletion, step: MassDeletionStep
 /** 作者に訊けない道（開いたときの点検・自動の送り直し）で止めた知らせ */
 export function massDeletionStopped(found: MassDeletion, place: SendPlace = "sync"): string {
   return (
-    `${massDeletionCount(found)}、無くなった形で記録に入っているので、自動では GitHub へ送らずに止めました。GitHub からは消えていません。` +
-    `「${sendLabelOf(place)}」を押すと、確かめてから進めます。\n${listed(found)}`
+    `${massDeletionCount(found)}、削除された形で記録に入っているため、GitHub への自動の送信を中止しました。GitHub からは削除されていません。` +
+    `「${sendLabelOf(place)}」を押すと、確認してから進めます。\n${listed(found)}`
   );
 }
 
 /** 作者に訊けない道で、記録の前に止めた */
 export function massDeletionUnasked(found: MassDeletion): string {
-  return `${massDeletionCount(found)}、この端末から無くなっているので、記録せずに止めました。前の記録には残っています。\n${listed(found)}`;
+  return `${massDeletionCount(found)}、この端末で見つからなくなっているため、記録を中止しました。前の記録には残っています。\n${listed(found)}`;
 }
 
 /** 消えたものかを確かめられなかった（git が答えない）ので、記録・送信の前に止めた */
 export const MASS_DELETION_UNKNOWN =
-  "無くなった話が無いかを確かめられなかったので、止めました。少し待ってから、もう一度お試しください。";
+  "削除された話がないかを確認できなかったため、中止しました。少し待ってから、もう一度お試しください。";
 
 /** 編集者の返却で、提案や編集の記録（`.aiwriter`）に読めない物があるので、記録の前に止めた */
 export function unreadableRecordsStopped(paths: readonly string[]): string {
   const rest = paths.length - SHOWN_IN_LINE;
   const names = paths.slice(0, SHOWN_IN_LINE).join("、") + (rest > 0 ? ` ほか${rest}件` : "");
   return (
-    `提案や編集の記録に、読めないファイルかフォルダーがあるので、送らずに止めました（${names}）。` +
-    "このまま送ると、その記録が消えたことになります。" +
-    "外付けドライブやクラウドの接続を確かめてから、もう一度お試しください。"
+    `提案や編集の記録に、読み込めないファイルかフォルダーがあるため、送信を中止しました（${names}）。` +
+    "このまま送信すると、その記録が削除されたことになります。" +
+    "外付けドライブやクラウドの接続を確認してから、もう一度お試しください。"
   );
 }
 
@@ -174,16 +174,16 @@ export function unreadableStopped(paths: readonly string[], root: string): strin
     const shown = long.slice(0, SHOWN_IN_LINE).map((one) => nameOf(one.replace(/\/$/, "")));
     const others = long.length - SHOWN_IN_LINE;
     return (
-      `フォルダーと名前を合わせた長さが Windows の上限（260字）を超えて、読めない物があるので、記録せずに止めました（${shown.join("、")}${others > 0 ? ` ほか${others}件` : ""}）。` +
-      "このまま記録すると、中の話が消えたことになり、次の同期で GitHub からも消えます。" +
+      `フォルダーと名前を合わせた長さが Windows の上限（260字）を超えて、読み込めないものがあるため、記録を中止しました（${shown.join("、")}${others > 0 ? ` ほか${others}件` : ""}）。` +
+      "このまま記録すると、中の話が削除されたことになり、次の同期で GitHub からも削除されます。" +
       "話やフォルダーの名前を短くしてから、もう一度お試しください。"
     );
   }
   const rest = paths.length - SHOWN_IN_LINE;
   const names = paths.slice(0, SHOWN_IN_LINE).join("、") + (rest > 0 ? ` ほか${rest}件` : "");
   return (
-    `読めないファイルかフォルダーがあるので、記録せずに止めました（${names}）。` +
-    "このまま記録すると、中の話が消えたことになり、次の同期で GitHub からも消えます。" +
-    "外付けドライブやクラウドの接続と、フォルダーを開けるかを確かめてから、もう一度お試しください。"
+    `読み込めないファイルかフォルダーがあるため、記録を中止しました（${names}）。` +
+    "このまま記録すると、中の話が削除されたことになり、次の同期で GitHub からも削除されます。" +
+    "外付けドライブやクラウドの接続と、フォルダーを開けるかを確認してから、もう一度お試しください。"
   );
 }

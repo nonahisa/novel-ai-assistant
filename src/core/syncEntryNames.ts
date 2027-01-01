@@ -51,8 +51,8 @@ export const IDENTITY_MISSING_HINT =
  * 取り込みは、手元で直したファイルに触らない（重なっていれば始めない）ので、そのことを先に安心として言う
  */
 export const PULL_INTERRUPTED =
-  "GitHub の分の取り込みが途中で止まったので、記録も送信もしていません。" +
-  "このパソコンで直した文は、そのまま残っています。少し待ってから、もう一度押してください。";
+  "GitHub の変更の取り込みが途中で止まったため、記録も送信もしていません。" +
+  "このパソコンで直した文は、そのまま残っています。少し待ってから、もう一度お試しください。";
 
 /**
  * 手元で同期から外してあるファイルと同じ名前のものが届くとき（`readIgnoredCollisions`）。
@@ -60,28 +60,28 @@ export const PULL_INTERRUPTED =
  */
 export function describeIgnoredCollision(files: readonly string[]): string {
   return (
-    "このパソコンで同期から外してあるものと、同じ名前で中身の違うものが、GitHub から届いています。" +
-    "取り込むとこのパソコンの分が消えるので、取り込まずに止めました。\n" +
+    "このパソコンで同期から除外しているものと、同じ名前で中身の違うものが、GitHub から届いています。" +
+    "取り込むとこのパソコンのファイルが失われるため、取り込みを中止しました。\n" +
     `${listIgnored(files)}\n` +
-    "このパソコンの、上の名前のファイルやフォルダーの名前を変えるか、別の場所へ移してから、もう一度押してください。"
+    "このパソコンの、上の名前のファイルやフォルダーの名前を変えるか、別の場所へ移してから、もう一度お試しください。"
   );
 }
 
 /** 編集用フォルダーの合わせ直しで、まだ記録していない新しいファイルが消える形（`findUnrecordedOverwrites`） */
 export function describeUnrecordedCollision(files: readonly string[]): string {
   return (
-    "このパソコンの、まだ記録していない新しいファイルと、同じ名前で中身の違うものが、GitHub から届いています。" +
-    "取り込むとこのパソコンの分が消えるので、取り込まずに止めました。\n" +
+    "このパソコンの、未記録の新しいファイルと、同じ名前で中身の違うものが、GitHub から届いています。" +
+    "取り込むとこのパソコンのファイルが失われるため、取り込みを中止しました。\n" +
     `${listIgnored(files)}\n` +
-    "このパソコンの、上の名前のファイルの名前を変えるか、別の場所へ移してから、もう一度押してください。"
+    "このパソコンの、上の名前のファイルの名前を変えるか、別の場所へ移してから、もう一度お試しください。"
   );
 }
 
 /** 「復元」で、同じ形のとき（`findIgnoredOverwrites`）。外してあるものは、戻す前の自動保存にも残らない */
 export function describeIgnoredByRestore(files: readonly string[]): string {
   return (
-    "いまは同期から外してあるファイルが、選んだ時点のものと入れ替わって消えるので、以前の状態へは戻していません。" +
-    `原稿には手を触れていません。\n${listIgnored(files)}\n` +
+    "いまは同期から除外しているファイルが、選んだ時点のものと入れ替わって消えるため、以前の状態へは戻していません。" +
+    `原稿は変更していません。\n${listIgnored(files)}\n` +
     "上の名前のファイルやフォルダーの名前を変えるか、別の場所へ移してから、もう一度「復元」を押してください。"
   );
 }
@@ -99,8 +99,8 @@ function listIgnored(files: readonly string[]): string {
 export function describeIgnoredCollisionBriefly(files: readonly string[]): string {
   const more = files.length > 1 ? `ほか ${files.length - 1}件` : "";
   return (
-    `同期から外してある「${(files[0] ?? "").replace(/\/$/, "")}」${more}が、届いたもので消えるので止めました。` +
-    `「${saveAndSyncLabel()}」を押すと、直し方が出ます`
+    `同期から除外している「${(files[0] ?? "").replace(/\/$/, "")}」${more}が、受信したファイルで上書きされるため、中止しました。` +
+    `「${saveAndSyncLabel()}」を押すと、直し方を表示します`
   );
 }
 
@@ -119,5 +119,5 @@ export function conflictFixHint(canRunProcesses: boolean): string {
       "VS Code のソース管理（左の枝分かれの印）で、どちらの文を残すか選んで直してください。"
     );
   }
-  return `「${saveAndSyncLabel()}」を押すと、終わりの知らせの「残す文を選ぶ」から、残す文を選べます。`;
+  return `「${saveAndSyncLabel()}」を押すと、完了の通知の「残す文を選ぶ」から、残す文を選べます。`;
 }

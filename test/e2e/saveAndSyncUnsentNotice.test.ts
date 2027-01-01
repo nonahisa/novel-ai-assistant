@@ -37,10 +37,10 @@ const FIRST_LINE = "　一話の本文。";
 const EDITED_LINE = "　一話の本文（ネットの無いあいだに直した）。";
 
 /** 届かなかった知らせの書き出し（`core/syncAllPlan.ts` の `describeUnsent`）。作品は1つ */
-const UNSENT_HEAD = "手元には記録しました。GitHub へは届いていません（1作品）。";
-const UNSENT_KEY = "GitHub へは届いていません";
+const UNSENT_HEAD = "このパソコンには記録しました。GitHub へは未送信です（1作品）。";
+const UNSENT_KEY = "GitHub へは未送信です";
 /** 0.125.3 より前の書き出し。作者が「同期しました」と読んだ文 */
-const OLD_HEAD = "記録 1か所を済ませました。";
+const OLD_HEAD = "記録 1か所を完了しました。";
 
 function launchOptions(): LaunchOptions {
   return {
@@ -117,7 +117,7 @@ test("送り先へ届かないまま下の帯から「保存・同期」を押�
 
       // 届かなかった警告（中央の窓）が出る。書き出しは「手元には記録しました。GitHub へは届いていません」
       let warning = "";
-      await waitUntil(async () => (warning = (await dialogText(page)) ?? "").includes(UNSENT_KEY), "「GitHub へは届いていません」の警告が出る", 60_000).catch(
+      await waitUntil(async () => (warning = (await dialogText(page)) ?? "").includes(UNSENT_KEY), "「GitHub へは未送信です」の警告が出る", 60_000).catch(
         async (error: unknown) => {
           throw new Error(`${String(error)}（いまの窓：${JSON.stringify(warning)}／${await describeNotices(session, pressedAt)}）`);
         }
@@ -130,7 +130,7 @@ test("送り先へ届かないまま下の帯から「保存・同期」を押�
       expect(messages, `記録の知らせ：${JSON.stringify(messages)}`).toHaveLength(1);
       expect(messages[0].startsWith(UNSENT_HEAD), `知らせの文：${messages[0]}`).toBe(true);
       expect(messages[0].startsWith(OLD_HEAD), `旧文言で始まっています：${messages[0]}`).toBe(false);
-      expect(messages[0], `知らせの文：${messages[0]}`).toContain("ネットにつながったら自動で送ります。");
+      expect(messages[0], `知らせの文：${messages[0]}`).toContain("インターネットに接続すると、自動で送信します。");
       expect(warning, `窓の文：${warning}`).toContain(UNSENT_HEAD);
       // git の文（原因の当て推量の材料）は画面に出さない
       expect(warning, `窓の文：${warning}`).not.toContain("fatal");

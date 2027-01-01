@@ -76,7 +76,7 @@ export function vfsRepositoryKeys(folders: readonly string[]): Set<string> {
 function askRepoText(): Promise<string | undefined> {
   return askText({
     title: "GitHubのリポジトリを開く",
-    prompt: "リポジトリを入力してください（URLを貼っても構いません）",
+    prompt: "リポジトリを入力してください（URLの貼り付けもできます）",
     placeHolder: EXAMPLE_REPO,
     ignoreFocusOut: true,
     validateInput: (value) => describeRepoRefProblem(value) ?? null,
@@ -118,15 +118,15 @@ async function offerAlternatives(ref: GithubRepoRef): Promise<void> {
       {
         label: "$(add) この画面に足してみる",
         detail:
-          "いま開いているものに並べて追加します（VS Codeが読み込み直します）",
+          "いま開いているものに並べて追加します（VS Codeが再読み込みします）",
         choice: "workspace" as const,
       },
       cancelItem(),
     ],
     {
-      title: `「${name}」の中を読めませんでした`,
+      title: `「${name}」の中を読み込めませんでした`,
       placeHolder:
-        "名前の間違い・非公開・GitHubへのサインイン切れ、のいずれかです",
+        "名前の間違い・非公開・GitHubへのサインインの期限切れ、のいずれかです",
       ignoreFocusOut: true,
     }
   );
@@ -154,11 +154,11 @@ async function offerAlternatives(ref: GithubRepoRef): Promise<void> {
 async function addToWorkspace(ref: GithubRepoRef): Promise<void> {
   const name = describeRepoRef(ref);
   const proceed = await vscode.window.showWarningMessage(
-    `「${name}」をこの画面に足しますか？`,
+    `「${name}」をこの画面に追加しますか？`,
     {
       modal: true,
       detail: [
-        "VS Codeがいったん読み込み直します（書きかけのものは保存してください）。",
+        "VS Codeが一度、再読み込みします（書きかけの内容は保存してください）。",
         "",
         "読み込みが終わったら、「フォルダー登録」で登録できます。",
       ].join("\n"),
@@ -175,7 +175,7 @@ async function addToWorkspace(ref: GithubRepoRef): Promise<void> {
   );
   if (!accepted) {
     await vscode.window.showErrorMessage(
-      `「${name}」を足せませんでした。新しいタブで開く方法をお試しください（${vscodeDevUrl(
+      `「${name}」を追加できませんでした。新しいタブで開く方法をお試しください（${vscodeDevUrl(
         ref
       )}）。`
     );

@@ -1,9 +1,8 @@
 import { describe, expect, test } from "vitest";
 import * as fs from "node:fs";
 import * as nodePath from "node:path";
-// TypeScript 7 は JS 版のコンパイラ API を持たないため、構文木を読むテストだけ 5.9 を別名で入れて使う。
-import * as ts from "typescript-js-api";
 import "../support/sweepTimeout";
+import { screenLiterals } from "../support/screenLiterals";
 import { SRC_DIR, srcSources } from "../support/srcSources";
 
 /**
@@ -58,35 +57,6 @@ const ALLOWED: ReadonlyArray<readonly [file: string, snippet: string, reason: st
   ["features/measureContext.ts", "関所で止まった", "測定の結果を分ける内側の値。出るのはログだけ"],
 ];
 
-/** ログへ書く呼び出しか（`logStep`・`workLog(…).step`・`aiCallLog(…).line` など） */
-function isLogCall(call: ts.CallExpression, file: ts.SourceFile): boolean {
-  const target = call.expression;
-  if (ts.isIdentifier(target)) return /^(log[A-Z]\w*|log|logger|trace|debug)$/.test(target.text);
-  if (!ts.isPropertyAccessExpression(target)) return false;
-  const receiver = target.expression.getText(file);
-  if (/^console$/.test(receiver)) return true;
-  if (/(^|\.)(log|logger)\w*$|Log\([\s\S]*\)$/.test(receiver)) return true;
-  return /^log([A-Z]\w*)?$/.test(target.name.text);
-}
-
-/** 画面に出ない所か（ログの呼び出しの中、知らせに付けるログ用の名前） */
-function isHidden(node: ts.Node, file: ts.SourceFile): boolean {
-  for (let current: ts.Node | undefined = node.parent; current; current = current.parent) {
-    if (ts.isCallExpression(current)) {
-      if (isLogCall(current, file)) return true;
-    }
-    if (
-      ts.isPropertyAssignment(current) &&
-      current.name.getText(file) === "label" &&
-      ts.isObjectLiteralExpression(current.parent) &&
-      current.parent.properties.some((one) => one.name?.getText(file) === "workFolder")
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
-
 /** HTML の台本や文書から、コメントを同じ行数のまま抜く */
 function withoutComments(text: string): string {
   const blank = (found: string): string => found.replace(/[^\n]/g, "");
@@ -110,26 +80,10 @@ function insiderLines(file: string, text: string, startLine: number): Found[] {
 
 /** 1つのソースの、画面に出る文字列から拾う */
 function findInSource(name: string, fullPath: string, body: string): Found[] {
-  const file = ts.createSourceFile(fullPath, body, ts.ScriptTarget.Latest, true);
-  const found: Found[] = [];
-  const visit = (node: ts.Node): void => {
-    if (
-      ts.isStringLiteralLike(node) ||
-      ts.isTemplateHead(node) ||
-      ts.isTemplateMiddle(node) ||
-      ts.isTemplateTail(node)
-    ) {
-      if (INSIDER.test(node.text) && !isHidden(node, file)) {
-        const raw = node.getText(file);
-        const line = file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1;
-        // 何行もあるテンプレートは HTML の台本。中のコメントを抜いてから見る
-        found.push(...insiderLines(name, raw.includes("\n") ? withoutComments(raw) : raw, line));
-      }
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(file);
-  return found;
+  return screenLiterals(fullPath, body)
+    .filter((one) => INSIDER.test(one.text))
+    // 何行もあるテンプレートは HTML の台本。中のコメントを抜いてから見る
+    .flatMap((one) => insiderLines(name, one.raw.includes("\n") ? withoutComments(one.raw) : one.raw, one.line));
 }
 
 function allFindings(): Found[] {

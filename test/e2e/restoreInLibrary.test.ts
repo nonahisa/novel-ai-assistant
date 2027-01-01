@@ -56,7 +56,7 @@ test("書庫の作品で「復元」を押すと、前の版の本文に戻り�
       await waitUntil(async () => /の状態に戻しますか/.test((await dialogText(page)) ?? ""), "確認の窓が出る", 30_000);
       const asked = (await dialogText(page)) ?? "";
       // 件数は、この作品のファイルだけ
-      expect(asked).toContain("1 個のファイルが消えます");
+      expect(asked).toContain("1 個のファイルが削除されます");
       expect(asked).toContain(LATER);
       expect(asked).not.toContain("となり");
       await pressDialogButton(page, "戻す");

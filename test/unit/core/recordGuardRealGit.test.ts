@@ -62,7 +62,7 @@ describe("「本文」フォルダーの一覧だけを読めないとき", () =
     const result = await commitAll(work, "記録", runGit);
 
     expect(result.ok).toBe(false);
-    expect(result.detail).toContain("読めないファイルかフォルダーがある");
+    expect(result.detail).toContain("読み込めないファイルかフォルダーがある");
     expect(result.detail).toContain("本文");
     expect(head()).toBe(before);
     // 消したことにした印を索引に残さない（ソース管理の画面や、別の記録が拾う）

@@ -121,7 +121,7 @@ describe("入力欄に出す言い方", () => {
   it("読めないときは、直し方が分かる言い方にする", () => {
     const text = describeRepoRefProblem("nonahisa");
     expect(text).toBeDefined();
-    expect(text).toContain("持ち主");
+    expect(text).toContain("所有者");
   });
 });
 

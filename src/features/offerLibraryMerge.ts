@@ -70,8 +70,8 @@ export async function offerLibraryMerge(
 
   const answer = await deps.notify(
     "作品が2つになりました。1つのフォルダーにまとめておくと、" +
-      "GitHubとのやり取りが1回で済み、別のパソコンでも一度で全部そろいます。" +
-      "（まとめるのは写すだけで、元のフォルダーは消しません）",
+      "GitHubとの同期が1回で済み、別のパソコンでも一度にすべて追加できます。" +
+      "（中身をコピーするだけで、元のフォルダーは削除しません）",
     MERGE_ACTION_LABEL
   );
   if (answer !== MERGE_ACTION_LABEL) return;

@@ -227,7 +227,7 @@ describe("何が起きるかを書く", () => {
   /** 記録するぶんも送られる。数字だけだと足りなく見える */
   test("記録して送るときは、そのことが分かる", () => {
     const text = describePlan(planSyncTarget(state({ trackable: 2 })));
-    expect(text).toContain("記録したぶん");
+    expect(text).toContain("記録した分");
   });
 
   test("やることが無ければ、理由を書く", () => {
@@ -387,7 +387,7 @@ describe("済んだあとの報告", () => {
     const text = describeOutcomes([
       { plan, committed: true, pulled: false, pushed: false, error: "拒まれた" },
     ]);
-    expect(text).toContain("1か所は最後まで通りませんでした");
+    expect(text).toContain("1か所は完了しませんでした");
   });
 
   /** 止まったことを先に書く（2026-11-03 の決まり。2026-11-14 の作者の実機で読み飛ばされた） */
@@ -396,8 +396,8 @@ describe("済んだあとの報告", () => {
       { plan, committed: true, pulled: true, pushed: true },
       { plan, committed: false, pulled: false, pushed: false, error: "大きすぎる" },
     ]);
-    expect(text.startsWith("1か所は最後まで通りませんでした。")).toBe(true);
-    expect(text).toContain("記録 1か所・取り込み 1か所・送信 1か所を済ませました。");
+    expect(text.startsWith("1か所は完了しませんでした。")).toBe(true);
+    expect(text).toContain("記録 1か所・取り込み 1か所・送信 1か所を完了しました。");
   });
 
   test("何も無ければ、そう書く", () => {
@@ -430,14 +430,14 @@ describe("済んだあとの報告", () => {
             pulled: false,
             pushed: false,
             pushFailed: true,
-            error: "GitHub へは届いていません",
+            error: "GitHub へは未送信です",
           },
         ],
         { autoResend: true }
       );
       expect(text).toBe(
-        "手元には記録しました。GitHub へは届いていません（3作品）。" +
-          "ネットにつながったら自動で送ります。"
+        "このパソコンには記録しました。GitHub へは未送信です（3作品）。" +
+          "インターネットに接続すると、自動で送信します。"
       );
     });
 
@@ -450,14 +450,14 @@ describe("済んだあとの報告", () => {
             pulled: false,
             pushed: false,
             pushFailed: true,
-            error: "GitHub へは届いていません",
+            error: "GitHub へは未送信です",
           },
         ],
         { autoResend: false }
       );
-      expect(text).toContain("GitHub へは届いていません（3作品）。");
-      expect(text).toContain("ネットにつながったら「保存・同期」をもう一度押してください。");
-      expect(text).not.toContain("自動で送ります");
+      expect(text).toContain("GitHub へは未送信です（3作品）。");
+      expect(text).toContain("インターネットに接続してから、もう一度「保存・同期」を押してください。");
+      expect(text).not.toContain("自動で送信します");
     });
 
     test("関わる作品が分かっていれば、その数で言う", () => {
@@ -470,7 +470,7 @@ describe("済んだあとの報告", () => {
             pulled: false,
             pushed: false,
             pushFailed: true,
-            error: "GitHub へは届いていません",
+            error: "GitHub へは未送信です",
           },
         ],
         { autoResend: true }
@@ -488,13 +488,13 @@ describe("済んだあとの報告", () => {
             pulled: false,
             pushed: false,
             pushFailed: true,
-            error: "GitHub へは届いていません",
+            error: "GitHub へは未送信です",
           },
         ],
         { autoResend: true }
       );
-      expect(text).not.toContain("手元には記録しました");
-      expect(text).toContain("GitHub へは届いていません（1作品）。");
+      expect(text).not.toContain("このパソコンには記録しました");
+      expect(text).toContain("GitHub へは未送信です（1作品）。");
     });
 
     test("ほかの置き場が送れていれば、既存の形で送った数を前に置く", () => {
@@ -510,15 +510,15 @@ describe("済んだあとの報告", () => {
             pulled: false,
             pushed: false,
             pushFailed: true,
-            error: "GitHub へは届いていません",
+            error: "GitHub へは未送信です",
           },
         ],
         { autoResend: true }
       );
-      expect(text.startsWith("記録 1か所・送信 1か所を済ませました。")).toBe(true);
-      expect(text).toContain("GitHub へは届いていません（3作品）。");
+      expect(text.startsWith("記録 1か所・送信 1か所を完了しました。")).toBe(true);
+      expect(text).toContain("GitHub へは未送信です（3作品）。");
       // 送信だけ届かなかった所は「最後まで通りませんでした」に数えない（同じことを2度言わない）
-      expect(text).not.toContain("最後まで通りませんでした");
+      expect(text).not.toContain("完了しませんでした");
     });
   });
 });
@@ -605,7 +605,7 @@ describe("同期の確認の窓", () => {
     expect(syncChoiceOf(text.buttons[1])).toBe("oneByOne");
     // 入口の窓が言っていたことは、こちらへ移す（件数・戻し方）
     expect(text.detail).toContain("設定資料 1件");
-    expect(text.detail).toContain("合わせる前の状態を残しておく");
+    expect(text.detail).toContain("合わせる前の状態を保存しておく");
   });
 
   test("設定資料の衝突が規則で決まる見込みなら、ボタンは「同期する」1つ", () => {
@@ -665,7 +665,7 @@ describe("取りに行けなかった置き場", () => {
     expect(plans[0]?.skip).toBe("fetch_failed");
     expect(actionablePlans(plans)).toHaveLength(0);
     const skips = describeSyncSkips(plans);
-    expect(skips).toContain("GitHub から受け取れませんでした");
+    expect(skips).toContain("GitHub から受信できませんでした");
     // エラー文から原因を当てない（実装ルール5）
     expect(skips).not.toMatch(/ネット|回線|権限/);
   });
@@ -674,7 +674,7 @@ describe("取りに行けなかった置き場", () => {
     const plans = planSyncAll([state({ fetchFailed: true })], { editor: true });
     expect(plans[0]?.receiveOnly).toBe(true);
     expect(plans[0]?.skip).toBe("fetch_failed");
-    expect(describeSyncSkips(plans)).toContain("GitHub から受け取れませんでした");
+    expect(describeSyncSkips(plans)).toContain("GitHub から受信できませんでした");
   });
 
   test("手元にやることがあれば、取りに行けなくても今までどおり進める（送信の失敗は別に報告される）", () => {
@@ -707,12 +707,12 @@ describe("取りに行けなかった置き場", () => {
   test("置き場に届かない（404）と分かったら、解除か置き場が無い見込みと言う", () => {
     const plans = planSyncAll([state({ fetchFailed: true, fetchTrouble: "revoked" })], { editor: true });
     expect(plans[0]?.skip).toBe("fetch_revoked");
-    expect(describeSyncSkips(plans)).toContain("作者が連携を解除したか、リポジトリが無くなった見込み");
+    expect(describeSyncSkips(plans)).toContain("作者が連携を解除したか、リポジトリが削除された可能性");
   });
 
   test("通信そのものが失敗したと分かったら、つながってから押し直すよう言う", () => {
     const plans = planSyncAll([state({ fetchFailed: true, fetchTrouble: "offline" })], { editor: true });
     expect(plans[0]?.skip).toBe("fetch_offline");
-    expect(describeSyncSkips(plans)).toContain("ネットにつながっていないようです");
+    expect(describeSyncSkips(plans)).toContain("インターネットに接続していないようです");
   });
 });
