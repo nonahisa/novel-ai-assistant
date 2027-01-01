@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { Uri, window, workspace } from "../support/vscodeStub";
+import { commands, Uri, window, workspace } from "../support/vscodeStub";
+import { tellTwoFiles } from "../../../src/features/oldNameWatch";
 import { forgetMovedManuscript, noteManuscriptMoved, watchMovedManuscriptSaves } from "../../../src/features/movedManuscripts";
 
 /**
@@ -71,11 +72,11 @@ describe("前の名前の画面から保存した", () => {
     expect(files).toEqual(new Set(["第2話_つづき.txt", "第3話_つづき.txt"]));
   });
 
-  test("いま保存した内容がどちらに入ったかを、先に言う", async () => {
+  test("2つあることを先に、続けて、いま保存した内容がどちらに入ったかを言う", async () => {
     noteManuscriptMoved(OLD, NEW);
     has(NEW);
     await save(OLD);
-    expect(warnings[0]).toMatch(/^いま保存した内容は、前の名前の「第2話_つづき\.txt」に入りました。/u);
+    expect(warnings[0]).toMatch(/^同じ話が2つのファイルにあります。いま保存した内容は、前の名前の「第2話_つづき\.txt」に入りました。/u);
   });
 
   test("Ctrl+S で保存が2回続いても（製品と VS Code）、知らせは1回出る", async () => {
@@ -132,5 +133,20 @@ test("名前を変える道は、どれも変わったことを控える", async
   for (const name of ["episodeCopy", "markdownConvert"]) {
     // 新しい名前を渡さない呼び方が残ると、その道だけ守りが外れる
     expect(source(name)).not.toMatch(/closeRenamedManuscript\([^,()]*\);/u);
+  }
+});
+
+test("［2つの比較］を押すと、前の名前と新しい名前のファイルを並べて開く", async () => {
+  const ran: unknown[][] = [];
+  const run = commands.executeCommand;
+  (commands as { executeCommand: unknown }).executeCommand = async (...args: unknown[]) => void ran.push(args);
+  (window as { showWarningMessage: unknown }).showWarningMessage = async (_text: string, button: string) => button;
+  try {
+    has(OLD, NEW);
+    await tellTwoFiles({ id: "w", title: "作品", folderPath: "C:/作品" } as never, OLD, NEW, true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(ran.map(([name, left, right]) => [name, nameOf(left), nameOf(right)])).toEqual([["vscode.diff", "第2話_つづき.txt", "第3話_つづき.txt"]]);
+  } finally {
+    (commands as { executeCommand: unknown }).executeCommand = run;
   }
 });

@@ -288,6 +288,9 @@ export function oldNameNotice(input: { oldName: string; newName: string }): stri
   );
 }
 
+/** 2つのファイルを並べて見るボタンの名前 */
+export const COMPARE_TWO_FILES = "2つの比較";
+
 /**
  * 古い名前と新しい名前のファイルが、両方あるとき。**片づけ方は言わない**——どちらを残すかを決められるのは
  * 作者だけで、知らせを読むまでに名前がまた変わっていることもある。決める手がかりに更新の時刻を添える
@@ -299,13 +302,15 @@ export function twoFilesNotice(input: {
   newTime: string;
   /** 古い名前の画面に、保存していない字も残っている */
   unsaved: boolean;
-  /** いま古い名前の画面から保存した。入力した文字がどちらに入ったかを先に言う */
+  /** いま古い名前の画面から保存した。入力した文字がどちらに入ったかを言う */
   savedToOld?: boolean;
 }): string {
   return (
+    // 知らせは畳まれて先頭しか見えないことがある。2つあることを先に、更新の時刻は最後に言う
+    "同じ話が2つのファイルにあります。" +
     (input.savedToOld ? `いま保存した内容は、前の名前の「${input.oldName}」に入りました。` : "") +
-    `同じ話が2つのファイルにあります：「${input.newName}」（更新 ${input.newTime}）と「${input.oldName}」（更新 ${input.oldTime}）。` +
-    "中を見比べて、残すほうを決めてください。" +
-    (input.unsaved ? `「${input.oldName}」の画面には、保存していない字も残っています。` : "")
+    (input.unsaved ? `「${input.oldName}」の画面には、保存していない字も残っています。` : "") +
+    `［${COMPARE_TWO_FILES}］で中を見比べて、残すほうを決めてください。` +
+    `「${input.newName}」は更新 ${input.newTime}、「${input.oldName}」は更新 ${input.oldTime}です。`
   );
 }

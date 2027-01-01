@@ -393,7 +393,7 @@ describe("古い名前の知らせ", () => {
   const names = { oldName: "古.md", newName: "新.md" };
   test("2つあるときは、名前と更新の時刻を出し、残すほうを作者に決めてもらう。消すようには言わない", () => {
     const text = twoFilesNotice({ ...names, oldTime: "13:01", newTime: "13:00", unsaved: false });
-    expect(text).toContain("同じ話が2つのファイルにあります：「新.md」（更新 13:00）と「古.md」（更新 13:01）");
+    expect(text).toContain("「新.md」は更新 13:00、「古.md」は更新 13:01です。");
     expect(text).toContain("残すほうを決めてください");
     expect(text).not.toContain("保存していない字");
     expect(twoFilesNotice({ ...names, oldTime: "", newTime: "", unsaved: true })).toContain("保存していない字");

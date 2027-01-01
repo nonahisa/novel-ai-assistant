@@ -4,7 +4,7 @@ import { fromUri, toUri } from "../core/paths";
 import type { WorkEntry } from "../models/types";
 import { hasUnsavedEdits } from "../core/documentDirty";
 import { workLog } from "../core/logger";
-import { oldNameNotice, twoFilesNotice } from "../core/noteTitleFileName";
+import { oldNameNotice, COMPARE_TWO_FILES, twoFilesNotice } from "../core/noteTitleFileName";
 
 /**
  * 名前を変えたあと、古い名前のファイルが戻っていないかを見る（設計書6.69「記事の題をファイル名へ」の後ろの備え）。
@@ -102,9 +102,22 @@ function showTwoFiles(
   workLog(work.folderPath).line(
     `記事の題をファイル名へ：古い名前のファイル「${names.oldName}」が戻っていました（消していません）。`
   );
-  void vscode.window.showWarningMessage(
-    twoFilesNotice({ ...names, oldTime: clock(old), newTime: clock(now), unsaved, savedToOld })
-  );
+  void (async () => {
+    const text = twoFilesNotice({ ...names, oldTime: clock(old), newTime: clock(now), unsaved, savedToOld });
+    if ((await vscode.window.showWarningMessage(text, COMPARE_TWO_FILES)) !== COMPARE_TWO_FILES) return;
+    try {
+      await vscode.commands.executeCommand(
+        "vscode.diff",
+        paths.toUri(from),
+        paths.toUri(to),
+        `${names.oldName} ↔ ${names.newName}`
+      );
+    } catch (error) {
+      // 押すまでの間に片方が消えた・名前が変わった
+      workLog(work.folderPath).line(`2つの比較を開けませんでした：${error instanceof Error ? error.message : String(error)}`);
+      void vscode.window.showWarningMessage("2つのファイルを並べて開けませんでした。作品一覧で、どちらもあるかを確認してください。");
+    }
+  })();
 }
 
 /** 更新の時刻。無ければ undefined、見られなければ "unknown"（無いとは言えない） */
