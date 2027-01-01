@@ -1,11 +1,13 @@
 import * as vscode from "vscode";
 import * as path from "../core/paths";
 import { fromUri } from "../core/paths";
-import { isManuscriptEditorViewType } from "../core/manuscriptViewTypes";
+import { isManuscriptEditorViewType, viewTypeForFile } from "../core/manuscriptViewTypes";
 import { SUPPORTED_EXTENSIONS } from "../models/types";
 import { logLine, workLog } from "../core/logger";
 import type { WorkEntry } from "../models/types";
 import { isPickerOpen } from "../views/pickerFocus";
+import { whereToOpen } from "./movedManuscripts";
+
 // ログの書き先：下の logForFile が、ファイルから作品を引いて作品ごとに決める
 // （引けない登録外のファイルだけ、共有の書き先＝保管庫のまま）
 
@@ -288,13 +290,14 @@ export function takeOwnOpening(key: string, viewType: string): boolean {
  *
  * @param viewType タブが無いときの入口（作品の種類で決まる既定など）
  * @param column タブが無いときの列（`ViewColumn` か、`viewColumn` を持つ指定）
- * @returns 実際に使った入口と、既存のタブを前に出したか
+ * @returns 実際に使った入口と、既存のタブを前に出したか。ファイルがもう無くて開かなかったときは
+ *   `missing: true`（作者には知らせてある）
  */
 export async function openManuscriptFile(
   location: string | vscode.Uri,
   viewType: string,
   column?: vscode.ViewColumn | vscode.TextDocumentShowOptions
-): Promise<{ viewType: string; reused: boolean }> {
+): Promise<{ viewType: string; reused: boolean; missing?: true }> {
   const uri = typeof location === "string" ? path.toUri(location) : location;
   const existing = existingManuscriptTab(manuscriptLedgerKey(location));
   if (existing) {
@@ -311,6 +314,15 @@ export async function openManuscriptFile(
       existing.column
     );
     return { viewType: existing.viewType, reused: true };
+  }
+  const place = await whereToOpen(fromUri(uri));
+  if (place === undefined) {
+    logForFile(fromUri(uri), `原稿エディタ：${fromUri(uri)} が無いので、開きませんでした。`);
+    return { viewType, reused: false, missing: true };
+  }
+  if (!path.isSamePath(place, fromUri(uri))) {
+    logForFile(place, `原稿エディタ：${fromUri(uri)} は名前が変わっているので、${place} を開きます。`);
+    return openManuscriptFile(place, viewTypeForFile(viewType, place), column);
   }
   // **新しく開くときも1行残す**（6.25.11）。2026-10-03 の実機では、同じ原稿の
   // 2枚目が何から開いたのかを示す行が無く、この口を通ったかどうかも言えなかった

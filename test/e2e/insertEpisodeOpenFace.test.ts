@@ -9,13 +9,13 @@
  * 原稿エディターと、VS Code の標準の文字の画面の両方で見る。標準の文字の画面は、名前が変わると VS Code が
  * ファイルの種類の割り当ての画面（原稿エディター）で開き直すので、そちらの試験では割り当てを外して起こす。
  * 題の無い名前（`002.txt`）は、別の話が空けた名前へ移るので、別に見る。話の名前を変える道（標準の文字の画面）と、付け替えの
- * 途中で一覧の古い行を押した場合も見る。AI・GitHub は呼ばない。
+ * 途中で一覧の古い行を押した場合（新しい名前の話が開く）も見る。AI・GitHub は呼ばない。
  */
 import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, test } from "vitest";
-import { composeText, frameLayer, manuscriptFrames, openEpisode, placeCaretAfter } from "./support/manuscriptFrame";
+import { composeText, frameLayer, frontFrameShowing, manuscriptFrames, openEpisode, placeCaretAfter } from "./support/manuscriptFrame";
 import { answerInput, waitForQuickInput } from "./support/quickInput";
 import { collapseSidebarPane, expandTreeRow, showSidebar, SIDEBAR_LAUNCH, treeContextMenu, treeRow, waitTreeSettled } from "./support/sidebar";
 import { E2E_WORK_TITLE, withVsCode, type E2ESession } from "./support/vscodeApp";
@@ -46,6 +46,7 @@ const EPISODES = [
 ];
 const OLD_NAME = "第2話_つづき.txt";
 const NEW_NAME = "第3話_つづき.txt";
+const UNKNOWN_NAME = "第9話_無い話.txt";
 const MARKER = "二話の本文。";
 const TYPED = "あとから足した字";
 
@@ -186,7 +187,7 @@ test("標準の文字の画面で開いている話の名前を変えても、�
   );
 }, 180_000);
 
-test("付け替えのあとに前の名前で開いても、本文を書ける画面にはならない", async () => {
+test("付け替えのあとに前の名前の行で開くと、新しい名前の話が開く。分からない名前は知らせて、空のタブを残さない", async () => {
   await withVsCode(
     "付け替えの途中で古い行を押す",
     EPISODES,
@@ -207,30 +208,27 @@ test("付け替えのあとに前の名前で開いても、本文を書ける�
       */
       const keys = path.join(session.root, "user-data", "User", "keybindings.json");
       const bound = JSON.parse(await readFile(keys, "utf8")) as unknown[];
-      const old = { $mid: 1, scheme: "file", path: decodeURIComponent(pathToFileURL(path.join(session.manuscriptFolder, OLD_NAME)).pathname) };
-      await writeFile(keys, JSON.stringify([...bound, { key: "ctrl+alt+shift+f5", command: "novelai.openEpisode", args: old }]), "utf8");
+      const uriOf = (name: string) => ({ $mid: 1, scheme: "file", path: decodeURIComponent(pathToFileURL(path.join(session.manuscriptFolder, name)).pathname) });
+      const open = (key: string, name: string) => ({ key, command: "novelai.openEpisode", args: uriOf(name) });
+      await writeFile(keys, JSON.stringify([...bound, open("ctrl+alt+shift+f5", OLD_NAME), open("ctrl+alt+shift+f4", UNKNOWN_NAME)]), "utf8");
       await page.waitForTimeout(2_000);
+      await waitUntil(async () => tabNamesInclude(await activeTabNames(page), "第2話_割り込み.txt"), "挿入した話が前に出る", 30_000);
       await pressWorkbenchKey(page, "Control+Alt+Shift+F5");
-      await page.waitForTimeout(4_000);
-      const front = await page.evaluate(() => document.querySelector(".editor-group-container.active .editor-container")?.textContent?.slice(0, 200) ?? "");
-      console.log(`T0107：古い名前で開いた画面：${front || "（本文の画面か、字の無い画面）"}／知らせ：${JSON.stringify(await notificationTexts(page))}`);
+      await frontFrameShowing(page, MARKER, "新しい名前の話が前に出る", 20_000);
+      expect(tabNamesInclude(await activeTabNames(page), NEW_NAME), "前に出たのは新しい名前のタブ").toBe(true);
+
+      await pressWorkbenchKey(page, "Control+Alt+Shift+F4");
+      await waitUntil(
+        async () => (await notificationTexts(page)).some((text) => text.includes(UNKNOWN_NAME) && text.includes("見つかりません")),
+        "分からない名前は、見つからないと知らせる",
+        15_000
+      );
+      await page.waitForTimeout(2_000);
       const tabs = (await editorGroupTabs(page)).flat();
-      // ここでタブが出なければ、この試験は害の有無を見ていない
-      console.log(`T0107：古い名前のタブ：${tabNamesInclude(tabs, OLD_NAME) ? "開いた" : "開かなかった"}（${tabs.join(" / ")}）`);
-      console.log(`T0107：古い名前のタブが見えた回数 ${seen}/15、終わりに残ったか ${tabNamesInclude(tabs, OLD_NAME)}`);
-      /*
-        ここで見るのは「書けない」ことだけ。**打って保存していないので、保存の守りは見ていない**——それは下の
-        「前の名前のファイルが外から戻って、また消えた」の2件で見る
-      */
-      let writable = 0;
-      for (const frame of await manuscriptFrames(page)) {
-        if (!(await frameLayer(page, frame).catch(() => undefined))?.inFront) continue;
-        if ((await frame.locator("#compose").count().catch(() => 0)) > 0) writable++;
-      }
-      if (tabNamesInclude(await activeTabNames(page), OLD_NAME)) {
-        expect(writable, "前の名前で、本文を書ける画面が出た").toBe(0);
-        expect(await page.locator(".editor-group-container.active .monaco-editor .view-lines").count(), "前の名前で、文字を書ける画面が出た").toBe(0);
-      }
+      console.log(`T0107：一覧の古い行を押して古い名前のタブが見えた回数 ${seen}/15、終わりのタブ ${tabs.join(" / ")}`);
+      // 保存の守りはここでは見ていない（打っていない）。下の「前の名前のファイルが外から戻って、また消えた」の2件で見る
+      expect(tabNamesInclude(tabs, OLD_NAME), "前の名前の空のタブが残った").toBe(false);
+      expect(tabNamesInclude(tabs, UNKNOWN_NAME), "分からない名前の空のタブが残った").toBe(false);
       await holdsFor(async () => !(await names(session)).includes(OLD_NAME), `前の名前のファイルができないまま（タブ：${tabs.join(" / ")}）`, 4_000);
       expect(await names(session)).toHaveLength(4);
     },
