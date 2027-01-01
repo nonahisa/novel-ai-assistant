@@ -19,7 +19,7 @@ import { describeNotices } from "./noticeRecord";
 import { fillInput, waitForQuickInput } from "./quickInput";
 import type { E2ESession, LaunchOptions } from "./vscodeApp";
 import { waitUntil } from "./wait";
-import { activeTabNames, dialogText, quickOpen, quickPickTitle, tabNamesInclude } from "./workbenchDom";
+import { activeTabNames, dialogText, quickOpen, quickPickRows, quickPickTitle, tabNamesInclude, toggleQuickPickRow } from "./workbenchDom";
 
 /** ファイルを選ぶ3つの窓の題（`manuscriptImport.ts`・`manuscriptBackupImport.ts`） */
 export const TEXT_DIALOG_TITLE = "取り込むテキストファイルを選ぶ";
@@ -89,11 +89,26 @@ export async function pickFileInDialog(page: Page, dialogTitle: string, file: st
     await page.waitForTimeout(300);
     if ((await dialogPath(page)) === file) break;
   }
-  for (let attempt = 0; attempt < 3 && ((await quickPickTitle(page)) ?? "").includes(dialogTitle); attempt++) {
-    // 決めても閉じず、打った道が消えていることがある（2027-01-02、写真を選ぶ窓が「0 Selected」のまま）。入れ直してから決める
-    if (attempt > 0 && (await dialogPath(page)) !== file) await fillInput(page, file);
-    await page.keyboard.press("Enter");
-    await waitUntil(async () => !((await quickPickTitle(page)) ?? "").includes(dialogTitle), "ファイルを選ぶ窓が閉じる", 3_000).catch(() => undefined);
+  // 一覧が出そろう前に決めると、打った道が候補の行と結び付かない。ファイルなら、その行が出るのを少し待つ
+  const name = path.basename(file);
+  const row = async () => (await quickPickRows(page)).find((each) => each.label === name);
+  if (path.extname(name)) await waitUntil(async () => (await row()) !== undefined, `「${name}」の行が出る`, 5_000).catch(() => undefined);
+  const open = async () => ((await quickPickTitle(page)) ?? "").includes(dialogTitle);
+  for (let attempt = 0; attempt < 3 && (await open()); attempt++) {
+    // 複数選べる窓（写真）は、四角に印の付いた行で決まる。印が無いと Enter では決まらないことがある
+    // （2027-01-02、「0 Selected」のまま3回とも決まらなかった）。印を付けたあとの Enter は印を外すので、ボタンで決める
+    const found = await row();
+    if (found?.checked !== undefined) {
+      if (!found.checked) await toggleQuickPickRow(page, name);
+      await page.locator(".quick-input-widget .quick-input-action .monaco-button").first().click();
+    } else {
+      if (attempt > 0 && (await dialogPath(page)) !== file) await fillInput(page, file);
+      await page.keyboard.press("Enter");
+    }
+    await waitUntil(async () => !(await open()), "ファイルを選ぶ窓が閉じる", 3_000).catch(() => undefined);
+  }
+  if (await open()) {
+    throw new Error(`ファイルを選ぶ窓（${dialogTitle}）が閉じません（入力欄：「${await dialogPath(page)}」／行：${JSON.stringify(await quickPickRows(page))}）`);
   }
 }
 
