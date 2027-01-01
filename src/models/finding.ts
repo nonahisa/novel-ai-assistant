@@ -688,11 +688,16 @@ export function supersededFindingIds(findings: readonly Finding[]): Set<string> 
   );
 }
 
+/** AIが本文から写した文で番号が決まる種類（`dismissedTwinIds`） */
+const TWIN_CATEGORIES: ReadonlySet<FindingCategory> = new Set(["proofread", "contradiction", "deviation"]);
+
 /**
- * 前に退けた指摘と、引いた文の両端の句読点だけが違う、未処理の推敲の指摘（作者の知らせ 2027-01-01）。
+ * 前に退けた指摘と、引いた文の両端の句読点だけが違う、未処理の指摘（作者の知らせ 2027-01-01。矛盾・プロット逸脱は
+ * 受付 T0103）。AIが引いた文を写す種類だけを見る。誤字脱字と表記ゆれの見送りは、直す語と案で覚えるので要らない。
  *
  * 番号は引いた文の字から作るので、AIが「。」まで写したかどうかで別の番号になり、退けた記録が効かない。
- * 番号の作り方を変えると前の記録が全部外れるので、読むときに照らす。作者が未処理へ戻したものは外さない
+ * 番号の作り方を変えると前の記録が全部外れるので、読むときに照らす。作者が未処理へ戻したものは外さない。
+ * ［これは意図的］は食い違いごとの登録で抑えるので、ここでは数えない（同じ文の別の食い違いまで隠れる）
  */
 export function dismissedTwinIds(findings: readonly FindingView[]): Set<string> {
   const bare = (text: string): string => text.replace(/^[\s、。，．]+|[\s、。，．]+$/gu, "");
@@ -700,12 +705,12 @@ export function dismissedTwinIds(findings: readonly FindingView[]): Set<string> 
     const original = bare(finding.original);
     const suggestion = bare(finding.suggestion);
     // 句読点そのものを直す案は、両端を落とすと見分けが付かない
-    if (finding.category !== "proofread" || original === "" || original === suggestion) return undefined;
+    if (!TWIN_CATEGORIES.has(finding.category) || original === "" || original === suggestion) return undefined;
     const name = finding.file.split(/[\\/]/).pop();
     // 同じ行の同じ語を位置で見分けている指摘は、片方を退けても、もう片方は残す
     return JSON.stringify([name, finding.label, original, bare(finding.target), suggestion, finding.targetOffset ?? -1]);
   };
-  const dismissed = new Set(findings.filter((one) => one.status === "dismissed").map(keyOf));
+  const dismissed = new Set(findings.filter((one) => one.status === "dismissed" && !isIntentionalDecision(one.decision)).map(keyOf));
   dismissed.delete(undefined);
   return new Set(
     findings

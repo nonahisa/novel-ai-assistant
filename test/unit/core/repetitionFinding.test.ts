@@ -3,7 +3,7 @@ import { isFixedInText } from "../../../src/core/findingFixedInText";
 import { locateFinding } from "../../../src/core/findingLocation";
 import { findingPanelStatesOf, visibleFindings } from "../../../src/core/findingPanelState";
 import { LineEditJournal, locateFindingsCarrying } from "../../../src/core/lineEditJournal";
-import type { FindingStatus, FindingView } from "../../../src/models/finding";
+import { FINDING_INTENTIONAL_NOTE, type FindingStatus, type FindingView } from "../../../src/models/finding";
 
 /**
  * 同語反復の指摘は、挙げた語の重なりが無くなったら「直された」とする。引いた文の外にある、もう片方を直す
@@ -105,6 +105,16 @@ describe("句読点だけが違う同じ指摘には、前に退けた判断が�
 
   test("退けた側に句読点があり、新しい側に無くても同じ", () => {
     expect(ids([{ ...dismissed, original: "帆布を縫い合わせた。" }, finding({ original: "帆布を縫い合わせた" })])).toEqual([]);
+  });
+
+  test.each([["contradiction", "矛盾"], ["deviation", "プロット逸脱"]] as const)("見送った%s（%s）も、写した引用の句読点だけが違えば並ばない（受付 T0103）", (category, label) => {
+    const kind = { category, label, message: "見本" };
+    expect(ids([{ ...dismissed, ...kind }, finding(kind)])).toEqual([]);
+    // ［これは意図的］は食い違いごとの登録で抑える。同じ文の別の食い違いまで隠さない
+    const intentional = { findingId: "old", status: "dismissed" as const, time: "2026-12-06T10:00:00.000Z", note: FINDING_INTENTIONAL_NOTE };
+    expect(ids([{ ...dismissed, ...kind, decision: intentional }, finding(kind)])).toEqual(["f1"]);
+    // 矛盾と逸脱は別の指摘
+    expect(ids([{ ...dismissed, ...kind }, finding({ ...kind, label: "矛盾（事実の照合）" })])).toEqual(["f1"]);
   });
 
   test.each<[string, Partial<FindingView>, Partial<FindingView>]>([
