@@ -7,7 +7,8 @@ import { realDiskFs } from "../support/realDiskFs";
 import { removeTempFolder } from "../support/tempFolder";
 import type { WorkEntry } from "../../../src/models/types";
 import { MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE as NOTE } from "../../../src/core/manuscriptViewTypes";
-import { readNoteWork, writeNoteWork } from "../../../src/core/noteWorkStore";
+import { rememberFace } from "../../../src/core/manuscriptFaceStore";
+import { readNoteWork } from "../../../src/core/noteWorkStore";
 import { askNoteWork, noteWorkForNewEpisode, syncNoteAssociations } from "../../../src/features/noteWork";
 
 /**
@@ -149,15 +150,15 @@ describe("新規投稿のときに訊く", () => {
 
 describe("起動のときに、もう1台の印を割り当てへ写す", () => {
   test("もう合っていれば書かない。外れた印の1行だけを消す。決めていない作品には触らない", async () => {
-    const work = makeWork("note_hisa", { noteArticles: true });
+    let work = makeWork("note_hisa", { noteArticles: true });
     await syncNoteAssociations([work]);
     await syncNoteAssociations([work]);
     expect(updates).toHaveLength(1);
-    await writeNoteWork(work, false);
+    await rememberFace(work, "vertical");
     await syncNoteAssociations([work]);
     expect(associations).toEqual({ "*.csv": "a.b" });
     associations = { [KEY]: NOTE };
-    await writeNoteWork(work, undefined);
+    work = makeWork("note_hisa");
     await syncNoteAssociations([work]);
     expect(associations).toEqual({ [KEY]: NOTE });
   });

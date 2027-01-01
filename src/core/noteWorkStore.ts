@@ -1,10 +1,16 @@
 import type { WorkEntry } from "../models/types";
+import { isEditorMode } from "./actorContext";
+import { rememberedFaceOf } from "./manuscriptFace";
+import { rememberFace } from "./manuscriptFaceStore";
 import { isNoteFile } from "./noteWork";
 import { WorkConfigMissingError } from "./workKindStore";
 import { readWorkConfig, updateWorkConfig } from "./workRegistry";
 
 /**
- * 「この作品は note の記事」の印を読む・書く（設計書6.69）。
+ * 「この作品は note の記事」かを読む・書く（設計書6.69）。
+ *
+ * **開く画面の記録（`manuscriptFace`）から決まる**（2027-01-01、台帳 D0286）。note を選んだ作品が「はい」、
+ * ほかの画面を選んだ作品と、訊かれて「いいえ」と答えた作品が「いいえ」。
  *
  * **覚えずに、毎回ファイルを読む。** 読むのは話を作る・開くときだけで、もう1台で変えて同期で届いた
  * 答えがすぐ効く。
@@ -12,7 +18,9 @@ import { readWorkConfig, updateWorkConfig } from "./workRegistry";
 
 /** はい＝true、いいえ＝false、まだ決めていない＝undefined。設定が壊れていれば投げる */
 export async function readNoteWork(work: WorkEntry): Promise<boolean | undefined> {
-  return (await readWorkConfig(work))?.noteArticles;
+  const config = await readWorkConfig(work);
+  const face = rememberedFaceOf(config);
+  return face === undefined ? config?.noteArticles : face === "note";
 }
 
 /**
@@ -34,9 +42,14 @@ export async function isNoteArticleFile(
   return work !== undefined && isNoteFile(filePath) && (await noteWorkOrUnset(work)) === true;
 }
 
-/** 印を書く。`undefined` は「まだ決めていない」へ戻す。設定ファイルが無ければ投げる */
-export async function writeNoteWork(work: WorkEntry, value: boolean | undefined): Promise<void> {
-  if ((await updateWorkConfig(work, { noteArticles: value })) === "missing") {
-    throw new WorkConfigMissingError();
-  }
+/**
+ * 「note の記事を書く作品ですか」の答えを書く。「はい」は note の画面を選んだもの。「いいえ」は訊いた印だけを
+ * 残し、開く画面は選んでいないままにする。設定ファイルが無ければ投げる
+ */
+export async function writeNoteWork(work: WorkEntry, value: boolean): Promise<void> {
+  if (isEditorMode()) throw new Error("編集者モードでは、作品の設定を変更できません。");
+  const missing = value
+    ? (await rememberFace(work, "note")).kind === "notKept"
+    : (await updateWorkConfig(work, { noteArticles: false })) === "missing";
+  if (missing) throw new WorkConfigMissingError();
 }

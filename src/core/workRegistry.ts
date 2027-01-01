@@ -28,6 +28,7 @@ import { currentMode } from "./actorContext";
 import { parseSeriesConfig } from "./seriesLink";
 import { parsePdfExportConfig } from "./pdfExportConfig";
 import { resolveMemoMarkers } from "./memoMarkers";
+import { parseManuscriptFace } from "./manuscriptFace";
 import { fileReader, isNotFound } from "./fileRead";
 import { isWorkFolderPresent } from "./workFolderPresence";
 import { AI_INSTRUCTION_TARGETS } from "./aiInstructions";
@@ -1279,6 +1280,8 @@ export function parseWorkConfig(raw: unknown): WorkConfig {
   const workUid = isValidWorkUid(value.workUid) ? value.workUid : undefined;
   // note の記事の作品か（設計書6.69）。「いいえ」も作者の答えなので、false のまま通す
   const noteArticles = typeof value.noteArticles === "boolean" ? value.noteArticles : undefined;
+  // 作者が選んだ、原稿を開く画面（設計書6.25.5）。`kind` と同じく、知らない値は無かったことにする
+  const manuscriptFace = parseManuscriptFace(value.manuscriptFace);
 
   return {
     schemaVersion: (value.schemaVersion as string).trim(),
@@ -1296,6 +1299,7 @@ export function parseWorkConfig(raw: unknown): WorkConfig {
     ...(memoMarkers ? { memoMarkers: [...memoMarkers] } : {}),
     ...(workUid ? { workUid } : {}),
     ...(noteArticles !== undefined ? { noteArticles } : {}),
+    ...(manuscriptFace ? { manuscriptFace } : {}),
   };
 }
 

@@ -247,9 +247,18 @@ export interface WorkConfig {
   /**
    * この作品は note の記事か（作者の頼み 2026-12-26。設計書6.69）。`true` なら新規投稿を `.md` で作り、
    * 原稿（note）で開く。`false` は「いいえ」という作者の答え。**省くと「まだ決めていない」**——
-   * `false` と分けて持つのは、答えたあとに訊き直さないため
+   * `false` と分けて持つのは、答えたあとに訊き直さないため。
+   *
+   * 1.40.0 からは、開く画面（`manuscriptFace`）の写し。前のバージョンのパソコンでも note で開けるよう、
+   * 画面を選ぶたびに一緒に書く（note なら `true`、ほかは `false`）
    */
   noteArticles?: boolean;
+  /**
+   * 原稿を開く画面として作者が最後に選んだものと、選んだ時刻（作者の決定 2027-01-01、台帳 D0286。設計書6.25.5）。
+   * **省略できる**——まだ選んでいない作品は、同じ種類で最後に選んだ向きで開く（D0290）。
+   * 読み方と確かめ方は `core/manuscriptFace.ts`（画面の並びはその写し。`models` は `core` を引けない）
+   */
+  manuscriptFace?: { face: "vertical" | "horizontal" | "script" | "note"; chosenAt: string };
 }
 
 /**
