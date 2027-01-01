@@ -669,7 +669,7 @@ ${settingsEditBarMarkup}
   </div>
   <div id="detail">
     <button id="reopen" class="action secondary" type="button" title="一覧を出す">▶ 一覧を出す</button>
-    <div class="empty">左の一覧から選んでください。</div>
+    <div id="detail-empty" class="empty">左の一覧から選んでください。</div>
   </div>
 </div>
 ${settingsReaderMarkup}
@@ -1043,6 +1043,9 @@ ${settingsReaderMarkup}
 
   function renderList() {
     describeTidy();
+    // 一覧が届いた・増えたあとも、右側の案内を合わせる
+    const note = document.getElementById("detail-empty");
+    if (note) note.textContent = emptyDetailText();
     if (tidying) {
       renderTidy();
       return;
@@ -2025,12 +2028,21 @@ ${settingsReaderMarkup}
   }
 
   /** まだ無いときは、どこで作れるかまで書く */
+  function missingText(action) {
+    return "まだありません。メニューの「" + action + "」で作れます。";
+  }
+
   function missingNote(action) {
     const note = document.createElement("div");
     note.className = "empty";
-    note.textContent =
-      "まだありません。メニューの「" + action + "」で作れます。";
+    note.textContent = missingText(action);
     return note;
+  }
+
+  /** 資料を1件も開いていないときの右側。選ぶ物が無い作品では、作る場所を案内する */
+  function emptyDetailText() {
+    const any = KINDS.some(function (kind) { return (groups[kind] || []).length > 0; });
+    return any ? "左の一覧から選んでください。" : missingText("資料管理 → 資料抽出");
   }
 
   el.detail.addEventListener("compositionstart", function () { composing = true; });
@@ -2424,8 +2436,9 @@ ${settingsReaderMarkup}
     el.detail.replaceChildren(el.reopen);
     if (!detail) {
       const empty = document.createElement("div");
+      empty.id = "detail-empty";
       empty.className = "empty";
-      empty.textContent = "左の一覧から選んでください。";
+      empty.textContent = emptyDetailText();
       el.detail.appendChild(empty);
       return;
     }

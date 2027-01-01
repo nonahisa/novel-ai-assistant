@@ -105,6 +105,16 @@ describe("設定資料の読む画面", () => {
     expect(open({}).main().textContent).toContain("まだありません");
   });
 
+  test("資料が1件も無いまま［編集］を押しても、選べない一覧を案内しない", () => {
+    const view = open({});
+    view.press("編集");
+    const note = view.page.getElementById("detail-empty");
+    expect(note.textContent).toBe("まだありません。メニューの「資料管理 → 資料抽出」で作れます。");
+    // 資料ができたら、選ぶ案内へ替わる
+    view.deliver({ type: "init", groups: { character: [{ kind: "character", id: "a", name: "透子", sub: "" }] }, workInfo: { blurb: "", episodes: [] } });
+    expect(note.textContent).toBe("左の一覧から選んでください。");
+  });
+
   test("リンクで移り、←と→で行き来できる", () => {
     const view = open(TWO);
     expect(view.disabled("←")).toBe(true);

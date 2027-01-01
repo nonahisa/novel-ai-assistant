@@ -8,6 +8,7 @@
 import { afterAll, expect, test } from "vitest";
 import { open } from "../../scripts/manuscriptHarness.mjs";
 import { closeHarness, type Harness } from "./support/noteImageHarness";
+import { waitUntil } from "./support/wait";
 
 afterAll(closeHarness, 60_000);
 
@@ -43,8 +44,8 @@ test.skipIf(process.platform === "darwin")("スクロールバーを押して面
   const scrolled = (): Promise<number> => h.view.evaluate(() => (document.getElementById("rline") as HTMLElement).scrollLeft);
   const before = await scrolled();
   await h.page.mouse.click(box.x + box.width / 4, box.y + box.height - box.bar / 2);
-  await h.page.waitForTimeout(300);
-  expect(await scrolled(), "帯を押すと面が流れる").not.toBe(before);
+  // 流れ始めるまでの間は機械しだい（遅いノートPCで300ミリ秒を越えた。2027-01-01）
+  await waitUntil(async () => (await scrolled()) !== before, "帯を押すと面が流れる", 10_000);
   await h.page.keyboard.press("b");
   expect(await h.doc()).toBe(`b${TEXT}`);
   expect(h.errors).toEqual([]);
