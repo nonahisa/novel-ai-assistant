@@ -2679,7 +2679,7 @@
         "novelai.timeline.show": {
           "type": "boolean",
           "default": false,
-          "markdownDescription": "左のエクスプローラーの下の「タイムライン」欄に、話ごとの記録を出す。\n\n・開いている話の、編集履歴・提案と採否・AIの指摘・投稿と出し直し・外のAIが使った記録・書き換える前の控え（新しい5件）\n・git の履歴と並んで出る\n・既定では出さない\n・VS Code 1.145 より前では出ない"
+          "markdownDescription": "左のエクスプローラーの下の「タイムライン」欄に、話ごとの記録を出す。\n\n・開いている話の、編集履歴・提案と採否・AIの指摘・投稿と出し直し・外のAIが使った記録・書き換える前のバックアップ（新しい5件）\n・git の履歴と並んで出る\n・既定では出さない\n・VS Code 1.145 より前では出ない"
         },
         "novelai.chatter.enabled": {
           "type": "boolean",
@@ -2711,7 +2711,7 @@
         "novelai.schedule.notify": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "スケジュールの段の開始・期日、締切・発売日・連載開始が近づいたら知らせる（1日1回だけ）。\n\n・起動の少しあとと、日が替わったときに確かめる\n・間に合わない予定・書き溜めが尽きそうな連載も"
+          "markdownDescription": "スケジュールの段の開始・期日、締切・発売日・連載開始が近づいたら知らせる（1日1回だけ）。\n\n・起動の少しあとと、日が替わったときに確認する\n・間に合わない予定・書き溜めが尽きそうな連載も"
         },
         "novelai.schedule.weekdayWeight": {
           "type": "number",
@@ -2925,7 +2925,7 @@
           "type": "number",
           "default": 128000,
           "minimum": 1024,
-          "markdownDescription": "ChatGPTのモデルのコンテキスト長（トークン）。\n\n・OpenAIのモデル一覧APIはこの値を返さないので、ここで指定する\n・本文の分割単位を決める\n・実際より大きいと入力が黙って切り捨てられる\n・変えると分割単位が変わり、処理済みチャンクのキャッシュが使えなくなる"
+          "markdownDescription": "ChatGPTのモデルのコンテキスト長（トークン）。\n\n・OpenAIのモデル一覧APIはこの値を返さないため、ここで指定する\n・本文の分割単位を決める\n・実際より大きいと入力が黙って切り捨てられる\n・変えると分割単位が変わり、処理済みチャンクのキャッシュが使えなくなる"
         },
         "novelai.gemini.endpoint": {
           "type": "string",
@@ -3018,7 +3018,7 @@
           ],
           "default": "モデルによって可変",
           "enumDescriptions": [
-            "使うAIのコンテキスト長から、1回に送る量を自動で決める。長く受けられるモデルほどまとめて送るので、呼び出し回数が減る。",
+            "使うAIのコンテキスト長から、1回に送る量を自動で決める。長く受けられるモデルほどまとめて送るため、呼び出し回数が減る。",
             "下の「Chunk Chars」（1チャンクの文字数）で指定した文字数を使う。"
           ],
           "markdownDescription": "AIへ1回に送る本文の量の決め方。\n\n・既定は「モデルによって可変」（使うAIに合わせて自動）\n・誤字脱字・推敲・矛盾検知・設定資料の抽出のすべてに効く"
@@ -3032,7 +3032,7 @@
         "novelai.git.autoFetch": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "本文を開いたとき・VS Code の窓に戻ったときに `git fetch` し、別の環境の変更が未取得かを確かめる。\n\n・作品フォルダーがGitリポジトリのときだけ\n・fetchは取得のみ。原稿にもブランチにも触れない\n・切っても、VS Code を開いたときの点検は実行する\n・開いたときの点検：別の環境だけが進んでいれば取り込む。未送信の記録があれば送る。両方に記録があって同じファイルが重ならなければ、合わせて送る。重なっていれば止めて知らせる（知らせの［どちらを残すか選ぶ］で1件ずつ選べる）\n・保存していない原稿や、記録していない変更があるときは、取り込みも合流もしない"
+          "markdownDescription": "本文を開いたとき・VS Code のウィンドウに戻ったときに `git fetch` し、別の環境の変更が未取得かを確認する。\n\n・作品フォルダーがGitリポジトリのときだけ\n・fetchは取得のみ。原稿にもブランチにも触れない\n・切っても、VS Code を開いたときの点検は実行する\n・開いたときの点検：別の環境だけが進んでいれば取り込む。未送信の記録があれば送る。両方に記録があって同じファイルが重ならなければ、合わせて送る。重なっていれば中止して知らせる（知らせの［どちらを残すか選ぶ］で1件ずつ選べる）\n・未保存の原稿や、記録していない変更があるときは、取り込みも合流もしない"
         },
         "novelai.git.syncCache": {
           "type": "boolean",
@@ -3079,12 +3079,12 @@
         "novelai.chatLog.enabled": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "AIとの相談のやり取りを `.aiwriter/logs/chat.md` に残す。\n\n・何を材料にAIが何を答えたのかを後から確かめられる\n・原稿の一部を含む\n・この場所はGitHubへ送られない"
+          "markdownDescription": "AIとの相談のやり取りを `.aiwriter/logs/chat.md` に残す。\n\n・何を材料にAIが何を答えたのかを後から確認できる\n・原稿の一部を含む\n・この場所はGitHubへ送られない"
         },
         "novelai.usageLog.enabled": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "AIへ1回送るごとに、送った量を `.aiwriter/logs/usage.md` へ1行ずつ残す。\n\n・どの機能が重いか、本文が何割かを後から確かめられる\n・本文そのものは記録しない（字数だけ）\n・この場所はGitHubへ送られない"
+          "markdownDescription": "AIへ1回送るごとに、送った量を `.aiwriter/logs/usage.md` へ1行ずつ残す。\n\n・どの機能が重いか、本文が何割かを後から確認できる\n・本文そのものは記録しない（字数だけ）\n・この場所はGitHubへ送られない"
         },
         "novelai.sakura.endpoint": {
           "type": "string",
