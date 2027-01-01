@@ -44,10 +44,25 @@ function arrow(vertical: boolean, side: Side): string {
   return side === "進む" ? "ArrowRight" : "ArrowLeft";
 }
 
+const KEY_CODES: Record<string, number> = { ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 };
+
+/**
+ * 矢印を、編集の命令を付けずに送る。
+ * Mac の Playwright は `keyboard.press` に命令（moveDown など）を付けるので、縦書きの ↓ が次の行へ飛ぶ。
+ * 本物の打鍵では1字ずつ動く（2027-01-01 に Mac の打鍵で確かめた）
+ */
+async function press(h: Harness, key: string, shift = false): Promise<void> {
+  const cdp = await h.page.context().newCDPSession(h.page);
+  const sent = { key, code: key, windowsVirtualKeyCode: KEY_CODES[key], modifiers: shift ? 8 : 0 };
+  await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...sent });
+  await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...sent });
+  await cdp.detach();
+}
+
 async function walk(h: Harness, key: string, times: number): Promise<string[]> {
   const seen = [await caretOf(h)];
   for (let i = 0; i < times; i++) {
-    await h.page.keyboard.press(key);
+    await press(h, key);
     await h.page.waitForTimeout(40);
     seen.push(await caretOf(h));
   }
@@ -73,7 +88,7 @@ for (const vertical of [false, true]) {
   test(`${face}：矢印で入った所で打つ・消す・変換すると、傍点の中に入る`, async () => {
     const text = "あい{{傍点四字}}うえ\n次の行です。";
     let h = await openAt(text, vertical, "あい", true);
-    await h.page.keyboard.press(arrow(vertical, "進む"));
+    await press(h, arrow(vertical, "進む"));
     // 押してすぐ打っても、行の頭へ行かない
     await h.page.keyboard.insertText("か");
     await h.page.keyboard.insertText("き");
@@ -83,7 +98,7 @@ for (const vertical of [false, true]) {
     await h.page.close();
 
     h = await openAt(text, vertical, "うえ", false);
-    await h.page.keyboard.press(arrow(vertical, "戻る"));
+    await press(h, arrow(vertical, "戻る"));
     await h.page.waitForTimeout(80);
     await h.ime("書く");
     expect(await h.doc()).toBe("あい{{傍点四書く字}}うえ\n次の行です。");
@@ -93,7 +108,7 @@ for (const vertical of [false, true]) {
 
   test(`${face}：語の境目で打った字は傍点の外、1字だけの傍点とルビは今までどおり飛び越える`, async () => {
     let h = await openAt("あい{{傍点}}うえ", vertical, "あ", true);
-    await h.page.keyboard.press(arrow(vertical, "進む"));
+    await press(h, arrow(vertical, "進む"));
     await h.page.keyboard.insertText("か");
     expect(await h.doc()).toBe("あいか{{傍点}}うえ");
     await h.page.close();
@@ -109,14 +124,14 @@ for (const vertical of [false, true]) {
     await h.page.close();
 
     h = await openAt("前\n{{傍点}}", vertical, "前", true);
-    await h.page.keyboard.press(arrow(vertical, "進む"));
-    await h.page.keyboard.press(arrow(vertical, "進む"));
+    await press(h, arrow(vertical, "進む"));
+    await press(h, arrow(vertical, "進む"));
     await h.page.keyboard.insertText("か");
     expect(await h.doc()).toBe("前\n{{傍か点}}");
     await h.page.close();
 
     h = await openAt("あ{{𠮷野家}}い", vertical, "あ", true);
-    await h.page.keyboard.press(arrow(vertical, "進む"));
+    await press(h, arrow(vertical, "進む"));
     await h.page.keyboard.insertText("か");
     expect(await h.doc()).toBe("あ{{𠮷か野家}}い");
     expect(h.errors).toEqual([]);
@@ -125,7 +140,7 @@ for (const vertical of [false, true]) {
 
   test(`${face}：Shift を押しながらの矢印は、今までどおり語をまるごと選ぶ`, async () => {
     const h = await openAt("あい{{傍点四字}}うえ", vertical, "あい", true);
-    await h.page.keyboard.press(`Shift+${arrow(vertical, "進む")}`);
+    await press(h, arrow(vertical, "進む"), true);
     await h.page.waitForTimeout(80);
     await h.page.keyboard.insertText("か");
     expect(await h.doc()).toBe("あいかうえ");

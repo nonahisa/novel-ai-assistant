@@ -403,6 +403,13 @@ function rlKeyKind(event, vertical, isImeEnter, mac) {
     if (event.key === (vertical ? 'ArrowLeft' : 'ArrowDown')) return 'nextParagraph';
     if (event.key === (vertical ? 'ArrowRight' : 'ArrowUp')) return 'prevParagraph';
   }
+  /* Mac の ⌘＋矢印。縦書きでも、↑↓ が話の端、←→ が行の端（左の面で Chromium が動く先と同じ） */
+  if (mac && event.metaKey && !event.ctrlKey && !event.altKey) {
+    if (event.key === 'ArrowUp') return 'textStart';
+    if (event.key === 'ArrowDown') return 'textEnd';
+    if (event.key === 'ArrowLeft') return 'lineStart';
+    if (event.key === 'ArrowRight') return 'lineEnd';
+  }
   /*
     行と話の端・1画面ぶんの移動（2026-12-24）。字をこの欄が描くので、ブラウザは動かしてくれない。
     Ctrl・Command と一緒の Home・End は話の端
