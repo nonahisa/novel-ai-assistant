@@ -1,15 +1,9 @@
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { Uri, window, workspace } from "../support/vscodeStub";
-import { runSaveRequest } from "../../../src/core/manuscriptSave";
-import {
-  forgetMovedManuscript,
-  movedSaveProblem,
-  noteManuscriptMoved,
-  watchMovedManuscriptSaves,
-} from "../../../src/features/movedManuscripts";
+import { forgetMovedManuscript, noteManuscriptMoved, watchMovedManuscriptSaves } from "../../../src/features/movedManuscripts";
 
 /**
- * 名前や話数を変えたあと、前の名前で開いたままの画面で保存しても、同じ話のファイルを2つにしない（受付 T0107）。
+ * 名前や話数を変えたあと、前の名前で開いたままの画面で保存したら、2つになったことと、どちらに入ったかを知らせる（受付 T0107）。保存は止めない。
  */
 const at = (name: string): string => `C:/作品/本文/${name}`;
 const OLD = at("第2話_つづき.txt");
@@ -40,49 +34,7 @@ afterEach(() => {
   (window as { showWarningMessage: unknown }).showWarningMessage = original.warn;
 });
 
-describe("画面の［保存］", () => {
-  test("前の名前のファイルが無く、新しい名前に在れば、保存を頼まずに新しい名前を知らせる", async () => {
-    noteManuscriptMoved(OLD, NEW);
-    has(NEW);
-    const save = vi.fn(async () => true);
-    const result = await runSaveRequest(1, {
-      waitApplied: async () => "applied",
-      blocked: () => movedSaveProblem(OLD),
-      isDirty: () => true,
-      save,
-      text: () => "打った字",
-      chars: (text) => text.length,
-      savedCount: () => 0,
-      savedOnDisk: async () => false,
-    });
-    expect(save).not.toHaveBeenCalled();
-    expect(result).toMatchObject({ ok: false, moved: true });
-    expect(result.reason).toContain("第3話_つづき.txt");
-  });
-
-  test("続けて変わっていれば、いまの名前を言う", async () => {
-    noteManuscriptMoved(OLD, NEW);
-    noteManuscriptMoved(NEW, at("第4話_つづき.txt"));
-    has(at("第4話_つづき.txt"));
-    expect(await movedSaveProblem(OLD)).toContain("第4話_つづき.txt");
-    expect(await movedSaveProblem(NEW)).toContain("第4話_つづき.txt");
-  });
-
-  test.each([
-    ["名前を変えていない", () => has(NEW)],
-    ["前の名前に、いまもファイルが在る", () => (noteManuscriptMoved(OLD, NEW), has(OLD, NEW))],
-    ["新しい名前のほうが無い（画面の字が唯一の原稿かもしれない）", () => (noteManuscriptMoved(OLD, NEW), has())],
-    ["新しい名前を確かめられない", () => (noteManuscriptMoved(OLD, NEW), has(), unreadable.add("第3話_つづき.txt"))],
-    ["前の名前を確かめられない", () => (noteManuscriptMoved(OLD, NEW), has(NEW), unreadable.add("第2話_つづき.txt"))],
-    ["名前を元へ戻した", () => (noteManuscriptMoved(OLD, NEW), noteManuscriptMoved(NEW, OLD), has(NEW))],
-    ["前の名前で新しい話を作った", () => (noteManuscriptMoved(OLD, NEW), forgetMovedManuscript(OLD), has(NEW))],
-  ])("止めない：%s", async (_name, arrange) => {
-    arrange();
-    expect(await movedSaveProblem(OLD)).toBeUndefined();
-  });
-});
-
-describe("止められない保存（自動保存など）", () => {
+describe("前の名前の画面から保存した", () => {
   const space = workspace as unknown as Record<string, unknown>;
   const before = { will: space.onWillSaveTextDocument, did: space.onDidSaveTextDocument };
   let will: (event: unknown) => void;
@@ -117,6 +69,51 @@ describe("止められない保存（自動保存など）", () => {
     await save(OLD);
     expect(warnings).toHaveLength(1);
     expect(files).toEqual(new Set(["第2話_つづき.txt", "第3話_つづき.txt"]));
+  });
+
+  test("いま保存した内容がどちらに入ったかを、先に言う", async () => {
+    noteManuscriptMoved(OLD, NEW);
+    has(NEW);
+    await save(OLD);
+    expect(warnings[0]).toMatch(/^いま保存した内容は、前の名前の「第2話_つづき\.txt」に入りました。/u);
+  });
+
+  test("Ctrl+S で保存が2回続いても（製品と VS Code）、知らせは1回出る", async () => {
+    noteManuscriptMoved(OLD, NEW);
+    has(NEW);
+    const document = { uri: Uri.file(OLD) };
+    const ask = async (): Promise<void> => {
+      const waits: Promise<unknown>[] = [];
+      will({ document, waitUntil: (one: Promise<unknown>) => void waits.push(one) });
+      await Promise.all(waits);
+    };
+    await ask();
+    files.add("第2話_つづき.txt");
+    // 2回目の保存の前の知らせが、1回目の書き終わりの知らせより先に来る
+    await ask();
+    did(document);
+    did(document);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(warnings).toHaveLength(1);
+  });
+
+  test.each([
+    ["新しい名前のほうが無い", () => noteManuscriptMoved(OLD, NEW), []],
+    ["名前を元へ戻した", () => (noteManuscriptMoved(OLD, NEW), noteManuscriptMoved(NEW, OLD)), [NEW]],
+    ["前の名前で新しい話を作った", () => (noteManuscriptMoved(OLD, NEW), forgetMovedManuscript(OLD)), [NEW]],
+  ])("何も言わない：%s", async (_name, arrange, existing) => {
+    arrange();
+    has(...existing);
+    await save(OLD);
+    expect(warnings).toEqual([]);
+  });
+
+  test("続けて名前が変わっていれば、いまの名前を言う", async () => {
+    noteManuscriptMoved(OLD, NEW);
+    noteManuscriptMoved(NEW, at("第4話_つづき.txt"));
+    has(at("第4話_つづき.txt"));
+    await save(OLD);
+    expect(warnings[0]).toContain("第4話_つづき.txt");
   });
 
   test("ふつうの保存と、前の名前に別の話が在るときは、何も言わない", async () => {

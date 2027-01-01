@@ -84,9 +84,9 @@ export async function watchOldName(work: WorkEntry, from: string, to: string): P
 }
 
 /** 同じ話が2つになっていたら知らせる。**両方が今あると確かめられなければ、何も言わない** */
-export async function tellTwoFiles(work: WorkEntry, from: string, to: string): Promise<void> {
+export async function tellTwoFiles(work: WorkEntry, from: string, to: string, savedToOld = false): Promise<void> {
   const [old, now] = await Promise.all([timeOf(from), timeOf(to)]);
-  if (typeof old === "number" && typeof now === "number") showTwoFiles(work, from, to, old, now, false);
+  if (typeof old === "number" && typeof now === "number") showTwoFiles(work, from, to, old, now, false, savedToOld);
 }
 
 function showTwoFiles(
@@ -95,14 +95,15 @@ function showTwoFiles(
   to: string,
   old: number,
   now: number,
-  unsaved: boolean
+  unsaved: boolean,
+  savedToOld = false
 ): void {
   const names = { oldName: paths.basename(from), newName: paths.basename(to) };
   workLog(work.folderPath).line(
     `記事の題をファイル名へ：古い名前のファイル「${names.oldName}」が戻っていました（消していません）。`
   );
   void vscode.window.showWarningMessage(
-    twoFilesNotice({ ...names, oldTime: clock(old), newTime: clock(now), unsaved })
+    twoFilesNotice({ ...names, oldTime: clock(old), newTime: clock(now), unsaved, savedToOld })
   );
 }
 

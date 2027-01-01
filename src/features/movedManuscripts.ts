@@ -8,8 +8,10 @@ import { tellTwoFiles, timeOf } from "./oldNameWatch";
  *
  * 開いている画面は、VS Code が新しい名前へ移す。それでも前の名前の画面が残っていたら、そこで保存した瞬間に
  * 前の名前のファイルがまたでき、同じ話が2つになる（VS Code は、無くなったファイルへも保存できる）。
- * - 画面の［保存］・Ctrl+S：**保存せずに、新しい名前を知らせる**（字は画面に残る）
- * - 自動保存など、こちらで止められない保存：2つになったことを知らせる。**どちらのファイルも消さない**
+ *
+ * **保存は止めない。** Ctrl+S は製品と VS Code の両方の保存に届き、メニューの保存・自動保存は製品を通らない。画面の
+ * ［保存］だけを止めると、「保存できていません」と出たままファイルができていた（2027-01-02、画面の自動テスト）。
+ * 文字はファイルに入れ、2つになったことと、どちらに入ったかを知らせる。**どちらのファイルも消さない**
  *
  * 覚えるのはこの起動のあいだだけ。前の名前に別の話ができたら忘れる。
  */
@@ -43,21 +45,6 @@ function movedTo(filePath: string): string | undefined {
     at = next;
   }
   return at;
-}
-
-/**
- * この名前へ保存すると、同じ話が2つになるか。なるなら、画面に出す訳。
- *
- * **前の名前のファイルが無く、新しい名前のファイルが在ると確かめられたときだけ**止める。どちらかを確かめられない・
- * 新しいほうも無いときは止めない（画面の字が、残っている唯一の原稿かもしれない）
- */
-export async function movedSaveProblem(filePath: string): Promise<string | undefined> {
-  const to = movedTo(filePath);
-  if (to === undefined) return undefined;
-  const [old, now] = await Promise.all([timeOf(filePath), timeOf(to)]);
-  if (old !== undefined || typeof now !== "number") return undefined;
-  const name = paths.basename(to);
-  return `この話のファイル名は「${name}」に変わっていて、ここで保存すると同じ話のファイルが2つになります`;
 }
 
 /** 置き場の返事を待つ上限。同期中のドライブなどで返事が来ないときは、確かめずに開きに行く */
@@ -98,15 +85,15 @@ export async function whereToOpen(filePath: string): Promise<string | undefined>
   return undefined;
 }
 
-/** 止められない保存で、前の名前のファイルができたときの知らせ。起動のときに1回だけ呼ぶ */
+/** 前の名前の画面から保存して、そのファイルがまたできたときの知らせ。起動のときに1回だけ呼ぶ */
 export function watchMovedManuscriptSaves(workOf: (filePath: string) => WorkEntry | undefined): vscode.Disposable {
   const watching = [
     vscode.workspace.onWillSaveTextDocument((event) => {
       const filePath = paths.fromUri(event.document.uri);
       const key = keyOf(filePath);
-      savingMissing.delete(key);
       if (!moved.has(key)) return;
-      // 書く前に在ったかを見ておく。無いときだけ「できた」と言える
+      // 書く前に在ったかを見ておく。無いときだけ「できた」と言える。Ctrl+S では保存が2回続くので、2回目に
+      // 「在る」と見えても、1回目の「無かった」を消さない
       event.waitUntil(
         timeOf(filePath).then((time) => {
           if (time === undefined) savingMissing.add(key);
@@ -118,7 +105,7 @@ export function watchMovedManuscriptSaves(workOf: (filePath: string) => WorkEntr
       if (!savingMissing.delete(keyOf(filePath))) return;
       const to = movedTo(filePath);
       const work = workOf(filePath);
-      if (to !== undefined && work) void tellTwoFiles(work, filePath, to);
+      if (to !== undefined && work) void tellTwoFiles(work, filePath, to, true);
       // 知らせるのは1回。このあとは、作者が残すと決めたファイルかもしれない
       forgetMovedManuscript(filePath);
     }),

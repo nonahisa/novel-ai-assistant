@@ -237,11 +237,16 @@ test("付け替えのあとに前の名前の行で開くと、新しい名前�
 }, 180_000);
 
 /*
-  保存の守り（`features/movedManuscripts.ts`）が働く場面。製品が名前を変えただけでは、前の名前の書ける画面は残らなかった
+  前の名前の画面から保存する場面（`features/movedManuscripts.ts`）。保存は止めず、どちらに入ったかを知らせる。製品が名前を変えただけでは、前の名前の書ける画面は残らなかった
   （上の4件）。**前の名前のファイルが外から一度戻り（同期など）、開いて打っている間にまた消えた**ときは、VS Code が
   消えたファイルのタブを閉じないので、前の名前の画面が未保存の字を抱えて残る
 */
 const RETURNED = "外から戻った本文。";
+/** 2つになったことと、どちらに入ったかの知らせが出ているか */
+const toldWhere = async (page: E2ESession["page"]): Promise<boolean> =>
+  (await notificationTexts(page)).some(
+    (text) => text.includes(`前の名前の「${OLD_NAME}」に入りました`) && text.includes("同じ話が2つのファイルにあります") && text.includes(NEW_NAME)
+  );
 /** 前の名前のファイルを外から戻し、開いて打ち、外から消す。前の名前の画面が未保存で残った所まで */
 async function typeInReturnedThenRemoved(session: E2ESession, open: () => Promise<void>): Promise<void> {
   const { page } = session;
@@ -258,9 +263,9 @@ async function typeInReturnedThenRemoved(session: E2ESession, open: () => Promis
   expect(await tabIsDirty(page, OLD_NAME), "未保存の字が残っていない（守りを確かめられない）").toBe(true);
 }
 
-test("前の名前のファイルが外から戻って、また消えた：原稿エディターの保存は止まり、字は画面に残る", async () => {
+test("前の名前のファイルが外から戻って、また消えた：原稿エディターの Ctrl+S は保存でき、どちらに入ったかを知らせる", async () => {
   await withVsCode(
-    "前の名前からの保存を止める",
+    "前の名前の原稿エディターから保存する",
     EPISODES,
     async (session) => {
       const { page } = session;
@@ -273,21 +278,19 @@ test("前の名前のファイルが外から戻って、また消えた：原�
       const before = await textOf(session, NEW_NAME);
       await placeCaretAfter(frame!, TYPED);
       await page.keyboard.press("ControlOrMeta+KeyS");
-      await waitUntil(
-        async () => (await frame!.locator("body").innerText()).includes(`この話のファイル名は「${NEW_NAME}」に変わっていて`),
-        "保存を止めて、新しい名前を知らせる",
-        20_000
-      );
-      await holdsFor(async () => !(await names(session)).includes(OLD_NAME), "前の名前のファイルができないまま", 4_000);
+      await waitUntil(async () => (await textOf(session, OLD_NAME)).includes(TYPED), "打った字がファイルに入る", 15_000);
+      await waitUntil(() => toldWhere(page), "どちらに入ったかを知らせる", 15_000);
+      await holdsFor(async () => !(await frame!.locator("#saveFail").isVisible()), "保存できているのに「保存できませんでした」と出た", 4_000);
+      expect(await tabIsDirty(page, OLD_NAME), "未保存の印が残った").toBe(false);
       expect(await composeText(frame!), "打った字が画面に残る").toContain(TYPED);
       expect(await textOf(session, NEW_NAME), "新しい名前のほうは変わらない").toBe(before);
-      console.log("T0107：守り（原稿エディターの保存を止める）が働いた");
+      console.log("T0107：前の名前の原稿エディターから保存し、知らせが出た");
     },
     LAUNCH
   );
 }, 180_000);
 
-test("前の名前のファイルが外から戻って、また消えた：止められない保存では、2つになったと知らせて、どちらも消さない", async () => {
+test("前の名前のファイルが外から戻って、また消えた：標準の文字の画面でも、2つになったと知らせて、どちらも消さない", async () => {
   await withVsCode(
     "前の名前へ保存されたら知らせる",
     EPISODES,
@@ -303,14 +306,10 @@ test("前の名前のファイルが外から戻って、また消えた：止�
       const before = await textOf(session, NEW_NAME);
       await focusTextEditor(page);
       await page.keyboard.press("ControlOrMeta+KeyS");
-      await waitUntil(async () => (await textOf(session, OLD_NAME)).includes(TYPED), "VS Code が前の名前のファイルを作る（製品では止められない）", 15_000);
-      await waitUntil(
-        async () => (await notificationTexts(page)).some((text) => text.includes("同じ話が2つのファイルにあります") && text.includes(OLD_NAME) && text.includes(NEW_NAME)),
-        "2つになったことを知らせる",
-        15_000
-      );
+      await waitUntil(async () => (await textOf(session, OLD_NAME)).includes(TYPED), "打った字がファイルに入る", 15_000);
+      await waitUntil(() => toldWhere(page), "2つになったことを知らせる", 15_000);
       expect(await textOf(session, NEW_NAME), "新しい名前のほうは変わらない").toBe(before);
-      console.log("T0107：守り（2つになった知らせ）が働いた");
+      console.log("T0107：前の名前の文字の画面から保存し、知らせが出た");
     },
     AS_TEXT_LAUNCH
   );
