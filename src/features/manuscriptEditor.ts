@@ -3079,7 +3079,8 @@ export class ManuscriptEditorProvider
      */
     const rememberReopened = async (face: ManuscriptFace): Promise<void> => {
       const faces = openManuscripts.all(key);
-      if (faces.some((one) => one !== entry && one.isShown())) {
+      // 同じ列の面は、いま替えた元の画面（閉じかけで、まだ見えていることになっている）
+      if (faces.some((one) => one !== entry && one.isShown() && one.panel.viewColumn !== panel.viewColumn)) {
         if (face === "vertical" || face === "horizontal") {
           pickFaceDirection(faces, entry);
           tellOwnDirection(key);

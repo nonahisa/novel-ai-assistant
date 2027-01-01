@@ -11,9 +11,9 @@
  */
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import type { Frame } from "playwright-core";
+import type { Frame, Page } from "playwright-core";
 import { expect, test } from "vitest";
-import { clickToolButton, composeText, frontFrameShowing, openEpisode, waitForManuscriptFrame } from "./support/manuscriptFrame";
+import { clickToolButton, composeText, frameLayer, frontFrameShowing, manuscriptFrames, openEpisode, waitForManuscriptFrame } from "./support/manuscriptFrame";
 import { isVerticalFace } from "./support/verticalFace";
 import { E2E_WORK_TITLE, withVsCode, type E2ESession } from "./support/vscodeApp";
 import { holdsFor, waitUntil } from "./support/wait";
@@ -87,6 +87,21 @@ const upright = isVerticalFace;
 const sideways = async (frame: Frame): Promise<boolean> => (await composeText(frame)).includes("本文") && !(await isVerticalFace(frame));
 const isNote = async (frame: Frame): Promise<boolean> => (await frame.locator("#noteBar").count()) === 1;
 
+/** 前に出ている `marker` の面の向きを、左から（縦書きなら true）。同じ話を2枚並べると、1枚だけを探す道では列を選べない */
+async function directionsFromLeft(page: Page, marker: string): Promise<boolean[]> {
+  const found: Array<{ vertical: boolean; x: number }> = [];
+  for (const frame of await manuscriptFrames(page)) {
+    if (!(await composeText(frame).catch(() => "")).includes(marker)) continue;
+    const layer = await frameLayer(page, frame).catch(() => undefined);
+    const box = layer?.inFront ? await (await frame.frameElement()).boundingBox() : null;
+    if (box) found.push({ vertical: await isVerticalFace(frame), x: box.x });
+  }
+  return found.sort((a, b) => a.x - b.x).map((face) => face.vertical);
+}
+
+const waitDirections = (page: Page, wanted: boolean[], label: string): Promise<void> =>
+  waitUntil(async () => JSON.stringify(await directionsFromLeft(page, FIRST).catch(() => [])) === JSON.stringify(wanted), label, 30_000);
+
 const waitNotice = (session: E2ESession, text: string): Promise<void> =>
   waitUntil(async () => (await notificationTexts(session.page)).some((one) => one.includes(text)), `「${text}」と知らせる`, 15_000);
 
@@ -128,9 +143,9 @@ test("並べた片方だけを替えても、ウィンドウを読み込み直�
       const { page } = session;
       await openEpisode(page, EPISODES[0].name, FIRST);
       await pressWorkbenchKey(page, SPLIT_PRESS);
-      await waitFace(session, FIRST, sideways, "右にも横書きで並ぶ");
+      await waitDirections(page, [false, false], "右にも横書きで並ぶ");
       await reopenAs(session, "原稿（縦書）");
-      await waitFace(session, FIRST, upright, "押した側だけ縦書きになる");
+      await waitDirections(page, [false, true], "右だけ縦書きになる");
       await holdsFor(async () => (await faceRecorded(session)) === undefined, "並べた片方の選択が、作品に記録された", 4_000);
 
       const old = await frontFrameShowing(page, FIRST, "読み込み直す前の面");
