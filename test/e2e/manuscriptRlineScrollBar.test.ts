@@ -42,10 +42,16 @@ test.skipIf(process.platform === "darwin")("スクロールバーを押して面
   const box = await boxOf(h);
   expect(box.bar, "帯が出ていないと、この試験は何も見ていない").toBeGreaterThan(4);
   const scrolled = (): Promise<number> => h.view.evaluate(() => (document.getElementById("rline") as HTMLElement).scrollLeft);
+  // 縦書きは右端が本文の頭（0）。頭まで流れきる前だと、つまみが押す所に重なり、押しても流れない
+  await waitUntil(async () => Math.abs(await scrolled()) < 2, "本文の頭が見える", 10_000).catch(async (error: unknown) => {
+    throw new Error(`${String(error)}（流れた量 ${await scrolled()}）`);
+  });
   const before = await scrolled();
   await h.page.mouse.click(box.x + box.width / 4, box.y + box.height - box.bar / 2);
   // 流れ始めるまでの間は機械しだい（遅いノートPCで300ミリ秒を越えた。2027-01-01）
-  await waitUntil(async () => (await scrolled()) !== before, "帯を押すと面が流れる", 10_000);
+  await waitUntil(async () => (await scrolled()) !== before, "帯を押すと面が流れる", 10_000).catch(async (error: unknown) => {
+    throw new Error(`${String(error)}（押す前 ${before}・いま ${await scrolled()}・欄 ${JSON.stringify(box)}・いまの欄 ${JSON.stringify(await boxOf(h))}）`);
+  });
   await h.page.keyboard.press("b");
   expect(await h.doc()).toBe(`b${TEXT}`);
   expect(h.errors).toEqual([]);

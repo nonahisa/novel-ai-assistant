@@ -341,22 +341,18 @@ export const FOCUS_BACK_CHECK_MS = 250;
  * ほかの画面から飛んできたときは出し直すしかない。外枠から本文へ戻すのは、こちらの「行を示す」知らせの
  * 焦点だけで（VS Code の戻しは、前から開いている画面では効かない）、知らせが先に着くと、押し直すまで
  * 1字も入らない。少し待って、戻っていなければ戻す。**戻っているかは画面が見る**——画面は焦点を持っているのに、
- * 本文の欄だけが外れた形もある（Mac で1回）。拡張機能からは「持っている」としか見えない
- *
- * 遅い機械では、戻す頼みが、作者がコマンドパレットを開いたあとに届く。取り返すとパレットが閉じるので
- * （2027-01-01）、前に出す直前にも知らせ、そのあと焦点がどう出ていったかを画面が見分ける
+ * 本文の欄だけが外れた形もある（Mac で1回）。拡張機能からは「持っている」としか見えない。
+ * 遅い機械では、この頼みが、作者がコマンドパレットを開いたあとに届く。取り返さないのも画面が決める（2027-01-01）
  */
 export function bringManuscriptForward(
   open: {
     panel: Pick<vscode.WebviewPanel, "reveal" | "viewColumn" | "active">;
     holdsFocus(): boolean;
     takeFocus(): void;
-    comingForward(): void;
   },
   key: string
 ): void {
   if (open.panel.active && open.holdsFocus()) return;
-  open.comingForward();
   revealManuscriptPanelInPlace(open.panel, key);
   setTimeout(() => {
     try {

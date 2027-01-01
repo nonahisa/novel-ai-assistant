@@ -5402,42 +5402,28 @@ ${SAVE_STATE_SOURCE}
     **打鍵がこの画面に入る間だけ「持っている」と知らせる。** 持っている画面を拡張機能が前に出し直すと、
     焦点がいったん外枠へ移り、その間の打鍵が消える（features/manuscriptEditor.ts の bringManuscriptForward）
   */
+  /*
+    **焦点が画面の外枠に残っているか。** この画面の知らせは、VS Code の外枠（同じ出どころの親の枠）から届く。
+    外枠にも無ければ、作者がコマンドパレットなどへ移っている。そこから取り返すと、パレットが閉じ、
+    パレットへ打った字が原稿に入る。確かめられないときも取らない（押し直せば打てる。原稿は汚さない）
+  */
+  const outerHoldsFocus = function (outer) {
+    try {
+      return Boolean(outer && outer !== window && outer.document.hasFocus());
+    } catch (error) {
+      return false;
+    }
+  };
   const reportPaneFocus = function (on) {
     vscode.postMessage({ type: "paneFocus", on: on });
   };
-  /*
-    **焦点が出ていったのは、作者が動かしたからか**（takeFocus が見る）。VS Code が外枠へ移すのは、前に出す
-    途中の一瞬だけ。本文にしばらく焦点があった・キーや指の操作があったあとに出ていったなら、作者が
-    コマンドパレットなどを開いている（拡張機能からは、本体のパレットが開いているかを見られない）
-  */
-  const FOCUS_SETTLED_MS = 150;
-  let focusCameAt = null;
-  let focusHeldMs = 0;
-  let focusActed = false;
-  const watchFocus = function () {
-    focusCameAt = document.hasFocus() ? performance.now() : null;
-    focusHeldMs = 0;
-    focusActed = false;
-  };
-  for (const act of ["keydown", "pointerdown"]) {
-    window.addEventListener(act, function () { focusActed = true; }, true);
-  }
   window.addEventListener("focus", function (event) {
-    if (event.target !== window) return;
-    watchFocus();
-    focusCameAt = performance.now();
-    reportPaneFocus(true);
+    if (event.target === window) reportPaneFocus(true);
   });
   window.addEventListener("blur", function (event) {
-    if (event.target !== window) return;
-    if (focusCameAt !== null) focusHeldMs = performance.now() - focusCameAt;
-    focusCameAt = null;
-    reportPaneFocus(false);
+    if (event.target === window) reportPaneFocus(false);
   });
-  if (document.hasFocus()) {
-    watchFocus();
-    reportPaneFocus(true);
-  }
+  if (document.hasFocus()) reportPaneFocus(true);
 
   /* revealLine:start */
   /*
@@ -7171,20 +7157,16 @@ ${RESUME_WRITING_LABEL ? `
     } else if (message.type === "askProposeEdit") {
       // コマンド「直しを提案する」から届く頼み（選んでいる所はこの画面にしか無い）
       sendProposeEdit(true);
-    } else if (message.type === "comingForward") {
-      // これから前に出す。ここより前の焦点の出入りは数えない
-      watchFocus();
     } else if (message.type === "takeFocus") {
       // 前に出したのに、焦点が外枠に残った・本文の欄だけ外れた（bringManuscriptForward）。どこかの欄に
       // 入っていれば触らない。カーソルは動かさない
       const was = document.activeElement;
       const nowhere = !was || was === document.body;
       const away = !document.hasFocus();
-      const seen = "（本文にあった時間 " + Math.round(focusHeldMs) + "ミリ秒" + (focusActed ? "・操作あり" : "") + "）";
-      if (away && (focusActed || focusHeldMs >= FOCUS_SETTLED_MS)) {
-        vscode.postMessage({ type: "log", text: "原稿エディタ：前に出したあと、焦点はほかへ移っていたので、そのままにしました" + seen });
+      if (away && !outerHoldsFocus(event.source)) {
+        vscode.postMessage({ type: "log", text: "原稿エディタ：前に出したあと、焦点は画面の外へ移っていたので、そのままにしました" });
       } else if (nowhere || away) {
-        vscode.postMessage({ type: "log", text: "原稿エディタ：前に出したあと、焦点が本文に戻っていなかったので戻しました" + seen });
+        vscode.postMessage({ type: "log", text: "原稿エディタ：前に出したあと、焦点が本文に戻っていなかったので戻しました" });
         (nowhere ? (rlOn ? rline : composeOn ? compose : write) : was).focus();
       }
     } else if (message.type === "revealLine") {

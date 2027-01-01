@@ -124,6 +124,16 @@ test("世界観まとめ：案を見て選んだ項目にだけ見出しが付�
       const asked = fake!.requests.length;
       await runCommand(page, "世界観まとめ");
       frame = await panel(session);
+      // 遅いノートPCで、項目を選んでいないのに見出しが畳まれなかった（2027-01-01。原因は未確定）。押した物と届いた知らせを控える
+      await frame.evaluate(() => {
+        const log: string[] = [];
+        (window as unknown as { __log: string[] }).__log = log;
+        window.addEventListener("click", (event) => log.push(`押した ${(event.target as HTMLElement).tagName}「${(event.target as HTMLElement).innerText?.slice(0, 20)}」`), true);
+        window.addEventListener("message", (event) => {
+          const data = event.data as { type?: string; kind?: string; id?: string };
+          log.push(`届いた ${[data?.type, data?.kind, data?.id].filter(Boolean).join("/")}`);
+        });
+      });
       await waitUntil(async () => (await cards(frame)).length === 2, "開き直しても案が2組ある", 20_000);
       expect(fake!.requests.length, "案が残っていれば、AI に訊き直さない").toBe(asked);
 
@@ -134,7 +144,13 @@ test("世界観まとめ：案を見て選んだ項目にだけ見出しが付�
       // 一覧は見出し2つに畳まれ、押すと開く
       await frame.locator("#tidy-close").click();
       const headings = frame.locator("#list .world-heading");
-      expect(await headings.allInnerTexts()).toEqual(["▶ 塩の話（3件・社会構造）", "▶ 爵位（2件・社会構造）"]);
+      const seen = await frame.evaluate(() =>
+        [
+          `選ばれている項目：${Array.from(document.querySelectorAll("#list .item.selected"), (one) => (one as HTMLElement).innerText).join("・") || "なし"}`,
+          ...(window as unknown as { __log: string[] }).__log,
+        ].join("\n")
+      );
+      expect(await headings.allInnerTexts(), seen).toEqual(["▶ 塩の話（3件・社会構造）", "▶ 爵位（2件・社会構造）"]);
       expect(await settingsListRows(frame)).toEqual([]);
       await headings.nth(1).click();
       await waitUntil(async () => (await settingsListRows(frame)).length === 2, "見出しを押すと中の項目が出る", 10_000);

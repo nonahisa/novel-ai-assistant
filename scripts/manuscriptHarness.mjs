@@ -96,7 +96,14 @@ export async function open(text, opts = {}) {
   html = html.replace("<script nonce=\"N\">", () => boot + "<script nonce=\"N\">");
   html = html.replace("vscode.postMessage({ type: \"ready\"", () => "window.composeOff = () => composeLeave(); window.composeRound = () => composeDomToNotation(compose); window.HARNESS_HASH = (t) => textHash(t); window.composeSelect = (a, b) => { composeInvalidate(); composeRestoreCaret({ start: a, end: b }); }; vscode.postMessage({ type: \"ready\"");
   let view = page;
-  if (opts.inFrame) {
+  if (opts.webviewFrames) {
+    // VS Code と同じ2重の枠。#outside は本体の側（パレットなど）、#outer は画面の外枠
+    await page.setContent("<input id=outside><iframe id=outer style='width:890px;height:840px'></iframe>");
+    const outer = await (await page.$("#outer")).contentFrame();
+    await outer.setContent("<iframe id=inside style='width:880px;height:800px'></iframe>");
+    await outer.evaluate((srcdoc) => { document.getElementById("inside").srcdoc = srcdoc; }, html);
+    view = await (await outer.$("#inside")).contentFrame();
+  } else if (opts.inFrame) {
     await page.setContent("<input id=outside><iframe id=inside style='width:880px;height:800px'></iframe>");
     await page.evaluate((srcdoc) => { document.getElementById("inside").srcdoc = srcdoc; }, html);
     view = await (await page.$("#inside")).contentFrame();

@@ -133,7 +133,6 @@ describe("いま書いている画面は、前に出し直さない（出し直�
       panel: Object.assign(panel, { active }),
       holdsFocus: () => state.focused,
       takeFocus: () => void state.taken++,
-      comingForward: () => void calls.push(["知らせ"]),
     };
   }
   beforeEach(() => void vi.useFakeTimers());
@@ -150,7 +149,7 @@ describe("いま書いている画面は、前に出し直さない（出し直�
   test("焦点がほかにあれば前に出し、少しあとに本文へ戻すよう頼む", () => {
     const open = fakeOpen(true, false);
     bringManuscriptForward(open, key);
-    expect(open.calls, "前に出す前に知らせる（あとだと、前の焦点の出入りと混ざる）").toEqual([["知らせ"], [1, false]]);
+    expect(open.calls).toEqual([[1, false]]);
     vi.advanceTimersByTime(FOCUS_BACK_CHECK_MS);
     expect(open.state.taken).toBe(1);
   });
