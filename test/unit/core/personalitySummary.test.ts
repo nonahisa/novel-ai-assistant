@@ -69,6 +69,14 @@ describe("性格の要約", () => {
     expect(recordAsOf(character, ["personality"], 5).personalitySummary?.text).toBe(TEXT);
   });
 
+  test("検算：送り仮名を縮めただけの語と、つなぎの語は捨てない（2027-01-01 の 26b の実測）", () => {
+    const material = { ...personalityMaterial(person())!, facets: [{ chapters: [1], value: "強引だが一途で情が深い。王女には平身低頭" }] };
+    const text = "王女には平身低頭する一方、強引で情深い。";
+    expect(checkPersonalitySummary(text, material)).toEqual({ text });
+    // 離れた字を拾って、記録に無い語を作ったものは通さない
+    expect(checkPersonalitySummary("強引だが一途で、王情のある人物。", material)).toHaveProperty("reason");
+  });
+
   test("検算：記録に無い語・話数・指示の写し・並べただけの答えは捨てる", () => {
     const material = personalityMaterial(person())!;
     expect(checkPersonalitySummary(TEXT, material)).toEqual({ text: TEXT });

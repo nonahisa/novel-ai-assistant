@@ -72,7 +72,12 @@ export function personalityToRead(character: Summarized): string | null {
 }
 
 /** 要約によく出て、中身を足さない語 */
-const SUMMARY_PLAIN_WORDS = new Set([...PLAIN_WORDS, "性格", "反面", "面", "時", "場面", "相手", "他人", "周囲", "内面", "心", "強", "見", "併", "両方"]);
+const SUMMARY_PLAIN_WORDS = new Set([...PLAIN_WORDS, "性格", "反面", "面", "時", "場面", "相手", "他人", "周囲", "内面", "心", "強", "見", "併", "両方", "一方"]);
+
+/** 記録の語の送り仮名を縮めただけの語か（「情が深い」→「情深い」）。字の順と近さが記録のままのときだけ */
+function isShortened(word: string, known: string): boolean {
+  return /^[\p{Script=Han}々]{2,}$/u.test(word) && new RegExp([...word].join("[ぁ-ん]{0,2}"), "u").test(known);
+}
 
 export type PersonalitySummaryCheck = { text: string } | { reason: string };
 
@@ -89,7 +94,7 @@ export function checkPersonalitySummary(
   if (instructions.some((line) => line.includes(text) || text.includes(line))) return { reason: "指示の写し" };
   if (/第\s*[0-9０-９一二三四五六七八九十百]+\s*話/u.test(text)) return { reason: "話数が入っている" };
   const known = [material.name, ...material.facets.map((facet) => facet.value)].join("\n");
-  const outside = wordsNotIn(text, known, SUMMARY_PLAIN_WORDS);
+  const outside = wordsNotIn(text, known, SUMMARY_PLAIN_WORDS).filter((word) => !isShortened(word, known));
   return outside.length > 0 ? { reason: `記録に無い語：${outside.join("・")}` } : { text };
 }
 

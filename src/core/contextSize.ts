@@ -67,3 +67,21 @@ export function contextSizeForPrompt(options: {
  * 同じ 32768 に収まる。確保が増えるのは最大でこの段のぶんだけである。
  */
 const CONTEXT_STEP = 4096;
+
+/** Ollama が、使い終えたモデルを載せておく時間（`keep_alive` の既定） */
+const KEEP_LOADED_MS = 5 * 60_000;
+
+/**
+ * いま載っている長さのまま送れるなら、その長さを返す（設計書6.53.5）。
+ *
+ * 送る長さが段の境目をまたいで行き来すると、段に丸めても1回ごとに読み込み直しになる。
+ * **1段だけ短い回は縮めない。** 2段以上短ければ縮める（長い回のあとのメモリーを持ち続けない）
+ */
+export function keepLoadedContext(
+  needed: number,
+  loaded: { readonly numCtx: number; readonly at: number } | undefined,
+  now: number
+): number {
+  if (loaded === undefined || now - loaded.at > KEEP_LOADED_MS) return needed;
+  return loaded.numCtx > needed && loaded.numCtx - needed <= CONTEXT_STEP ? loaded.numCtx : needed;
+}
