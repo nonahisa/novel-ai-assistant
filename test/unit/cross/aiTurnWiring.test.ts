@@ -43,6 +43,8 @@ const HOLDS_TURN: Array<[file: string, label: string]> = [
   ["generateSynopses.ts", "各話あらすじの生成"],
   // 1人に1回ずつ、人数ぶん送る（設計書6.18）
   ["summarizeIntroductions.ts", "人物紹介まとめ"],
+  // 性格の記録が増えた人物に1回ずつ（設計書6.5.10）
+  ["personalitySummaries.ts", "性格の要約"],
   // 人物1人に1回と、読みの分（設計書6.126）
   ["fillCharacterDetails.ts", "読み・容姿の補完"],
   // 全部の話の区切りごとに送る（設計書6.42.6）

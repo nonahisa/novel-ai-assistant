@@ -114,6 +114,7 @@ const PASSES_BOTH_TOKENS: Array<[file: string, marker: string]> = [
   ["generateSynopses.ts", '"synopsis"'],
   ["summarizeIntroductions.ts", "feature: FEATURE"],
   ["fillCharacterDetails.ts", "feature: FEATURE"],
+  ["personalitySummaries.ts", "feature: FEATURE"],
   ["groupWorldItems.ts", "feature: FEATURE"],
   ["generateBlurb.ts", '"blurb"'],
   ["workChatPanel.ts", '"work_chat"'],

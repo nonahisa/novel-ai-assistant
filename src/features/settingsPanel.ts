@@ -125,6 +125,7 @@ import {
   markPersonalityChange,
   restorePersonalityFacet,
 } from "../core/personalityFacets";
+import { standingPersonalitySummary } from "../core/personalitySummary";
 import {
   applyPromotion,
   changeEntryKey,
@@ -373,7 +374,7 @@ interface WorldGroupView extends WorldGroupProposal {
 const WRITES_SETTINGS: ReadonlySet<PanelMessage["type"]> = new Set<PanelMessage["type"]>([
   "save", "applyProposal", "placeMisattributed", "approveNote", "deleteNote", "forgetRejectedRelation",
   "promoteConflict", "dropChanges", "dropConflictValue", "undoRejectedValue", "confirmChanges",
-  "markPersonalityChange", "restorePersonalityFacet", "markSpeechStyleChange",
+  "markPersonalityChange", "restorePersonalityFacet", "markSpeechStyleChange", "togglePersonalitySummary",
   "retire", "separate", "unifyPair", "distinctPair", "unifyGroup", "distinctGroup", "undoPairDecision",
   "takeWorldGroups", "clearWorldGroup", "undoWorldGroups",
 ]);
@@ -661,6 +662,7 @@ interface DetailView {
         | "confirmChanges"
         | "markPersonalityChange"
         | "restorePersonalityFacet"
+        | "togglePersonalitySummary"
         | "markSpeechStyleChange";
     };
     /**
@@ -1542,6 +1544,7 @@ export class SettingsPanel {
           // ものを作者が決める口。変化の行より先に置く——面は毎回積まれる
           // ので、何が積まれたかを先に見られるようにする
           ...personalityFacetLines(character.personalityFacets ?? []),
+          ...personalitySummaryLines(character),
           // 口調の面（2026-09-25）。どの話のどの台詞から読んだかを見せる
           ...speechStyleFacetLines(character.speechStyleFacets ?? []),
           // 「第N話から口調が変わった」を記録する口（J9）
@@ -1958,6 +1961,9 @@ export class SettingsPanel {
           return;
         case "restorePersonalityFacet":
           await this.handleRestorePersonalityFacet(message.id);
+          return;
+        case "togglePersonalitySummary":
+          await this.inRecordTurn(message, () => this.handleTogglePersonalitySummary(message.id));
           return;
         case "markSpeechStyleChange":
           await this.handleMarkSpeechStyleChange(message.id);
@@ -2504,6 +2510,23 @@ export class SettingsPanel {
             : "性格の欄は手で書き換えられていたので触っていません。必要なら欄を直してください。")
       );
     });
+  }
+
+  /** 性格の要約を、読む画面に使う・使わないを入れ替える（設計書6.5.10）。**番の中から呼ぶ** */
+  private async handleTogglePersonalitySummary(id: string): Promise<void> {
+    const character = this.characters.find((entry) => entry.id === id);
+    if (!character) {
+      this.postWriteError("選択した設定が見つかりません。");
+      return;
+    }
+    const { personalitySummaryUse, ...rest } = character;
+    const using = personalitySummaryUse === "declined";
+    await this.persist("character", using ? rest : { ...character, personalitySummaryUse: "declined" });
+    await this.reloadAfterSave(
+      "character",
+      id,
+      using ? "読む画面の性格を、要約に戻しました。" : "読む画面の性格を、話ごとの記録を並べた形に戻しました。"
+    );
   }
 
   /**
@@ -5462,6 +5485,26 @@ function personalityFacetLines(
   return lines;
 }
 
+/** 性格の要約と、使う・使わないの入れ替え。いまの記録で使えない要約は出さない */
+function personalitySummaryLines(character: Character): DetailView["reference"] {
+  const text = standingPersonalitySummary(character);
+  if (!text) return [];
+  const declined = character.personalitySummaryUse === "declined";
+  return [
+    {
+      group: "facet",
+      brief: declined ? "使わない" : "使用中",
+      label: "性格の要約",
+      value: text,
+      action: {
+        label: declined ? "要約を使う" : "要約を使わない",
+        field: "personality",
+        kind: "togglePersonalitySummary" as const,
+      },
+    },
+  ];
+}
+
 interface PersonalityFacetPick extends vscode.QuickPickItem {
   /** どの面か。表示の文字列ではなく面の値そのものを持つ */
   value: string;
@@ -5795,6 +5838,8 @@ type PanelMessage =
       id: string;
       field: string;
     }
+  /** 性格の要約を、読む画面に使う・使わない（設計書6.5.10） */
+  | { type: "togglePersonalitySummary"; kind: SettingsKind; id: string; openedName?: string }
   /** 過去の面にした性格を、いまも成り立つ面へ戻す（押し間違いの取り消し） */
   | {
       type: "restorePersonalityFacet";

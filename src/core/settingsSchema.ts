@@ -421,6 +421,28 @@ export function characterSchema(): Record<string, unknown> {
       enum: ["used", "declined"],
       description: "まとめた紹介を使うか。**作者の判断なので、AIは付けることも消すこともしないこと**",
     },
+    // 性格の面をまとめた要約（2027-01-01。設計書6.5.10）。コードが作り、作り直す
+    personalitySummary: {
+      type: "object",
+      description:
+        "personalityFacets を1つの短い文にした要約。拡張機能が作り直すので、**AIは書き換えないこと**。" +
+        "性格を直すときは personality を直す",
+      required: ["text", "throughChapter", "materialKey", "sourceKeys", "model", "promptVersion"],
+      additionalProperties: false,
+      properties: {
+        text: { type: "string", minLength: 1 },
+        throughChapter: { type: "integer", minimum: 0, description: "材料にした、いちばん後ろの話" },
+        materialKey: { type: "string" },
+        sourceKeys: { type: "array", items: { type: "string" } },
+        model: { type: "string" },
+        promptVersion: { type: "string" },
+      },
+    },
+    personalitySummaryUse: {
+      type: "string",
+      enum: ["declined"],
+      description: "性格の要約を使わない印。**作者の判断なので、AIは付けることも消すこともしないこと**",
+    },
     // 地の文の語り手の印（2026-12-06。設計書6.5.9）。作者だけが付け外しする
     narrates: {
       type: "object",

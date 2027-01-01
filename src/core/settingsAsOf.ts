@@ -244,9 +244,10 @@ export function recordAsOf<T extends object>(
   */
   rolled.changes = changesAsOf(changes, chapter);
   // 人物のまとめた紹介は、先の話の紹介も材料にしている。その話まで届かない範囲では使わない（設計書6.18）
-  const introduction = rolled.introduction as { throughChapter?: unknown } | undefined;
-  if (introduction && !(typeof introduction.throughChapter === "number" && introduction.throughChapter <= chapter)) {
-    delete rolled.introduction;
+  // 性格の要約も同じ（6.5.10）
+  for (const key of ["introduction", "personalitySummary"] as const) {
+    const made = rolled[key] as { throughChapter?: unknown } | undefined;
+    if (made && !(typeof made.throughChapter === "number" && made.throughChapter <= chapter)) delete rolled[key];
   }
   return rolled as T;
 }

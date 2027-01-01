@@ -129,7 +129,7 @@ function thinned(sources: IntroductionSource[]): IntroductionSource[] {
 }
 
 /** どの人物にも使う、中身を足さない語 */
-const PLAIN_WORDS = new Set([
+export const PLAIN_WORDS: ReadonlySet<string> = new Set([
   "人物", "登場人物", "主人公", "存在", "作中", "立場", "女性", "男性", "少年", "少女", "現在", "所属", "一員", "一人", "一面", "人", "者",
   // 立場をつなぐ動詞の頭（持つ・務める・仕える・属する・行う・担う・率いる・住む・暮らす・営む）
   "持", "務", "仕", "属", "行", "担", "率", "住", "暮", "営",
