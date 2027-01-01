@@ -245,7 +245,7 @@ export function isNoteFormatPair(value: unknown, text: string): value is NoteFor
 export const NOTE_TOC_MARKER = "[目次]";
 
 const HEADING_PREFIX = /^#{1,6}\s+/;
-const QUOTE_PREFIX = /^>\s?/;
+const QUOTE_PREFIX = /^\s*>\s?/;
 /** 項目の印。字下げした項目（子）の印も読む（読まないと、押すたびに「- 」が重なる） */
 const BULLET_PREFIX = /^\s*[-*+]\s+/;
 const NUMBER_PREFIX = /^\s*\d+[.)]\s+/;
@@ -279,7 +279,7 @@ export function applyNoteFormat(
       // どの段の見出しも外す。見出しでない行はそのまま（押しても何も変わらない）
       return replaceLines(text, from, to, (lines) => lines.map((line) => line.replace(HEADING_PREFIX, "")));
     case "quote":
-      return prefixLines(text, from, to, QUOTE_PREFIX, () => "> ");
+      return prefixLines(text, from, to, QUOTE_PREFIX, () => "> ", otherMarks(text, from, to, [HEADING_PREFIX, BULLET_PREFIX]));
     case "bullet":
       return listLines(text, from, to, BULLET_PREFIX, () => "- ");
     case "numbered":
@@ -399,14 +399,49 @@ function replaceLines(
   return { text: next, ...shiftSelection(oldLines, newLines, head, from, to) };
 }
 
+/**
+ * 別の書式の行で押したときに、前の印を外す。**行の書式は1行に1つ**で、重ねると前の印が字として見える
+ * （「## > 字」の「>」。2027-01-02）。外すのは頭の印1つだけで、その後ろの記号は前から字として見えていたので残す。
+ * コードの囲みとメモの行の記号は字なので外さない。番号は見えている字なので、呼ぶ側が外すかを決める
+ */
+function otherMarks(
+  text: string,
+  from: number,
+  to: number,
+  patterns: readonly RegExp[]
+): (line: string, index: number) => string {
+  const first = text.slice(0, lineSpan(text, from, to).head).split("\n").length - 1;
+  const literal = literalRows(text.split("\n"));
+  return (line, index) => {
+    const mark = literal.has(first + index) ? undefined : patterns.find((pattern) => pattern.test(line));
+    return mark ? line.replace(mark, "") : line;
+  };
+}
+
+/** 記号を書式と読まない行（コードの囲みとその中・メモ） */
+function literalRows(lines: readonly string[]): Set<number> {
+  const found = new Set<number>();
+  const memo = memoLineMask(lines);
+  let fence: string | undefined;
+  lines.forEach((line, row) => {
+    const mark = FENCE.exec(line)?.[1];
+    if (fence !== undefined || mark !== undefined || memo[row]) found.add(row);
+    if (fence === undefined) fence = mark;
+    else if (mark !== undefined && mark[0] === fence[0] && mark.length >= fence.length) fence = undefined;
+  });
+  return found;
+}
+
 function headingLines(text: string, from: number, to: number, prefix: string): NoteFormatResult {
+  const unmark = otherMarks(text, from, to, [QUOTE_PREFIX, BULLET_PREFIX]);
   return replaceLines(text, from, to, (lines) => {
     // 全部の行が同じ段なら外す。そうでなければ、その段へそろえる
     const same = lines.every((line) => isImageLine(line) || line.startsWith(prefix) && !line.startsWith(prefix + "#"));
-    return lines.map((line) => {
+    return lines.map((line, k) => {
       const bare = line.replace(HEADING_PREFIX, "");
       if (same) return bare;
-      return isUnformattedLine(line) ? line : prefix + bare;
+      if (isUnformattedLine(line)) return line;
+      return prefix + (HEADING_PREFIX.test(line) ? bare : unmark(line, k));
     });
   });
 }
@@ -416,17 +451,18 @@ function prefixLines(
   from: number,
   to: number,
   pattern: RegExp,
-  prefix: (index: number) => string
+  prefix: (index: number) => string,
+  unmark: (line: string, index: number) => string = (line) => line
 ): NoteFormatResult {
   return replaceLines(text, from, to, (lines) => {
     const filled = lines.filter((line) => !isUnformattedLine(line));
     const all = filled.length > 0 && filled.every((line) => pattern.test(line));
     let count = 0;
-    return lines.map((line) => {
+    return lines.map((line, k) => {
       if (all) return line.replace(pattern, "");
       // 空の行には付けない（引用や箇条書きの行が、空の行で切れるのは note と同じ）
       if (isUnformattedLine(line) && lines.length > 1) return line;
-      const bare = line.replace(pattern, "");
+      const bare = pattern.test(line) ? line.replace(pattern, "") : unmark(line, k);
       return prefix(count++) + bare;
     });
   });
@@ -489,6 +525,7 @@ function listLines(
     last++;
     end += 1 + all[last].length;
   }
+  const unmark = otherMarks(text, from, to, [HEADING_PREFIX, QUOTE_PREFIX]);
   // 番号は段ごとに振る（段の無い行だけなら、上から続けて1つずつ増える）
   const widths: number[] = [];
   const counts: number[] = [];
@@ -512,7 +549,7 @@ function listLines(
         const depth = noteListStep(widths, noteIndentWidth(indent));
         counts.length = Math.min(counts.length, depth + 1);
         counts[depth] = (counts[depth] ?? 0) + 1;
-        return indent + prefix(counts[depth] - 1) + line.replace(mark, "");
+        return indent + prefix(counts[depth] - 1) + (mark.test(line) ? line.replace(mark, "") : unmark(line, k));
       }),
     { head, tail: end }
   );
