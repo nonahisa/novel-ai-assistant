@@ -13,6 +13,9 @@ import { syncAllWorks } from "../../../src/features/syncAllWorks";
 import { setWorkLearningHooks } from "../../../src/features/workLearningHooks";
 import { FakeWorkLearningEngine } from "../support/fakeWorkLearningEngine";
 import { CONFIG, config, EPISODE, PLACE_SHAPES, episode, twoMachinesTemplate, useRealFilesAndScreen, type TwoMachines } from "../support/twoMachines";
+import { slowGitTests } from "../support/slowGit";
+
+slowGitTests();
 
 vi.mock("../../../src/core/logger", async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();

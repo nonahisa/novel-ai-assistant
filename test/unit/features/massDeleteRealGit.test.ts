@@ -14,6 +14,9 @@ import { configureTestRepo, git } from "../support/gitTemplate";
 import { useRealFilesAndScreen } from "../support/twoMachines";
 import { window, workspace } from "../support/vscodeStub";
 import { removeTempFolder } from "../support/tempFolder";
+import { slowGitTests } from "../support/slowGit";
+
+slowGitTests();
 
 /**
  * まとめて消えた形を、記録・送信の前に作者へ確かめる（設計書5.5.22）。**本物の git** で見る。

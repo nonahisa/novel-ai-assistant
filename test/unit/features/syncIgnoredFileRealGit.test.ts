@@ -20,6 +20,9 @@ import {
   useRealFilesAndScreen,
   type TwoMachines,
 } from "../support/twoMachines";
+import { slowGitTests } from "../support/slowGit";
+
+slowGitTests();
 
 // ログは書かない（作品の `.aiwriter/logs/` に書くと、git の状態が試験の見たい形からずれる）
 vi.mock("../../../src/core/logger", async (importOriginal) => {

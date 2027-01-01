@@ -8,6 +8,9 @@ import { syncAllWorks } from "../../../src/features/syncAllWorks";
 import type { GitSyncMonitorLike } from "../../../src/features/gitSyncStub";
 import { window } from "../support/vscodeStub";
 import { PLACE_SHAPES, twoMachinesTemplate, useRealFilesAndScreen, type Machine, type TwoMachines } from "../support/twoMachines";
+import { slowGitTests } from "../support/slowGit";
+
+slowGitTests();
 
 vi.mock("../../../src/core/logger", async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
