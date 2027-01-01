@@ -101,6 +101,20 @@ export function editSpeaker(
   return [...entries.filter((entry) => entry !== held && castEntryKey(entry) !== key), next];
 }
 
+/**
+ * その話に名前も別名も出てこない人物か（答えを使わない）。
+ *
+ * AIは、場面にいない人物の名前を一覧から選ぶことがある（似た名前の故人に当てた。2027-01-01 の測りで取り違え9のうち3）。
+ * 地の文を語る人物は名前が出ないことが多いので、語り手の印がある人物は除く
+ */
+export function absentFromEpisode(
+  text: string,
+  person: { name: string; aliases: readonly string[]; narrates?: unknown }
+): boolean {
+  if (person.narrates) return false;
+  return ![person.name, ...person.aliases].some((name) => name !== "" && text.includes(name));
+}
+
 export interface SpeakerTally {
   dialogues: number;
   /** 話者が人物に決まっている */

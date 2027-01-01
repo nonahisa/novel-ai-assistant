@@ -16,7 +16,7 @@ import { emptyWorldItem, worldItemFileName, type WorldItem } from "../../src/mod
 import { DEFAULT_SETTINGS_DIR } from "../../src/models/types";
 import { describeFakeRequests, fakeOllamaLaunch, passLocalAiGate, startFakeOllama, type FakeOllama } from "./support/fakeOllama";
 import { runCommand } from "./support/quickInput";
-import { settingsListRows, settingsPanelFrame } from "./support/settingsFixture";
+import { settingsListRows, settingsReaderFrame } from "./support/settingsFixture";
 import { withVsCode, type E2ESession } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
 import { activeTabNames, pickQuickPickRow, pressNoticeButton, pressWorkbenchKey, quickPickRows } from "./support/workbenchDom";
@@ -55,7 +55,16 @@ async function groupsOf(session: E2ESession): Promise<Record<string, unknown>> {
 
 async function panel(session: E2ESession): Promise<Frame> {
   let frame: Frame | undefined;
-  await waitUntil(async () => (frame = await settingsPanelFrame(session)) !== undefined, "設定資料パネルが開く", 30_000);
+  // ［案を見る］は製品が編集の画面へ移す。部品（settingsPanelFrame）に［編集］を押させると、読んでいた最初の項目が
+  // 選ばれ、その見出しだけ畳まれない（押せる間合いかどうかは機械の速さしだい。2027-01-01）
+  await waitUntil(
+    async () => {
+      frame = await settingsReaderFrame(session);
+      return frame !== undefined && !(await frame.evaluate(() => document.body.classList.contains("reading")).catch(() => true));
+    },
+    "まとまりの案を見せる編集の画面になる",
+    30_000
+  );
   return frame!;
 }
 
@@ -120,20 +129,10 @@ test("世界観まとめ：案を見て選んだ項目にだけ見出しが付�
       // 案は、パネルを閉じて開き直しても残る
       await waitUntil(async () => (await activeTabNames(page)).some((name) => name.includes("設定資料")), "設定資料のタブが前にある", 10_000);
       await pressWorkbenchKey(page, "ControlOrMeta+KeyW");
-      await waitUntil(async () => (await settingsPanelFrame(session)) === undefined, "パネルが閉じる", 15_000);
+      await waitUntil(async () => (await settingsReaderFrame(session)) === undefined, "パネルが閉じる", 15_000);
       const asked = fake!.requests.length;
       await runCommand(page, "世界観まとめ");
       frame = await panel(session);
-      // 遅いノートPCで、項目を選んでいないのに見出しが畳まれなかった（2027-01-01。原因は未確定）。押した物と届いた知らせを控える
-      await frame.evaluate(() => {
-        const log: string[] = [];
-        (window as unknown as { __log: string[] }).__log = log;
-        window.addEventListener("click", (event) => log.push(`押した ${(event.target as HTMLElement).tagName}「${(event.target as HTMLElement).innerText?.slice(0, 20)}」`), true);
-        window.addEventListener("message", (event) => {
-          const data = event.data as { type?: string; kind?: string; id?: string };
-          log.push(`届いた ${[data?.type, data?.kind, data?.id].filter(Boolean).join("/")}`);
-        });
-      });
       await waitUntil(async () => (await cards(frame)).length === 2, "開き直しても案が2組ある", 20_000);
       expect(fake!.requests.length, "案が残っていれば、AI に訊き直さない").toBe(asked);
 
@@ -144,13 +143,7 @@ test("世界観まとめ：案を見て選んだ項目にだけ見出しが付�
       // 一覧は見出し2つに畳まれ、押すと開く
       await frame.locator("#tidy-close").click();
       const headings = frame.locator("#list .world-heading");
-      const seen = await frame.evaluate(() =>
-        [
-          `選ばれている項目：${Array.from(document.querySelectorAll("#list .item.selected"), (one) => (one as HTMLElement).innerText).join("・") || "なし"}`,
-          ...(window as unknown as { __log: string[] }).__log,
-        ].join("\n")
-      );
-      expect(await headings.allInnerTexts(), seen).toEqual(["▶ 塩の話（3件・社会構造）", "▶ 爵位（2件・社会構造）"]);
+      expect(await headings.allInnerTexts()).toEqual(["▶ 塩の話（3件・社会構造）", "▶ 爵位（2件・社会構造）"]);
       expect(await settingsListRows(frame)).toEqual([]);
       await headings.nth(1).click();
       await waitUntil(async () => (await settingsListRows(frame)).length === 2, "見出しを押すと中の項目が出る", 10_000);

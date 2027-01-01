@@ -1,3 +1,4 @@
+import type { Character } from "../models/character";
 import type { WorkEntry } from "../models/types";
 import type { AIRegistry } from "../ai/registry";
 import { ensureConfigured } from "../ai/registry";
@@ -20,6 +21,7 @@ import {
   type CastPerson,
 } from "../core/voiceCast";
 import {
+  absentFromEpisode,
   authorHeldDialogues,
   mergeSpeakerAnswers,
   tallySpeakers,
@@ -95,6 +97,8 @@ interface PlannedEpisode {
   chunks: CastChunk[];
   /** 訊く区切り（全部の話者がコードか作者で決まった区切りは入らない） */
   stages: PlannedStage[];
+  /** この話に名前が出てこない人物（`absentFromEpisode`）。AIが答えても「不明」にする */
+  absent: Set<string>;
 }
 
 /** 全部の話の台詞に話者を付ける。取りやめ・始められなかったときは undefined */
@@ -104,13 +108,14 @@ export async function assignSpeakersToEpisodes(
   options: { filePaths?: readonly string[] } = {}
 ): Promise<SpeakerRunResult | undefined> {
   useLogFile(work.folderPath);
-  const people = (await loadPeople(work)).map(toCastPerson);
+  const characters = await loadPeople(work);
+  const people = characters.map(toCastPerson);
   if (people.length === 0) {
     void warnWithLog("登場人物が登録されていないため、台詞の話者を決められません。先に登場人物を登録してください。");
     return undefined;
   }
 
-  const { episodes, skipped } = await planEpisodes(work, people, options.filePaths);
+  const { episodes, skipped } = await planEpisodes(work, characters, options.filePaths);
   if (episodes.length === 0) {
     if (skipped.length > 0) void warnWithLog(skippedNote(skipped));
     else notifyDone("話者を推定する台詞（「」）がありません。");
@@ -170,6 +175,7 @@ export async function assignSpeakersToEpisodes(
   };
   const nameOf = new Map(people.map((person) => [person.id, person.name]));
   const dropped: CastDrop[] = [];
+  let absentAnswers = 0;
   /** 続けても通らない失敗（鍵・残高・続けて繋がらない）で止めたか */
   let stopped = false;
 
@@ -191,7 +197,11 @@ export async function assignSpeakersToEpisodes(
         stage.chunk.decided
       );
       dropped.push(...checked.dropped);
-      for (const [number, id] of checked.speakers) answer(stage.chunk.dialogues[number - 1], id);
+      for (const [number, id] of checked.speakers) {
+        const absent = id !== null && episode.absent.has(id);
+        if (absent) absentAnswers++;
+        answer(stage.chunk.dialogues[number - 1], absent ? null : id);
+      }
     }
     try {
       const loaded = await loadVoiceCast(work, episode.filePath);
@@ -300,6 +310,7 @@ export async function assignSpeakersToEpisodes(
   }
 
   if (dropped.length > 0) logStep(`${LABEL}：検算で${dropped.length}件を捨てました（${dropSummary(dropped)}）`);
+  if (absentAnswers > 0) logStep(`${LABEL}：その話に名前が出てこない人物の答え${absentAnswers}件を「不明」にしました`);
   logStep(
     `${LABEL}が終わりました: 書いた話${result.saved}・答えの欠けた話${result.failedEpisodes.length}・` +
       `外した話${skipped.length}・台詞${result.dialogues}個・決まらない台詞${result.open}個`
@@ -311,9 +322,10 @@ export async function assignSpeakersToEpisodes(
 /** 話ごとに区切り、訊く分を決める。AIを呼ぶ前に、扱えない話を外す */
 async function planEpisodes(
   work: WorkEntry,
-  people: readonly CastPerson[],
+  characters: readonly Character[],
   filePaths: readonly string[] | undefined
 ): Promise<{ episodes: PlannedEpisode[]; skipped: string[] }> {
+  const people = characters.map(toCastPerson);
   const markers = await readMemoMarkers(work);
   const scan = await scanWork(work, { announce: true });
   const wanted = filePaths ? new Set(filePaths) : undefined;
@@ -346,7 +358,8 @@ async function planEpisodes(
         const request = voiceCastStageRequests(chunk, chunkPeople).speaker;
         if (request) stages.push({ chunk, people: chunkPeople, request, hash: stageCacheHash("speaker", chunk, chunkPeople) });
       }
-      episodes.push({ filePath: file.filePath, fileName: file.fileName, dialogues, chunks, stages });
+      const absent = new Set(characters.filter((one) => absentFromEpisode(text, one)).map((one) => one.id));
+      episodes.push({ filePath: file.filePath, fileName: file.fileName, dialogues, chunks, stages, absent });
     } catch (error) {
       logFailure(LABEL, { 話: file.fileName, 内容: error instanceof Error ? error.message : String(error) });
       skipped.push(file.filePath);

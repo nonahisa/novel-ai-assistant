@@ -21,7 +21,7 @@ const state = vi.hoisted(() => ({
   broken: new Set<string>(),
   cast: new Map<string, CastFile>(),
   chunkCache: new Map<string, unknown>(),
-  people: [] as Array<{ id: string; name: string; aliases: string[]; speechStyle: string | null }>,
+  people: [] as Array<{ id: string; name: string; aliases: string[]; speechStyle: string | null; narrates?: object }>,
   warnings: [] as string[],
   done: [] as string[],
   reported: [] as unknown[],
@@ -116,9 +116,9 @@ beforeEach(() => {
   state.generate.mockReset().mockResolvedValue(reply("灯"));
   state.confirmRun.mockClear().mockResolvedValue(true);
   state.texts = new Map([
-    ["/w/1.txt", "「一話の台詞」\r\n"],
-    ["/w/2.txt", "「二話の台詞」\n"],
-    ["/w/3.txt", "「三話の台詞」\n"],
+    ["/w/1.txt", "「一話の台詞」\r\n灯と蓮がいた。\r\n"],
+    ["/w/2.txt", "「二話の台詞」\n灯と蓮がいた。\n"],
+    ["/w/3.txt", "「三話の台詞」\n灯と蓮がいた。\n"],
     ["/w/4.txt", "台詞の無い話。\n"],
   ]);
   state.conflicted.clear();
@@ -208,6 +208,21 @@ describe("台詞の話者を全部の話へ付ける", () => {
     expect(state.generate).toHaveBeenCalledTimes(2);
     expect(state.cast.get("/w/1.txt")?.entries).toEqual([author]);
     expect(state.cast.get("/w/2.txt")?.entries).toEqual([late]);
+  });
+
+  test("その話に名前も別名も出てこない人物は「不明」にする。語り手の印がある人物と、別名で出る人物は残す", async () => {
+    state.texts = new Map([["/w/1.txt", "「一話の台詞」\n雨が降っていた。\n"]]);
+    await run();
+    expect(speakers("/w/1.txt")).toEqual([null]);
+    // 控えは同じまま。検算は取り出すたびに行う
+    state.people[0].narrates = {};
+    await run();
+    expect(speakers("/w/1.txt")).toEqual(["灯"]);
+    delete state.people[0].narrates;
+    state.texts.set("/w/1.txt", "「一話の台詞」\nあかりちゃんがいた。\n");
+    state.people[0].aliases = ["あかりちゃん"];
+    await run();
+    expect(speakers("/w/1.txt")).toEqual(["灯"]);
   });
 
   test("競合の印がある話・記録の壊れた話は訊く前に外し、外したことを先に言う", async () => {
