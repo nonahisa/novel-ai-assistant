@@ -102,7 +102,8 @@ describe("設定資料の読む画面", () => {
   });
 
   test("資料が1件も無ければ、作り方を出す", () => {
-    expect(open({}).main().textContent).toContain("まだありません");
+    // この文は、ブラウザ版の検査（test/web/index.ts）も待つ
+    expect(open({}).main().textContent).toContain("まだありません。メニューの「資料管理 → 資料抽出」で作れます。");
   });
 
   test("資料が1件も無いまま［編集］を押しても、選べない一覧を案内しない", () => {
