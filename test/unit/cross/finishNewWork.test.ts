@@ -316,7 +316,7 @@ describe("先に出す確認", () => {
     expect(confirm?.detail).not.toContain("最大");
     expect(confirm?.detail).toContain("目安 24 分程度");
     // 速さを測っていない（見積もりに `chunkTime` が無い）ので、決め打ちだと名乗る
-    expect(confirm?.detail).toContain("決め打ち");
+    expect(confirm?.detail).toContain("仮の見込み");
     expect(confirm?.detail).toContain("残りの4段は、1回ずつの短い呼び出しです。");
     expect(confirm?.detail).toContain("使うAI：Ollama");
   });
@@ -335,7 +335,7 @@ describe("先に出す確認", () => {
 
     // 1時間を超えたら「およそ◯時間」で言う（「目安 480 分程度」は割り算させる数字）
     expect(confirm?.detail).toContain("目安 およそ8時間（これまでの実測から）");
-    expect(confirm?.detail).not.toContain("決め打ち");
+    expect(confirm?.detail).not.toContain("仮の見込み");
   });
 
   test("有料のAIなら、課金されることを書く", () => {
@@ -486,7 +486,7 @@ describe("結果の1枚", () => {
         remaining: ["設定資料をまとめて抽出", "各話あらすじを生成"],
       })
     ).toBe(
-      "ひと通り仕上げる：1段も実行せずに止まりました" +
+      "ひと通り仕上げる：1段も実行せずに終了しました" +
         "（残り：設定資料をまとめて抽出・各話あらすじを生成）。"
     );
   });
@@ -587,7 +587,7 @@ describe("入口を1回通す", () => {
     await runFinishNewWork(work, deps);
 
     expect(state.report).toBe("");
-    expect(state.notices.at(-1)).toContain("1段も実行せずに止まりました");
+    expect(state.notices.at(-1)).toContain("1段も実行せずに終了しました");
   });
 });
 

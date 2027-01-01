@@ -566,7 +566,7 @@ async function chapterNameOf(
       内容: detail,
     });
     void vscode.window.showWarningMessage(
-      `章立てを読めなかったため、章の題は入れずにコピーします: ${detail}`
+      `章立てを読み込めなかったため、章の題は入れずにコピーします: ${detail}`
     );
     return undefined;
   }
@@ -633,7 +633,7 @@ async function settleDoubts(input: {
     if (message) void vscode.window.showInformationMessage(message);
     return { go: false, ledger, changed };
   };
-  const undecided = `投稿を始めていません。${label}をもう出しているかが決まらないと、公開済みの話を新しい話としてもう1本出してしまうことがあるためです。`;
+  const undecided = `投稿を始めていません。${label}が投稿済みかどうかを確認できないと、公開済みの話を新しい話として重ねて投稿する可能性があるためです。`;
 
   for (const site of input.sites) {
     const key = `${site}:${postingEpisodeKey(postTarget)}`;
@@ -675,10 +675,10 @@ async function settleDoubts(input: {
       gapNames,
       canDrawLineTo(places, postTarget.episodePath),
       oldLine
-        ? "まとめて付けた「投稿済み」が正しいかを確かめます"
+        ? "まとめて付けた「投稿済み」が正しいかを確認します"
         : publishedByReaderStats(ledger, postTarget, site, places)
-          ? "投稿の記録はありませんが、読者の反応の話数では、もう公開されているようです"
-          : "投稿の記録からは分かりませんでした"
+          ? "投稿の記録はありませんが、読者の反応の話数では、すでに公開されているようです"
+          : "投稿の記録からは確認できませんでした"
     );
     if (answer === undefined) return stop(`${undecided}もう一度投稿を始めて、選んでください。`);
     if (answer === "notYet") {
@@ -712,7 +712,7 @@ async function settleDoubts(input: {
       new Date().toISOString(),
       true
     );
-    if (!(await save(store, work, next, "投稿済みの基準線（投稿の前の確かめ）"))) return stop();
+    if (!(await save(store, work, next, "投稿済みの基準線（投稿の前の確認）"))) return stop();
     ledger = next;
     changed = true;
   }
@@ -763,7 +763,7 @@ async function askPostedOnSite(
     },
   ];
   const picked = await showQuickPickKeepingFocus([...items, cancelItem()], {
-    title: `${label} を、${siteLabel}へもう出していますか`,
+    title: `${label} を、${siteLabel}へ投稿済みですか`,
     placeHolder: reason,
     ignoreFocusOut: true,
   });
@@ -989,14 +989,14 @@ async function walkSite(input: {
       (extra?.problem ?? "") +
       (extras?.hint(input.site) ?? "") +
       (skippedImages > 0
-        ? `画像${skippedImages}枚は載せていません（どれか・なぜかは右下の知らせ）。ヘルパーへ渡す形でコピーしました。`
+        ? `画像${skippedImages}枚は含めていません（対象と理由は右下の知らせ）。ヘルパーへ渡す形でコピーしました。`
         : coverSkipped
-          ? "扉絵は載せていません（なぜかは右下の知らせ）。ヘルパーへ渡す形でコピーしました。"
+          ? "扉絵は含めていません（理由は右下の知らせ）。ヘルパーへ渡す形でコピーしました。"
           : noteParts?.notice
             ? "ヘルパーへ渡す形でコピーしました（注意を右下の知らせに出しました）。"
             : "ヘルパーへ渡す形でコピーしました。") +
-      (imageCount > 0 ? `画像${imageCount}枚を載せました。` : "") +
-      (noteCover?.cover ? "扉絵を載せました。" : "");
+      (imageCount > 0 ? `画像${imageCount}枚を含めました。` : "") +
+      (noteCover?.cover ? "扉絵を含めました。" : "");
     /*
       **載せなかった画像は、黙って落とさずに知らせる**（どれを・なぜ）。答えは待たない
       ——この画面は続けて選び直す場所で、知らせの返事で止めない
@@ -1092,8 +1092,8 @@ async function walkSite(input: {
         ? ""
         : input.subtitle
           ? "題（サブタイトル）も一緒に入ります。"
-          : "題は入らないので、サイトの題はご自分で直してください。";
-    return `${said}${where}${helperName}のボタンを押してください。置き換えの確認が出ます。${titleNote}保存したら「出し直しました」を選んでください`;
+          : "題は含まれないため、サイトの題はご自分で直してください。";
+    return `${said}${where}${helperName}のボタンを押してください。置き換えの確認が表示されます。${titleNote}保存したら「出し直しました」を選んでください`;
   };
   let hint = revise
     ? autoCopied !== undefined
@@ -1106,7 +1106,7 @@ async function walkSite(input: {
           ? `開いた作品の管理画面から${input.label}の編集画面を開いて、本文を貼り替えてください。`
           : revisionPage?.kind === "list"
             ? `開いた作品の一覧からこの作品を選び、${input.label}の編集画面を開いて、本文を貼り替えてください。`
-            : `${info.label}で作品の管理画面を開き、${input.label}の編集画面を開いて、本文を貼り替えてください（${info.label}の管理画面はこちらからは開けません）。`) +
+            : `${info.label}で作品の管理画面を開き、${input.label}の編集画面を開いて、本文を貼り替えてください（${info.label}の管理画面は自動では開けません）。`) +
       /*
         題を直した話は、題の欄も貼り替えないとサイトの題が古いまま残る。本文の貼り替えだけを
         案内すると見落とされる。題が同じ・分からない話には添えない（直していない欄まで触らせない）
@@ -1120,7 +1120,7 @@ async function walkSite(input: {
       : `${failedText}${copiedText}貼り付けて公開したら「投稿しました」を選んでください`;
   if (!revise && !pageUrl) {
     hint =
-      `${info.label}の投稿ページに、前に出した話の編集画面のURLが登録されているため、開いていません。` +
+      `${info.label}の投稿ページに、前に投稿した話の編集画面のURLが登録されているため、開いていません。` +
       `新しい話を書く画面をご自分で開いて貼り付けてください（次からのために、「投稿サイト設定」でURLを直してください）。${failedText}${autoCopied ?? copiedText}公開したら「投稿しました」を選んでください`;
   }
   if (held) {
@@ -1133,11 +1133,11 @@ async function walkSite(input: {
   }
   // **案内の先頭に置く**——貼る前に読んでほしい。後ろに置くと、窓の幅で切れて見えない
   if (input.firstOnSite) {
-    hint = `${info.label}への投稿の記録は、まだありません。もう公開した話なら、貼らずに「このサイトは飛ばす」を選んでください。${hint}`;
+    hint = `${info.label}への投稿の記録は、まだありません。公開済みの話なら、貼らずに「このサイトは飛ばす」を選んでください。${hint}`;
   }
   // **黙って落とさない**（6.68.3）。noteには傍点の記法が無いので印を外す
   if (info.notation === "paren" && hasEmphasis(input.body)) {
-    hint += `／${info.label}には傍点の記法が無いため、傍点の印は外しました`;
+    hint += `／${info.label}には傍点の記法がないため、傍点の印は削除しました`;
   }
   const parens = await parenRubyCopyNotice(input.work, input.body, input.site);
   if (parens) hint += `／${parens}「丸括弧ルビ一覧」で${input.site === "narou" ? "決められます" : "直せます"}`;
@@ -1155,7 +1155,7 @@ async function walkSite(input: {
           ? {
               label: "$(check) 出し直しました",
               // 新しい話を出したとは数えないことを、押す前に言う（未投稿の印は変わらない）
-              detail: "修正版を出した日時を記録して、次へ進みます（投稿した日時はそのまま）",
+              detail: "修正版を投稿した日時を記録して、次へ進みます（投稿した日時はそのまま）",
               answer: "revised" as const,
             }
           : {
@@ -1179,7 +1179,7 @@ async function walkSite(input: {
             }
           : {
               label: "$(clippy) 本文をもう一度コピー",
-              detail: "クリップボードへ入れ直します",
+              detail: "もう一度クリップボードにコピーします",
               answer: "body" as const,
             },
         /*
@@ -1211,7 +1211,7 @@ async function walkSite(input: {
                     : revisionPage?.kind === "list"
                       ? "$(link-external) 作品の一覧をもう一度開く"
                       : "$(link-external) 作品の管理画面をもう一度開く",
-                detail: "閉じてしまったときに。本文はコピーし直しません",
+                detail: "閉じてしまったときに使います。本文はコピーし直しません",
                 answer: "reopen" as const,
               },
             ]
@@ -1283,7 +1283,7 @@ async function walkSite(input: {
     if (changing || picked.answer === "envelope") {
       const said = await copyEnvelope();
       if (said === ENVELOPE_CANCELLED) {
-        hint = "コピーを取りやめました。貼り付けるときはもう一度「ヘルパーへ渡す形でコピー」を選んでください";
+        hint = "コピーを中止しました。貼り付けるときはもう一度「ヘルパーへ渡す形でコピー」を選んでください";
         continue;
       }
       if (said === undefined) {
@@ -1359,7 +1359,7 @@ async function askPostingMode(
   ];
   const picked = await showQuickPickKeepingFocus([...items, cancelItem()], {
     title: `${label} の出し方`,
-    placeHolder: `${postingSiteLabels(posted)}へは投稿済みです。どう出しますか`,
+    placeHolder: `${postingSiteLabels(posted)}へは投稿済みです。どのように投稿しますか`,
     ignoreFocusOut: true,
   });
   if (!picked || isCancelItem(picked) || !("mode" in picked)) return undefined;
@@ -1795,9 +1795,9 @@ export async function configurePostingSites(
       {
         modal: true,
         detail:
-          "作品一覧の「未投稿」の印が出なくなります。\n" +
-          "これまでに投稿した記録は消えません。" +
-          "またサイトを登録すれば、そのまま続きから使えます。",
+          "作品一覧の「未投稿」の印が表示されなくなります。\n" +
+          "これまでに投稿した記録は削除されません。" +
+          "またサイトを登録すれば、続きから使えます。",
       },
       "すべて外す"
     );
@@ -1843,7 +1843,7 @@ export async function configurePostingSites(
           {
             label: "$(history) 投稿済みの基準線を引き直す",
             detail:
-              "「どの話まで出したか」を選び直します（記録は増えるだけです）",
+              "「どの話まで投稿したか」を選び直します（記録は増えるだけです）",
             redo: true,
           },
         ],
@@ -1851,7 +1851,7 @@ export async function configurePostingSites(
           // **一覧から選ぶ画面だと、題にも書く**（打った瞬間に消える
           // placeHolder と違い、題は絞り込んでも残る）
           title: `${work.title} の投稿済みの基準線（一覧から選びます）`,
-          placeHolder: "下の2つから選んでください（数字を打つ欄ではありません）",
+          placeHolder: "下の2つから選んでください（数字を入力する欄ではありません）",
           ignoreFocusOut: true,
         }
       );
@@ -1899,7 +1899,7 @@ async function askSites(
         : undefined,
       detail:
         site.notation === "paren"
-          ? "ルビの記法が無いため、読みは括弧書きにして貼ります"
+          ? "ルビの記法がないため、読みは括弧書きにして貼ります"
           : `ルビ・傍点を${site.label}の書き方に直して貼ります`,
       site: site.id,
       // 既に登録してあるものは選択済みで出す。選び直しが「追加と削除」
@@ -1908,7 +1908,7 @@ async function askSites(
     })),
     {
       title: `${work.title} を出すサイト`,
-      placeHolder: "出しているサイトを選んでください（複数選べます）",
+      placeHolder: "投稿しているサイトを選んでください（複数選べます）",
       canPickMany: true,
       ignoreFocusOut: true,
     }
@@ -1980,14 +1980,14 @@ async function askSiteProfiles(
       {
         label: "$(edit) 作品ID・作品ページ・ジャンルも入れる",
         detail:
-          "サイトごとに3つ訊きます（どれも空のままで構いません）。" +
-          `${READER_SITE_TABS_HINT}に出ます`,
+          "サイトごとに3つ質問します（どれも空のままで構いません）。" +
+          `${READER_SITE_TABS_HINT}に表示されます`,
         detailed: true,
       },
     ],
     {
       title: `${work.title} の投稿サイトの情報`,
-      placeHolder: "サイトごとの作品情報も入れますか（あとからでも足せます）",
+      placeHolder: "サイトごとの作品情報も入力しますか（あとからでも追加できます）",
       ignoreFocusOut: true,
     }
   );
@@ -2023,7 +2023,7 @@ async function askSiteProfiles(
         ヘルパーはこの9桁で貼り込み先を照合する。
       */
       prompt:
-        `${info.label}のこの作品のIDを入れてください。` +
+        `${info.label}のこの作品のIDを入力してください。` +
         "分からなければ空のままで構いません",
       value: current?.workId || derived.workId,
       placeHolder: info.workIdExample,
@@ -2095,7 +2095,7 @@ async function askSiteProfiles(
     const genre = await askText({
       title: `${info.label} でのジャンル`,
       prompt:
-        `${info.label}で選んでいるジャンルを入れてください（空のままで構いません）`,
+        `${info.label}で選んでいるジャンルを入力してください（空のままで構いません）`,
       value: current?.genre,
       placeHolder: "ハイファンタジー",
       ignoreFocusOut: true,
@@ -2154,7 +2154,7 @@ export async function recordRanking(
 
   const rankText = await askText({
     title: `${info.label} の${board}の順位`,
-    prompt: "いま何位でしたか。数字で入れてください（1位なら 1）",
+    prompt: "現在の順位を数字で入力してください（1位なら 1）",
     placeHolder: "12",
     ignoreFocusOut: true,
     validateInput: (value) => validateRankInput(value) ?? undefined,
@@ -2167,8 +2167,8 @@ export async function recordRanking(
   const note = await askText({
     title: "メモ（任意）",
     prompt:
-      "覚えておきたいことがあれば入れてください" +
-      "（空のままでも、取りやめても、順位は記録します）",
+      "メモしておきたいことがあれば入力してください" +
+      "（空のままでも、中止しても、順位は記録します）",
     placeHolder: "更新直後",
     ignoreFocusOut: true,
   });
@@ -2217,9 +2217,9 @@ export function notifyPostingUnknownValuesOnce(info: PostingUnknownValues): void
   if (toldUnknownValues.has(key)) return;
   toldUnknownValues.add(key);
   void vscode.window.showWarningMessage(
-    `投稿状態（${info.filePath}）に、このバージョンでは読めない値がありました：${info.notes.join("、")}。` +
-      "その欄だけを読まずに、ほかの記録はそのまま使います（台帳からは消しません）。" +
-      "拡張機能を更新すると読めるようになります。"
+    `投稿状態（${info.filePath}）に、このバージョンでは読み込めない値がありました：${info.notes.join("、")}。` +
+      "その欄だけを読み込まずに、ほかの記録はそのまま使います（投稿の記録からは削除しません）。" +
+      "拡張機能を更新すると読み込めるようになります。"
   );
 }
 
@@ -2364,12 +2364,12 @@ async function askRankingBoard(
   const value = await askText({
     title: `${info.label} のランキングの種別`,
     prompt:
-      "ランキングの種別を入れてください（日間・週間・月間・ジャンル別など、" +
+      "ランキングの種別を入力してください（日間・週間・月間・ジャンル別など、" +
       "サイトの呼び方のままで結構です）",
     placeHolder: "日間",
     ignoreFocusOut: true,
     validateInput: (input) =>
-      input.trim() ? undefined : "種別を入れてください。",
+      input.trim() ? undefined : "種別を入力してください。",
   });
   return value?.trim() || undefined;
 }
@@ -2468,7 +2468,7 @@ async function applyBaseline(
       })),
       {
         label: "$(circle-outline) 最初から（まだ1話も出していない）",
-        detail: "記録を入れません（この答えは覚えます）",
+        detail: "投稿済みにはしません（この回答は記録します）",
         upto: 0,
       },
       cancelItem(start ? undefined : "いま決めない"),
@@ -2483,8 +2483,8 @@ async function applyBaseline(
         すべてへ入ることは、選ぶ前に知っていないと困る。
       */
       placeHolder:
-        "一覧から選んでください（数字を打つと絞り込めます）。" +
-        `公開済みの、いちばん最後の話を選びます${posting && start?.named !== false ? "（いま直す話ではありません）" : ""}。` +
+        "一覧から選んでください（数字を入力すると絞り込めます）。" +
+        `公開済みの、いちばん最後の話を選びます${posting && start?.named !== false ? "（これから直す話ではありません）" : ""}。` +
         (start
           ? `選んだ話までを、${postingSiteInfo(start.site).label}へ投稿済みとして記録します`
           : "選んだ話までを、登録したサイトすべてへ投稿済みとして記録します"),
@@ -2666,7 +2666,7 @@ async function readEpisode(
   if (file.hasConflictMarkers) {
     void vscode.window.showWarningMessage(
       `${episode.fileName} は、どちらの文を残すか決まっていません（競合の印 <<<<<<< が残っています）。` +
-        "そのまま投稿すると競合の印ごと公開されるため、中止しました。" +
+        "そのまま投稿すると競合の印も一緒に公開されるため、中止しました。" +
         "残す文を選んでからお試しください。"
     );
     return undefined;

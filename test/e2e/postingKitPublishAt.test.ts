@@ -178,7 +178,7 @@ test("なろうで、もう出した話の手前の話を出すと、割り込�
       await guarded(session, async () => {
         await runCommand(page, "新話投稿");
         // 後ろの話に記録があるので、先に「もう出していますか」が出る
-        await waitForQuickInput(page, "もう出していますか", 30_000);
+        await waitForQuickInput(page, "投稿済みですか", 30_000);
         await pickQuickPickRow(page, "まだ出していない");
         await waitForQuickInput(page, "割り込みの番号", 30_000);
         expect(await inputValue(page)).toBe("2");

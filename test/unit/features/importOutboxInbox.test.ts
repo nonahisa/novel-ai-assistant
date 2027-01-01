@@ -400,7 +400,7 @@ describe("原稿箱取込前に、GitHub から受け取る", () => {
 
     expect(read(work, FILE)).toContain("ゆっくり");
     expect(messages).toHaveLength(1);
-    expect(messages[0]).toContain("GitHub からは受け取れなかったため、手元に届いていた分だけを取り込みました。");
+    expect(messages[0]).toContain("GitHub から受信できなかったため、このパソコンにある分だけを取り込みました。");
   });
 
   it("保存の間に打った字が残っていたら取り込まない（保存できなかったとは言わない）。書けなければ今までどおり止める", async () => {
@@ -428,7 +428,7 @@ describe("原稿箱取込前に、GitHub から受け取る", () => {
     ];
     try {
       await importOutboxInbox(work);
-      expect(messages.at(-1)).toContain("保存しているあいだに打った字");
+      expect(messages.at(-1)).toContain("保存中に入力した文字");
       expect(fs.readFileSync(target, "utf8")).toBe("書きかけ\n");
       canWrite = false;
       await importOutboxInbox(work);
@@ -451,7 +451,7 @@ describe("原稿箱取込前に、GitHub から受け取る", () => {
     });
 
     expect(read(work, FILE)).toContain("ゆっくり");
-    expect(messages[0]).toContain("GitHub からは受け取れなかった");
+    expect(messages[0]).toContain("GitHub から受信できなかった");
   });
 
   it("箱のフォルダーを読めないときに、「取り込み待ちのものはありません」と言わない（2026-12-24 の点検）", async () => {
@@ -478,8 +478,8 @@ describe("原稿箱取込前に、GitHub から受け取る", () => {
 
     await importOutboxInbox(work);
 
-    expect(messages[0]).toMatch(/：箱を1つ読めなかったので、中の記録はまだ入れていません/);
-    expect(messages[0]).toContain("もう一度押してください");
+    expect(messages[0]).toMatch(/：箱を1つ読み込めなかったため、中の記録はまだ取り込んでいません/);
+    expect(messages[0]).toContain("もう一度「原稿箱取込」を押してください");
   });
 
   it("片づけのフォルダーを作れなくても、取り込んだことは取り込んだと言う", async () => {

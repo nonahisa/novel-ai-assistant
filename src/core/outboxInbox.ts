@@ -83,7 +83,7 @@ export function parseInboxFile(text: string): ParsedInbox {
   } catch (error) {
     return {
       ok: false,
-      reason: `JSON として読めません（${error instanceof Error ? error.message : String(error)}）`,
+      reason: `JSON として読み込めません（${error instanceof Error ? error.message : String(error)}）`,
     };
   }
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -101,7 +101,7 @@ export function parseInboxFile(text: string): ParsedInbox {
   ) {
     return {
       ok: false,
-      reason: `この拡張機能では読めない、新しい形式のファイルです（version: ${String(box.version)}）。拡張機能を新しくしてください`,
+      reason: `この拡張機能では読み込めない、新しい形式のファイルです（version: ${String(box.version)}）。拡張機能を更新してください`,
     };
   }
   if (!Array.isArray(box.records)) {
@@ -243,7 +243,7 @@ export function parseInboxResult(
   try {
     value = JSON.parse(text.replace(/^﻿/, ""));
   } catch {
-    return { ok: false, reason: "JSON として読めません" };
+    return { ok: false, reason: "JSON として読み込めません" };
   }
   if (typeof value !== "object" || value === null) return { ok: false, reason: "形が違います" };
   const file = value as Record<string, unknown>;
@@ -284,18 +284,18 @@ export function describeInboxImport(
   const refused = outcome.refusedCount - retryCount;
   const parts = [`${outcome.importedCount}件を入れました`];
   if (refused > 0) parts.push(`${refused}件は入れませんでした`);
-  if (outcome.alreadyCount > 0) parts.push(`${outcome.alreadyCount}件は前に入れ済みでした`);
+  if (outcome.alreadyCount > 0) parts.push(`${outcome.alreadyCount}件は取り込み済みでした`);
   const held =
     heldCount > 0
-      ? `箱を${heldCount}つ読めなかったので、中の記録はまだ入れていません（受け取り箱に残してあります）。` +
-        "少し待ってから、「原稿箱取込」をもう一度押してください。"
+      ? `箱を${heldCount}つ読み込めなかったため、中の記録はまだ取り込んでいません（受け取り箱に残してあります）。` +
+        "少し待ってから、もう一度「原稿箱取込」を押してください。"
       : "";
   const broken =
-    brokenCount > 0 ? `読めない箱が${brokenCount}つあり、中の記録は入れていません（受け取り箱に残しました）。` : "";
+    brokenCount > 0 ? `読み込めない箱が${brokenCount}つあり、中の記録は取り込んでいません（受け取り箱に残しました）。` : "";
   const waiting =
     retryCount > 0
-      ? `原稿箱の${retryCount}件は、パソコンの話を読み書きできないので、まだ入れていません（受け取り箱に残してあります）。` +
-        "ほかのアプリで開いていれば閉じて、保存していない話は保存してから、「原稿箱取込」をもう一度押してください。"
+      ? `原稿箱の${retryCount}件は、パソコンの話を読み書きできないため、まだ取り込んでいません（受け取り箱に残してあります）。` +
+        "ほかのアプリで開いていれば閉じて、保存していない話は保存してから、もう一度「原稿箱取込」を押してください。"
       : "";
   return `${held}${broken}${waiting}原稿箱から${parts.join("。")}。`;
 }

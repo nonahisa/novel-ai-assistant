@@ -595,7 +595,7 @@ describe("まだ決めていない丸括弧の知らせ（設計書6.12.9）", (
   });
 
   it("なろうでルビにならない長いルビは、ボタンが無くても消えない知らせに出す", async () => {
-    expect((await show("narou", undefined, {}, "｜漢字《あいうえおかきくけこさ》"))?.[0]).toContain("ルビにならない見込みのルビが1か所あります（「漢字」");
+    expect((await show("narou", undefined, {}, "｜漢字《あいうえおかきくけこさ》"))?.[0]).toContain("ルビにならない可能性のあるルビが1か所あります（「漢字」");
     expect(await show("narou", undefined, {}, "｜漢字《かんじ》")).toBeUndefined();
   });
 });

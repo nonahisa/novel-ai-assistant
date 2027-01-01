@@ -368,7 +368,7 @@ export function validateAnnouncement(
   const weighted = xWeightedLength(composedX);
   if (weighted > X_WEIGHTED_LIMIT) {
     warnings.push(
-      `X用は、ハッシュタグとURLを足すと ${weighted}（上限 ${X_WEIGHTED_LIMIT}）です。` +
+      `X用は、ハッシュタグとURLを追加すると ${weighted}（上限 ${X_WEIGHTED_LIMIT}）です。` +
         "本文を短くするか、ハッシュタグを減らしてください。"
     );
   }
@@ -405,7 +405,7 @@ export function validateAnnouncement(
   // URLはどれに書かれても困る。活動報告にも後書きにも、AIが作ったURLは要らない
   for (const [label, text] of published) {
     if (text.includes("http")) {
-      warnings.push(`${label}にURLが書かれています。URLはこちらで付けます。`);
+      warnings.push(`${label}にURLが書かれています。URLは自動で付けます。`);
     }
   }
 
@@ -414,7 +414,7 @@ export function validateAnnouncement(
   // そのうえ「## 見どころ」のような見出しにも当たっていた
   if (result.xPost.includes("#")) {
     warnings.push(
-      "X用にハッシュタグが書かれています。ハッシュタグはこちらで付けます。"
+      "X用にハッシュタグが書かれています。ハッシュタグは自動で付けます。"
     );
   }
 
@@ -425,7 +425,7 @@ export function validateAnnouncement(
         // 「（まだありません）」がそのまま投稿文に混ざったまま貼られると、
         // 読者の目に触れる
         warnings.push(
-          `${label}に、こちらが材料として渡した言葉「${mark}」がそのまま入っています。`
+          `${label}に、材料として渡した言葉「${mark}」がそのまま入っています。`
         );
       }
     }

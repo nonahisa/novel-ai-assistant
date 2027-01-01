@@ -82,10 +82,10 @@ export function readPublishAtInput(text: string): PublishAtInput {
   const plain = text.normalize("NFKC").replace(/[‐‑‒–—―−ー]/g, "-").trim();
   if (plain === "") return { kind: "empty" };
   const found = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:\s+(\d{1,2}):(\d{2}))?$/.exec(plain);
-  if (!found) return { kind: "problem", problem: "「2026-12-29 18:00」の形で入れてください" };
+  if (!found) return { kind: "problem", problem: "「2026-12-29 18:00」の形で入力してください" };
   const [year, month, day] = found.slice(1, 4).map(Number);
   if (!momentOf(year, month, day, 0, 0)) return { kind: "problem", problem: "この日付はありません" };
-  if (found[4] === undefined) return { kind: "problem", problem: "時刻も入れてください（例：18:00）" };
+  if (found[4] === undefined) return { kind: "problem", problem: "時刻も入力してください（例：18:00）" };
   const moment = momentOf(year, month, day, Number(found[4]), Number(found[5]));
   return moment ? { kind: "moment", moment } : { kind: "problem", problem: "この時刻はありません（00:00〜23:59）" };
 }
@@ -137,9 +137,9 @@ export function publishAtProblem(site: PostingSiteId, moment: PublishAtMoment, n
   const { label } = postingSiteInfo(site);
   switch (check.reason) {
     case "past":
-      return "過ぎた日時です。これから先の日時を入れてください";
+      return "過ぎた日時です。これから先の日時を入力してください";
     case "soon":
-      return `いまから${PUBLISH_AT_TOO_SOON_MINUTES}分以内の日時は渡せません。もう少し先の日時を入れてください`;
+      return `いまから${PUBLISH_AT_TOO_SOON_MINUTES}分以内の日時は渡せません。もう少し先の日時を入力してください`;
     case "step":
       return `${label}は${check.stepMinutes}分刻みです。分を ${check.stepMinutes} の倍数にしてください`;
     case "too-far": {

@@ -135,24 +135,24 @@ export function describeNarouApiFailure(
   switch (kind) {
     case "network":
       return (
-        `${api}につながりませんでした。` +
-        "インターネットにつながっているか確かめてから、もう一度押してください。"
+        `${api}に接続できませんでした。` +
+        "インターネットの接続を確認してから、もう一度お試しください。"
       );
     case "http":
       return (
-        `${api}が返事を返しませんでした（HTTP ${detail.status ?? "不明"}）。` +
-        "なろう側が混み合っているか止まっている可能性があります。時間をおいてもう一度押してください。"
+        `${api}から応答がありませんでした（HTTP ${detail.status ?? "不明"}）。` +
+        "なろう側が混み合っているか停止している可能性があります。時間をおいてもう一度お試しください。"
       );
     case "not_found":
       return (
         `${api}に、Nコード「${detail.ncode}」の作品が見つかりませんでした` +
         "（作品の削除・非公開、または Nコードの違いが考えられます）。" +
-        "「投稿サイト設定」で Nコードを確かめてください。"
+        "「投稿サイト設定」で Nコードを確認してください。"
       );
     case "shape":
       return (
-        `${api}の返事が、思っていた形と違いました（APIの仕様が変わった可能性があります）。` +
-        "拡張機能を最新版にしてから、もう一度押してください。"
+        `${api}の応答の形式が、想定と違いました（APIの仕様が変わった可能性があります）。` +
+        "拡張機能を最新版に更新してから、もう一度お試しください。"
       );
   }
 }
@@ -188,7 +188,7 @@ function isCount(value: unknown): value is number {
 export function parseNarouNovelApi(text: string, ncode: string): NarouNovelInfo {
   const wanted = ncode.toLowerCase();
   const shape = (why: string): NarouApiError =>
-    new NarouApiError("shape", `なろう小説APIの返事を読めませんでした（${why}）。`, text);
+    new NarouApiError("shape", `なろう小説APIの応答を読み込めませんでした（${why}）。`, text);
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -266,7 +266,7 @@ export function parseNarouRankinApi(text: string): NarouRankinEntry[] {
     throw new NarouApiError("not_found", "該当する作品がありません。", text);
   }
   const shape = (why: string): NarouApiError =>
-    new NarouApiError("shape", `なろう殿堂入りAPIの返事を読めませんでした（${why}）。`, text);
+    new NarouApiError("shape", `なろう殿堂入りAPIの応答を読み込めませんでした（${why}）。`, text);
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -281,8 +281,8 @@ export function parseNarouRankinApi(text: string): NarouRankinEntry[] {
       typeof row.rtype === "string"
         ? /^(\d{4})(\d{2})(\d{2})-([dwmq])$/.exec(row.rtype.trim())
         : null;
-    if (!found) throw shape(`${index + 1}件目の rtype が読めません`);
-    if (!isCount(row.rank) || row.rank < 1) throw shape(`${index + 1}件目の rank が読めません`);
+    if (!found) throw shape(`${index + 1}件目の rtype を読み込めません`);
+    if (!isCount(row.rank) || row.rank < 1) throw shape(`${index + 1}件目の rank を読み込めません`);
     const [, year, month, day, type] = found;
     const result: NarouRankinEntry = {
       board: NAROU_RANKIN_BOARDS[type as "d" | "w" | "m" | "q"],

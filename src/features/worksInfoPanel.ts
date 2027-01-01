@@ -72,7 +72,7 @@ async function receiveOwnWorks(): Promise<boolean> {
     text = await vscode.env.clipboard.readText();
   } catch (error) {
     logFailure("作品情報一覧：クリップボードを読めなかった", { error: error instanceof Error ? error.message : String(error) });
-    void vscode.window.showWarningMessage("クリップボードを読めなかったため、作品の一覧を受け取れませんでした。");
+    void vscode.window.showWarningMessage("クリップボードを読み込めなかったため、作品の一覧を取り込めませんでした。");
     return false;
   }
   const read = parseOwnWorksClipboard(text, new Date());
@@ -313,7 +313,7 @@ async function assertFolder(work: WorkEntry): Promise<void> {
   } catch (error) {
     if (isFileNotFound(error)) throw new Error("作品のフォルダーが見つかりません。");
     logRead(work, error);
-    throw new Error("作品のフォルダーを読めませんでした。");
+    throw new Error("作品のフォルダーを読み込めませんでした。");
   }
 }
 
@@ -385,7 +385,7 @@ async function handleMessage(
       return;
     case "narouGuideline": {
       const opened = await openNarouGuideline(deps.memento, (url) => vscode.env.openExternal(vscode.Uri.parse(url)));
-      if (!opened) void vscode.window.showWarningMessage("ガイドラインを開けませんでした。もう一度押してください。");
+      if (!opened) void vscode.window.showWarningMessage("ガイドラインを開けませんでした。もう一度お試しください。");
       postNarou(target, deps);
       return;
     }

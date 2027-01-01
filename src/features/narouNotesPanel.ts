@@ -78,7 +78,7 @@ export function editNarouNotes(input: {
       void saving.then(() => {
         if (failed) {
           void vscode.window.showWarningMessage(
-            "前書き・後書きの下書きを保存できませんでした。この投稿の案内を終えると、打った字は残りません。"
+            "前書き・後書きの下書きを保存できませんでした。この投稿の案内を終えると、入力した文字は残りません。"
           );
         }
         resolve(latest);

@@ -373,7 +373,7 @@ async function shareToX(work: WorkEntry, composedX: string): Promise<boolean> {
   // **投稿ボタンは作者が押す。** ここを言わないと、拡張機能が勝手に
   // 投稿したと読まれかねない
   void vscode.window.showInformationMessage(
-    "Xの投稿画面が開きます。内容を確かめて、投稿ボタンはご自身で押してください。"
+    "Xの投稿画面が開きます。内容を確認して、投稿ボタンはご自身で押してください。"
   );
   return true;
 }
@@ -405,7 +405,7 @@ async function resolveWorkListUrl(
         })),
         {
           label: "$(edit) 別のURLを入力する",
-          detail: "ここに無いサイトの作品ページや、まとめページを貼るとき",
+          detail: "ここにないサイトの作品ページや、まとめページを貼るとき",
           url: null,
         },
         cancelItem(),
@@ -517,7 +517,7 @@ export async function configureAnnouncement(
   const hashtagsInput = await askText({
     title: `${work.title} の告知に付けるハッシュタグ`,
     value: current?.hashtags.join(" ") ?? "",
-    prompt: "空白で区切って並べます。「#」は無くても付けます。空のままでも構いません",
+    prompt: "空白で区切って並べます。「#」は省略しても付きます。空のままでも構いません",
     ignoreFocusOut: true,
   });
   // **Esc（undefined）と空文字を分ける。** 空文字は「タグを付けない」
@@ -609,8 +609,8 @@ async function pickEpisode(
   if (loaded.bodies.length === 0) {
     vscode.window.showWarningMessage(
       loaded.conflicted.length > 0
-        ? "どちらの文を残すか決まっていない所があるため、本文を読めませんでした。残す文を選んでから実行してください。"
-        : "読める本文がありません。"
+        ? "どちらの文を残すか決まっていない箇所があるため、本文を読み込めませんでした。残す文を選んでから実行してください。"
+        : "読み込める本文がありません。"
     );
     return undefined;
   }

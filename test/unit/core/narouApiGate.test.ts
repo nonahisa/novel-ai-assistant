@@ -86,7 +86,7 @@ describe("回数の上限", () => {
     expect(verdict.allowed).toBe(false);
     if (verdict.allowed) return;
     expect(verdict.waitMinutes).toBe(45);
-    expect(verdict.message).toContain("45分後にもう一度押せます");
+    expect(verdict.message).toContain("45分後にもう一度お試しください");
     expect(judgeNarouApiAttempt(attempts, new Date("2026-11-02T11:00:00+09:00")).allowed).toBe(true);
   });
 
@@ -99,7 +99,7 @@ describe("回数の上限", () => {
     const verdict = judgeNarouApiAttempt(attempts, new Date("2026-11-02T20:00:00+09:00"));
     expect(verdict.allowed).toBe(false);
     if (verdict.allowed) return;
-    expect(verdict.message).toContain("明日もう一度押せます");
+    expect(verdict.message).toContain("明日もう一度お試しください");
     expect(judgeNarouApiAttempt(attempts, new Date("2026-11-03T08:00:00+09:00")).allowed).toBe(true);
   });
 

@@ -134,7 +134,7 @@ export async function showPostingCopyNotice(input: {
         // 押されるのは知らせが沈んだあとのことが多い。**その間にほかの操作が
         // 書き先を変えている**ので、記録の直前に向け直す（0.81.4）
         if (input.work) useLogFile(input.work.folderPath);
-        notifyDone(`題名「${note.title}」をクリップボードへ入れました。`);
+        notifyDone(`題名「${note.title}」をクリップボードにコピーしました。`);
         return;
       }
       if (picked === openImages && imagePath) {
@@ -169,7 +169,7 @@ function whenPicked(
         error,
       });
       void vscode.window.showWarningMessage(
-        "ボタンの操作をやり遂げられませんでした。詳しくはログを見てください。"
+        "ボタンの操作を完了できませんでした。詳しくはログを確認してください。"
       );
     });
 }
@@ -200,7 +200,7 @@ async function openPageFor(
   if (page?.kind === "revise") return openPostingPage(page.page.url);
   if (!page) {
     void vscode.window.showInformationMessage(
-      `${label}の、開く画面を決められませんでした。もう投稿した話なら、${label}で編集画面を開いて貼り替えてください。`
+      `${label}の、開く画面を特定できませんでした。投稿済みの話なら、${label}で編集画面を開いて貼り替えてください。`
     );
     return;
   }
@@ -228,11 +228,11 @@ async function openPageFor(
       cancelItem(),
     ],
     {
-      title: `コピーした話を、${label}へもう出していますか`,
+      title: `コピーした話を、${label}へ投稿済みですか`,
       placeHolder:
         doubt === "oldLine"
-          ? "まとめて付けた「投稿済み」が正しいかを確かめます"
-          : "投稿の記録からは分かりませんでした",
+          ? "まとめて付けた「投稿済み」が正しいかを確認します"
+          : "投稿の記録からは確認できませんでした",
       ignoreFocusOut: true,
     }
   );
@@ -253,7 +253,7 @@ async function openPageFor(
   const revision = await revisionPageFor(work, site, copied);
   if (revision) return openPostingPage(revision.url);
   void vscode.window.showInformationMessage(
-    `${label}の、この話の編集画面を開いて貼り替えてください（こちらからは開けませんでした）。`
+    `${label}の、この話の編集画面を開いて貼り替えてください（自動では開けませんでした）。`
   );
 }
 

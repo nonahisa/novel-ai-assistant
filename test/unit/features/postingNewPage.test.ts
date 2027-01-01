@@ -149,7 +149,7 @@ describe("新話投稿", () => {
     writeLedger([{ site: "narou", newEpisodeUrl: NAROU_OLD }]);
     await postNewEpisode(work, {} as unknown as AIRegistry, episode);
     expect(env.opened).toHaveLength(0);
-    expect(holders.join()).toContain("前に出した話の編集画面");
+    expect(holders.join()).toContain("前に投稿した話の編集画面");
     expect(holders.join()).toContain("投稿サイト設定");
   });
 });

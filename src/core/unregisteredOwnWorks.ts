@@ -517,7 +517,7 @@ export function checkBackupAgainstOwnWork(
   const name = normalizeWorkTitle(identity.title);
   const title = normalizeWorkTitle(target.title ?? "");
   if (title === "") {
-    return { ok: false, reason: "枠の作品の題が分からないため、照らせませんでした。" };
+    return { ok: false, reason: "枠の作品の題が分からないため、照合できませんでした。" };
   }
   if (name === title) return { ok: true };
   const [shorter, longer] = name.length <= title.length ? [name, title] : [title, name];

@@ -99,7 +99,7 @@ export function buildOwnWorkRows(items: readonly OwnWorkItem[], targets: readonl
     // 読めない作品のものかもしれない。別の作品や枠へ入れると、同じ作品が2つになる
     if (unreadable.length > 0) {
       const names = unreadable.map((target) => `「${target.title}」`).join("・");
-      return { ...base, state: "held", message: `投稿の記録を読めない作品（${names}）があるため、登録できません。` };
+      return { ...base, state: "held", message: `投稿の記録を読み込めない作品（${names}）があるため、登録できません。` };
     }
     const suggested = suggestWorksByTitle(
       targets.filter((target) => !taken.includes(target.workId)).map((target) => ({ id: target.workId, title: target.title })),

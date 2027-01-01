@@ -349,7 +349,7 @@ describe("修正版の出し直し", () => {
       const picks = stubQuickPick([(items) => items, byKey("answer", "skip")]);
       await postNewEpisode(work, {} as unknown as AIRegistry, episode);
       expect(env.opened).toEqual([]);
-      expect(picks[1].placeHolder).toContain("こちらからは開けません");
+      expect(picks[1].placeHolder).toContain("自動では開けません");
     });
   });
 

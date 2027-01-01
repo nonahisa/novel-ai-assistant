@@ -1206,7 +1206,7 @@ export function validateSiteWorkIdInput(site: PostingSiteId, value: string): str
   if (/^[0-9]{9}$/.test(trimmed)) return null;
   return (
     "アルファポリスの作品IDは数字9桁です。" +
-    "投稿画面の URL の末尾の9桁の数字を入れてください" +
+    "投稿画面の URL の末尾の9桁の数字を入力してください" +
     "（例：https://www.alphapolis.co.jp/mypage/novel/save_episode/123456789 なら 123456789）。"
   );
 }
@@ -1217,7 +1217,7 @@ function validateSiteUrl(site: PostingSiteId, trimmed: string): string | null {
   try {
     url = new URL(trimmed);
   } catch {
-    return `URLとして読めません。http:// か https:// から始まるURLを貼ってください（例：${info.urlExample}）。`;
+    return `URLとして読み込めません。http:// か https:// から始まるURLを貼ってください（例：${info.urlExample}）。`;
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") {
     return "http:// か https:// から始まるURLを貼ってください。";
@@ -1724,7 +1724,7 @@ export function readPostingLedger(raw: unknown): PostingLedgerReadResult {
     });
   }
   if (value.addedSites !== undefined) {
-    unknownValues.push(`このバージョンの知らない投稿先（${unknownAddedSites(value.addedSites).join("、") || "名前が読めないもの"}）の記録`);
+    unknownValues.push(`このバージョンの知らない投稿先（${unknownAddedSites(value.addedSites).join("、") || "名前を読み込めないもの"}）の記録`);
   }
   const nothingPostedYet = parseNothingPosted(value.nothingPostedYet);
   const tagChanges = optionalObjectArray(value.tagChanges, "tagChanges", (entry, entryPath) => {
@@ -3530,7 +3530,7 @@ export function parseReaderStatsCount(value: string): number | null {
 export function validateReaderStatsCount(value: string): string | null {
   if (!value.trim()) return null;
   return parseReaderStatsCount(value) === null
-    ? "0以上の整数で入力してください（読めなければ空のままで構いません）。"
+    ? "0以上の整数で入力してください（分からなければ空のままで構いません）。"
     : null;
 }
 
@@ -3575,7 +3575,7 @@ export function validateReaderStatsValue(
   if (!value.trim()) return null;
   if (info.fractionDigits === undefined) return validateReaderStatsCount(value);
   return parseReaderStatsValue(value, info) === null
-    ? "0以上の数で入力してください（小数も入れられます。読めなければ空のままで構いません）。"
+    ? "0以上の数で入力してください（小数も入れられます。分からなければ空のままで構いません）。"
     : null;
 }
 

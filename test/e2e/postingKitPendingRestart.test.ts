@@ -165,7 +165,7 @@ test("投稿キットの案内の途中で届いた話の番号は、「投稿�
         );
         const sent = Date.now();
         await sendHelperSignal(session);
-        await waitForNotice(session, (message) => message.includes("番号を受け取りました"), "案内の途中で届いた番号を「預かった」と知らせる", {
+        await waitForNotice(session, (message) => message.includes("番号を受信しました"), "案内の途中で届いた番号を「預かった」と知らせる", {
           since: sent,
           timeoutMs: 30_000,
         });

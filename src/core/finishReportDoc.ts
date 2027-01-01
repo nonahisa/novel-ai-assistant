@@ -49,7 +49,7 @@ export function describeFinishReport(summary: FinishRunSummary): string {
   if (notRun.length > 0) {
     // 途中で止まった段（止まるまでの指摘がある）が混ざるときは、見出しでもそう言う
     const partial = notRun.some((item) => (item.count ?? 0) > 0);
-    lines.push(partial ? "## 実行しなかった段・途中で止まった段" : "## 実行しなかった段", "");
+    lines.push(partial ? "## 実行しなかった段・途中で停止した段" : "## 実行しなかった段", "");
     for (const line of describeAiNotRun(notRun)) lines.push(`- ${line}`);
     lines.push("");
   }
@@ -79,7 +79,7 @@ export function describeFinishReport(summary: FinishRunSummary): string {
     lines.push("指摘を数える段は実行しませんでした。");
   } else if (total > 0) {
     lines.push(
-      `合わせて ${total}件です。右の列の「提案」パネルで、1件ずつ確かめてください。`
+      `合わせて ${total}件です。右の列の「提案」パネルで、1件ずつ確認してください。`
     );
   } else {
     lines.push("手を付ける指摘は残っていません。");

@@ -435,7 +435,7 @@ export function newEpisodeUrlInputProblem(site: PostingSiteId, value: string): s
   if (problem !== null) return problem;
   const url = siteUrl(site, value);
   return url !== undefined && publishedEpisodeEdit(site, url) !== undefined
-    ? "前に出した話の編集画面のURLです。次の話をここへ貼ると、公開済みの話が置き換わります。新しい話を書く画面のURLを貼ってください。"
+    ? "前に投稿した話の編集画面のURLです。次の話をここへ貼ると、公開済みの話が置き換わります。新しい話を書く画面のURLを貼ってください。"
     : null;
 }
 

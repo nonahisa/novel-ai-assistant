@@ -131,7 +131,7 @@ test("「投稿済み」が第1話だけの作品で新話投稿を始めると�
         await blockBrowser(session);
         await runCommand(page, "新話投稿");
         // 訊いているのが第2話であることまで見る（用意した記録の道が違うと、第1話を訊く場面になる）
-        expect(await waitTitle(page, "もう出していますか", "開く前に訊く")).toContain("第2話");
+        expect(await waitTitle(page, "投稿済みですか", "開く前に訊く")).toContain("第2話");
         expect(await openedUrls(session), "訊く前に開きました").toEqual([]);
         await page.keyboard.press("Escape");
         await waitUntil(async () => (await quickPickTitle(page)) === undefined, "閉じると終わる", 10_000);
@@ -139,7 +139,7 @@ test("「投稿済み」が第1話だけの作品で新話投稿を始めると�
         expect(await posts(session)).toHaveLength(1);
 
         await runCommand(page, "新話投稿");
-        expect(await waitTitle(page, "もう出していますか", "もう一度始めると、また訊く")).toContain("第2話");
+        expect(await waitTitle(page, "投稿済みですか", "もう一度始めると、また訊く")).toContain("第2話");
         await pickQuickPickRow(page, "もう公開している");
         await waitTitle(page, "どの話まで投稿済みですか", "どの話まで公開したかの一覧へ進む");
         expect(await openedUrls(session), "一覧より先に開きました").toEqual([]);

@@ -107,7 +107,7 @@ export async function fetchOk(
     // "manual" を守らずに追ってしまう実行環境では、途中の行き先を確かめていないので使わない
     if (response.redirected || response.type === "opaqueredirect" || response.status === 0) {
       await response.body?.cancel().catch(() => undefined);
-      throw new Error("転送の行き先を確かめられないので使わない");
+      throw new Error("転送の行き先を確認できないため使わない");
     }
     if (REDIRECT_STATUSES.has(response.status)) {
       const location = response.headers.get("location");

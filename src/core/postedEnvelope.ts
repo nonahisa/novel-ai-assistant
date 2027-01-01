@@ -99,13 +99,13 @@ export function parsePostedClipboard(text: string): PostedClipboardResult {
   const version = envelope[POSTED_MARKER];
   if (version !== POSTED_ENVELOPE_VERSION) {
     return invalid(
-      `投稿した話の番号の形式のバージョン（${String(version)}）が、この拡張機能で読めるもの（${POSTED_ENVELOPE_VERSION}）と違います。` +
-        "統合小説執筆環境ヘルパーと統合小説執筆環境の両方を新しくしてから、もう一度お試しください。"
+      `投稿した話の番号の形式のバージョン（${String(version)}）が、この拡張機能で読み込めるもの（${POSTED_ENVELOPE_VERSION}）と違います。` +
+        "統合小説執筆環境ヘルパーと統合小説執筆環境の両方を更新してから、もう一度お試しください。"
     );
   }
   const site = envelope.site;
   if (typeof site !== "string" || !POSTED_SITES.includes(site as PostedEnvelopeSite)) {
-    return invalid("投稿した話の番号の出どころ（投稿サイト）が読めませんでした。");
+    return invalid("投稿した話の番号の出どころ（投稿サイト）を読み込めませんでした。");
   }
   const readAt = typeof envelope.readAt === "string" && envelope.readAt.trim() !== ""
     ? clean(envelope.readAt)
@@ -113,13 +113,13 @@ export function parsePostedClipboard(text: string): PostedClipboardResult {
 
   const episodeId = envelope.episodeId;
   if (episodeId !== undefined && !matches(episodeId, EPISODE_ID_PATTERN)) {
-    return invalid("投稿した話の番号の形が正しくありません（数字だけのはずです）。");
+    return invalid("投稿した話の番号の形が正しくありません（数字だけで入力します）。");
   }
 
   if (site === "narou") {
     const novelNo = envelope.novelNo;
     if (!matches(novelNo, NOVEL_NO_PATTERN)) {
-      return invalid("なろうの小説番号が入っていないか、形が正しくありません（数字だけのはずです）。");
+      return invalid("なろうの小説番号が入っていないか、形が正しくありません（数字だけで入力します）。");
     }
     return {
       ok: true,

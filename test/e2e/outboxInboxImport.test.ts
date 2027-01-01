@@ -118,7 +118,7 @@ test("出先の原稿エディターから送った本文が、［原稿箱取�
       await copyFile(path.join(inbox, "done", BOX), path.join(inbox, BOX));
       await clearNotifications(page);
       await runCommand(page, "原稿箱取込");
-      await waitForNotification(page, "2件は前に入れ済みでした");
+      await waitForNotification(page, "2件は取り込み済みでした");
       expect((await readBytes(crlfFile)).equals(crlfExpected)).toBe(true);
       expect((await readBytes(lfFile)).equals(lfExpected)).toBe(true);
       await holdsFor(

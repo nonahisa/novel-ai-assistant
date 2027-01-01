@@ -81,7 +81,7 @@ export async function importOwnWorkBackup(
   }
   if (!isBackupFileName(fileName)) {
     void vscode.window.showWarningMessage(
-      `「${fileName}」はバックアップとして読めません。投稿サイトからダウンロードした ZIP か .txt を渡してください。`
+      `「${fileName}」はバックアップとして読み込めません。投稿サイトからダウンロードした ZIP か .txt を選んでください。`
     );
     return undefined;
   }
@@ -107,7 +107,7 @@ export async function importOwnWorkBackup(
       ファイル: fileName,
       詳細: messageOf(error),
     });
-    void vscode.window.showErrorMessage(`バックアップを読めませんでした：${messageOf(error)}`);
+    void vscode.window.showErrorMessage(`バックアップを読み込めませんでした：${messageOf(error)}`);
     return undefined;
   }
 
@@ -119,13 +119,13 @@ export async function importOwnWorkBackup(
   );
   if (!check.ok) {
     const answer = await vscode.window.showWarningMessage(
-      `「${fileName}」は「${label}」のバックアップではないかもしれません。`,
+      `「${fileName}」は「${label}」のバックアップではない可能性があります。`,
       {
         modal: true,
         detail: [
           check.reason,
           "",
-          "取り込むと、新しい作品として登録します（落としたファイルは消しません）。",
+          "取り込むと、新しい作品として登録します（ダウンロードしたファイルは削除しません）。",
           "サイトが違うときは、枠の作品ID を新しい作品へ書き込みません。",
         ].join("\n"),
       },
