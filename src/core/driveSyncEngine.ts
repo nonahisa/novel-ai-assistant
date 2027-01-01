@@ -967,7 +967,7 @@ export async function applyDriveConflictChoice(input: {
   // 控えと同じとは限らない。選ぶと `gen` が報告より大きくなるので、それで見分ける
   const current = localDriveLineage(input.record.lineage.get(decision.path), decision.localHash ?? undefined);
   if (!stillCurrent(current, decision.local)) {
-    return { ok: false, reason: "前の選択のあとで控えが変わっています。受け取り直してください" };
+    return { ok: false, reason: "前の選択のあとで同期の記録が変わっています。もう一度［保存・同期］を押してください" };
   }
   const local = decision.local;
   // 手元を残す。手元がこのファイルを知らない（相手どうしだけの食い違いで、手元に
@@ -1013,7 +1013,7 @@ export async function applyDriveConflictChoice(input: {
         : await input.writer.replace(decision.path, kept.bytes, decision.localHash);
     if (!outcome.ok) return { ok: false, reason: outcome.reason };
     if (outcome.writtenHash !== kept.lineage.hash) {
-      return { ok: false, reason: "書いた中身が向こうの中身と合いません" };
+      return { ok: false, reason: "保存した内容が、もう1台の内容と一致しません" };
     }
     const others = [...(local ? [local] : []), ...remotes.filter((side) => side !== kept).map((side) => side.lineage)];
     setHead(
@@ -1056,14 +1056,14 @@ export async function applyDriveMergeChoice(input: {
   if (!merge || decision.localHash === null) return { ok: false, reason: "行で合わせた報告ではありません" };
   const current = localDriveLineage(input.record.lineage.get(decision.path), decision.localHash);
   if (!stillCurrent(current, decision.local)) {
-    return { ok: false, reason: "前の選択のあとで控えが変わっています。受け取り直してください" };
+    return { ok: false, reason: "前の選択のあとで同期の記録が変わっています。もう一度［保存・同期］を押してください" };
   }
   const done = finishDriveMerge(merge, input.picks);
   if (typeof done === "string") return { ok: false, reason: done };
   if (done.hash !== decision.localHash) {
     const outcome = await input.writer.replace(decision.path, done.bytes, decision.localHash);
     if (!outcome.ok) return { ok: false, reason: outcome.reason };
-    if (outcome.writtenHash !== done.hash) return { ok: false, reason: "書いた中身が合わせた中身と合いません" };
+    if (outcome.writtenHash !== done.hash) return { ok: false, reason: "保存した内容が、合わせた内容と一致しません" };
   }
   const record = cloneDriveSyncRecord(input.record);
   setHead(record, decision.path, done.lineage, undefined);
@@ -1109,18 +1109,18 @@ async function prepareDriveMerge(input: {
   const { decision, ours } = input;
   if (!isDriveMergeTextPath(decision.path)) return "行で合わせられるファイル（.txt・.md）ではありません";
   if (decision.local === null || decision.localHash === null || ours === undefined) {
-    return "このパソコンでは消したファイルです";
+    return "このパソコンでは削除したファイルです";
   }
   const localLineage = decision.local;
 
   const candidates: DriveConflictMergeCandidate[] = [];
   for (const remote of input.remotes) {
     const text = decodeStrict(remote.bytes);
-    if (text === undefined) return "UTF-8 として読めない中身があります";
+    if (text === undefined) return "UTF-8 として読み込めない中身があります";
     candidates.push({ hash: remote.lineage.hash, lineage: remote.lineage, devices: remote.devices, local: false, bytes: remote.bytes, text });
   }
   const ourText = decodeStrict(ours);
-  if (ourText === undefined) return "UTF-8 として読めない中身があります";
+  if (ourText === undefined) return "UTF-8 として読み込めない中身があります";
   if (hasConflictMarkers(ourText)) return "このパソコンの中身に競合マーカーがあります";
   const localIsCandidate = !input.remotes.some((remote) => compareDriveLineage(localLineage, remote.lineage) === "newer");
   if (localIsCandidate) {
@@ -1154,7 +1154,7 @@ async function prepareDriveMerge(input: {
     base = { hash, text };
     break;
   }
-  if (!base) return "元の文（共通の祖先の中身）が置き場にありません";
+  if (!base) return "元の文（共通の祖先の中身）が保存先にありません";
 
   const merged = mergeDriveTexts({
     base: base.text,
@@ -1186,12 +1186,12 @@ function finishDriveMerge(
   picks: readonly number[]
 ): { bytes: Uint8Array; hash: string; lineage: DriveLineage } | string {
   const text = assembleDriveMerge(merge.text, picks);
-  if (text === undefined) return "選びの数か番号が、同じ場所の数と合いません";
+  if (text === undefined) return "選択の数か番号が、同じ場所の数と合いません";
   const verified = verifyDriveMerge(merge.text, picks, {
     base: merge.baseText,
     candidates: merge.candidates.map((candidate) => ({ id: candidate.hash, text: candidate.text })),
   });
-  if (verified !== true) return `合わせた結果の確かめに外れました（${verified}）`;
+  if (verified !== true) return `合わせた結果の確認で問題が見つかりました（${verified}）`;
   const bytes = new TextEncoder().encode(merge.eol === "\r\n" ? text.replace(/\n/g, "\r\n") : text);
   const hash = hashBytes(bytes);
   const all = [merge.localLineage, ...merge.candidates.filter((c) => !c.local).map((c) => c.lineage)];
@@ -1408,7 +1408,7 @@ async function settlePostings(input: {
     if (!done) {
       result.failures.push({
         path: job.path,
-        reason: `${reason}。話の並びが変わっているので、「投稿済み」が合っているか確かめてください`,
+        reason: `${reason}。話の並びが変わっているため、「投稿済み」が合っているか確認してください`,
       });
     }
   }

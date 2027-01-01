@@ -160,23 +160,23 @@ export function describeDriveUploadLimit(): string {
 export function driveNextAction(kind: DriveErrorKind): string {
   switch (kind) {
     case "network":
-      return "ネットにつながっているか確かめてから、もう一度［保存・同期］を押してください。";
+      return "インターネットに接続しているか確認してから、もう一度［保存・同期］を押してください。";
     case "auth_expired":
       return "Google へのログインをやり直してください。";
     case "permission":
       return "Google の許可の画面で、ファイルへの許可をもう一度与えてください。";
     case "storage_full":
-      return "Google ドライブの空きを増やしてから、もう一度［保存・同期］を押してください。";
+      return "Google ドライブの空き容量を増やしてから、もう一度［保存・同期］を押してください。";
     case "rate_limited":
     case "server":
       return "しばらく待ってから、もう一度［保存・同期］を押してください。";
     case "not_found":
-      return "Google ドライブの画面で「統合小説執筆環境」のフォルダーが消えたり動いたりしていないか確かめてください。";
+      return "Google ドライブの画面で「統合小説執筆環境」のフォルダーが削除または移動されていないか確認してください。";
     case "too_large":
-      return `${describeDriveUploadLimit()} を超えるファイルは送れません。送らないものへ入れるか、分けてください。`;
+      return `${describeDriveUploadLimit()} を超えるファイルは送信できません。送信の対象から外すか、ファイルを分割してください。`;
     case "bad_response":
     case "unknown":
-      return "ログを開いて、記録された内容を確かめてください。";
+      return "ログを開いて、記録された内容を確認してください。";
   }
 }
 
@@ -479,7 +479,7 @@ export function createDriveClient(options: DriveClientOptions): DriveClient {
     },
 
     async createFile(parentId, name, bytes, mimeType = "application/octet-stream") {
-      const operation = "ファイルを置く";
+      const operation = "ファイルを保存する";
       if (bytes.byteLength > DRIVE_UPLOAD_LIMIT) throw new DriveApiError("too_large", { operation });
       const metadata = JSON.stringify({ name, parents: [parentId] });
       if (bytes.byteLength > DRIVE_SIMPLE_UPLOAD_LIMIT) {

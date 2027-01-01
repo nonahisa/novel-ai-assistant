@@ -53,13 +53,13 @@ export function readGoogleClientInput(input: {
   if (!isGoogleClientId(clientId)) {
     return {
       ok: false,
-      reason: "クライアント ID の形ではありません（末尾が .apps.googleusercontent.com のものです）",
+      reason: "クライアント ID の形式ではありません（末尾が .apps.googleusercontent.com のものです）",
     };
   }
   const secret = input.clientSecret?.trim();
   if (secret === undefined || secret === "") return { ok: true, client: { clientId } };
   if (!isGoogleClientSecret(secret)) {
-    return { ok: false, reason: "クライアント シークレットの形ではありません" };
+    return { ok: false, reason: "クライアント シークレットの形式ではありません" };
   }
   return { ok: true, client: { clientId, clientSecret: secret } };
 }
@@ -76,7 +76,7 @@ export function parseGoogleClientJson(text: string): GoogleClientRead {
   try {
     value = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
   } catch {
-    return { ok: false, reason: "JSON として読めません" };
+    return { ok: false, reason: "JSON として読み込めません" };
   }
   if (!isPlainObject(value)) return { ok: false, reason: "Google のクライアントの JSON ではありません" };
   if (!isPlainObject(value.installed)) {
@@ -112,10 +112,10 @@ export function parseStoredGoogleClient(text: string | undefined): GoogleClientR
   try {
     value = JSON.parse(text);
   } catch {
-    return { ok: false, reason: "接続の設定が読めません" };
+    return { ok: false, reason: "接続の設定を読み込めません" };
   }
   if (!isPlainObject(value) || typeof value.clientId !== "string") {
-    return { ok: false, reason: "接続の設定が読めません" };
+    return { ok: false, reason: "接続の設定を読み込めません" };
   }
   return readGoogleClientInput({
     clientId: value.clientId,

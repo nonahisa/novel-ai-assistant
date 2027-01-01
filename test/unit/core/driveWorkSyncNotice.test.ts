@@ -31,18 +31,18 @@ function synced(uploaded: string[], written: string[]): DriveWorkSyncResult {
 describe("Google ドライブの［保存・同期］の件数に、執筆の記録を数えない", () => {
   test("受け取り：話1つと執筆の記録が届いたら「受け取りました（1件）」", () => {
     const notice = describeDriveWorkSync("作品", synced([], [EPISODE, STATS]));
-    expect(notice.text).toBe("「作品」：受け取りました（1件）。");
+    expect(notice.text).toBe("「作品」：1件を受信しました。");
     expect(notice.wrote).toBe(true);
   });
 
   test("投稿の記録を合わせ終えていなければ、送っていないことを先に書く", () => {
     const notice = describeDriveWorkSync("作品", { ...synced([], [EPISODE]), held: true } as DriveWorkSyncResult);
     expect(notice.problem).toBe(true);
-    expect(notice.text).toBe("「作品」：投稿の記録を話の並びに合わせ終えていないので、Google ドライブへはまだ送っていません。受け取りました（1件）。");
+    expect(notice.text).toBe("「作品」：投稿の記録を話の並びに合わせ終えていないため、Google ドライブへはまだ送信していません。1件を受信しました。");
   });
 
   test("送り：話1つと執筆の記録を送ったら「送りました（1件）」", () => {
-    expect(describeDriveWorkSync("作品", synced([EPISODE, STATS], [])).text).toBe("「作品」：送りました（1件）。");
+    expect(describeDriveWorkSync("作品", synced([EPISODE, STATS], [])).text).toBe("「作品」：1件を送信しました。");
   });
 
   test("執筆の記録だけなら「変わったものはありませんでした」。手元へ書いたことは伝える（書いた量を数え直すため）", () => {

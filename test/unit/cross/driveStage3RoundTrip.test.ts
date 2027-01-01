@@ -98,7 +98,7 @@ describe("段階3：ログインから切り替え・ログアウトまで", () 
     // ログインしていなければ送らない（ドライブの口は鍵を求めて auth_expired）
     const before = await desk.sync();
     expect(before).toMatchObject({ kind: "send_failed", error: { kind: "auth_expired" } });
-    expect(describeDriveWorkSync("作品", before).text).toMatch(/^「作品」は Google ドライブへ送れませんでした。Google へのログインをやり直してください。$/);
+    expect(describeDriveWorkSync("作品", before).text).toMatch(/^「作品」は Google ドライブへ送信できませんでした。Google へのログインをやり直してください。$/);
 
     expect((await desk.login()).ok).toBe(true);
     expect((await note.login()).ok).toBe(true);
@@ -194,7 +194,7 @@ describe("段階3：ログインから切り替え・ログアウトまで", () 
     expect(result).toMatchObject({ kind: "done", uploaded: [EP1], notSent: [{ path: "挿絵.png", kind: "storage_full" }], receive: { kind: "received", written: [EP2] } });
     const notice = describeDriveWorkSync("作品", result);
     expect(notice.problem).toBe(true);
-    expect(notice.text).toMatch(/^「作品」：Google ドライブへ送れなかったファイルがあります（1件）：挿絵\.png。Google ドライブの空きを増やしてから/);
+    expect(notice.text).toMatch(/^「作品」：Google ドライブへ送信できなかったファイルがあります（1件）：挿絵\.png。Google ドライブの空き容量を増やしてから/);
     expect(desk.unsent()).toEqual(["挿絵.png"]);
     expect(await note.sync()).toMatchObject({ kind: "done", receive: { kind: "received", written: [EP1], remoteDeleted: [], conflicts: [], waiting: [] } });
     expect(note.work.disk.get("挿絵.png")).toEqual(old);
@@ -248,8 +248,8 @@ describe("段階3：ログインから切り替え・ログアウトまで", () 
       expect(result).toMatchObject({ kind: "done", uploaded: [EP1], tooLarge: [BIG] });
       const notice = describeDriveWorkSync("作品", result);
       expect(notice.problem).toBe(true);
-      expect(notice.text).toMatch(/^「作品」：100MB を超えるので、Google ドライブへ送っていないファイルがあります（1件）：挿絵\.png。/);
-      expect(notice.text).toContain("送りました（1件）。");
+      expect(notice.text).toMatch(/^「作品」：100MB を超えるため、Google ドライブへ未送信のファイルがあります（1件）：挿絵\.png。/);
+      expect(notice.text).toContain("1件を送信しました。");
       const got = await note.sync();
       expect(got).toMatchObject({ kind: "done", tooLarge: [], receive: { kind: "received", written: [EP1], remoteDeleted: [], waiting: [] } });
       expect(note.work.disk.has(BIG)).toBe(false);
@@ -376,7 +376,7 @@ describe("段階3：ログインから切り替え・ログアウトまで", () 
     const result = await desk.sync();
     expect(result).toMatchObject({ kind: "send_failed", error: { kind: "network" } });
     expect(describeDriveWorkSync("作品", result)).toMatchObject({ problem: true });
-    expect(describeDriveWorkSync("作品", result).text).toMatch(/送れませんでした。ネットにつながっているか/);
+    expect(describeDriveWorkSync("作品", result).text).toMatch(/送信できませんでした。インターネットに接続しているか/);
   });
 
   test("見逃しと誤検出の数（場面をまとめて）", () => {

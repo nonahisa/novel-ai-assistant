@@ -177,7 +177,7 @@ export async function ensureWorkUid(
   try {
     bytes = await readBytes();
   } catch (error) {
-    return { kind: "stopped", reason: `作品設定を読めません（${errorText(error)}）` };
+    return { kind: "stopped", reason: `作品設定を読み込めません（${errorText(error)}）` };
   }
   if (!bytes) {
     // 設定ファイルの無い作品へ新しく作ることはしない（作品の形は登録が決める）
@@ -190,7 +190,7 @@ export async function ensureWorkUid(
   } catch {
     return {
       kind: "stopped",
-      reason: "作品設定（.aiwriter/config.json）が JSON として読めません。直さずに止めました",
+      reason: "作品設定（.aiwriter/config.json）が JSON として読み込めません。変更せずに中止しました",
     };
   }
 
@@ -202,11 +202,11 @@ export async function ensureWorkUid(
     return {
       kind: "stopped",
       reason:
-        "作品設定の workUid の形が違います（英数字と - の8〜99字）。書き換えずに止めました",
+        "作品設定の workUid の形が違います（英数字と - の8〜99字）。変更せずに中止しました",
     };
   }
   if (!options.allowAdd) {
-    return { kind: "stopped", reason: "編集者モードでは作品の番号を足しません" };
+    return { kind: "stopped", reason: "編集者モードでは作品の番号を追加しません" };
   }
 
   // 確かめるのは作品設定の読み口（`parseWorkConfig`）と同じ形。読めない設定へは足さない
@@ -224,7 +224,7 @@ export async function ensureWorkUid(
   if ((raw as Record<string, unknown>).createdAt === undefined) {
     return {
       kind: "stopped",
-      reason: "作品設定に作成日時（createdAt）が無いので、番号を足しません（次に設定を保存すると入ります）",
+      reason: "作品設定に作成日時（createdAt）がないため、番号を追加しません（次に設定を保存すると入ります）",
     };
   }
 
@@ -248,7 +248,7 @@ export async function ensureWorkUid(
   try {
     const again = await readBytes();
     if (!again || !sameBytes(again, bytes)) {
-      return { kind: "stopped", reason: "作品設定が読んでいる間に変わったので、今回は足しません" };
+      return { kind: "stopped", reason: "作品設定が読んでいる間に変わったため、今回は追加しません" };
     }
     /*
       **読んだ生の中身に番号だけを足して書く**。ここは起動のたびに全作品へ自動で走るので、
@@ -261,7 +261,7 @@ export async function ensureWorkUid(
       new TextEncoder().encode(formatJsonForFile(next, detectJsonFileFormat(bytes)))
     );
   } catch (error) {
-    return { kind: "stopped", reason: `作品設定へ番号を書けません（${errorText(error)}）` };
+    return { kind: "stopped", reason: `作品設定へ番号を保存できません（${errorText(error)}）` };
   }
   return { kind: "ready", workUid, added: true };
 }

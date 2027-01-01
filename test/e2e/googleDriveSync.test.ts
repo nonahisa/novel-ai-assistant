@@ -95,7 +95,7 @@ async function loginWithFake(session: E2ESession, server: FakeGoogleServer): Pro
   await answerInput(page, FAKE_GOOGLE_CLIENT_ID);
   await waitForQuickInput(page, "Google ドライブの接続を設定（2/2）");
   await answerInput(page, "");
-  await waitNewNotice(session, (m) => m.startsWith("Google へログインしました。") || m.startsWith("Google へのログインは済んでいません"), "ログインの結果の知らせ", since, 60_000).then((text) => {
+  await waitNewNotice(session, (m) => m.startsWith("Google へログインしました。") || m.startsWith("Google へのログインは完了していません"), "ログインの結果の知らせ", since, 60_000).then((text) => {
     expect(text, `ログインの知らせ：${text}／作り物の要求：${JSON.stringify(server.requests.slice(mark))}`).toBe("Google へログインしました。");
   });
   // ブラウザを開かず、作り物の承認の頁とトークンの口を1回ずつ通った
@@ -126,7 +126,7 @@ async function switchDestination(session: E2ESession, to: "Google ドライブ" 
     await waitUntil(async () => (await quickPickRows(page)).some((row) => row.label.includes(to)), `「${to}」の行が出る`, 10_000);
     await pickQuickPickRow(page, to);
     const text = await waitNewNotice(session, (m) => m.includes("の送り先"), "送り先の切り替えの知らせ", since, 30_000);
-    if (!text.includes("GitHub の様子をまだ読めていません") || attempt === 6) return text;
+    if (!text.includes("GitHub の状態をまだ読み込めていません") || attempt === 6) return text;
     await clearNotifications(page);
     await page.waitForTimeout(10_000);
   }
@@ -156,7 +156,7 @@ async function waitNewNotice(session: E2ESession, matches: (message: string) => 
 }
 
 /** ドライブの同期の1行（送った・送れなかった・送っていない）。送り先の切り替えの知らせは拾わない */
-const DRIVE_SYNC_LINE = /送りました（|送れませんでした|送っていません|受け取りました|受け取れませんでした|まだ何も届いていません|変わったものはありませんでした/;
+const DRIVE_SYNC_LINE = /件を送信しました|送信できませんでした|送信していません|件を受信しました|受信できませんでした|まだ何も届いていません|変わったものはありませんでした/;
 
 /**
  * ［保存・同期］を押し、ドライブの分の知らせを返す。
@@ -223,8 +223,8 @@ test("ログインして送り先を Google ドライブへ切り替え［保存
     async (session) => {
       await loginAndSwitch(session, server);
       const mark = server.requests.length;
-      const sent = await saveAndSync(session, (m) => m.includes("送りました（") || m.includes("Google ドライブ"), "ドライブへ送った知らせ");
-      expect(sent, `知らせ：${sent}／${await describeNotices(session)}`).toMatch(/送りました（\d+件）/);
+      const sent = await saveAndSync(session, (m) => m.includes("件を送信しました") || m.includes("Google ドライブ"), "ドライブへ送った知らせ");
+      expect(sent, `知らせ：${sent}／${await describeNotices(session)}`).toMatch(/\d+件を送信しました/);
       expect(server.countSince(mark, "upload"), "送った数").toBeGreaterThan(0);
 
       // ドライブの中の並び：根 → 統合小説執筆環境 → 作品の番号 → 端末ID → manifest.json と本文
@@ -258,8 +258,8 @@ test("5MB を超えるファイルは分けて送って同じ中身で届き、1
     async (session) => {
       await loginAndSwitch(session, server);
       const mark = server.requests.length;
-      const text = await saveAndSync(session, (m) => m.includes("Google ドライブへ送っていない") || m.includes("送りました（"), "大きいファイルの知らせ");
-      expect(text, `知らせ：${text}`).toContain("100MB を超えるので、Google ドライブへ送っていないファイルがあります（1件）：");
+      const text = await saveAndSync(session, (m) => m.includes("Google ドライブへ未送信のファイル") || m.includes("件を送信しました"), "大きいファイルの知らせ");
+      expect(text, `知らせ：${text}`).toContain("100MB を超えるため、Google ドライブへ未送信のファイルがあります（1件）：");
       expect(text).toContain(huge);
       expect(text, `知らせ：${text}`).not.toContain(big);
       // 特大の1つだけが外れ、話・目録（manifest.json）・分けて送った絵は届いている
@@ -291,8 +291,8 @@ test(".gitignore に「下書き/」と「!大事.txt」がある作品で［保
     [{ name: EPISODE, text: EPISODE_TEXT }],
     async (session) => {
       await loginAndSwitch(session, server);
-      const text = await saveAndSync(session, (m) => m.includes("送りました（") || m.includes("Google ドライブ"), "送った知らせ");
-      expect(text, `知らせ：${text}`).toContain(".gitignore に、送らないものとして読めない行があります（2行目「!大事.txt」）");
+      const text = await saveAndSync(session, (m) => m.includes("件を送信しました") || m.includes("Google ドライブ"), "送った知らせ");
+      expect(text, `知らせ：${text}`).toContain(".gitignore に、送信の対象から外す指定として解釈できない行があります（2行目「!大事.txt」）");
       const names = driveFileNames(server);
       expect(names.filter((name) => name.startsWith("下書き/")), JSON.stringify(names)).toEqual([]);
       expect(names, JSON.stringify(names)).toContain(manuscriptEntry(session));
@@ -315,19 +315,19 @@ test("ネットが切れたまま［保存・同期］を押すと「Google ド�
     [{ name: EPISODE, text: EPISODE_TEXT }],
     async (session) => {
       await loginAndSwitch(session, server);
-      await saveAndSync(session, (m) => m.includes("送りました（"), "最初に送った知らせ");
+      await saveAndSync(session, (m) => m.includes("件を送信しました"), "最初に送った知らせ");
       await clearNotifications(session.page);
 
       await writeFile(path.join(session.manuscriptFolder, EPISODE), `${EPISODE_TEXT}　ネットの無いあいだに書いた。\r\n`, "utf8");
       server.setOffline(true);
       const offline = await saveAndSync(session, (m) => m.includes("Google ドライブ"), "送れなかった知らせ");
-      expect(offline, `知らせ：${offline}`).toContain("は Google ドライブへ送れませんでした。ネットにつながっているか確かめてから、もう一度［保存・同期］を押してください。");
+      expect(offline, `知らせ：${offline}`).toContain("は Google ドライブへ送信できませんでした。インターネットに接続しているか確認してから、もう一度［保存・同期］を押してください。");
       await clearNotifications(session.page);
 
       server.setOffline(false);
       const mark = server.requests.length;
-      const back = await saveAndSync(session, (m) => m.includes("送りました（") || m.includes("Google ドライブ"), "戻したあとの知らせ");
-      expect(back, `知らせ：${back}`).toMatch(/送りました（\d+件）/);
+      const back = await saveAndSync(session, (m) => m.includes("件を送信しました") || m.includes("Google ドライブ"), "戻したあとの知らせ");
+      expect(back, `知らせ：${back}`).toMatch(/\d+件を送信しました/);
       expect(server.countSince(mark, "update") + server.countSince(mark, "upload")).toBeGreaterThan(0);
       assertStayedLocal(server);
     },
@@ -342,7 +342,7 @@ test("「Googleログアウト」で知らせが出て、続けて［保存・�
     [{ name: EPISODE, text: EPISODE_TEXT }],
     async (session) => {
       await loginAndSwitch(session, server);
-      await saveAndSync(session, (m) => m.includes("送りました（"), "最初に送った知らせ");
+      await saveAndSync(session, (m) => m.includes("件を送信しました"), "最初に送った知らせ");
       const before = driveFileNames(server).sort();
       await clearNotifications(session.page);
 
@@ -355,8 +355,8 @@ test("「Googleログアウト」で知らせが出て、続けて［保存・�
       const mark = server.requests.length;
       since = Date.now();
       await runCommand(session.page, "保存・同期");
-      const notLogged = await waitNewNotice(session, (m) => m.includes("Google ドライブへ送っていません"), "ログインしていない知らせ", since, 60_000);
-      expect(notLogged).toBe("Google ドライブへ送っていません（1作品）。Google にログインしていません。");
+      const notLogged = await waitNewNotice(session, (m) => m.includes("Google ドライブへ送信していません"), "ログインしていない知らせ", since, 60_000);
+      expect(notLogged).toBe("Google ドライブへ送信していません（1作品）。Google にログインしていません。");
       // ［ログインする］のボタン：製品が出した知らせの記録（ボタンの名前も書き留める）で見る
       let buttons: string[] = [];
       await waitUntil(
@@ -385,16 +385,16 @@ test("ドライブへ送っていない変更があるまま「GitHub」へ切�
     [{ name: EPISODE, text: EPISODE_TEXT }],
     async (session) => {
       await loginAndSwitch(session, server);
-      await saveAndSync(session, (m) => m.includes("送りました（"), "最初に送った知らせ");
+      await saveAndSync(session, (m) => m.includes("件を送信しました"), "最初に送った知らせ");
       await clearNotifications(session.page);
 
       await writeFile(path.join(session.manuscriptFolder, EPISODE), `${EPISODE_TEXT}　送る前に直した。\r\n`, "utf8");
       const refused = await switchDestination(session, "GitHub");
       expect(refused, `知らせ：${refused}`).toContain("の送り先は切り替えていません。");
-      expect(refused).toContain("ドライブへ送っていない変更があります（1件）");
+      expect(refused).toContain("ドライブへ未送信の変更があります（1件）");
       await clearNotifications(session.page);
 
-      await saveAndSync(session, (m) => m.includes("送りました（"), "直しを送った知らせ");
+      await saveAndSync(session, (m) => m.includes("件を送信しました"), "直しを送った知らせ");
       await clearNotifications(session.page);
       const back = await switchDestination(session, "GitHub");
       expect(back, `知らせ：${back}／手元とドライブの違い：${JSON.stringify(await localVsDrive(session, server))}`).toContain("の送り先を GitHub に戻しました。");
@@ -417,7 +417,7 @@ test("2台の往復：1台目で送った作品を、2台目（作品の無い�
     [{ name: EPISODE, text: EPISODE_TEXT }],
     async (first) => {
       await loginAndSwitch(first, server);
-      await saveAndSync(first, (m) => m.includes("送りました（"), "1台目が送った知らせ");
+      await saveAndSync(first, (m) => m.includes("件を送信しました"), "1台目が送った知らせ");
       await clearNotifications(first.page);
       const entry = manuscriptEntry(first);
       let sentMark = 0;
@@ -443,7 +443,7 @@ test("2台の往復：1台目で送った作品を、2台目（作品の無い�
           await clearNotifications(second.page);
           const since = Date.now();
           await runCommand(second.page, "ドライブから追加");
-          const rows = await waitForQuickPick(second.page, "Google ドライブから取り寄せる作品", 60_000);
+          const rows = await waitForQuickPick(second.page, "Google ドライブから追加する作品", 60_000);
           /*
             作品の名前で並ぶはず（実機確認リスト「…作品の名前で並ぶか」）。2026-12-06 に流した時点では、
             製品が `.aiwriter/config.json` の `title` を読み、本物の config.json の項目は `workTitle` なので、
@@ -454,12 +454,12 @@ test("2台の往復：1台目で送った作品を、2台目（作品の無い�
           expect.soft(labels, `取り寄せる作品の並び：${JSON.stringify(rows)}`).toContain(workTitle);
           expect(labels, `取り寄せる作品の並び：${JSON.stringify(rows)}`).toHaveLength(1);
           await pickQuickPickRow(second.page, labels[0]);
-          await pickFileInDialog(second.page, "作品フォルダを置く場所を選択", second.root);
+          await pickFileInDialog(second.page, "作品フォルダーの保存先を選択", second.root);
           await waitForQuickInput(second.page, "フォルダー名");
           await answerInput(second.page, "取り寄せた作品");
-          const imported = await waitNewNotice(second, (m) => m.includes("取り寄せ"), "取り寄せの知らせ", since);
-          expect.soft(imported, `知らせ：${imported}`).toContain(`「${workTitle}」を Google ドライブから取り寄せて登録しました（`);
-          expect(imported, `知らせ：${imported}`).toContain("を Google ドライブから取り寄せて登録しました（");
+          const imported = await waitNewNotice(second, (m) => m.includes("追加し"), "取り寄せの知らせ", since);
+          expect.soft(imported, `知らせ：${imported}`).toContain(`「${workTitle}」を Google ドライブから追加しました（`);
+          expect(imported, `知らせ：${imported}`).toContain("を Google ドライブから追加しました（");
           expect(imported).toContain("送り先は Google ドライブです。");
 
           // 取り寄せた本文は、1台目と同じバイト（CRLF を LF へ揃えない）
@@ -472,7 +472,7 @@ test("2台の往復：1台目で送った作品を、2台目（作品の無い�
           sentMark = server.requests.length;
           idsBefore = new Set(server.drive.files.keys());
           const sent = await saveAndSync(second, (m) => m.includes("取り寄せた作品") || m.includes(workTitle) || /^「c-/.test(m), "2台目が送った知らせ");
-          expect(sent, `知らせ：${sent}`).toMatch(/送りました（\d+件）/);
+          expect(sent, `知らせ：${sent}`).toMatch(/\d+件を送信しました/);
         },
         launchWith(server, { settings: { ...FILE_DIALOG_SETTINGS } })
       );
@@ -483,7 +483,7 @@ test("2台の往復：1台目で送った作品を、2台目（作品の無い�
       expect(
         received,
         `知らせ：${received}／2台目が送ったもの：${JSON.stringify(sentBySecond())}／1台目の config.json が${configAfter === configBefore ? "変わっていない" : `変わった：${configBefore.replace(/\s+/g, " ")} → ${configAfter.replace(/\s+/g, " ")}`}`
-      ).toContain("受け取りました（1件）");
+      ).toContain("1件を受信しました");
       await waitUntil(
         async () => (await readFile(path.join(first.manuscriptFolder, EPISODE), "utf8").catch(() => "")) === `${EPISODE_TEXT}${added}`,
         "1台目の第1話に2台目の1行が入る（CRLF のまま）",
@@ -523,12 +523,12 @@ async function withSecondMachine(
       await clearNotifications(second.page);
       const since = Date.now();
       await runCommand(second.page, "ドライブから追加");
-      await waitForQuickPick(second.page, "Google ドライブから取り寄せる作品", 60_000);
+      await waitForQuickPick(second.page, "Google ドライブから追加する作品", 60_000);
       await pickQuickPickRow(second.page, workTitle);
-      await pickFileInDialog(second.page, "作品フォルダを置く場所を選択", second.root);
+      await pickFileInDialog(second.page, "作品フォルダーの保存先を選択", second.root);
       await waitForQuickInput(second.page, "フォルダー名");
       await answerInput(second.page, "取り寄せた作品");
-      await waitNewNotice(second, (m) => m.includes("を Google ドライブから取り寄せて登録しました（"), "取り寄せの知らせ", since);
+      await waitNewNotice(second, (m) => m.includes("を Google ドライブから追加しました（"), "取り寄せの知らせ", since);
       const file = path.join(second.root, "取り寄せた作品", ...entry.split("/"));
       const sync = async (label: string): Promise<string> => {
         await clearNotifications(second.page);
@@ -555,13 +555,13 @@ async function waitFileText(file: string, want: string, label: string): Promise<
 test("わざと2台で同じ話を直す：別の段落なら訊かずに合わさり、同じ段落なら［残す文を選ぶ］で選んだ文が両方の台に入って、もう訊かれない", async () => {
   const server = await startFake();
   const workTitle = "食い違いの作品";
-  const ASK = "2台で同じ所を書き換えたファイルがあります（1件）。残す文を選んでください。";
+  const ASK = "2台で同じ箇所を変更したファイルがあります（1件）。残す文を選んでください。";
   await withVsCode(
     "食い違い（1台目）",
     [{ name: EPISODE, text: longText() }],
     async (first) => {
       await loginAndSwitch(first, server);
-      await saveAndSync(first, (m) => m.includes("送りました（"), "1台目が送った知らせ");
+      await saveAndSync(first, (m) => m.includes("件を送信しました"), "1台目が送った知らせ");
       const firstFile = path.join(first.manuscriptFolder, EPISODE);
       const syncFirst = async (label: string): Promise<string> => {
         await clearNotifications(first.page);
@@ -573,7 +573,7 @@ test("わざと2台で同じ話を直す：別の段落なら訊かずに合わ�
         const edited = { 0: "　一台目が直した朝。", 4: "　二台目が直した席。" };
         await writeFile(firstFile, longText({ 0: edited[0] }), "utf8");
         await writeFile(secondFile, longText({ 4: edited[4] }), "utf8");
-        expect(await syncFirst("1台目が1つめの段落の直しを送った知らせ")).toMatch(/送りました（\d+件）/);
+        expect(await syncFirst("1台目が1つめの段落の直しを送った知らせ")).toMatch(/\d+件を送信しました/);
         const merged = await syncSecond("2台目が別の段落の直しを合わせた知らせ");
         expect(merged, `知らせ：${merged}`).toContain("2台の直しを合わせました（1件）");
         expect(merged, "別の段落なら訊かない").not.toContain("残す文を選んでください");
@@ -600,7 +600,7 @@ test("わざと2台で同じ話を直す：別の段落なら訊かずに合わ�
           const kept = longText({ ...edited, 2: `　${round[round.keep]}` });
           await writeFile(firstFile, longText({ ...edited, 2: `　${round.first}` }), "utf8");
           await writeFile(secondFile, longText({ ...edited, 2: `　${round.second}` }), "utf8");
-          expect(await syncFirst("1台目が同じ段落の直しを送った知らせ")).toMatch(/送りました（\d+件）/);
+          expect(await syncFirst("1台目が同じ段落の直しを送った知らせ")).toMatch(/\d+件を送信しました/);
           const asked = await syncSecond("2台目で食い違いの知らせが出る");
           expect(asked, `知らせ：${asked}`).toContain(ASK);
           // 選ぶまでは、2台目の話を書き換えない
@@ -608,7 +608,7 @@ test("わざと2台で同じ話を直す：別の段落なら訊かずに合わ�
 
           const since = Date.now();
           await pressNoticeButton(second.page, "残す文を選ぶ");
-          await waitForQuickInput(second.page, `${EPISODE}：2台で同じ所を書き換えています（1／1）`);
+          await waitForQuickInput(second.page, `${EPISODE}：2台で同じ箇所を変更しています（1／1）`);
           expect(await quickPickPlaceholder(second.page), "元の文が添えてある").toBe(`元の文：${base}`);
           const shown = await quickPickWidgetText(second.page);
           expect(shown, "台ごとの文が並ぶ").toContain(round.first);
@@ -648,7 +648,7 @@ test("開いたときの受け取り：もう1台が送ったあとに VS Code �
     [{ name: EPISODE, text: EPISODE_TEXT }],
     async (first) => {
       await loginAndSwitch(first, server);
-      await saveAndSync(first, (m) => m.includes("送りました（"), "1台目が送った知らせ");
+      await saveAndSync(first, (m) => m.includes("件を送信しました"), "1台目が送った知らせ");
       const firstFile = path.join(first.manuscriptFolder, EPISODE);
       /** 1台目を開き直し、起動の受け取りの知らせを返す */
       const reopen = async (label: string): Promise<string> => {
@@ -657,7 +657,7 @@ test("開いたときの受け取り：もう1台が送ったあとに VS Code �
         await restartVsCode(first);
         const text = await waitNewNotice(
           first,
-          (m) => /受け取りました（|受け取れませんでした|受け取れなかった|そろえていません|受け取っていません/.test(m),
+          (m) => /件を受信しました|受信できませんでした|受信できなかった|同期していません|受信していません/.test(m),
           label,
           since
         ).catch(async (error: unknown) => {
@@ -668,12 +668,12 @@ test("開いたときの受け取り：もう1台が送ったあとに VS Code �
 
       await withSecondMachine(server, "開いたときの受け取り（2台目）", first, workTitle, async (_second, secondFile, syncSecond) => {
         await writeFile(secondFile, `${EPISODE_TEXT}${added}`, "utf8");
-        expect(await syncSecond("2台目が書き足しを送った知らせ")).toMatch(/送りました（\d+件）/);
+        expect(await syncSecond("2台目が書き足しを送った知らせ")).toMatch(/\d+件を送信しました/);
 
         // 何も押さずに、開き直しただけで届く
         const mark = server.requests.length;
         const received = await reopen("開き直した1台目が受け取った知らせ");
-        expect(received, `知らせ：${received}`).toContain(`「${workTitle}」：受け取りました（1件）。`);
+        expect(received, `知らせ：${received}`).toContain(`「${workTitle}」：1件を受信しました。`);
         expect(server.countSince(mark), "開き直したあとも、作り物の Google へ向いている").toBeGreaterThan(0);
         expect(server.countSince(mark, "upload") + server.countSince(mark, "update"), "開いたときは受け取るだけ").toBe(0);
         await waitFileText(firstFile, `${EPISODE_TEXT}${added}`, "1台目の第1話に、2台目の書き足しが入る");
@@ -682,8 +682,8 @@ test("開いたときの受け取り：もう1台が送ったあとに VS Code �
         const opened = "　開いたままの間に書き足した。\r\n";
         await openEpisode(first.page, EPISODE, "切符を買った");
         await writeFile(secondFile, `${EPISODE_TEXT}${added}${opened}`, "utf8");
-        expect(await syncSecond("話を開いている間に、2台目が送った知らせ")).toMatch(/送りました（\d+件）/);
-        expect(await reopen("話を開いたまま開き直した1台目の知らせ")).toContain(`「${workTitle}」：受け取りました（1件）。`);
+        expect(await syncSecond("話を開いている間に、2台目が送った知らせ")).toMatch(/\d+件を送信しました/);
+        expect(await reopen("話を開いたまま開き直した1台目の知らせ")).toContain(`「${workTitle}」：1件を受信しました。`);
         await waitFileText(firstFile, `${EPISODE_TEXT}${added}${opened}`, "話を開いたままでも、書き足しが入る");
         const frame = await frontFrameShowing(first.page, "開いたままの間に書き足した", "受け取った文が、開いている原稿に出る", 30_000);
         expect(await tabIsDirty(first.page, EPISODE), "受け取っただけでは未保存にならない").toBe(false);
@@ -693,11 +693,11 @@ test("開いたときの受け取り：もう1台が送ったあとに VS Code �
         await first.page.keyboard.insertText(TYPED);
         await waitUntil(async () => tabIsDirty(first.page, EPISODE), "打った字で、タブに未保存の印が付く", 15_000);
         await writeFile(secondFile, `${EPISODE_TEXT}${added}${opened}${addedAgain}`, "utf8");
-        expect(await syncSecond("2台目がもう一度送った知らせ")).toMatch(/送りました（\d+件）/);
+        expect(await syncSecond("2台目がもう一度送った知らせ")).toMatch(/\d+件を送信しました/);
 
         const refused = await reopen("未保存のまま開き直した1台目の知らせ");
         expect(refused, `知らせ：${refused}／タブ：${JSON.stringify(await readTabState(first.page))}`).toContain(
-          `「${workTitle}」は保存していないファイルがあるので、Google ドライブとそろえていません。`
+          `「${workTitle}」は保存していないファイルがあるため、Google ドライブと同期していません。`
         );
         await holdsFor(async () => (await readFile(firstFile, "utf8").catch(() => "")) === `${EPISODE_TEXT}${added}${opened}`, "未保存の字がある話のファイルは書き換えない", 3_000);
         // 打った字は、開き直しのあとも未保存のまま残っている
@@ -730,7 +730,7 @@ test("Google ドライブへ送っている作品のフォルダーを複製し�
     async (session) => {
       const { page } = session;
       await loginAndSwitch(session, server);
-      await saveAndSync(session, (m) => m.includes("送りました（"), "最初に送った知らせ");
+      await saveAndSync(session, (m) => m.includes("件を送信しました"), "最初に送った知らせ");
       await clearNotifications(page);
 
       // 番号が付いたあとで複製する（エクスプローラーでフォルダーを写したのと同じ。番号も写る）
@@ -749,7 +749,7 @@ test("Google ドライブへ送っている作品のフォルダーを複製し�
       // 登録した作品が選ばれているので、作品は訊かれない。git の様子を読ませるのも複製の側
       const refused = await switchDestination(session, "Google ドライブ", path.join(copyFolder, path.basename(session.manuscriptFolder), EPISODE));
       expect(refused, `知らせ：${refused}`).toContain(`「${COPY_TITLE}」の送り先は切り替えていません。`);
-      expect(refused).toContain(`「${E2E_WORK_TITLE}」と作品の番号が重なっています`);
+      expect(refused).toContain(`「${E2E_WORK_TITLE}」と作品の番号が重複しています`);
       expect(driveFileNames(server).sort(), "ドライブの写しは変わらない").toEqual(before);
       await clearNotifications(page);
       // もう一度開くと、いまの送り先は GitHub のまま

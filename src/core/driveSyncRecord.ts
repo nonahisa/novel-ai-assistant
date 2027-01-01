@@ -151,26 +151,26 @@ export function parseDriveSyncRecord(
   try {
     value = JSON.parse(text);
   } catch {
-    return { ok: false, reason: "JSONとして読めません" };
+    return { ok: false, reason: "JSONとして読み込めません" };
   }
-  if (!isPlainObject(value)) return { ok: false, reason: "控えの形ではありません" };
+  if (!isPlainObject(value)) return { ok: false, reason: "同期の記録の形式ではありません" };
   if (value.formatVersion !== DRIVE_SYNC_RECORD_FORMAT) {
-    return { ok: false, reason: `控えのバージョンが違います（${String(value.formatVersion)}）` };
+    return { ok: false, reason: `同期の記録のバージョンが違います（${String(value.formatVersion)}）` };
   }
   if (value.deviceId !== expectedDeviceId) {
-    return { ok: false, reason: "ほかの端末の控えです" };
+    return { ok: false, reason: "ほかの端末の同期の記録です" };
   }
   const { lastRound } = value;
   if (typeof lastRound !== "number" || !Number.isSafeInteger(lastRound) || lastRound < 0) {
-    return { ok: false, reason: "送った回の番号が読めません" };
+    return { ok: false, reason: "送信の回数が読み込めません" };
   }
 
-  const lineage = readPathMap(value.lineage, "系譜", (item) => {
+  const lineage = readPathMap(value.lineage, "変更の履歴", (item) => {
     const read = readDriveLineage(item);
     return typeof read === "string" ? undefined : read;
   });
   if (typeof lineage === "string") return { ok: false, reason: lineage };
-  const settingsBases = readPathMap(value.settingsBases, "設定資料の控え", (item) =>
+  const settingsBases = readPathMap(value.settingsBases, "設定資料の記録", (item) =>
     typeof item === "string" ? item : undefined
   );
   if (typeof settingsBases === "string") return { ok: false, reason: settingsBases };
@@ -256,12 +256,12 @@ function readPathMap<T>(
   label: string,
   read: (item: unknown) => T | undefined
 ): Map<string, T> | string {
-  if (!isPlainObject(value)) return `${label}が読めません`;
+  if (!isPlainObject(value)) return `${label}が読み込めません`;
   const out = new Map<string, T>();
   for (const [entry, item] of Object.entries(value)) {
-    if (!isSafeSyncPath(entry)) return `${label}の道が読めません（${entry}）`;
+    if (!isSafeSyncPath(entry)) return `${label}のファイルの場所を読み込めません（${entry}）`;
     const parsed = read(item);
-    if (parsed === undefined) return `${label}の値が読めません（${entry}）`;
+    if (parsed === undefined) return `${label}の値が読み込めません（${entry}）`;
     out.set(entry, parsed);
   }
   return out;

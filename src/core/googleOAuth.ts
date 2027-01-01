@@ -236,13 +236,13 @@ export function googleTokenNextAction(kind: GoogleTokenFailureKind): string {
     case "scope_missing":
       return "もう一度ログインし、許可の画面でドライブのファイルへの許可に印を付けてください。";
     case "no_refresh_token":
-      return "Google のアカウントの画面でこのアプリの許可を外してから、もう一度ログインしてください。";
+      return "Google のアカウントの画面でこのアプリの許可を解除してから、もう一度ログインしてください。";
     case "rate_limited":
     case "server":
       return "しばらく待ってから、もう一度ログインしてください。";
     case "bad_response":
     case "unknown":
-      return "ログを開いて、記録された内容を確かめてください。";
+      return "ログを開いて、記録された内容を確認してください。";
   }
 }
 

@@ -147,7 +147,7 @@ export function describeDriveWorkSync(title: string, result: DriveWorkSyncResult
       ? {
           ...outcome,
           problem: true,
-          text: `「${title}」：投稿の記録を話の並びに合わせ終えていないので、Google ドライブへはまだ送っていません。${outcome.text.slice(title.length + 2).replace(/^：/, "")}`,
+          text: `「${title}」：投稿の記録を話の並びに合わせ終えていないため、Google ドライブへはまだ送信していません。${outcome.text.slice(title.length + 2).replace(/^：/, "")}`,
         }
       : outcome;
   if (result.kind !== "done" || (result.tooLarge.length === 0 && result.notSent.length === 0)) return notice;
@@ -155,8 +155,8 @@ export function describeDriveWorkSync(title: string, result: DriveWorkSyncResult
   const failed =
     result.notSent.length === 0
       ? ""
-      : `Google ドライブへ送れなかったファイルがあります（${result.notSent.length}件）：${result.notSent.map((one) => one.path).join("、")}。${driveNextAction(result.notSent[0].kind)}`;
-  const held = result.tooLarge.length === 0 ? "" : `${describeDriveUploadLimit()} を超えるので、Google ドライブへ送っていないファイルがあります（${result.tooLarge.length}件）：${result.tooLarge.join("、")}。${describeDriveUploadLimit()} までに小さくすると、次の［保存・同期］で送ります。`;
+      : `Google ドライブへ送信できなかったファイルがあります（${result.notSent.length}件）：${result.notSent.map((one) => one.path).join("、")}。${driveNextAction(result.notSent[0].kind)}`;
+  const held = result.tooLarge.length === 0 ? "" : `${describeDriveUploadLimit()} を超えるため、Google ドライブへ未送信のファイルがあります（${result.tooLarge.length}件）：${result.tooLarge.join("、")}。${describeDriveUploadLimit()} までに小さくすると、次の［保存・同期］で送信します。`;
   const rest = notice.text.startsWith(`「${title}」：`) ? notice.text.slice(title.length + 3) : notice.text;
   return { ...notice, problem: true, text: `「${title}」：${failed}${held}${rest}` };
 }
@@ -167,27 +167,27 @@ function describeSyncOutcome(title: string, result: DriveWorkSyncResult): DriveS
     return {
       ...quiet,
       problem: true,
-      text: `「${title}」は Google ドライブへ送れませんでした。${driveNextAction(result.error.kind)}`,
+      text: `「${title}」は Google ドライブへ送信できませんでした。${driveNextAction(result.error.kind)}`,
     };
   }
   if (result.kind === "conflict_markers") {
     return {
       ...quiet,
       problem: true,
-      text: `「${title}」は Google ドライブへ送っていません。競合マーカー（<<<<<<<）の残ったファイルがあります：${result.paths.join("、")}。マーカーを消して保存してから、もう一度［保存・同期］を押してください。`,
+      text: `「${title}」は Google ドライブへ送信していません。競合マーカー（<<<<<<<）の残ったファイルがあります：${result.paths.join("、")}。マーカーを消して保存してから、もう一度［保存・同期］を押してください。`,
     };
   }
   if (result.kind === "own_manifest_unreadable") {
     return {
       ...quiet,
       problem: true,
-      text: `「${title}」は Google ドライブへ送っていません。前に送った目録が読めません（直さずに止めました）。ログを開いて、記録された内容を確かめてください。`,
+      text: `「${title}」は Google ドライブへ送信していません。前回送信したファイル一覧を読み込めません（変更せずに中止しました）。ログを開いて、記録された内容を確認してください。`,
     };
   }
   // 執筆の記録は保存のたびに変わるので、件数に数えない（GitHub の側と同じ。`autoWrittenPaths.ts`）
   const counted = (paths: readonly string[]): number => paths.filter((one) => !mentionsAutoWrittenPath(one)).length;
   const sent = counted(result.uploaded);
-  const sentText = sent > 0 ? `送りました（${sent}件）。` : "";
+  const sentText = sent > 0 ? `${sent}件を送信しました。` : "";
   const receive = result.receive;
   switch (receive.kind) {
     case "nothing_yet":
@@ -196,40 +196,40 @@ function describeSyncOutcome(title: string, result: DriveWorkSyncResult): DriveS
       return {
         ...quiet,
         problem: true,
-        text: `「${title}」は Google ドライブから受け取れませんでした。${driveNextAction(receive.error.kind)}${sentText ? `（${sentText}）` : ""}`,
+        text: `「${title}」は Google ドライブから受信できませんでした。${driveNextAction(receive.error.kind)}${sentText ? `（${sentText}）` : ""}`,
       };
     case "unreadable":
       return {
         ...quiet,
         problem: true,
-        text: `「${title}」はもう1台の目録が読めないので受け取っていません（直さずに止めました）。ログを開いて、記録された内容を確かめてください。${sentText}`,
+        text: `「${title}」はもう1台のファイル一覧を読み込めないため、受信していません（変更せずに中止しました）。ログを開いて、記録された内容を確認してください。${sentText}`,
       };
     case "not_arrived":
       return {
         ...quiet,
         problem: true,
-        text: `「${title}」はもう1台からまだ届ききっていません。しばらく待ってから、もう一度［保存・同期］を押してください。${sentText}`,
+        text: `「${title}」はもう1台からの受信がまだ完了していません。しばらく待ってから、もう一度［保存・同期］を押してください。${sentText}`,
       };
     case "received": {
       const problems: string[] = [];
       if (receive.conflicts.length > 0) {
-        problems.push(`2台で同じ所を書き換えたファイルがあります（${receive.conflicts.length}件）。残す文を選んでください。`);
+        problems.push(`2台で同じ箇所を変更したファイルがあります（${receive.conflicts.length}件）。残す文を選んでください。`);
       }
       if (receive.failures.length > 0) {
         problems.push(
-          `受け取れなかったファイルがあります（${receive.failures.length}件）：${receive.failures.map((f) => f.path).join("、")}。保存してから、もう一度［保存・同期］を押してください。`
+          `受信できなかったファイルがあります（${receive.failures.length}件）：${receive.failures.map((f) => f.path).join("、")}。保存してから、もう一度［保存・同期］を押してください。`
         );
       }
       if (receive.stoppedBy) {
-        problems.push(`受け取りが途中で止まりました。${driveNextAction(receive.stoppedBy.kind)}`);
+        problems.push(`受信が途中で停止しました。${driveNextAction(receive.stoppedBy.kind)}`);
       }
       if (receive.waiting.length > 0) {
-        problems.push("まだ届ききっていない機械があります。しばらく待ってから、もう一度［保存・同期］を押してください。");
+        problems.push("まだ受信が完了していない端末があります。しばらく待ってから、もう一度［保存・同期］を押してください。");
       }
       const notes: string[] = [];
       if (receive.remoteDeleted.length > 0) {
         notes.push(
-          `もう1台で消えたファイルがあります（このパソコンでは消していません）：${receive.remoteDeleted.map((d) => d.path).join("、")}。`
+          `もう1台で削除されたファイルがあります（このパソコンでは削除していません）：${receive.remoteDeleted.map((d) => d.path).join("、")}。`
         );
       }
       if (receive.settingsDecided.some((one) => one.reason === POSTINGS_MERGED)) notes.push(`${POSTINGS_MERGED}。`);
@@ -237,7 +237,7 @@ function describeSyncOutcome(title: string, result: DriveWorkSyncResult): DriveS
       const merged = receive.merged.length;
       const done = [
         sentText,
-        written > 0 ? `受け取りました（${written}件）。` : "",
+        written > 0 ? `${written}件を受信しました。` : "",
         merged > 0 ? `${Math.max(...receive.merged.map((m) => m.devices.length))}台の直しを合わせました（${merged}件）。` : "",
       ].join("");
       const text = [...problems, ...notes, done || "変わったものはありませんでした。"].join("");

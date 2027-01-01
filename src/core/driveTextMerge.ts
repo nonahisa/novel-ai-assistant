@@ -264,7 +264,7 @@ export function verifyDriveMerge(
   picks: readonly number[],
   original: { base: string; candidates: readonly DriveMergeCandidate[] }
 ): true | string {
-  if (picks.length !== merge.regions.length) return "選びの数が場所の数と違います";
+  if (picks.length !== merge.regions.length) return "選択の数が場所の数と違います";
   // 0：結果が持つ元の文と候補の写しが、呼び手の持つ元の文・候補そのものか
   // （写しが書き換わっていれば、それと照らしても確かめたことにならない）
   const base = splitLines(original.base);
@@ -308,7 +308,7 @@ export function verifyDriveMerge(
       for (let i = piece.baseStart; i < piece.baseEnd; i++) inBase[i] = true;
     } else if (piece.kind === "take") {
       if (!sameSlice(piece.candidate, piece.candStart, piece.candEnd, piece.lines)) {
-        return "当てた文が候補の文と違います";
+        return "反映した文が候補の文と違います";
       }
     } else {
       const region = merge.regions[piece.region];

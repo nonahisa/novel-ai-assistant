@@ -150,7 +150,7 @@ describe("同じ作品番号（workUid）の作品が2つあるとき", () => {
     expect(namesOnDrive()).toEqual([]);
     expect(shown.join("\n")).toContain("作品A");
     expect(shown.join("\n")).toContain("作品B");
-    expect(shown.join("\n")).toContain("番号が重なっている");
+    expect(shown.join("\n")).toContain("番号が重複している");
   });
 
   test("番号が違えば、2つとも送る", async () => {
