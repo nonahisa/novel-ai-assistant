@@ -134,6 +134,12 @@ test("人物紹介まとめ：選んだ人だけ紹介がまとめた文にな�
         { label: "灯子", checked: true },
         { label: "律平", checked: true },
       ]);
+      // 右上のボタンで、全員の印を外して、付け直す
+      const checks = async (): Promise<boolean[]> => (await quickPickRows(page)).map((row) => row.checked === true);
+      await page.locator('.quick-input-widget [aria-label="全員の印を外す"]').first().click();
+      await waitUntil(async () => (await checks()).every((one) => !one), "全員の印が外れる", 10_000);
+      await page.locator('.quick-input-widget [aria-label="全員に印を付ける"]').first().click();
+      await waitUntil(async () => (await checks()).every((one) => one), "全員に印が付く", 10_000);
       await toggleQuickPickRow(page, "律平");
       await acceptQuickPick(page);
       await waitUntil(async () => (await recordOf(session, WRIGHT)).introductionUse === "declined", "選んだ印が残る", 15_000);

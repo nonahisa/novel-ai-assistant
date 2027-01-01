@@ -241,6 +241,7 @@ export class StubQuickPick<T extends StubQuickPickItem = StubQuickPickItem> {
     this.activeItems = first ? [first] : [];
   }
   buttons: readonly unknown[] = [];
+  canSelectMany = false;
   selectedItems: readonly T[] = [];
   disposed = false;
   /** 上の欄に打たれた字（新規作品の窓は、これを作品名に使う。`features/newWorkDialog.ts`） */
@@ -289,9 +290,14 @@ export class StubQuickPick<T extends StubQuickPickItem = StubQuickPickItem> {
     this.valueEmitter.fire(value);
   }
 
+  /** テスト側から「いま印の付いている行で OK を押した」ことにする（いくつも選ぶ窓） */
+  acceptSelected(): void {
+    this.acceptEmitter.fire();
+  }
+
   /** テスト側から「右上のピンのボタンを押した」ことにする */
-  triggerButton(): void {
-    this.buttonEmitter.fire(this.buttons[0]);
+  triggerButton(at = 0): void {
+    this.buttonEmitter.fire(this.buttons[at]);
   }
 }
 
