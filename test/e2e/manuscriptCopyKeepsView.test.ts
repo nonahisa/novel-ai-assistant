@@ -39,8 +39,8 @@ const place = (h: Harness, face: Face): Promise<number> =>
   }, face);
 
 /** 真ん中あたりの5文字を選び、選んだ所が画面の中ほどに見える所まで流して開く */
-async function openAt(face: Face, vertical: boolean): Promise<Harness> {
-  const h = (await open(TEXT, { vertical, clipboard: true })) as unknown as Harness;
+async function openAt(face: Face, vertical: boolean, surface: Record<string, boolean> = {}): Promise<Harness> {
+  const h = (await open(TEXT, { vertical, clipboard: true, ...surface })) as unknown as Harness;
   opened = h;
   if (face !== "compose") await h.view.evaluate(() => (window as unknown as Win).composeOff());
   if (face === "rline") {
@@ -107,6 +107,21 @@ test.each(["copy", "cut"])("右の線の欄：VS Code が送る %s で動かな�
   expect(await clip(h)).toBe(PICKED);
   expect(await h.doc()).toBe(command === "cut" ? TEXT.slice(0, START + 1) + TEXT.slice(START + 6) : TEXT);
   expect(Math.abs((await place(h, "rline")) - before)).toBeLessThan(5);
+});
+
+// note・脚本の画面も、同じ面を使う
+const SURFACES: [string, Record<string, boolean>][] = [["note", { note: true }], ["脚本", { script: true }]];
+test.each(SURFACES)("%s の画面でも、右の線の欄の写す・切り取るで動かない", async (_, surface) => {
+  for (const command of ["copy", "cut"]) {
+    const h = await openAt("rline", true, surface);
+    const before = await place(h, "rline");
+    expect(before).toBeGreaterThan(500);
+    await h.view.evaluate((c) => document.execCommand(c), command);
+    await h.page.waitForTimeout(300);
+    expect(await clip(h)).toBe(PICKED);
+    expect(Math.abs((await place(h, "rline")) - before), command).toBeLessThan(5);
+    if (command === "copy") await h.page.close();
+  }
 });
 
 test("右の線の欄：拡張機能に写してもらう切り取り・貼り付けでも動かない", async () => {
