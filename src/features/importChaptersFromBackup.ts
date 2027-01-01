@@ -605,9 +605,9 @@ async function chooseChapters(
         改題した話か、別の話かは作者にしか分からない。当てたあとは、ふだんの取り込みと
         同じ確認（章を立てる／既にある章立てとの違い）へ進む
       */
-      const acceptLabel = "話数を基準に取り込む";
+      const acceptLabel = "話数で当てて取り込む";
       const answer = await vscode.window.showWarningMessage(
-        "話数は合いますが、題が違う話があります。話数を基準に取り込みますか？",
+        "話数は合いますが、題が違う話があります。話数で当てて取り込みますか？",
         { modal: true, detail },
         acceptLabel,
         "取り込まない"

@@ -937,7 +937,7 @@ async function importVerdict(record: OutboxRecord, context: Context): Promise<De
   if (panelState !== "pending") {
     return {
       ok: false,
-      reason: `この指摘はすでに提案パネルに並んでいません（${FINDING_PANEL_STATE_LABELS[panelState]}）。`,
+      reason: `この指摘はもう提案パネルに並んでいません（${FINDING_PANEL_STATE_LABELS[panelState]}）。`,
     };
   }
 
@@ -1113,7 +1113,7 @@ async function importEdit(record: OutboxRecord, context: Context): Promise<Decis
   if (panelState !== "pending") {
     return {
       ok: false,
-      reason: `この指摘はすでに提案パネルに並んでいません（${FINDING_PANEL_STATE_LABELS[panelState]}）。`,
+      reason: `この指摘はもう提案パネルに並んでいません（${FINDING_PANEL_STATE_LABELS[panelState]}）。`,
     };
   }
 
