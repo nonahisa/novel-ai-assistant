@@ -1,8 +1,14 @@
 import * as vscode from "vscode";
 import type { WorkEntry } from "../models/types";
 import { workLog } from "../core/logger";
-import { rememberedFaceOf, type ManuscriptFace } from "../core/manuscriptFace";
-import { rememberFace, rememberedFaceOrUnset, type RememberFaceResult } from "../core/manuscriptFaceStore";
+import {
+  MANUSCRIPT_FACE_LABELS,
+  rememberedFaceOf,
+  type ManuscriptFace,
+  type ManuscriptFaceFields,
+} from "../core/manuscriptFace";
+import { rememberFace, rememberedFaceOrUnset, restoreFace, type RememberFaceResult } from "../core/manuscriptFaceStore";
+import { whenNoticePicked } from "../views/notify";
 import { applyNoteAssociation } from "./noteWork";
 
 /**
@@ -71,6 +77,37 @@ export function chooseManuscriptFace(
       return undefined;
     }
   });
+}
+
+const UNDO = "元に戻す";
+
+/**
+ * 次から開く画面が替わったことを、右下に1行で知らせる。押し間違いで替えた・替わったことに気づけるように、
+ * ［元に戻す］を付ける。**いま開いている画面は閉じない・開き直さない**（打っている字に触らない）。
+ *
+ * @param undoKind 種類ごとの向きの記録も、選ぶ前へ戻す
+ */
+export function announceManuscriptFace(
+  work: WorkEntry,
+  face: ManuscriptFace,
+  before: ManuscriptFaceFields,
+  undoKind?: () => Promise<unknown> | undefined
+): void {
+  const name = face === "note" ? " note " : MANUSCRIPT_FACE_LABELS[face];
+  whenNoticePicked(
+    vscode.window.showInformationMessage(`「${work.title}」は、これから${name}で開きます。`, UNDO),
+    async (picked) => {
+      if (picked !== UNDO) return;
+      await inFaceTurn(work, async () => {
+        if (!(await restoreFace(work, face, before))) return;
+        await undoKind?.();
+        const now = rememberedFaceOf(before);
+        if ((now === "note") !== (face === "note")) await applyNoteAssociation(work, now === "note");
+        tell(work, now);
+      });
+    },
+    { label: "原稿を開く画面", workFolder: work.folderPath }
+  );
 }
 
 /** 作品の設定が外から変わった（同期で届いた・別のウィンドウで選んだ）。開いている原稿へ知らせる */

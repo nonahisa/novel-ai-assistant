@@ -76,8 +76,9 @@ import { newEpisodeNameFor, offersNoteFace } from "../core/noteWork";
 import { noteWorkOrUnset } from "../core/noteWorkStore";
 import type { ManuscriptFace } from "../core/manuscriptFace";
 import { rememberedFaceOrUnset } from "../core/manuscriptFaceStore";
-import { chooseManuscriptFace, onRememberedFace } from "./manuscriptFaceChoice";
+import { announceManuscriptFace, chooseManuscriptFace, onRememberedFace } from "./manuscriptFaceChoice";
 import { decidedOpeningViewType, openingViewTypeOf } from "./openingFace";
+import { faceArrived, type FaceArrival } from "./reopenedFace";
 import type { NotePreviewSurface } from "../core/notePreview";
 import { canRunProcesses, hostPlatform } from "../core/runtime";
 import {
@@ -92,6 +93,7 @@ import {
   MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE,
   MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE,
   MANUSCRIPT_EDITOR_VIEW_TYPE,
+  faceOfViewType,
   rememberedDirection,
   viewTypeForDirection,
   revealViewTypeFor,
@@ -101,6 +103,7 @@ import {
   existingManuscriptTab,
   logForFile,
   manuscriptLedgerKey,
+  markOwnOpening,
   manuscriptTabColumns,
   setManuscriptLogWorkOf,
   openManuscriptFile,
@@ -2963,6 +2966,8 @@ export class ManuscriptEditorProvider
   ): Promise<void> {
     // つながりに来たことを、最初の await より前に記録する（`watchDisconnectedManuscripts`）
     resolvedManuscriptKeys.add(manuscriptLedgerKey(document.uri));
+    // 作者が「エディターを再度開く」で選んだ画面かは、来た時点の控えで見分ける。これも最初の await より前に
+    let arrival: FaceArrival | undefined = faceArrived(manuscriptLedgerKey(document.uri), this.viewType);
     /*
       **note の面は、作品フォルダーの中の画像を読めるようにする**（入口「原稿（note）」。
       設計書6.69）。読める場所は作品フォルダーだけに絞る（原稿に書いた道ひとつで、手元の
@@ -3065,6 +3070,40 @@ export class ManuscriptEditorProvider
       const kept = now ? (this.deps.kindAppearance?.of(now) ?? {}) : {};
       // note の面は横書きだけ
       return noteSurface ? { ...kept, vertical: undefined } : kept;
+    };
+
+    /**
+     * 作者が「エディターを再度開く」で選んだ画面を、作品の記録にする（台帳 D0286）。
+     *
+     * **同じ話をほかの列にも並べて見ている間は、その面だけの選択**なので記録しない（台帳 D0075）
+     */
+    const rememberReopened = async (face: ManuscriptFace): Promise<void> => {
+      const faces = openManuscripts.all(key);
+      if (faces.some((one) => one !== entry && one.isShown())) {
+        if (face === "vertical" || face === "horizontal") {
+          pickFaceDirection(faces, entry);
+          tellOwnDirection(key);
+        }
+        return;
+      }
+      /*
+        台本の作品は、note を選んだときのほかは脚本で開く（`decidedViewTypeFor`）。note をやめたときだけ
+        「脚本」に戻し、ふだんの縦書・横書への開き直しは、その場だけにする
+      */
+      const script = measureKind === "script" && face !== "note";
+      if (script && remembered !== "note") return;
+      const chosen = script ? "script" : face;
+      let undoKind: (() => Promise<unknown> | undefined) | undefined;
+      const kindNow = appearanceKind();
+      if (kindNow && (chosen === "vertical" || chosen === "horizontal")) {
+        // 同じ種類で最後に選んだ向き（台帳 D0290）。［元に戻す］で、こちらも前へ
+        const before = this.deps.kindAppearance?.of(kindNow).vertical;
+        await this.deps.kindAppearance?.save(kindNow, { vertical: chosen === "vertical" }, panel);
+        undoKind = () => this.deps.kindAppearance?.save(kindNow, { vertical: before });
+      }
+      if (!faceWork) return;
+      const result = await chooseManuscriptFace(faceWork, chosen, panel);
+      if (result?.kind === "written") announceManuscriptFace(faceWork, chosen, result.before, undoKind);
     };
 
     /**
@@ -4274,6 +4313,10 @@ export class ManuscriptEditorProvider
             facesOpen: noteSurface ? 0 : openFacesOf(key),
           };
           if (restoresOwnDirection(facing.saved, facing.facesOpen)) entry.ownDirection = true;
+          // 「エディターを再度開く」で選んだ画面なら、この1回は選んだ向きで出し、作品の記録にもする
+          const reopened = arrival?.chosen() === true;
+          arrival = undefined;
+          const reopenedFace = reopened ? faceOfViewType(this.viewType) : undefined;
           initialAppearance = resolveInitialAppearance({
             ...facing,
             // 同じ面の画面が読み込み直しただけなら、いま見せていた形のまま出す（面ごとの向きを、種類の覚えで戻さない）
@@ -4281,6 +4324,9 @@ export class ManuscriptEditorProvider
             work: directionOfWork(),
             kind: appearanceOfKind(),
             chosenVertical: chosenVertical.delete(key),
+            ...(reopenedFace === "vertical" || reopenedFace === "horizontal"
+              ? { chosen: reopenedFace === "vertical" }
+              : {}),
             ...readOrientation(this.orientation),
           });
           // ［開き直す］で預かった控えも、立ち上がりの1回だけ取り出す
@@ -4309,6 +4355,14 @@ export class ManuscriptEditorProvider
           webviewReady = true;
           docState.resend();
           syncTargetState.resend();
+          if (reopenedFace) {
+            void rememberReopened(reopenedFace).catch((error: unknown) =>
+              this.logForDocument(
+                document,
+                `原稿エディタ：選んだ画面を記録できませんでした：${error instanceof Error ? error.message : String(error)}`
+              )
+            );
+          }
           {
             // 名前が変わって開き直した面なら、前の面で見ていた所へ戻す
             const placeKey = pendingPlaceKey(key, this.viewType);
@@ -6725,6 +6779,7 @@ export class ManuscriptEditorProvider
       await panel.webview.postMessage({ type: "reopenResult", ok: false });
       return;
     }
+    markOwnOpening(document.uri, this.viewType);
     await vscode.commands.executeCommand(
       "vscode.openWith",
       document.uri,

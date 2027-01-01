@@ -24,6 +24,12 @@ describe("種類ごとの覚え", () => {
     expect(store.of("essay")).toEqual({});
   });
 
+  test("undefined を渡した欄は、まだ変えたことの無い形へ戻る（［元に戻す］）", async () => {
+    const store = new KindAppearanceStore(memory({ novel: { vertical: true, size: 20 } }));
+    await store.save("novel", { vertical: undefined });
+    expect(store.of("novel")).toStrictEqual({ size: 20 });
+  });
+
   test("形の合わない欄だけを無かったことにする", () => {
     expect(parseKindAppearances({ novel: { vertical: "縦", size: 20 }, script: 3, 知らない種類: { size: 20 } })).toEqual({ novel: { size: 20 } });
     expect(parseKindAppearances({ novel: { vertical: false, size: 400 } })).toEqual({ novel: { vertical: false } });

@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { window, workspace } from "../support/vscodeStub";
 import { realDiskFs } from "../support/realDiskFs";
 import { removeTempFolder } from "../support/tempFolder";
@@ -13,7 +13,7 @@ import {
   MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE as SCRIPT,
   MANUSCRIPT_EDITOR_VIEW_TYPE as VERTICAL,
 } from "../../../src/core/manuscriptViewTypes";
-import { chooseManuscriptFace, onRememberedFace, refreshRememberedFace } from "../../../src/features/manuscriptFaceChoice";
+import { announceManuscriptFace, chooseManuscriptFace, onRememberedFace, refreshRememberedFace } from "../../../src/features/manuscriptFaceChoice";
 import { openingViewTypeOf, setOpeningKindAppearance } from "../../../src/features/openingFace";
 
 /**
@@ -23,6 +23,7 @@ let root: string;
 let warned: string[];
 let kindVertical: boolean | undefined;
 const savedWarn = window.showWarningMessage;
+const savedInfo = window.showInformationMessage;
 
 function makeWork(name: string, extra: Record<string, unknown> = {}): WorkEntry {
   const folderPath = join(root, name);
@@ -47,6 +48,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   window.showWarningMessage = savedWarn;
+  window.showInformationMessage = savedInfo;
   setOpeningKindAppearance(undefined);
   removeTempFolder(root);
 });
@@ -92,6 +94,42 @@ describe("記録と知らせ", () => {
     expect(warned).toEqual([expect.stringContaining("次に開く画面は、変更前のままです")]);
     writeFileSync(configOf(work.folderPath), good);
     expect(await chooseManuscriptFace(work, "vertical")).toMatchObject({ kind: "written" });
+  });
+
+  test("替わったことを1行で知らせ、［元に戻す］で、作品と種類の記録を前へ戻して開いている原稿へ伝える", async () => {
+    const work = makeWork("作品", { noteArticles: true });
+    const shown: unknown[][] = [];
+    let answer: string | undefined;
+    window.showInformationMessage = (async (...args: unknown[]) => {
+      shown.push(args);
+      return answer;
+    }) as unknown as typeof window.showInformationMessage;
+    const told: Array<ManuscriptFace | undefined> = [];
+    const listening = onRememberedFace((_work, face) => void told.push(face));
+    const kindUndone = vi.fn(async () => undefined);
+
+    const first = await chooseManuscriptFace(work, "vertical");
+    if (first?.kind !== "written") throw new Error("書けていない");
+    announceManuscriptFace(work, "vertical", first.before, kindUndone);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(shown).toEqual([["「作品」は、これから縦書で開きます。", "元に戻す"]]);
+    expect(await opens(work)).toBe(VERTICAL);
+
+    answer = "元に戻す";
+    announceManuscriptFace(work, "vertical", first.before, kindUndone);
+    await vi.waitFor(() => expect(told).toEqual(["vertical", "note"]));
+    expect(await opens(work)).toBe(NOTE);
+    expect(kindUndone).toHaveBeenCalledTimes(1);
+
+    // もう別の画面を選んでいたら、古い知らせの［元に戻す］は何もしない
+    await chooseManuscriptFace(work, "horizontal");
+    announceManuscriptFace(work, "vertical", first.before, kindUndone);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(await opens(work)).toBe(HORIZONTAL);
+    expect(kindUndone).toHaveBeenCalledTimes(1);
+    announceManuscriptFace(work, "note", {});
+    expect(shown.at(-1)?.[0]).toBe("「作品」は、これから note で開きます。");
+    listening.dispose();
   });
 
   test("設定ファイルの無い作品では、書かずに知らせも出さない（種類の記録に従う）", async () => {

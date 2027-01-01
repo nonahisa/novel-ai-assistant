@@ -49,6 +49,7 @@ import { manuscriptViewTypeFor } from "./core/manuscriptViewTypes";
 import { rememberedFaceOrUnset } from "./core/manuscriptFaceStore";
 import { refreshRememberedFace } from "./features/manuscriptFaceChoice";
 import { openingViewTypeOf, setOpeningKindAppearance } from "./features/openingFace";
+import { watchReplacedFaces } from "./features/reopenedFace";
 import { newEpisodeNameFor } from "./core/noteWork";
 import { switchNoteFace } from "./features/noteFaceSwitch";
 import { noteWorkForNewEpisode, setNoteWork, syncNoteAssociations } from "./features/noteWork";
@@ -2713,6 +2714,8 @@ export async function activate(
       for (const file of event.files) stopOldNameWatch(fromUri(file.oldUri));
     })
   );
+  // 作者が「エディターを再度開く」で画面を選んだかを見分ける（設計書6.25.5）。画面がつながりに来る前から見張る
+  context.subscriptions.push(watchReplacedFaces());
   // 縦書き・文字の大きさ・書体を、作品の種類ごとに持つ（この PC だけ）。開く入口を決める所も同じものを見る
   const kindAppearance = new KindAppearanceStore(verifiedState(context.globalState));
   setOpeningKindAppearance(kindAppearance);

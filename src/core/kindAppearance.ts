@@ -60,12 +60,16 @@ export class KindAppearanceStore {
   /**
    * 作者が変えた欄だけを覚える（ほかの種類・ほかの欄は、いまの値のまま）。
    *
+   * `undefined` を渡した欄は、記録から外す（［元に戻す］で、まだ変えたことの無い形へ戻すとき）。
+   *
    * @param source 変えた画面。知らせを受けた側が、自分で変えた分を当て直さないために使う
    */
   async save(kind: WorkKindKey, change: KindAppearance, source?: unknown): Promise<void> {
     await this.state.patch<unknown>(KIND_APPEARANCE_KEY, {}, (current) => {
       const kept = parseKindAppearances(current);
-      return { ...kept, [kind]: { ...kept[kind], ...change } };
+      const next = { ...kept[kind], ...change };
+      // 値の無い欄は書かない（読み直したときに形が変わり、書けたかの確かめが合わなくなる）
+      return { ...kept, [kind]: Object.fromEntries(Object.entries(next).filter(([, value]) => value !== undefined)) };
     });
     for (const listener of [...this.listeners]) listener(kind, source, change);
   }

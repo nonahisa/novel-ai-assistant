@@ -9,7 +9,7 @@ import type { WorkEntry } from "../../../src/models/types";
 import { MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE as NOTE } from "../../../src/core/manuscriptViewTypes";
 import { rememberFace } from "../../../src/core/manuscriptFaceStore";
 import { readNoteWork } from "../../../src/core/noteWorkStore";
-import { askNoteWork, noteWorkForNewEpisode, syncNoteAssociations } from "../../../src/features/noteWork";
+import { noteWorkForNewEpisode, syncNoteAssociations } from "../../../src/features/noteWork";
 
 /**
  * 「この作品は note の記事」を訊く・覚える・VS Code の割り当てへ写す（作者の頼み 2026-12-26、台帳 D0081。
@@ -112,7 +112,7 @@ describe("新規投稿のときに訊く", () => {
     answer = "はい";
     expect(await noteWorkForNewEpisode(work)).toBe(true);
     expect(warned).toHaveLength(1);
-    expect(warned[0]).toContain("覚えられなかった");
+    expect(warned[0]).toContain("保存できなかった");
     answer = "いいえ";
     expect(await noteWorkForNewEpisode(work)).toBe(false);
     answer = undefined;
@@ -122,10 +122,10 @@ describe("新規投稿のときに訊く", () => {
 
   test("割り当てを足せない作品では、ファイル一覧からも note で開くと言わず、わけを言う", async () => {
     const inside = makeWork("note_hisa");
-    await askNoteWork(inside);
+    await noteWorkForNewEpisode(inside);
     expect(details[0]).toContain("ファイル一覧から開いたときも note の画面で開きます");
     openFolder(join(root, "ほか"));
-    await askNoteWork(inside);
+    await noteWorkForNewEpisode(inside);
     expect(details[1]).not.toContain("開いたときも note の画面で開きます");
     expect(details[1]).toContain("いま開いているフォルダーの中に無い");
   });
@@ -133,7 +133,7 @@ describe("新規投稿のときに訊く", () => {
   test("足すつもりで書けなかったときも、わけを言う", async () => {
     updateError = new Error("読み取り専用です");
     answer = "はい";
-    expect(await askNoteWork(makeWork("note_hisa"))).toBe(true);
+    expect(await noteWorkForNewEpisode(makeWork("note_hisa"))).toBe(true);
     expect(warned).toEqual([expect.stringContaining("読み取り専用です")]);
   });
 
@@ -142,7 +142,7 @@ describe("新規投稿のときに訊く", () => {
     const config = join(work.folderPath, ".aiwriter", "config.json");
     writeFileSync(config, "{ 壊れた");
     answer = "はい";
-    expect(await askNoteWork(work)).toBeUndefined();
+    await expect(noteWorkForNewEpisode(work)).rejects.toThrow();
     expect(readFileSync(config, "utf8")).toBe("{ 壊れた");
     expect(updates).toEqual([]);
   });

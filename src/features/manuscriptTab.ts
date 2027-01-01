@@ -242,6 +242,29 @@ export function manuscriptTabColumns(key: string): number[] {
   }
 }
 
+/** 製品が開き始めてから、画面がつながりに来るまでを待つ間 */
+const OWN_OPENING_MS = 10_000;
+/** 製品が開いている途中の画面：話の鍵 → 入口と時刻 */
+const ownOpenings = new Map<string, { viewType: string; at: number }>();
+
+/**
+ * 製品が、この話をこの入口で開く。**`vscode.openWith` の直前に必ず呼ぶ**——呼ばないと、作者が「エディターを再度
+ * 開く」で選んだものと読み、作品の開く画面が勝手に替わる（`reopenedFace.ts`）
+ */
+export function markOwnOpening(location: string | vscode.Uri, viewType: string): void {
+  ownOpenings.set(manuscriptLedgerKey(location), { viewType, at: Date.now() });
+}
+
+/**
+ * つながりに来た画面が、製品の開いたものか。1回だけ答える。**別の入口の画面が来たときも印を捨てる**——前に出すだけ
+ * で終わった印が残ると、作者が続けて画面を選び直したときに見落とす
+ */
+export function takeOwnOpening(key: string, viewType: string): boolean {
+  const own = ownOpenings.get(key);
+  ownOpenings.delete(key);
+  return own !== undefined && own.viewType === viewType && Date.now() - own.at <= OWN_OPENING_MS;
+}
+
 /**
  * 原稿を原稿エディターで開く。**原稿を開く道はすべてここを通す**
  * （作者の裁定、2026-10-03「直す」。設計書6.25.11）。
@@ -278,6 +301,7 @@ export async function openManuscriptFile(
       fromUri(uri),
       `原稿エディタ：${fromUri(uri)} のタブが${existing.column}列目にあるので、そのタブを前に出します（入口: ${existing.viewType}）。`
     );
+    markOwnOpening(uri, existing.viewType);
     await vscode.commands.executeCommand(
       "vscode.openWith",
       uri,
@@ -292,6 +316,7 @@ export async function openManuscriptFile(
     fromUri(uri),
     `原稿エディタ：${fromUri(uri)} のタブが無いので、新しく開きます（入口: ${viewType}／列: ${describeColumn(column)}）。`
   );
+  markOwnOpening(uri, viewType);
   await vscode.commands.executeCommand("vscode.openWith", uri, viewType, column);
   return { viewType, reused: false };
 }

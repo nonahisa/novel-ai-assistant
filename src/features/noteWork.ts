@@ -19,17 +19,11 @@ const YES = "はい";
 const NO = "いいえ";
 
 /**
- * 印の無い作品で1回だけ訊く。「いいえ」も覚え、窓を閉じたら覚えない（次にまた訊く）。
+ * 訊いて、答えを作品の設定に書く。「いいえ」も残し、窓を閉じたら何も書かない（次にまた訊く）。
  *
- * @returns 覚えた答え。窓を閉じた・書けなかったら undefined
+ * @returns 答え。窓を閉じたら undefined。書けなくても答えは返す
  */
-export async function askNoteWork(work: WorkEntry): Promise<boolean | undefined> {
-  const { answer, saved } = await askAndSave(work);
-  return saved ? answer : undefined;
-}
-
-/** 「窓を閉じた」（answer が無い）と「答えたが覚えられなかった」（saved が false）を分けて返す */
-async function askAndSave(work: WorkEntry): Promise<{ answer?: boolean; saved: boolean }> {
+async function askAndSave(work: WorkEntry): Promise<boolean | undefined> {
   // 足せないと分かっているのに「ファイル一覧からも note で開く」と約束しない
   const place = await associationPlace(work, true);
   const blocked = "reason" in place ? place.reason : undefined;
@@ -42,27 +36,27 @@ async function askAndSave(work: WorkEntry): Promise<{ answer?: boolean; saved: b
           ? "［はい］新しい投稿を note の画面で書けるようにし、この作品の記事を、VS Code のファイル一覧から開いたときも note の画面で開きます。\n"
           : `［はい］新しい投稿を note の画面で書けるようにします。${notFromFileList(blocked)}\n`) +
         "［いいえ］今までどおりです。\n\n" +
-        "あとから、メニューの「作品管理 → 作品別設定 → note の記事」で変えられます。",
+        "あとから変えるときは、原稿を開き、VS Code の「エディターを再度開く」で画面を選択してください。",
     },
     YES,
     NO
   );
-  if (picked === undefined) return { saved: false };
+  if (picked === undefined) return undefined;
   const answer = picked === YES;
   try {
     await writeNoteWork(work, answer);
   } catch (error) {
     void vscode.window.showWarningMessage(
-      `「${work.title}」が note の記事の作品かどうかを覚えられなかったので、次にまた訊きます（${messageOf(error)}）。`
+      `「${work.title}」が note の記事の作品かどうかを保存できなかったため、次の新規投稿でもう一度確認します（${messageOf(error)}）。`
     );
-    return { answer, saved: false };
+    return answer;
   }
   const reason = await applyNoteAssociation(work, answer);
   // 窓の文でもう言ったわけは、くり返さない
   if (answer && reason !== undefined && blocked === undefined) {
     void vscode.window.showWarningMessage(notFromFileList(reason));
   }
-  return { answer, saved: true };
+  return answer;
 }
 
 function notFromFileList(reason: string): string {
@@ -81,7 +75,7 @@ export async function noteWorkForNewEpisode(
 ): Promise<boolean | undefined | "cancelled"> {
   const known = await readNoteWork(work);
   if (known !== undefined || !isNoteFolderName(work.folderPath)) return known;
-  return (await askAndSave(work)).answer ?? "cancelled";
+  return (await askAndSave(work)) ?? "cancelled";
 }
 
 /**

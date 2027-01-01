@@ -13,7 +13,7 @@ import { useLogFile, workLog } from "../core/logger";
 import { MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE, isManuscriptEditorViewType, manuscriptViewTypeFor } from "../core/manuscriptViewTypes";
 import { isPlainTextManuscript, planConversion } from "../core/markdownConversion";
 import { isNoteFile } from "../core/noteWork";
-import { noteWorkOrUnset } from "../core/noteWorkStore";
+import { rememberedFaceOrUnset } from "../core/manuscriptFaceStore";
 import {
   FILE_MOVED_REASON,
   runNoteTitleSwap,
@@ -27,7 +27,8 @@ import { readWorkKind } from "../core/workKindStore";
 import { notifyDone } from "../views/notify";
 import { followRenamedEpisodeFiles, renameFollowNotice } from "./episodeLedgers";
 import { manuscriptRenameFaces } from "./manuscriptEditor";
-import { manuscriptLedgerKey } from "./manuscriptTab";
+import { announceManuscriptFace, chooseManuscriptFace } from "./manuscriptFaceChoice";
+import { manuscriptLedgerKey, markOwnOpening } from "./manuscriptTab";
 import { renamePreservingContent, siblingNames } from "./markdownConvert";
 import {
   afterRenamed,
@@ -39,7 +40,7 @@ import {
   sameNameExists,
   textNow,
 } from "./noteTitleRename";
-import { askNoteWork } from "./noteWork";
+import { openingViewTypeOf } from "./openingFace";
 import { settleManuscriptsOf } from "./presave";
 
 /**
@@ -65,7 +66,7 @@ export interface NoteFaceSwitchDeps {
   quiet(filePath: string): boolean;
   /** 名前が変わったあと、作品一覧を読み直す */
   refresh(workId: string): void;
-  /** 印が変わったあと、開いている原稿のボタンを出し直す */
+  /** 作品の開く画面が変わったあと、開いている原稿のボタンを出し直す */
   markChanged(work: WorkEntry): void;
 }
 
@@ -83,17 +84,26 @@ export async function switchNoteFace(
   try {
     const work = deps.workOf(filePath);
     if (!toNote) {
-      const kind = work ? await readWorkKind(work) : undefined;
-      await reopenAs(filePath, manuscriptViewTypeFor(kind));
+      /*
+        **その場だけ**（作者の決定、台帳 D0292）。note を選んだ作品の記録は替えず、次に開くと note に戻る。
+        note をやめるのは、VS Code の「エディターを再度開く」で「原稿（縦書）」などを選んだとき
+      */
+      const isNoteWork = work !== undefined && (await rememberedFaceOrUnset(work)) === "note";
+      await reopenAs(
+        filePath,
+        isNoteWork ? manuscriptViewTypeFor(await readWorkKind(work)) : await openingViewTypeOf(work, filePath)
+      );
       return;
     }
     const opened = isNoteFile(filePath)
       ? await reopenAs(filePath, MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE)
       : await convertAndOpen(filePath, work, deps);
-    // 開いてから訊く。先に訊くと、書き始めたい所で窓が2枚続く
-    if (opened && work && !isEditorMode() && (await noteWorkOrUnset(work)) === undefined) {
-      if ((await askNoteWork(work)) !== undefined) deps.markChanged(work);
-    }
+    if (!opened || !work) return;
+    // 作者が note の画面を選んだ。作品に記録し、替わったことを知らせる（台帳 D0286）
+    const chosen = await chooseManuscriptFace(work, "note");
+    if (chosen?.kind !== "written") return;
+    deps.markChanged(work);
+    announceManuscriptFace(work, "note", chosen.before);
   } finally {
     running.delete(key);
   }
@@ -124,6 +134,7 @@ async function reopenAs(filePath: string, viewType: string): Promise<boolean> {
       if (!(await vscode.window.tabGroups.close(tab))) return refuse("開いているタブを閉じられませんでした。");
     }
     done = true;
+    markOwnOpening(uri, viewType);
     // 共通の口（openManuscriptFile）は「タブがあれば前の入口のまま前に出す」ので、入口を替えるここでは通さない
     await vscode.commands.executeCommand("vscode.openWith", uri, viewType, column);
     return true;

@@ -165,7 +165,7 @@ describe.each(["本文", "."])("置き場「%s」の .txt を替える", (placed
     const target = file.replace(/\.txt$/u, ".md");
     await seedLedgers(rel("2026-12-26.txt"));
     const before = readFileSync(file);
-    answers = ["替えて開く", "はい"];
+    answers = ["替えて開く"];
 
     await run(file);
 
@@ -209,8 +209,9 @@ describe.each(["本文", "."])("置き場「%s」の .txt を替える", (placed
     // 打てるように戻す
     expect(face.released).toBe(1);
     expect(warned.join()).toContain("元のファイルはそのままです");
-    // 替えていないので、印も訊かない
+    // 替えていないので、作品の記録もしない
     expect(asked).toHaveLength(1);
+    expect(await readNoteWork(work)).toBeUndefined();
   });
 });
 
@@ -284,20 +285,41 @@ test("確かめの文：ルビの記号のある話でだけ、ふつうの画�
   expect(asked[1]).not.toContain("ふつうの原稿の画面へ戻しても");
 });
 
-test("空のファイルは、替えてよいかを訊かない", async () => {
+test("空のファイルは、替えてよいかを訊かない。note の画面を選んだことは、訊かずに記録して知らせる", async () => {
   const file = seed("本文", "");
-  answers = ["いいえ"];
   await run(file);
   expect(existsSync(file.replace(/\.txt$/u, ".md"))).toBe(true);
-  // 訊くのは印の1回だけ。「いいえ」も覚える
-  expect(asked).toHaveLength(1);
-  expect(asked[0]).toContain("note の記事を書く作品ですか");
-  expect(await readNoteWork(work)).toBe(false);
+  expect(asked).toEqual([]);
+  expect(warned).toContain("「日々」は、これから note で開きます。");
+  expect(await readNoteWork(work)).toBe(true);
+});
+
+test("編集者の側では、作品の記録も知らせもしない", async () => {
+  const file = seed("本文").replace(/\.txt$/u, ".md");
+  writeFileSync(file, BODY);
+  (window as unknown as { tabGroups: unknown }).tabGroups = { all: [], close: async () => true };
+  face.editor = true;
+  await run(file);
+  expect(ran[0].slice(2)).toEqual([MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE, undefined]);
+  expect(warned).toEqual([]);
+  face.editor = false;
+  expect(await readNoteWork(work)).toBeUndefined();
+});
+
+test("「ふつうの原稿の画面で書く」は、その場だけ。note の記録は替えない（台帳 D0292）", async () => {
+  const file = seed("本文").replace(/\.txt$/u, ".md");
+  writeFileSync(file, BODY);
+  (window as unknown as { tabGroups: unknown }).tabGroups = { all: [], close: async () => true };
+  await run(file);
+  ran.length = 0;
+  await switchNoteFace(file, false, { workOf: () => work, quiet: () => true, refresh: () => undefined, markChanged: () => undefined });
+  expect(ran[0].slice(2)).toEqual(["novelai.manuscriptEditorHorizontal", undefined]);
+  expect(await readNoteWork(work)).toBe(true);
 });
 
 test("控えたあとに本文が変わったら、控え直してから替える（変わった字も失わない）", async () => {
   const file = seed("本文");
-  answers = ["替えて開く", undefined];
+  answers = ["替えて開く"];
   let once = true;
   face.onHold = () => {
     if (once) writeFileSync(file, `${BODY}あとから届いた字`);
@@ -307,14 +329,11 @@ test("控えたあとに本文が変わったら、控え直してから替え�
   expect(readFileSync(file.replace(/\.txt$/u, ".md"), "utf8")).toBe(`${BODY}あとから届いた字`);
   const recovery = join(root, "本文", ".novelai-recovery");
   expect(readdirSync(recovery).some((name) => readFileSync(join(recovery, name), "utf8").endsWith("あとから届いた字"))).toBe(true);
-  // 窓を閉じた作品は「まだ決めていない」のまま
-  expect(await readNoteWork(work)).toBeUndefined();
 });
 
 test(".md の話は、訊かずに入口だけを替える（ファイルに触らない）", async () => {
   const file = seed("本文").replace(/\.txt$/u, ".md");
   writeFileSync(file, BODY);
-  answers = ["いいえ"];
   const tab = { input: new TabInputCustom(Uri.file(file), "novelai.manuscriptEditorHorizontal"), isActive: true, group: { viewColumn: 2 } };
   const steps: string[] = [];
   (window as unknown as { tabGroups: unknown }).tabGroups = {
