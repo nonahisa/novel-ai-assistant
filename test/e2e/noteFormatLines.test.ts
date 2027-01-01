@@ -34,7 +34,7 @@ test("改行ごと選んだ行の［太字］はその行だけに付き、引�
 
       await placeCaretAfter(frame, "灯りの残る店");
       await frame.locator('button[data-note-format="heading2"]').click();
-      await waitUntil(async () => (await frame.locator("#compose p.nl-h2").count()) === 1, "引用の行が大見出しになる", 10_000);
+      await waitUntil(async () => (await frame.locator("#compose p.nl-h2:not(.nl-title)").count()) === 1, "引用の行が大見出しになる", 10_000);
       await saveNoteUntil(session, EPISODE, bold.replace("> 灯り", "## 灯り"), "引用の印が残らず、見出しに替わる");
     },
     noteLaunch()
