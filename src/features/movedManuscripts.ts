@@ -60,6 +60,44 @@ export async function movedSaveProblem(filePath: string): Promise<string | undef
   return `この話のファイル名は「${name}」に変わっていて、ここで保存すると同じ話のファイルが2つになります`;
 }
 
+/** 置き場の返事を待つ上限。同期中のドライブなどで返事が来ないときは、確かめずに開きに行く */
+const PRESENCE_WAIT_MS = 1_000;
+
+/** 無いと**確かめられた**か。読めない・返事が遅い・置き場のフォルダーごと見えないときは false */
+async function surelyMissing(filePath: string): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), PRESENCE_WAIT_MS);
+  });
+  const looked = (async () =>
+    (await timeOf(filePath)) === undefined && typeof (await timeOf(paths.dirname(filePath))) === "number")();
+  try {
+    return await Promise.race([looked, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * これから開く話の、いまの場所。一覧が古いまま押した行などで、もう無い名前が来ることがある。
+ * そのまま開くと「ファイルが見つからない」のタブだけが残る。
+ *
+ * - 在る・確かめられない：渡された場所のまま
+ * - 製品が名前を変えていて、新しい名前に在る：新しい名前
+ * - 無い：知らせて undefined。**呼んだ側は何も開かない**
+ */
+export async function whereToOpen(filePath: string): Promise<string | undefined> {
+  if (!(await surelyMissing(filePath))) return filePath;
+  // 一覧が古い。読み直しの終わりは待たない
+  void Promise.resolve(vscode.commands.executeCommand("novelai.refresh")).catch(() => undefined);
+  const to = movedTo(filePath);
+  if (to !== undefined && typeof (await timeOf(to)) === "number") return to;
+  void vscode.window.showWarningMessage(
+    `「${paths.basename(filePath)}」が見つかりません。名前が変わったか、削除された可能性があります。作品一覧を更新しました。`
+  );
+  return undefined;
+}
+
 /** 止められない保存で、前の名前のファイルができたときの知らせ。起動のときに1回だけ呼ぶ */
 export function watchMovedManuscriptSaves(workOf: (filePath: string) => WorkEntry | undefined): vscode.Disposable {
   const watching = [

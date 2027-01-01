@@ -154,7 +154,7 @@ import {
 } from "../core/editQueue";
 import { createPageSeq, type PageSeq } from "../core/pageSeq";
 import { RenameLateEdits } from "../core/renameLateEdits";
-import { movedSaveProblem, noteManuscriptMoved } from "./movedManuscripts";
+import { movedSaveProblem, noteManuscriptMoved, whereToOpen } from "./movedManuscripts";
 import { stopOldNameWatch } from "./oldNameWatch";
 import {
   createScreenEditLedger,
@@ -1601,7 +1601,10 @@ export function askNotationInActiveManuscript(kind: "ruby" | "emphasis"): boolea
  * **あれば、そのタブを前に出して画面の中で縦書きへ切り替える**
  * （作者の裁定、2026-10-03。設計書6.25.11）。
  */
-export async function openManuscriptVertical(uri: vscode.Uri): Promise<void> {
+export async function openManuscriptVertical(asked: vscode.Uri): Promise<void> {
+  const place = existingManuscriptTab(manuscriptLedgerKey(asked)) ? fromUri(asked) : await whereToOpen(fromUri(asked));
+  if (place === undefined) return;
+  const uri = paths.isSamePath(place, fromUri(asked)) ? asked : paths.toUri(place);
   const key = manuscriptLedgerKey(uri);
   chosenVertical.add(key);
   let reused: boolean;
@@ -1664,7 +1667,9 @@ function openFacesOf(key: string): number {
  * 声が無いまま始めることになる。押していないのに声が出るのも驚く。
  */
 export async function openManuscriptForReading(work: WorkEntry): Promise<void> {
-  const filePath = await pickReadAloudTarget(work);
+  const picked = await pickReadAloudTarget(work);
+  const filePath = picked && !existingManuscriptTab(manuscriptLedgerKey(picked)) ? await whereToOpen(picked) : picked;
+  if (picked && !filePath) return;
   if (!filePath) {
     void vscode.window.showInformationMessage(
       "読み上げる本文が見つかりませんでした。本文を開いてから実行してください。"
@@ -5315,7 +5320,10 @@ export class ManuscriptEditorProvider
    * **どの枝で降りたかを必ず残す。** 「押しても何も起きない」が実機で
    * 起きたとき（2026-08-29）、どこで止まったのかを示すものが1つも無かった。
    */
-  async revealLine(filePath: string, line: number): Promise<boolean> {
+  async revealLine(askedPath: string, line: number): Promise<boolean> {
+    // 開いていない話は、もう無い名前かもしれない。無ければ知らせてあるので、標準の画面で開き直させない
+    const filePath = existingManuscriptTab(manuscriptLedgerKey(askedPath)) ? askedPath : await whereToOpen(askedPath);
+    if (filePath === undefined) return true;
     const uri = paths.toUri(filePath);
     const key = manuscriptLedgerKey(filePath);
 

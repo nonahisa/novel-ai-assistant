@@ -245,8 +245,8 @@ describe("タイプを決める・変える配線", () => {
 
     expect(reading.slice(0, 1500)).toContain("openingViewTypeOf(");
     // 行へ飛ぶ道も、作者が選んだ画面 → 台本を脚本の面にする決め（revealViewTypeFor）の順
-    expect(reveal.slice(0, 1500)).toContain("decidedOpeningViewType(");
-    expect(reveal.slice(0, 1500)).toContain("revealViewTypeFor(");
+    expect(reveal.slice(0, 1900)).toContain("decidedOpeningViewType(");
+    expect(reveal.slice(0, 1900)).toContain("revealViewTypeFor(");
   });
 
   test("形式を決め直したら、覚えている形式を捨てる", () => {
