@@ -297,7 +297,7 @@ function refuse(tokens: readonly XmlToken[]): string | null {
     const name = localName(token.name);
     if (name === "script" || name === "foreignobject" || name === "image") {
       // 断り文は、書いてあるとおりの綴りで返す（作者が探せるように）
-      return `<${token.name}> は飾りに使えません（本の中で開かれるため、外の絵や動く仕掛けは入れられません）。`;
+      return `<${token.name}> は飾りに使えません（本の中で開かれるため、外部の画像や動く仕掛けは使えません）。`;
     }
     if (name === "style" && !token.selfClosing) styleDepth += 1;
 
@@ -358,7 +358,7 @@ function refuseAttributeUrl(attribute: XmlAttr): string | null {
 /** `<style>` の中身。**外を読みに行く書き方だけ**を断る */
 function refuseStyle(css: string): string | null {
   if (/@import/i.test(css)) {
-    return "<style> の中の @import は使えません（外のCSSを読みに行くため）。";
+    return "<style> の中の @import は使えません（外部のCSSを読み込むため）。";
   }
   const external = externalUrlIn(css);
   if (external !== null) {
@@ -536,7 +536,7 @@ function scanXml(source: string): XmlScan {
 
   const fail = (reason: string): XmlScan => ({
     ok: false,
-    reason: `XMLとして読めません（${reason}）。`,
+    reason: `XMLとして読み込めません（${reason}）。`,
   });
 
   while (index < source.length) {
@@ -615,7 +615,7 @@ function scanXml(source: string): XmlScan {
     if (undeclared) {
       return fail(
         `名前空間 ${undeclared}: が宣言されていません` +
-          `（根の <svg> へ xmlns:${undeclared}="…" を足してください）`
+          `（根の <svg> へ xmlns:${undeclared}="…" を追加してください）`
       );
     }
 
@@ -697,7 +697,7 @@ type OpenTagScan =
 
 function parseOpenTag(source: string, start: number): OpenTagScan {
   const nameMatch = NAME_PATTERN.exec(source.slice(start + 1));
-  if (!nameMatch) return { ok: false, reason: "要素の名前を読めません" };
+  if (!nameMatch) return { ok: false, reason: "要素の名前を読み込めません" };
 
   const name = nameMatch[0];
   const attrs: XmlAttr[] = [];
@@ -724,7 +724,7 @@ function parseOpenTag(source: string, start: number): OpenTagScan {
 
     const attributeMatch = NAME_PATTERN.exec(source.slice(index));
     if (!attributeMatch) {
-      return { ok: false, reason: `<${name}> の属性を読めません` };
+      return { ok: false, reason: `<${name}> の属性を読み込めません` };
     }
     index += attributeMatch[0].length;
     while (index < source.length && /\s/.test(source[index])) index += 1;

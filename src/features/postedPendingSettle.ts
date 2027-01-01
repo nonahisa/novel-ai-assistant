@@ -54,24 +54,24 @@ export async function settlePendingForWork(input: {
     );
     if (input.trigger === "startup") {
       void vscode.window.showInformationMessage(
-        `「${input.work.title}」に、前に受け取った投稿した話の番号を${written}件入れました。`
+        `「${input.work.title}」に、前に受信した、投稿済みの話の番号を${written}件反映しました。`
       );
     }
   }
   if (plan.dropped.length > 0) {
     for (const entry of plan.dropped) logLine(`ヘルパーから届いた${describe(entry.update)}を消しました：${entry.reason}`);
     void vscode.window.showWarningMessage(
-      `ヘルパーから届いた番号のうち${plan.dropped.length}件は、投稿の記録へ入れずに預かりから外しました` +
+      `ヘルパーから届いた番号のうち${plan.dropped.length}件は、投稿の記録に反映せず、保留を解除しました` +
         `（${plan.dropped.map((entry) => entry.reason).slice(0, 2).join("／")}。出力パネルに記録しました）。` +
-        "入れたいときは、その話の画面でヘルパーのボタンをもう一度押してください。"
+        "反映するときは、その話の画面でもう一度ヘルパーのボタンを押してください。"
     );
   }
   if (plan.keep.length > 0) {
     for (const row of plan.keep) logLine(`ヘルパーから届いた${describe(row.update)}を預かったままにします：投稿の記録がまだありません。`);
     if (input.trigger === "kitEnd") {
       void vscode.window.showInformationMessage(
-        `ヘルパーから届いた番号のうち${plan.keep.length}件は、まだ投稿の記録がない話のものなので預かっておきます。` +
-          "投稿キットで「投稿しました」を選ぶと入ります（14日たっても記録が無ければ外します）。"
+        `ヘルパーから届いた番号のうち${plan.keep.length}件は、まだ投稿の記録がない話のものため、保留します。` +
+          "投稿キットで「投稿しました」を選ぶと反映されます（14日たっても記録がなければ、保留を解除します）。"
       );
     }
   }

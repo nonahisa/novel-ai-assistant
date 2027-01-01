@@ -91,7 +91,7 @@ export function decodeImportedText(bytes: Uint8Array): DecodedImport {
 }
 
 const UNREADABLE_REASON =
-  "文字コードを読み分けられませんでした（UTF-8 でも Shift_JIS でもないようです）。" +
+  "文字コードを判別できませんでした（UTF-8 でも Shift_JIS でもないようです）。" +
   "メモ帳などで開き、文字コードを UTF-8 にして保存し直してから取り込んでください。";
 
 /** BOM 付きの UTF-16 なら読む。BOM が無ければ undefined、読めなければ null */
@@ -364,20 +364,20 @@ export function describeImportChoices(input: {
   for (const choice of input.choices) {
     if (choice === "next") {
       const named = input.next
-        ? `第${input.next.number}話「${input.next.fileName}」として足します。`
-        : "すぐ次の話として足します。";
+        ? `第${input.next.number}話「${input.next.fileName}」として追加します。`
+        : "すぐ次の話として追加します。";
       lines.push(
         `［${IMPORT_CHOICE_LABELS.next}］${named}あとの話のファイル名が変わります（${input.shiftCount}話）。`
       );
     } else if (choice === "last") {
       const named = input.lastFileName ? `「${input.lastFileName}」として` : "";
       lines.push(
-        `［${IMPORT_CHOICE_LABELS.last}］最後の話のあとに${named}足します。ほかの話は変えません。`
+        `［${IMPORT_CHOICE_LABELS.last}］最後の話のあとに${named}追加します。ほかの話は変えません。`
       );
     } else {
       lines.push(
         `［${IMPORT_CHOICE_LABELS.overwrite}］いまの本文 ${input.erasedChars}字が消え、取り込んだ文に置き換わります` +
-          "（題・冒頭の欄・後書きはそのまま。書き換える前の本文は控え〈.novelai-recovery〉に残します）。"
+          "（題・冒頭の欄・後書きはそのまま。書き換える前の本文はバックアップ〈.novelai-recovery〉に残します）。"
       );
     }
   }

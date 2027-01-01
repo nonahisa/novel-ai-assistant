@@ -201,7 +201,7 @@ describe("取得", () => {
     const d = deps(memento, store, okFetch, { now: "2026-11-02T10:20:00+09:00" });
     const outcome = await fetchNarouApi(work, d);
     expect(outcome.kind).toBe("refused");
-    expect(outcome.message).toContain("40分後にもう一度押せます");
+    expect(outcome.message).toContain("40分後にもう一度お試しください");
     expect(d.calls).toEqual([]);
   });
 
@@ -216,10 +216,10 @@ describe("取得", () => {
   });
 
   test.each([
-    ["通信できない", async () => { throw new Error("getaddrinfo ENOTFOUND"); }, "つながりませんでした", "getaddrinfo ENOTFOUND"],
+    ["通信できない", async () => { throw new Error("getaddrinfo ENOTFOUND"); }, "接続できませんでした", "getaddrinfo ENOTFOUND"],
     ["API が返さない", async () => response("Service Unavailable", 503), "HTTP 503", "Service Unavailable"],
     ["該当作品が無い", async () => response(JSON.stringify([{ allcount: 0 }])), "見つかりませんでした", "allcount"],
-    ["形が違う", async () => response("<html>maintenance</html>"), "形と違いました", "maintenance"],
+    ["形が違う", async () => response("<html>maintenance</html>"), "想定と違いました", "maintenance"],
   ] as const)("%s：1文と次の一手を返し、返事の本文はログへ残す。台帳は書かない", async (_name, fetcher, words, body) => {
     const memento = new FakeMemento();
     await agree(memento);

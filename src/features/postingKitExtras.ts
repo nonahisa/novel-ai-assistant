@@ -162,7 +162,7 @@ export class PostingExtras {
       const detail = error instanceof Error ? error.message : String(error);
       logFailure("投稿キットの予定の読み込み", { 作品: this.input.work.title, 内容: detail });
       void vscode.window.showWarningMessage(
-        `公開日時は付きません。予定を読めなかったためです。付けるときは案内の「公開日時」から入れてください。${detail}`
+        `公開日時は付きません。予定を読み込めなかったためです。付けるときは案内の「公開日時」から入力してください。${detail}`
       );
       return [];
     }
@@ -184,7 +184,7 @@ export class PostingExtras {
       };
       const text = await askText({
         title: `${this.input.label} の公開日時（${postingSiteInfo(site).label}）`,
-        prompt: `${why ? `${why}。` : ""}日本時間で入れます。空にすると、日時を付けずに渡します。`,
+        prompt: `${why ? `${why}。` : ""}日本時間で入力します。空にすると、日時を付けずに渡します。`,
         placeHolder: "2026-12-29 18:00",
         value,
         // 時刻だけを打つ回は、日付を選んだ状態にしない（打つと消える）
@@ -217,7 +217,7 @@ export class PostingExtras {
       const scan = await this.input.scan();
       const blocked = unreadableFolderStop("割り込みの番号を数えていません", work, scan);
       found = blocked
-        ? { kind: "unknown", reason: "読めないフォルダーがあります" }
+        ? { kind: "unknown", reason: "読み込めないフォルダーがあります" }
         : await suggestInsertAt({
             ledger,
             site: "narou",
@@ -231,7 +231,7 @@ export class PostingExtras {
         作品: work.title,
         内容: error instanceof Error ? error.message : String(error),
       });
-      found = { kind: "unknown", reason: "話の一覧を読めませんでした" };
+      found = { kind: "unknown", reason: "話の一覧を読み込めませんでした" };
     }
     this.suggestion = found;
     return found;
@@ -245,7 +245,7 @@ export class PostingExtras {
       title: `${this.input.label} の割り込みの番号（小説家になろう）`,
       prompt:
         (suggested
-          ? `後ろの話をもう出しているので、間に入れる番号です。投稿の記録から数えたので、${suggested.number} が合っているか、なろうの画面で確かめてください。`
+          ? `後ろの話が投稿済みのため、間に入れる番号です。投稿の記録から数えたため、${suggested.number} が合っているか、なろうの画面で確認してください。`
           : "この番号の話として入ります。") +
         (suggested && suggested.uncounted > 0
           ? `前後の分からない話が${suggested.uncounted}話あり、数に入れていません。`
@@ -341,7 +341,7 @@ export class PostingExtras {
         label: "$(calendar) 公開日時",
         description: moment ? publishAtLabel(moment, new Date()) : "なし",
         // 案内の文は窓の幅で切れるので、すぐ公開されることはここにも置く
-        ...(moment ? { detail: "次の画面でもう一度ヘルパーを押すと入ります。そのまま投稿するとすぐ公開されます" } : {}),
+        ...(moment ? { detail: "次の画面でもう一度ヘルパーを押すと入力されます。そのまま投稿するとすぐ公開されます" } : {}),
         answer: "publishAt",
       },
     ];
@@ -368,7 +368,7 @@ export class PostingExtras {
     const insertAt = site === "narou" && this.insertAt ? this.insertAt : undefined;
     return (
       (moment
-        ? `公開日時（${publishAtLabel(moment, new Date())}）は、次の画面でもう一度ヘルパーを押すと入ります。そのまま投稿するとすぐ公開されます。`
+        ? `公開日時（${publishAtLabel(moment, new Date())}）は、次の画面でもう一度ヘルパーを押すと入力されます。そのまま投稿するとすぐ公開されます。`
         : "") +
       (insertAt ? `割り込みの番号は ${insertAt} です。${moment ? RESERVED_INSERT_NOTE : ""}` : "") +
       (moment || insertAt ? "ヘルパー 1.5.0 以上で入ります。" : site === "narou" ? "なろうへはヘルパー 1.5.0 以上で入ります。" : "")

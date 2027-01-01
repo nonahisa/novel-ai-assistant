@@ -92,7 +92,7 @@ describe("知らせの文", () => {
       isPaid: false,
     });
     expect(message).toContain("Ollama（gemma4:12b）はまだ測っていません");
-    expect(message).toContain("待ち時間や読める長さ");
+    expect(message).toContain("待ち時間や扱える長さ");
     // 無料のAIに料金の話を出さない
     expect(message).not.toContain("料金");
   });
@@ -113,6 +113,6 @@ describe("知らせの文", () => {
       model: "m",
       isPaid: undefined,
     });
-    expect(message).toContain("有料のAIでは、その回数ぶん料金がかかります");
+    expect(message).toContain("有料のAIでは、その回数分の料金がかかります");
   });
 });

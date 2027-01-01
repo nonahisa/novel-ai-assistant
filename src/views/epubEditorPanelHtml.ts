@@ -214,7 +214,7 @@ function coverSection(
 function ornamentRow(id: string): string {
   return [
     `    <label><span>飾り</span><select id="${id}"></select></label>`,
-    '    <p class="note ornament-hint">設定/書籍/飾り/ に .svg を置くと選べます。</p>',
+    '    <p class="note ornament-hint">設定/書籍/飾り/ に .svg を保存すると選べます。</p>',
     '    <p class="note error ornament-reject"></p>',
   ].join("\n");
 }
@@ -720,7 +720,7 @@ ${pane("image", [
 ])}
 ${pane("body", [
   // 章の行は押せない理由と直し方の道なので残す（押せない理由は残す説明。設計書6.82.1）
-  keysForHost('    <p class="note">章の行は章立ての記録から出しています——章の追加・名前の変更・取り外しは、作品一覧の右クリックから行ってください。</p>'),
+  keysForHost('    <p class="note">章の行は章立ての記録から表示しています——章の追加・名前の変更・取り外しは、作品一覧の右クリックから行ってください。</p>'),
   '    <div id="episodeList"></div>',
   '    <p class="note" id="placementNotice"></p>',
   '    <div id="paragraphList"></div>',
@@ -746,7 +746,7 @@ ${pane("colophon", [ornamentRow("colophonOrnament"), pageLayoutRow("colophon")])
       <label class="check"><input type="radio" name="screen" id="screenPortrait" value="portrait" checked><span>縦向き</span></label>
       <label class="check"><input type="radio" name="screen" id="screenLandscape" value="landscape"><span>横向き</span></label>
     </div>
-    <p class="note">端末の画面の形です。<strong>ページの区切りは端末が決めます</strong>——文字の大きさや向きを変えると組み直され、ページ数も変わります（リフロー型のEPUB）。横向きでは、見開き2ページで出す読み手も多くあります。</p>
+    <p class="note">端末の画面の形です。<strong>ページの区切りは端末が決めます</strong>——文字の大きさや向きを変えると組み直され、ページ数も変わります（リフロー型のEPUB）。横向きでは、見開き2ページで表示する端末やアプリも多くあります。</p>
 
     <div id="pages"></div>
     </div>

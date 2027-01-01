@@ -127,7 +127,7 @@ describe("新規投稿のときに訊く", () => {
     openFolder(join(root, "ほか"));
     await noteWorkForNewEpisode(inside);
     expect(details[1]).not.toContain("開いたときも note の画面で開きます");
-    expect(details[1]).toContain("いま開いているフォルダーの中に無い");
+    expect(details[1]).toContain("いま開いているフォルダーの中にない");
   });
 
   test("足すつもりで書けなかったときも、わけを言う", async () => {

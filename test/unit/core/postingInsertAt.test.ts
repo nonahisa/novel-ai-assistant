@@ -174,7 +174,7 @@ describe("合本", () => {
         throw new Error("読めない");
       },
     });
-    expect(await unreadable).toMatchObject({ kind: "unknown", reason: expect.stringContaining("読めません") });
+    expect(await unreadable).toMatchObject({ kind: "unknown", reason: expect.stringContaining("読み込めません") });
     expect(await suggest(files({ conflict: true }), "005_ご.txt", posted)).toMatchObject({ kind: "unknown" });
     const twice = collected(["第1話 一", "第1話 また一", "第2話 二", "第3話 三"]);
     expect(await suggest(files({ collected: twice }), "005_ご.txt", posted)).toMatchObject({

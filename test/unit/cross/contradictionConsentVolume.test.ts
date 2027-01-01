@@ -68,12 +68,12 @@ describe("送る量は、全呼び出しの合計で1つだけ言う", () => {
     expect(text).not.toContain("63,420");
     // 合計は1回だけ
     expect(text.match(/127,986/g)?.length).toBe(1);
-    expect(text.match(/送る量/g)?.length).toBe(1);
+    expect(text.match(/送信する量/g)?.length).toBe(1);
     // 「指示と設定資料を含めて」のもう1つの数え方を出さない
     expect(text).not.toContain("指示と設定資料を含めて");
     // 同じ本文を2度送ることを黙らない
     expect(text).toContain("のべ72,648字");
-    expect(text).toMatch(/同じ本文をもう一度送ります/);
+    expect(text).toMatch(/同じ本文をもう一度送信します/);
     // 入力のトークンも同じ合計から出す（127,986 × 0.7 ＝ 89,591 を切り上げ）
     expect(text).toContain("入力 約89,591トークン");
     // 出力の上限は呼ぶ回数ぶん（2回 × 8,000）
@@ -83,7 +83,7 @@ describe("送る量は、全呼び出しの合計で1つだけ言う", () => {
   test("同じ本文を重ねて送らないなら、「のべ」と言わない", () => {
     expect(
       describeSendVolume(sumPlannedSends([{ chars: 12_345, bodyChars: 10_000 }]))
-    ).toBe("送る量: 約12,345字（本文 10,000字＋指示と設定資料 2,345字）");
+    ).toBe("送信する量: 約12,345字（本文 10,000字＋指示と設定資料 2,345字）");
   });
 });
 
@@ -94,7 +94,7 @@ describe("送ったあと、示した量と実際に送った量を並べる", (
       sentChars: 127_986,
       sentCalls: 2,
     });
-    expect(line).toContain("送った量: 約127,986字（2回）");
+    expect(line).toContain("送信した量: 約127,986字（2回）");
     expect(line).toContain("確認で示した量: 約127,986字（2回）");
     expect(line).not.toContain("超えました");
   });

@@ -128,23 +128,23 @@ export function describeBackupImportChoices(input: {
       const where =
         input.nextFrom === undefined ? "すぐ次の話" : numberRangeLabel(input.nextFrom, count);
       lines.push(
-        `［${IMPORT_CHOICE_LABELS.next}］${where}として${count}話を足します。` +
+        `［${IMPORT_CHOICE_LABELS.next}］${where}として${count}話を追加します。` +
           `あとの話のファイル名が変わります（${input.shiftCount}話。番号が${count}つずつ後ろへずれます）。`
       );
     } else if (choice === "last") {
       const where =
         input.lastFrom === undefined ? "" : `${numberRangeLabel(input.lastFrom, count)}として`;
       lines.push(
-        `［${IMPORT_CHOICE_LABELS.last}］最後の話のあとに${where}${count}話を足します。ほかの話は変えません。`
+        `［${IMPORT_CHOICE_LABELS.last}］最後の話のあとに${where}${count}話を追加します。ほかの話は変えません。`
       );
     } else {
       lines.push(
         `［${IMPORT_CHOICE_LABELS.overwrite}］いまの本文 ${input.erasedChars}字が消え、取り込む話の本文に置き換わります` +
-          "（冒頭の欄・後書きはそのまま。題の扱いは下に書きます。書き換える前の本文は控え〈.novelai-recovery〉に残します）。"
+          "（冒頭の欄・後書きはそのまま。題の扱いは下に書きます。書き換える前の本文はバックアップ〈.novelai-recovery〉に残します）。"
       );
     }
   }
-  lines.push("足す話：");
+  lines.push("追加する話：");
   for (const entry of input.entries.slice(0, LISTED_LABELS)) {
     lines.push(`　・${entry.label}（${entry.chars}字）`);
   }

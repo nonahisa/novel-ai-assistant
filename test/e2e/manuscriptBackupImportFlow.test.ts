@@ -66,7 +66,7 @@ const KAKUYOMU_ZIP = zipSync({
   "episode_0003.txt": kakuyomuEpisode("第3話　昼", "　昼になった。"),
 });
 const ZIP_NAME = "星の街.zip";
-const ZIP_LIST_TITLE = `「${ZIP_NAME}」から足す話を選んでください（3話）`;
+const ZIP_LIST_TITLE = `「${ZIP_NAME}」から追加する話を選んでください（3話）`;
 
 /** なろうのバックアップ（合本を展開した .txt）。各話の末尾に【リアクション】、1話目の本文にルビ */
 const sep = (n: number) => `------------------------- エピソード${n}開始 -------------------------`;
@@ -147,7 +147,7 @@ test("途中の話で［入力］→「バックアップから」でカクヨ�
 
       // 2話目の印を外す → 足すのは2話
       await chooseEntries(session, ["第2話　朝"]);
-      const asked = await waitDialogWith(session, "2話を足します。どこへ足しますか？", "足す先を訊く確認の窓（2話）が出る");
+      const asked = await waitDialogWith(session, "2話を追加します。どこへ追加しますか？", "足す先を訊く確認の窓（2話）が出る");
       // ［次の話として足す］：第4〜5話。後ろの 004・005 の2話の名前が変わる（番号が2つずつずれる）
       expect(asked).toContain("第4〜5話として2話を足します");
       expect(asked).toContain("あとの話のファイル名が変わります（2話。番号が2つずつ後ろへずれます）");
@@ -193,7 +193,7 @@ test("［次の話として足す］を選ぶと、後ろの話の番号が足�
       await startBackupImport(session, frame, ZIP_NAME, ZIP_LIST_TITLE);
       await acceptQuickPick(page); // 3話とも足す
       const since = Date.now();
-      await waitDialogWith(session, "3話を足します。どこへ足しますか？", "足す先を訊く確認の窓（3話）が出る");
+      await waitDialogWith(session, "3話を追加します。どこへ追加しますか？", "足す先を訊く確認の窓（3話）が出る");
       await pressDialogButton(page, "次の話として足す");
 
       // 003 まではそのまま。004〜006 に足した話（題が名前に付く）。旧 004・005 は 007・008 へ
@@ -216,7 +216,7 @@ test("［次の話として足す］を選ぶと、後ろの話の番号が足�
         since
       );
       await expectUntouched(session, ["001.txt", "002.txt", "003.txt"]);
-      await waitForNotice(session, (message) => message.includes("3話を、第4〜6話として足しました"), "「3話を、第4〜6話として足しました」の知らせ", { since });
+      await waitForNotice(session, (message) => message.includes("3話を、第4〜6話として追加しました"), "「3話を、第4〜6話として追加しました」の知らせ", { since });
 
       // 最初の話が原稿エディターで開く
       await frontFrameShowing(page, "夜が更けていく", "足した最初の話（004_転生前夜.txt）が前に出た面に描かれる", 30_000);
@@ -255,7 +255,7 @@ test("［最後に加える］を選ぶと、最後の次の番号から題の�
       await startBackupImport(session, frame, ZIP_NAME, ZIP_LIST_TITLE);
       await chooseEntries(session, ["第2話　朝"]);
       const since = Date.now();
-      await waitDialogWith(session, "2話を足します。どこへ足しますか？", "足す先を訊く確認の窓（2話）が出る");
+      await waitDialogWith(session, "2話を追加します。どこへ追加しますか？", "足す先を訊く確認の窓（2話）が出る");
       await pressDialogButton(page, "最後に加える");
 
       await waitNames(session, [...FIVE, "006_転生前夜.txt", "007_昼.txt"], "話が7つになり、足した2話が006・007になる", since);
@@ -269,7 +269,7 @@ test("［最後に加える］を選ぶと、最後の次の番号から題の�
       );
       // 元の5話は名前も本文も変わらない
       await expectUntouched(session, FIVE);
-      await waitForNotice(session, (message) => message.includes("最後の話のあとに足しました") && message.includes("第6〜7話"), "最後の話のあとに足した知らせ", { since });
+      await waitForNotice(session, (message) => message.includes("最後の話のあとに追加しました") && message.includes("第6〜7話"), "最後の話のあとに足した知らせ", { since });
     },
     launchWith({ [ZIP_NAME]: KAKUYOMU_ZIP })
   );
@@ -284,10 +284,10 @@ test("なろうのバックアップ（合本の .txt）で2話足すと、足�
     async (session) => {
       const { page } = session;
       const frame = await openEpisode(page, "003.txt", "三話の本文");
-      await startBackupImport(session, frame, NAROU_NAME, `「${NAROU_NAME}」から足す話を選んでください（2話）`);
+      await startBackupImport(session, frame, NAROU_NAME, `「${NAROU_NAME}」から追加する話を選んでください（2話）`);
       await acceptQuickPick(page);
       const since = Date.now();
-      await waitDialogWith(session, "2話を足します。どこへ足しますか？", "足す先を訊く確認の窓（2話）が出る");
+      await waitDialogWith(session, "2話を追加します。どこへ追加しますか？", "足す先を訊く確認の窓（2話）が出る");
       await pressDialogButton(page, "最後に加える");
 
       await waitNames(session, [...FIVE, "006_自殺の後始末.txt", "007_ラジオ.txt"], "話が7つになり、足した2話が006・007になる", since);

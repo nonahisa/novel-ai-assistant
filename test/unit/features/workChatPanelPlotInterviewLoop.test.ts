@@ -687,7 +687,7 @@ describe("対話式プロット作成（型）", () => {
 
     // 2度とも受け取れず止まった。どの枠かを言い、飛ばす札も出す
     const stopped = h.posted[h.posted.length - 1];
-    expect(stopped.reply).toContain("【起】について思いついたことを書けば、その答えにします");
+    expect(stopped.reply).toContain("【起】について思いついたことを書けば、その回答にします");
     expect(stopped.options).toEqual([
       PLOT_RETRY_OPTION,
       PLOT_SKIP_OPTION,

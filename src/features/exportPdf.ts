@@ -150,7 +150,7 @@ export async function exportPdf(work: WorkEntry): Promise<void> {
   const droppedNote =
     gridNote +
     (conflicted.length > 0
-      ? `\nどちらの文を残すか決まっていない${conflicted.length}件は外しました（${conflicted.join(
+      ? `\nどちらの文を残すか決まっていない${conflicted.length}件は除外しました（${conflicted.join(
           "、"
         )}）。`
       : "") + emptyNote(empty);
@@ -236,7 +236,7 @@ export async function exportEpisodePdf(
       const message = error instanceof Error ? error.message : String(error);
       useLogFile(work.folderPath);
       logFailure("この話のPDF：原稿を読めなかった", { ファイル: episode.fileName, 内容: message });
-      await vscode.window.showErrorMessage(`${episode.fileName} を読めませんでした。${message}`);
+      await vscode.window.showErrorMessage(`${episode.fileName} を読み込めませんでした。${message}`);
       return;
     }
     const inner = collectedEpisodeAt(file.text, caretLine);
@@ -343,7 +343,7 @@ async function composePdfExport(
       return {
         ok: false,
         kind: "unreadable",
-        message: `${episode.fileName} を読めませんでした。${message}`,
+        message: `${episode.fileName} を読み込めませんでした。${message}`,
       };
     }
     // **未解決の競合をそのまま組まない。** マーカーと両方の版が混ざった紙は
@@ -391,7 +391,7 @@ async function composePdfExport(
         conflicted.length > 0
           ? "選んだ話はすべて、どちらの文を残すか決まっていないため、書き出しませんでした。" +
             conflictFixHint(canRunProcesses())
-          : "紙に出せる本文がありませんでした。" + emptyNote(empty),
+          : "印刷できる本文がありませんでした。" + emptyNote(empty),
     };
   }
 
@@ -499,7 +499,7 @@ export async function exportPdfForRequest(
       `上下の余白は${describeHeaderFooter(headerFooter)}で組みました（${lines.source}）。`,
   ];
   if (headerFooterUses(plan.headerFooter, "author")) {
-    notices.push("作者名を刷る余白は、外からは名前を訊けないため空けました。");
+    notices.push("作者名を印刷する余白は、外部からの実行では名前を入力できないため空けました。");
   }
 
   const composed = await composePdfExport(work, {
@@ -786,7 +786,7 @@ async function pickGrid(): Promise<PaperChoice | undefined> {
       },
       {
         label: "縦書き・A4縦置き",
-        detail: "用紙を縦長に使います。行が多いと字が小さくなります",
+        detail: "用紙を縦長に使います。行が多いと文字が小さくなります",
         paper: "a4-portrait" as const,
         vertical: true,
       },
@@ -811,7 +811,7 @@ async function pickGrid(): Promise<PaperChoice | undefined> {
       },
       {
         label: "句読点をぶら下げない",
-        detail: "「。」「、」が行の頭に来るときは、前の字ごと次の行へ送ります",
+        detail: "「。」「、」が行の先頭に来るときは、前の文字と一緒に次の行へ移します",
         hanging: false,
       },
       cancelItem(),
@@ -850,7 +850,7 @@ async function pickGridMargin(
         label: `${margin.label}（${margin.mm}mm）`,
         detail:
           margin.id === "normal"
-            ? `字の大きさは${points(margin.mm)}。綴じしろや書き込みの余裕があります`
+            ? `文字の大きさは${points(margin.mm)}。綴じしろや書き込みの余裕があります`
             : `字が${points(GRID_MARGIN_MM)}から${points(margin.mm)}に大きくなります。` +
               "家庭用のプリンターは紙の端の数mmに刷れないことがあります",
         mm: margin.mm,
@@ -872,11 +872,11 @@ async function askGridNumber(
 ): Promise<number | undefined> {
   const typed = await askText({
     title: what,
-    prompt: `${what}を数字で入れてください（${GRID_MIN}〜${GRID_MAX}）`,
+    prompt: `${what}を数字で入力してください（${GRID_MIN}〜${GRID_MAX}）`,
     placeHolder: `例：${example}`,
     validateInput: (value) => {
       const trimmed = value.trim();
-      if (!/^\d+$/.test(trimmed)) return "半角の数字で入れてください";
+      if (!/^\d+$/.test(trimmed)) return "半角の数字で入力してください";
       const number = Number(trimmed);
       if (number < GRID_MIN || number > GRID_MAX) {
         return `${GRID_MIN}から${GRID_MAX}までの数にしてください`;
@@ -973,13 +973,13 @@ async function pickHeaderFooter(
         label: "この紙の既定のまま",
         description: describeHeaderFooter(defaults),
         detail:
-          "ブラウザの印刷画面の「ヘッダーとフッター」（日付とファイルの場所）とは別のものです。あちらは外してください",
+          "ブラウザの印刷画面の「ヘッダーとフッター」（日付とファイルの場所）とは別のものです。そちらのチェックは外してください",
         margins: "default" as const,
       },
       {
         label: "刷るものと置き場所を選ぶ",
         detail:
-          "ページ番号・話の見出し・題名・作者名を、奇数ページと偶数ページごとに、ヘッダー・フッターの左・中央・右へ置きます",
+          "ページ番号・話の見出し・題名・作者名を、奇数ページと偶数ページごとに、ヘッダー・フッターの左・中央・右へ配置します",
         margins: "choose" as const,
       },
       cancelItem(),
@@ -1017,7 +1017,7 @@ async function chooseHeaderFooter(start: HeaderFooter): Promise<HeaderFooter | u
         })),
         cancelItem(),
       ],
-      { title: "置き場所を変えるものを選んでください", ignoreFocusOut: true }
+      { title: "配置を変えるものを選んでください", ignoreFocusOut: true }
     );
     if (!picked || isCancelItem(picked)) return undefined;
     if ("done" in picked) return current;
@@ -1053,7 +1053,7 @@ async function pickPlace(
           description: isNow
             ? "いまの置き場所"
             : occupant !== "none"
-              ? `いまは${marginContentLabel(occupant)}（置くと、そちらは刷らなくなります）`
+              ? `いまは${marginContentLabel(occupant)}（配置すると、そちらは印刷されなくなります）`
               : undefined,
           place,
         };
@@ -1061,7 +1061,7 @@ async function pickPlace(
       cancelItem(),
     ],
     {
-      title: `${parityLabel}の「${marginContentLabel(content)}」をどこに置きますか`,
+      title: `${parityLabel}の「${marginContentLabel(content)}」をどこに配置しますか`,
       ignoreFocusOut: true,
     }
   );
@@ -1090,7 +1090,7 @@ async function askAuthorName(work: WorkEntry): Promise<string | undefined> {
   const typed = await askText({
     title: "余白に刷る作者名",
     prompt:
-      "上下の余白に刷る作者名（筆名）を入れてください。この書き出しにだけ使い、どこにも保存しません。",
+      "上下の余白に印刷する作者名（筆名）を入力してください。この書き出しにだけ使い、どこにも保存しません。",
     value: known,
     placeHolder: "例：山田太郎",
   });
@@ -1105,7 +1105,7 @@ async function askAuthorName(work: WorkEntry): Promise<string | undefined> {
  */
 function emptyNote(empty: readonly string[]): string {
   if (empty.length === 0) return "";
-  return `\n紙に出る本文が無かった${empty.length}件は外しました（${empty.join(
+  return `\n印刷する本文がなかった${empty.length}件は除外しました（${empty.join(
     "、"
   )}）。`;
 }

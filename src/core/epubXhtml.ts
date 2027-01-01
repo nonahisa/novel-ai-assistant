@@ -281,7 +281,7 @@ export function describePlacementOverflow(
   // **結果が違うので、言い方も分ける**
   return overflow.kind === "illustration"
     ? `${head}末尾に置きました。`
-    : `${head}末尾なので、改ページは入りません。`;
+    : `${head}末尾のため、改ページは入りません。`;
 }
 
 /**
@@ -401,7 +401,7 @@ export function describeMissingEpisode(
   const what = kind === "illustration" ? "挿絵" : "改ページ";
   return (
     `${what}の指定した話（${episodePath}）が見つかりません。` +
-    `この${what}は入れませんでした（改題・移動をしていないか確かめてください）。`
+    `この${what}は入れませんでした（改題・移動をしていないか確認してください）。`
   );
 }
 

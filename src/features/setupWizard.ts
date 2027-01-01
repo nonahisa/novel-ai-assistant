@@ -247,7 +247,7 @@ async function showPlan(
   if (manager === "none") {
     items.push({
       label: "$(link-external) Ollamaの配布ページを開く",
-      detail: "この環境では自動で入れられないため、手動で入れてください",
+      detail: "この環境では自動でインストールできないため、手動でインストールしてください",
       action: async () => {
         await vscode.env.openExternal(vscode.Uri.parse(DOWNLOAD_PAGE));
       },
@@ -257,7 +257,7 @@ async function showPlan(
   const summary =
     required.length > 0
       ? `AIを使うには あと${required.length}件 必要です`
-      : "必須のものは揃っています（任意のものがまだです）";
+      : "必須のものはすべてインストール済みです（任意のものが残っています）";
 
   const picked = await showQuickPickKeepingFocus([...items, cancelItem()], {
     title: "統合小説執筆環境のセットアップ",
@@ -279,8 +279,8 @@ export function buildSetupDocument(plan: SetupPlan): string {
   const lines = [
     "# セットアップで入れるもの",
     "",
-    "この拡張機能を入れただけでは、AIを使う機能は動きません。",
-    "下のものを足すと使えるようになります。**すべてを入れる必要はありません。**",
+    "この拡張機能をインストールしただけでは、AIを使う機能は動きません。",
+    "下のものを追加すると使えるようになります。**すべてをインストールする必要はありません。**",
     "",
     "| | 何 | 何のために | 大きさ |",
     "|---|---|---|---|",
@@ -324,8 +324,8 @@ export function buildSetupDocument(plan: SetupPlan): string {
     "",
     "- Ollamaのモデル：`ollama rm <モデル名>` で消せます",
     "- Ollama本体・Git・GitHub CLI：Windowsの「アプリと機能」から削除できます",
-    "- Macでは、アプリ（Ollama など）は「アプリケーション」フォルダーからゴミ箱へ入れると消せます。" +
-      "Homebrew で入れたものは、ターミナルで `brew uninstall <名前>`（例：`brew uninstall ollama`）で消せます",
+    "- Macでは、アプリ（Ollama など）は「アプリケーション」フォルダーからゴミ箱へ入れると削除できます。" +
+      "Homebrew でインストールしたものは、ターミナルで `brew uninstall <名前>`（例：`brew uninstall ollama`）で削除できます",
     "",
     "モデルを消しても、作品のファイルや設定資料は変わりません。"
   );
@@ -363,7 +363,7 @@ async function installEntries(
   const names = entries.map((entry) => entry.requirement.label).join("\n・");
   const proceed = "入れる";
   const confirmed = await vscode.window.showWarningMessage(
-    `次のものを入れます。合計 ${totalSizeLabel(entries)} ほど取得します。\n\n・${names}`,
+    `次のものをインストールします。合計 ${totalSizeLabel(entries)} ほど取得します。\n\n・${names}`,
     { modal: true, detail: "回線の速さによっては数十分かかります。途中で中止できます。" },
     proceed
   );
@@ -384,7 +384,7 @@ async function installEntries(
     }
     if (outcome.kind === "cancelled") {
       notifyDone(
-        `${entry.requirement.label} の導入を取りやめました。`
+        `${entry.requirement.label} の導入を中止しました。`
       );
       break;
     }
@@ -440,7 +440,7 @@ async function guideLogin(registry: AIRegistry): Promise<void> {
   // 済んだあとに押す道を、この知らせに付ける（メニューに無い名前を言わない）
   const recheck = "ログインできたので確かめる";
   const next = await vscode.window.showInformationMessage(
-    "コマンドをクリップボードへ入れました。ターミナルへ貼り付けて実行してください。",
+    "コマンドをクリップボードにコピーしました。ターミナルへ貼り付けて実行してください。",
     recheck
   );
   if (next !== recheck) return;
@@ -467,7 +467,7 @@ async function guideManualInstall(
   if (!steps) {
     return {
       kind: "failed",
-      detail: "この環境では自動で入れられません。配布ページから入れてください。",
+      detail: "この環境では自動でインストールできません。配布ページからインストールしてください。",
     };
   }
 
@@ -503,7 +503,7 @@ async function guideManualInstall(
   if (answer === "コマンドをコピー" && command) {
     await vscode.env.clipboard.writeText(command);
     notifyDone(
-      "コマンドをクリップボードへ入れました。ターミナルへ貼り付けて実行してください。"
+      "コマンドをクリップボードにコピーしました。ターミナルへ貼り付けて実行してください。"
     );
   } else if (answer === "配布ページを開く") {
     await vscode.env.openExternal(vscode.Uri.parse(steps.page));

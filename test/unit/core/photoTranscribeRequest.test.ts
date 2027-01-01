@@ -92,7 +92,7 @@ describe("置き場のファイルの形", () => {
     if (read.ok) return;
     expect(read.kind).toBe("broken");
     expect(read.reason).toContain(PHOTO_REQUEST_FILE_NAME);
-    expect(read.reason).toContain("直さずに");
+    expect(read.reason).toContain("変更していません");
   });
 
   test("形の違うもの（配列・request が文字列でない）も壊れとして止める", () => {

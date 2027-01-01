@@ -92,20 +92,20 @@ export function parseChaptersClipboard(text: string): ChaptersClipboardResult {
   const version = envelope[CHAPTERS_MARKER];
   if (version !== CHAPTERS_ENVELOPE_VERSION) {
     return invalid(
-      `章立ての形式のバージョン（${String(version)}）が、この拡張機能で読めるもの（${CHAPTERS_ENVELOPE_VERSION}）と違います。` +
-        "統合小説執筆環境ヘルパーと統合小説執筆環境の両方を新しくしてから、もう一度お試しください。"
+      `章立ての形式のバージョン（${String(version)}）が、この拡張機能で読み込めるもの（${CHAPTERS_ENVELOPE_VERSION}）と違います。` +
+        "統合小説執筆環境ヘルパーと統合小説執筆環境の両方を更新してから、もう一度お試しください。"
     );
   }
   const site = envelope.site;
   if (typeof site !== "string" || !CHAPTER_SITES.includes(site as ChapterEnvelopeSite)) {
-    return invalid("章立ての出どころ（投稿サイト）が読めませんでした。");
+    return invalid("章立ての出どころ（投稿サイト）を読み込めませんでした。");
   }
   const episodes = envelope.episodes;
   if (!Array.isArray(episodes)) {
     return invalid("章立ての形が正しくありません。");
   }
   if (episodes.length === 0) {
-    return invalid("章立てに話が1つも入っていませんでした。作品管理の画面が開き切ってから、もう一度お試しください。");
+    return invalid("章立てに話が1つも入っていませんでした。作品管理の画面の表示が終わってから、もう一度お試しください。");
   }
   if (episodes.length > MAX_EPISODES) {
     return invalid(`話が${episodes.length}個あり、一度に受けられる数（${MAX_EPISODES}）を超えています。`);

@@ -65,7 +65,7 @@ export function decodePngDataUrl(dataUrl: string): Uint8Array {
 
   if (!value.startsWith(PNG_DATA_URL_PREFIX)) {
     throw new Error(
-      "焼いた画像を受け取れませんでした（PNGとして届いていません）。" +
+      "焼いた画像を受信できませんでした（PNGとして届いていません）。" +
         "パネルを開き直してからもう一度お試しください。"
     );
   }
@@ -106,7 +106,7 @@ export function decodePngDataUrl(dataUrl: string): Uint8Array {
 
   if (!startsWithPngMagic(bytes)) {
     throw new Error(
-      "焼いた画像がPNGとして読めませんでした。" +
+      "焼いた画像がPNGとして読み込めませんでした。" +
         "パネルを開き直してからもう一度お試しください。"
     );
   }
@@ -116,7 +116,7 @@ export function decodePngDataUrl(dataUrl: string): Uint8Array {
 
 function brokenMessage(): string {
   return (
-    "焼いた画像を復元できませんでした（受け取ったデータが壊れています）。" +
+    "焼いた画像を復元できませんでした（受信したデータが破損しています）。" +
     "パネルを開き直してからもう一度お試しください。"
   );
 }

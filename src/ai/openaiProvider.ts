@@ -104,7 +104,7 @@ export class OpenAIProvider implements ApiKeyProvider {
   readonly apiKeyHelp: ApiKeyHelp = {
     title: "ChatGPTのAPIキーを入力してください",
     prompt:
-      "platform.openai.com の API keys で発行できます。入力内容は資格情報ストアに保存され、settings.jsonには書き込まれません。",
+      "platform.openai.com の API keys で発行できます。入力内容は資格情報ストアに保存され、settings.jsonには保存されません。",
     placeHolder: "APIキーを貼り付けてください",
     validate: validateApiKeyFormat,
   };
@@ -501,7 +501,7 @@ export function asContextOverflowError(
   if (!classifyContextOverflow(status, error.detail ?? "")) return undefined;
 
   return new AIError(
-    `${label}へ送った内容が、モデルの読める長さを超えました。`,
+    `${label}へ送信した内容が、モデルの扱える長さを超えました。`,
     "context_overflow",
     // **本文を捨てない。** 実際の長さと上限が書かれており、
     // どれだけ削ればよいかはここからしか分からない

@@ -62,7 +62,7 @@ button {
     <div class="head"><label for="postscript">後書き</label><span id="postscriptCount"></span></div>
     <textarea id="postscript" disabled></textarea>
   </div>
-  <div id="trouble" role="alert" hidden>下書きを保存できませんでした。閉じるとこの字が残らないことがあるので、別の所へ写しておいてください。</div>
+  <div id="trouble" role="alert" hidden>下書きを保存できませんでした。閉じるとこの文章が残らないことがあるため、別の場所へコピーしておいてください。</div>
   <button id="close" type="button">投稿の案内に戻る</button>
 </main>
 <script nonce="${nonce}">

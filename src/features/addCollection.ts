@@ -126,7 +126,7 @@ export async function tryRegisterAsCollection(
     {
       canPickMany: true,
       title: `${describeScan(scan, root)}登録するものを選んでください`,
-      placeHolder: "外したいもののチェックを外して、OKを押してください",
+      placeHolder: "登録しないもののチェックを外して、OKを押してください",
       ignoreFocusOut: true,
     }
   );
@@ -158,7 +158,7 @@ async function askWhichToRegister(
     [
       {
         label: `$(library) 中の${childCount}件の作品を登録する`,
-        detail: "書庫として扱います（こちらが多い形です）",
+        detail: "書庫として扱います（一般的な形です）",
         choice: "children" as const,
       },
       {

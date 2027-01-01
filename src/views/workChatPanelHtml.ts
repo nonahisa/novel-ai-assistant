@@ -513,7 +513,7 @@ body.dragging #drop-overlay { display: flex; }
 ${large ? TOOLBAR_HTML : ""}
 <div id="log">
   <div id="empty">
-    作品について、思いついたまま日本語で聞いてください。<br>
+    作品について、思いついたまま日本語で質問してください。<br>
     いま開いているファイルを見ながら答えます。
     <ul>
       <li>このテーマの案を3つ出して</li>
@@ -522,7 +522,7 @@ ${large ? TOOLBAR_HTML : ""}
     </ul>
   </div>
 </div>
-<div id="drop-overlay">落とすと取り込みます</div>
+<div id="drop-overlay">ドロップすると取り込みます</div>
 <div id="thinking" hidden>考えています…</div>
 <div id="composer">
   <!-- 聞き方の例。中身は拡張機能側から届いたものをその都度作り直す
@@ -690,7 +690,7 @@ function renderExamples() {
     const button = document.createElement('button');
     button.className = 'example';
     button.textContent = text;
-    button.title = '入力欄に入れます（送りません）';
+    button.title = '入力欄に入ります（送信はしません）';
     button.addEventListener('click', () => {
       inputEl.value = text;
       // 書き換えてから送れるように、焦点は入力欄へ渡す
@@ -1364,7 +1364,7 @@ function sendBackupFile(file) {
       });
     },
     () => {
-      appendNote('「' + file.name + '」を読めませんでした。Shiftを押しながら落とし直してください。');
+      appendNote('「' + file.name + '」を読み込めませんでした。Shiftを押しながら、もう一度ドロップしてください。');
     }
   );
 }
@@ -1397,7 +1397,7 @@ document.addEventListener('drop', (event) => {
   if (files && files.length > 0) {
     event.preventDefault();
     if (files.length > 1) {
-      appendNote('バックアップは1つずつ受け取ります。最初の「' + files[0].name + '」だけを確かめます。');
+      appendNote('バックアップは1つずつ取り込みます。最初の「' + files[0].name + '」だけを確認します。');
     }
     sendBackupFile(files[0]);
     return;
@@ -1455,7 +1455,7 @@ window.addEventListener('message', (event) => {
     const providerEl = document.getElementById('context-provider');
     // 有料かどうかは、送る前に常に見えている必要がある
     providerEl.textContent = message.provider
-      ? '／ ' + message.provider + (message.paid ? '（有料・送るたびに課金）' : '')
+      ? '／ ' + message.provider + (message.paid ? '（有料・送信するたびに課金）' : '')
       : '';
     providerEl.className = message.paid ? 'paid' : '';
     // AIが分からないときは押せる場所を出さない（開く先が意味を持たない）

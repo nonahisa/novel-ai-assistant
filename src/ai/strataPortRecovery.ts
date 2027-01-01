@@ -54,7 +54,7 @@ export function bindStrataLogSource(source: StrataLogSource | undefined): void {
  */
 export const desktopStrataLogSource: StrataLogSource = async () => {
   if (!canRunProcesses()) {
-    return { ok: false, reason: "ブラウザ版では Strata の記録を読めません。" };
+    return { ok: false, reason: "ブラウザ版では Strata の記録を読み込めません。" };
   }
   const { readStrataDesktopLogs } = await import("./strataLogReader.js");
   return readStrataDesktopLogs();

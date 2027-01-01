@@ -183,7 +183,7 @@ describe("表紙・裏表紙が読めないとき（設計書6.65.8）", () => {
     await exportEpub(work);
     const error = textOf("error");
 
-    expect(error).toContain("裏表紙の画像を読めませんでした");
+    expect(error).toContain("裏表紙の画像を読み込めませんでした");
     expect(error).toContain("backCoverImagePath");
     expect(error).not.toContain("coverImagePath を確かめて");
     // 読めないまま本を出さない（表紙のときと同じ扱い）
@@ -196,7 +196,7 @@ describe("表紙・裏表紙が読めないとき（設計書6.65.8）", () => {
     await exportEpub(work);
     const error = textOf("error");
 
-    expect(error).toContain("表紙の画像を読めませんでした");
+    expect(error).toContain("表紙の画像を読み込めませんでした");
     expect(error).toContain("coverImagePath");
     expect(error).not.toContain("backCoverImagePath");
   });
@@ -241,7 +241,7 @@ describe("書体が読めないとき（設計書6.65.11）", () => {
     expect(textOf("error")).toBe("");
     expect(info).toContain("EPUBを書き出しました");
     expect(info).toContain(
-      "本文用の書体「素材/無い書体.ttf」を読めませんでした。この書体は組み込んでいません。"
+      "本文用の書体「素材/無い書体.ttf」を読み込めませんでした。この書体は組み込んでいません。"
     );
   });
 });
@@ -332,7 +332,7 @@ describe("口絵・あとがきの面（設計書6.65.15）", () => {
 
     expect(names).toContain("OEBPS/plate-page-1.xhtml");
     expect(names).toContain("OEBPS/plate-1.png");
-    expect(textOf("info")).not.toContain("読めませんでした");
+    expect(textOf("info")).not.toContain("読み込めませんでした");
   });
 });
 
@@ -376,7 +376,7 @@ describe("保留の面は本に入らない（設計書6.65.15の段D）", () =>
     expect(names).not.toContain("OEBPS/plate-page-1.xhtml");
     expect(names).not.toContain("OEBPS/plate-1.png");
     // 保留は作者が自分で選んだこと。**読めなかったときのような苦情は出さない**
-    expect(textOf("info")).not.toContain("読めませんでした");
+    expect(textOf("info")).not.toContain("読み込めませんでした");
   });
 
   /**

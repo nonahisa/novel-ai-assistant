@@ -341,7 +341,7 @@ describe("読める長さだけ測る", () => {
     // 30 + 40 × 20 = 830秒 → ×1.5 = 1,245 → 30秒刻みで 1,260秒（手元の上限1800以内）
     expect(ledger().timeoutSeconds).toBe(1260);
     expect(noticeText(showInformationMessage)).toContain(
-      "仕事に近い形の測定から見立てた値"
+      "実際の処理に近い形の測定から見積もった値"
     );
   });
 
@@ -351,7 +351,7 @@ describe("読める長さだけ測る", () => {
 
     await measureContext(registry, "default", undefined, "input");
 
-    expect(noticeText(showInformationMessage)).not.toContain("仕事に近い形");
+    expect(noticeText(showInformationMessage)).not.toContain("実際の処理に近い形");
   });
 });
 

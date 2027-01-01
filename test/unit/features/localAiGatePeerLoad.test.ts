@@ -143,11 +143,11 @@ describe("もう一方の手元AIが載せているときの窓", () => {
     ).rejects.toBeInstanceOf(AiQueueAbortError);
 
     expect(shown).toHaveLength(1);
-    expect(shown[0].message).toBe("手元のAIへ送る前に確かめてください。");
+    expect(shown[0].message).toBe("手元のAIへ送信する前に確認してください。");
     expect(shown[0].detail).toBe(
-      "Strata がモデル（qwen4-35b-a3b-compact）を載せています。" +
-        "このまま Ollama へ送ると、GPU のメモリが足りずにモデルが載らないことがあります。" +
-        "Strata のアプリの［モデル］で［読み込み解除］を押すと空きます。"
+      "Strata がモデル（qwen4-35b-a3b-compact）を読み込んでいます。" +
+        "このまま Ollama へ送信すると、GPU のメモリが足りずにモデルを読み込めないことがあります。" +
+        "Strata のアプリの［モデル］で［読み込み解除］を押すとメモリが空きます。"
     );
     expect(shown[0].items).toEqual(["待つ", "このまま送る", "やめる"]);
   });
@@ -185,9 +185,9 @@ describe("もう一方の手元AIが載せているときの窓", () => {
     ).rejects.toBeInstanceOf(AiQueueAbortError);
 
     expect(details).toEqual([
-      "Ollama がモデル（gemma4:26b）を載せています。" +
-        "このまま Strata へ送ると、GPU のメモリが足りずにモデルが載らないことがあります。" +
-        "Ollama は使わずにいると数分で自分で下ろします。",
+      "Ollama がモデル（gemma4:26b）を読み込んでいます。" +
+        "このまま Strata へ送信すると、GPU のメモリが足りずにモデルを読み込めないことがあります。" +
+        "Ollama は使わずにいると、数分で自動的にモデルを解放します。",
     ]);
     // LM Studio の自前の口も聞くが、404（動いていない）は載せていないとみなす
     expect(fetched).toContain("http://localhost:1234/api/v0/models");

@@ -52,7 +52,7 @@ export const TUNING_SCOPE_CHOICES: readonly TuningScopeChoice[] = [
     scope: "work",
     label: "仕事に近い形で測る",
     detail:
-      "数分で終わります（遅いモデルでは十数分）。誤字脱字と同じ形の短い文を数回送り、待ち時間と1000字あたりの秒数、考えるモデルかどうかを測ります。",
+      "数分で終わります（遅いモデルでは十数分）。誤字脱字と同じ形の短い文を数回送信し、待ち時間と1000字あたりの秒数、考えるモデルかどうかを測ります。",
   },
   {
     scope: "input",
@@ -70,7 +70,7 @@ export const TUNING_SCOPE_CHOICES: readonly TuningScopeChoice[] = [
     scope: "both",
     label: "両方まとめて測る",
     detail:
-      "これまでと同じです。読める長さのあとに書ける長さを測るので、合わせて1時間以上かかることがあります。",
+      "これまでと同じです。読める長さのあとに書ける長さを測るため、合わせて1時間以上かかることがあります。",
   },
 ];
 

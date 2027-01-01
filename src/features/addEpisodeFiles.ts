@@ -147,7 +147,7 @@ export async function writeNewEpisodes(
     if (!bytes) {
       skipped.push({
         label: file.label,
-        reason: `手元の原稿の文字コード（${reference?.encoding ?? ""}）で書けない文字があります`,
+        reason: `手元の原稿の文字コード（${reference?.encoding ?? ""}）で保存できない文字があります`,
       });
       continue;
     }
@@ -163,10 +163,10 @@ export async function writeNewEpisodes(
         // （`docxImport.ts` と同じ線引き）。置いたあとで確かめられなかった
         // ときは、そのとおりに言う——作者がファイルを開いて確かめられるように
         reason: !(error instanceof AtomicWriteFileError)
-          ? `書けませんでした（${name}）：${detail}`
+          ? `保存できませんでした（${name}）：${detail}`
           : error.kind === "path_conflict" && error.persistenceState === "not_saved"
             ? `同じ名前のファイル（${name}）が既にあります（上書きしません）`
-            : `書けたか確かめられませんでした（${name}。開いて中身をお確かめください）：${detail}`,
+            : `保存できたかを確認できませんでした（${name}。開いて内容をご確認ください）：${detail}`,
       });
       // **記録の直前に書き先を向ける**（呼ぶ側が向けていても、ほかの機能が
       // 途中で別の作品へ向け直していることがある）

@@ -135,7 +135,7 @@ export async function copyBodyForPosting(
     work,
     summary:
       `${what}（${conversion.text.length.toLocaleString("ja-JP")}字）を` +
-      `${target.label}の書き方でコピーしました。原稿はそのままです。`,
+      `${target.label}の書き方でコピーしました。原稿は変更していません。`,
     // この入口は以前から通知で出していた（出し方を変えない）
     withoutButtons: "popup",
   });
@@ -184,7 +184,7 @@ export async function renameWithSubtitle(
         modal: true,
         detail:
           `${episode.fileName}\n  ↓\n${fromBody}\n\n` +
-          "中身は変えません。名前だけです。\n" +
+          "変わるのは名前だけです。内容は変わりません。\n" +
           "話数の部分（並び順を決めている部分）はそのまま残します。",
       },
       "変える",

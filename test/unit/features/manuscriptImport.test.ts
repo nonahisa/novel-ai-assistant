@@ -221,7 +221,7 @@ describe("原稿エディターの取り込み", () => {
     disk.set(sourcePath, encoder.encode("新しい話。\n"));
     const document = dirtyDocument("003.txt", "書きかけ\n", { write: true, more: "次の字" });
     expect(await importIntoEpisode({ work, filePath: diskPath("003.txt"), source: "text", scan: scanOf(), document })).toEqual({ changed: false });
-    expect(warnings.join("")).toContain("保存しているあいだに打った字");
+    expect(warnings.join("")).toContain("保存中に入力した文字");
     expect(warnings.join("")).not.toContain("保存できなかった");
     expect(asked).toEqual([]);
     expect(read("003.txt")).toBe("書きかけ\n");
@@ -333,7 +333,7 @@ describe("原稿エディターの取り込み", () => {
     const recovery = [...disk.keys()].filter((key) => key.includes(".novelai-recovery"));
     expect(recovery.length).toBeGreaterThan(0);
     expect(recovery.some((key) => decoder.decode(disk.get(key)) === "第003.txtの本文。\n")).toBe(true);
-    expect(infos.join("\n")).toContain("書き換える前の本文は控え");
+    expect(infos.join("\n")).toContain("書き換える前の本文はバックアップ");
   });
 
   test("窓を出したあとで外で書き換えられたら、ハッシュが合わないので上書きしない", async () => {
@@ -346,7 +346,7 @@ describe("原稿エディターの取り込み", () => {
     expect(result).toEqual({ changed: false });
     expect(read("003.txt")).toBe("外のアプリで直した本文。\n");
     expect(errors.join("\n")).toContain("取り込んでいません");
-    expect(errors.join("\n")).toContain("外で書き換えられました");
+    expect(errors.join("\n")).toContain("ほかのアプリや同期で変更されました");
   });
 
   test("開いている話に競合の印があれば、訊く前に止める", async () => {
@@ -378,7 +378,7 @@ describe("原稿エディターの取り込み", () => {
     const texts = [...disk.values()].map((bytes) => decoder.decode(bytes));
     expect(texts.filter((text) => text.includes("差し込む話。"))).toHaveLength(1); // 取り込み元だけ
     expect(errors.join("\n")).toContain("1件は済みました");
-    expect(warnings.join("\n")).toContain("まだどこにも入れていません");
+    expect(warnings.join("\n")).toContain("まだどこにも取り込んでいません");
     expect(warnings.join("\n")).toContain("第5話の番号が空いています");
   });
 
@@ -394,7 +394,7 @@ describe("原稿エディターの取り込み", () => {
     expect(read("006.txt")).toBe("第005.txtの本文。\n");
     expect(read("004.txt")).toBe("第004.txtの本文。\n");
     expect(errors.join("\n")).toContain("中止しました");
-    expect(warnings.join("\n")).toContain("まだどこにも入れていません");
+    expect(warnings.join("\n")).toContain("まだどこにも取り込んでいません");
   });
 
   test("Shift_JIS のテキストファイルを読み分けて取り込む", async () => {
@@ -417,7 +417,7 @@ describe("原稿エディターの取り込み", () => {
 
     expect(result).toEqual({ changed: false });
     expect(read("005.txt")).toBe("");
-    expect(warnings.join("\n")).toContain("文字コードを読み分けられませんでした");
+    expect(warnings.join("\n")).toContain("文字コードを判別できませんでした");
   });
 
   test("Word の文書を取り込む（.txt の話へはルビを投稿サイトの記法で入れる）", async () => {
@@ -448,7 +448,7 @@ describe("原稿エディターの取り込み", () => {
 
     expect(result).toEqual({ changed: false });
     expect(read("005.txt")).toBe("");
-    expect(warnings.join("\n")).toContain("Word の文書として読めませんでした");
+    expect(warnings.join("\n")).toContain("Word の文書として読み込めませんでした");
   });
 
   describe("投稿先に合わせた傍点（作者の答え 2026-11-08）", () => {

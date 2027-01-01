@@ -598,7 +598,7 @@ describe("失敗理由の説明", () => {
     // `lms server start` は0.2秒で通るので、逃げ道として案内する
     const message = describeStartFailure({ ok: false, reason: "timeout" });
 
-    expect(message).toContain("手で起動してから");
+    expect(message).toContain("手動で起動してから");
   });
 
   test("起動失敗は原因も添える", () => {

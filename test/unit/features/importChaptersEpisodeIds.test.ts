@@ -156,7 +156,7 @@ describe("章立ての話の番号", () => {
     // 投稿の記録が無い3話には付けない（記録を作らない）
     expect(posts).toHaveLength(2);
     expect(warned.some((message) => message.includes("食い違っています"))).toBe(true);
-    expect(informed.some((message) => message.includes("投稿の記録が無い1話"))).toBe(true);
+    expect(informed.some((message) => message.includes("投稿の記録がない1話"))).toBe(true);
     expect(changed).toEqual([work.id]);
     for (const [key, bytes] of manuscripts) expect(disk.get(key)).toBe(bytes);
   });
@@ -189,7 +189,7 @@ describe("章立ての話の番号", () => {
     await importChaptersFromHelper(deps);
     expect(readPosts().map((p) => p.siteEpisodeIdChecked)).toEqual(readPosts().map((p) => p.siteEpisodeId));
     expect(warned).toEqual([]);
-    expect(informed.some((message) => message.includes("話ぶん記録しました"))).toBe(false);
+    expect(informed.some((message) => message.includes("話分記録しました"))).toBe(false);
   });
 
   test("全部記録済みなら台帳は1バイトも変わらない", async () => {

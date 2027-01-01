@@ -112,7 +112,7 @@ describe("パソコンの登録", () => {
       isLocalAiHostApproved({ displayName: "Ollama", settingKey: "novelai.ollama.endpoint", endpoint: settings.ollama! })
     ).toBe(true);
     expect(confirms[0]?.message).toBe("Ollama（desk.tail1.ts.net） を登録しますか？");
-    expect(confirms[0]?.detail).toContain("つながりました（モデル 1個）");
+    expect(confirms[0]?.detail).toContain("接続しました（モデル 1個）");
     // 接続の確認は一覧を訊くだけ
     expect(fetched.map((call) => call.url)).toEqual(["https://desk.tail1.ts.net/api/tags"]);
   });
@@ -136,7 +136,7 @@ describe("パソコンの登録", () => {
   test("Tailscale の住所でなければ断り、何も送らない・書かない", async () => {
     const done = await registerRemoteLocalAi(deps({ kind: "ollama", address: "http://192.168.1.20:11434" }));
     expect(done).toBe(false);
-    expect(errors).toEqual(["Tailscale の住所（https://〜.ts.net）だけ登録できます"]);
+    expect(errors).toEqual(["Tailscale のアドレス（https://〜.ts.net）だけ登録できます"]);
     expect(fetched).toEqual([]);
     expect(settings.ollama).toBeUndefined();
   });
@@ -145,7 +145,7 @@ describe("パソコンの登録", () => {
     expect(
       await registerRemoteLocalAi(deps({ kind: "ollama", address: "https://desk.tail1.ts.net", reachable: false }))
     ).toBe(false);
-    expect(errors[0]).toContain("つながりませんでした");
+    expect(errors[0]).toContain("接続できませんでした");
     expect(confirms).toEqual([]);
     expect(
       await registerRemoteLocalAi(deps({ kind: "ollama", address: "https://desk.tail1.ts.net", answer: false }))
@@ -240,7 +240,7 @@ describe("接続の確認", () => {
     settings.lmstudio = "https://desk.tail1.ts.net/v1";
     await checkRegisteredRemoteLocalAi(deps({}));
     expect(fetched.map((call) => call.url)).toEqual(["https://desk.tail1.ts.net/v1/models"]);
-    expect(infos).toEqual(["LM Studio（desk.tail1.ts.net）：つながりました（モデル 1個）"]);
+    expect(infos).toEqual(["LM Studio（desk.tail1.ts.net）：接続しました（モデル 1個）"]);
   });
 
   test("登録が無ければ何も送らない", async () => {

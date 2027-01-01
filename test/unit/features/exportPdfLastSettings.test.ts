@@ -295,7 +295,7 @@ describe("外部AIからの書き出しは、前回の設定で組む", () => {
     const made = await exportPdfForRequest(work);
     if (!made.ok) throw new Error(made.reason);
     expect(made.notices[0]).toContain("奇数ページ：フッター右にページ番号／偶数ページ：フッター左にページ番号");
-    expect(made.notices.join("\n")).toContain("作者名を刷る余白は、外からは名前を訊けないため空けました");
+    expect(made.notices.join("\n")).toContain("作者名を印刷する余白は、外部からの実行では名前を入力できないため空けました");
     const html = exportedHtmls()[0];
     expect(html).not.toContain("&quot;author&quot;");
   });

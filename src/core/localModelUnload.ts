@@ -238,9 +238,9 @@ function namedAll(models: readonly LoadedModel[]): string {
 /** 読めなかった相手の一文。読めていれば undefined */
 export function readingTrouble(target: UnloadTarget, reading: LoadedReading): string | undefined {
   const name = LOCAL_AI_KIND_LABELS[target];
-  if (reading.kind === "unreachable") return `${name} には届きませんでした（${reading.reason}）。`;
+  if (reading.kind === "unreachable") return `${name} には接続できませんでした（${reading.reason}）。`;
   if (reading.kind === "unreadable") {
-    return `${name} に載っているモデルは読めませんでした（${reading.reason}）。`;
+    return `${name} に読み込まれているモデルを確認できませんでした（${reading.reason}）。`;
   }
   return undefined;
 }
@@ -253,30 +253,30 @@ export function nothingLoadedMessage(readings: Readings, endpoints: Endpoints): 
   const troubles = UNLOAD_TARGETS.flatMap((t) => readingTrouble(t, readings[t]) ?? []);
   const idle = UNLOAD_TARGETS.filter((t) => readings[t].kind === "ok").map((t) => LOCAL_AI_KIND_LABELS[t]);
   const lines = [...troubles];
-  if (idle.length === UNLOAD_TARGETS.length) lines.push("載っているモデルはありません。");
-  else if (idle.length > 0) lines.push(`${idle.join("と")} に載っているモデルはありません。`);
+  if (idle.length === UNLOAD_TARGETS.length) lines.push("読み込まれているモデルはありません。");
+  else if (idle.length > 0) lines.push(`${idle.join("と")} に読み込まれているモデルはありません。`);
   const places = UNLOAD_TARGETS.map(
     (t) => `${LOCAL_AI_KIND_LABELS[t]} は ${endpointHostKey(endpoints[t]) ?? endpoints[t]}`
   ).join("、");
-  lines.push(`見た場所は、${places} です。場所は、メニューの「環境設定」→「設定管理」で変えられます。`);
+  lines.push(`確認した接続先は、${places} です。接続先は、メニューの「環境設定」→「設定管理」で変更できます。`);
   return lines.join("");
 }
 
 /** こちらから下ろせない物の案内 */
 export function manualUnloadMessage(models: readonly LoadedModel[]): string {
   return (
-    `${namedAll(models)}は、LM Studio の画面で下ろしてください。` +
-    "このバージョンの LM Studio のモデルは、ほかのソフトからは下ろせません（0.4.0 からは下ろせます）。"
+    `${namedAll(models)}は、LM Studio の画面で解放してください。` +
+    "このバージョンの LM Studio のモデルは、ほかのソフトからは解放できません（0.4.0 からは解放できます）。"
   );
 }
 
 /** 確かめの窓の文 */
 export function unloadConfirmMessage(models: readonly LoadedModel[], endpoints: Endpoints): string {
   return [
-    `モデル${models.length}個を下ろしますか？`,
+    `モデル${models.length}個を解放しますか？`,
     ...models.map((model) => `${model.name}：${targetHeading(model.target, endpoints[model.target])}`),
     "",
-    "ほかのソフトや別の窓が使っている途中なら、その答えが止まることがあります。",
+    "ほかのソフトや別のウィンドウが使用中なら、その回答が途中で終了することがあります。",
   ].join("\n");
 }
 
@@ -305,24 +305,24 @@ export function unloadResultMessage(outcomes: readonly UnloadOutcome[]): { text:
   const lines: string[] = [];
   // 断られた物に「使っている途中なら」と言わない（待っても下りない）
   const refused = of("remaining").filter((o) => o.reason);
-  if (refused.length > 0) lines.push(`${names(refused)}を下ろせませんでした${reasons(refused)}。`);
+  if (refused.length > 0) lines.push(`${names(refused)}を解放できませんでした${reasons(refused)}。`);
   const remaining = of("remaining").filter((o) => !o.reason);
   if (remaining.length > 0) {
     lines.push(
-      `${names(remaining)}を下ろせませんでした。` +
-        "使っている途中なら、終わってから下りることがあります。少し待って、もう一度お試しください。"
+      `${names(remaining)}を解放できませんでした。` +
+        "使用中のときは、終わってから解放されることがあります。少し待って、もう一度お試しください。"
     );
   }
   const unknown = of("unknown");
   if (unknown.length > 0) {
-    lines.push(`${names(unknown)}は、下ろせたかを確かめられませんでした${reasons(unknown)}。`);
+    lines.push(`${names(unknown)}は、解放できたかを確認できませんでした${reasons(unknown)}。`);
   }
   const manual = of("manual");
   if (manual.length > 0) lines.push(manualUnloadMessage(manual.map((o) => o.model)));
   const failed = lines.length > 0;
   const done = of("done");
-  if (done.length > 0) lines.push(`${names(done)}を下ろしました。`);
+  if (done.length > 0) lines.push(`${names(done)}を解放しました。`);
   const gone = of("alreadyGone");
-  if (gone.length > 0) lines.push(`${names(gone)}は、もう載っていませんでした。`);
+  if (gone.length > 0) lines.push(`${names(gone)}は、すでに解放されていました。`);
   return { text: lines.join(""), failed };
 }

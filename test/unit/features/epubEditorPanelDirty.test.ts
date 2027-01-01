@@ -456,7 +456,7 @@ describe("退避したあとに設計図が外で変わっていたら、復元�
 
     const message = asked.join("\n");
     expect(message).toContain(
-      "いつの下書きか分からないため確認します" +
+      "いつの下書きか特定できないため確認します" +
         "（退避したあとに設計図が変わっている可能性があります）"
     );
     expect(message).not.toContain("退避したあとに設計図が保存されています");
@@ -524,8 +524,8 @@ describe("閉じたときの控えを、見せないまま消さない", () => {
 
     refusals = Infinity;
     await open();
-    expect(asked.join("\n")).toContain("控えを読めませんでした");
-    expect(asked.join("\n")).toContain("控えは残してあります");
+    expect(asked.join("\n")).toContain("下書きを読み込めませんでした");
+    expect(asked.join("\n")).toContain("下書きは残してあります");
     await send({ type: "save", config: { ...formOf(shownConfig()), label: "○○文庫" } });
     expect(disk.get(diskPath(path.join(work.folderPath, draft)))).toEqual(before);
 

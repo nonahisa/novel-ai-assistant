@@ -83,7 +83,7 @@ describe("紙の並び", () => {
 
   test("関係の無い人は図に入れず、人数を書く。関係が1つも無ければ紙を作らない", () => {
     const pages = relationPages(graphOf(people(10), 7));
-    expect(pages[0].svg).toContain("関係の記録が無い人（3人）は省いています");
+    expect(pages[0].svg).toContain("関係の記録がない人（3人）は省いています");
     expect(pages[0].svg).not.toContain("人物9<");
     expect(relationPages(graphOf(people(3), 0))).toEqual([]);
   });

@@ -328,7 +328,7 @@ test("書き起こした文の、指示に例として挙げた旧字は青・�
 
         // 状況の文が、英字と例の字の件数と色を言う
         expect(marks.status, `状況の文：${marks.status}`).toContain("英字が混じった所が 1か所あります（黄色）");
-        expect(marks.status, `状況の文：${marks.status}`).toMatch(/例として挙げた字（[^）]*）が 1か所あります（青）/);
+        expect(marks.status, `状況の文：${marks.status}`).toMatch(/例として挙げた文字（[^）]*）が 1か所あります（青）/);
         // 〓の件数（欄のすぐ下の行。状況の文も同じ class を持つことがあるので、欄の次で引く）
         const count = await frame.locator('[data-testid="photo-page"] .edit > textarea + .count').first().textContent();
         expect(count ?? "", `〓の件数の文：${count}`).toContain("1か所");

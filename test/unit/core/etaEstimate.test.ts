@@ -177,7 +177,7 @@ describe("見積もりの出どころを名乗る", () => {
         basis,
       });
 
-      expect(text, basis).toContain("見当が付きません");
+      expect(text, basis).toContain("予測できません");
       // 走り出したあとに出す、という約束もそのまま残す
       expect(text, basis).toContain(`${MIN_ETA_SAMPLES}話`);
     }

@@ -248,8 +248,8 @@ describe("一括変換（設計書6.85）", () => {
 
     const info = textOf("info");
     expect(info).toContain("第1話.docx：2行目");
-    expect(info).toContain("投稿サイト向けに変換すると記法として読まれ");
-    expect(info).not.toContain("入らなかったもの");
+    expect(info).toContain("投稿サイト向けに変換すると記法として扱われ");
+    expect(info).not.toContain("取り込めなかったもの");
     // 本文は変えない
     expect(read(path.join("本文", "第1話.md"))).toBe("ふつうの行\n式は {a|b} と書く\n");
   });
@@ -326,7 +326,7 @@ describe("書き出しの失敗の扱い（設計書6.85）", () => {
       "第1話.md",
     ]);
     expect(textOf("error")).toContain("第1話.docx");
-    expect(textOf("error")).toContain("確かめられませんでした");
+    expect(textOf("error")).toContain("確認できませんでした");
   });
 
   test("変換できなかったものの一覧は、先頭3件＋ほかN件にする", async () => {

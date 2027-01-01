@@ -59,7 +59,7 @@ function detailFor(site: PostingSiteId): string {
   if (info.notation === "paren") {
     // **noteにはルビの記法が無い**（設計書6.68.3）。記号がそのまま
     // 読者の目に入るので、読みは括弧で本文の中へ落とす
-    return "ルビは括弧書き（漢字（かんじ））にします。傍点の印は外します";
+    return "ルビは括弧書き（漢字（かんじ））にします。傍点の印は削除します";
   }
   return emphasisDetail(info.emphasis);
 }

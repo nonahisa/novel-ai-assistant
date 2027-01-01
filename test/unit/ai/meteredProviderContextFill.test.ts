@@ -103,7 +103,7 @@ describe("読める長さに届いて切れた回を見分ける", () => {
     const result = await metered.generate(params());
     const advice = truncatedOutputAdvice({ tokens: 16_384, source: "設定" }, result);
 
-    expect(advice).toContain("読める長さ");
+    expect(advice).toContain("扱える長さ");
     expect(advice).not.toContain("「1回の応答の上限」を大きく");
   });
 

@@ -389,7 +389,7 @@ export async function startOllama(
         // プログラマではない作者に何も伝わらない
         detail:
           signal.code === null
-            ? "serve が、こちらの知らない理由で終了しました。"
+            ? "serve が、不明な理由で終了しました。"
             : `serve が終了コード ${signal.code} で終わりました。`,
       };
     }
@@ -759,9 +759,9 @@ export function describeStartFailure(
       // 常駐の印が無いことが多いので「ollama の処理を終了」とだけ書く）
       const howToStop =
         platform === "win32"
-          ? "タスクトレイのOllamaアイコンから終了（無ければタスクマネージャーで ollama.exe を終了）"
+          ? "タスクトレイのOllamaアイコンから終了（なければタスクマネージャーで ollama.exe を終了）"
           : platform === "darwin"
-            ? "メニューバーのOllamaアイコンから終了（無ければアクティビティモニタで ollama を終了）"
+            ? "メニューバーのOllamaアイコンから終了（なければアクティビティモニタで ollama を終了）"
             : "動いている ollama の処理を終了";
       return (
         `別のOllamaがポート${port}を使ったまま、応答していません。` +

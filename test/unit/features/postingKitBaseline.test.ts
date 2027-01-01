@@ -191,6 +191,6 @@ describe("引き直し（すでに記録がある）", () => {
     const redo = redoPick();
     expect(redo?.title).toContain("一覧から選びます");
     // 案内のほうも、数字を打つ欄ではないと言い切る
-    expect(redo?.placeHolder).toContain("数字を打つ欄ではありません");
+    expect(redo?.placeHolder).toContain("数字を入力する欄ではありません");
   });
 });

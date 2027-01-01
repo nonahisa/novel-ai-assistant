@@ -219,7 +219,7 @@ async function decide(
         { label: "$(checklist) 1話ずつ付け外しする", way: "each" as const },
         cancelItem(),
       ],
-      { title, placeHolder: "投稿したときの本文が、いまは別の話の本文と同じ「投稿済み」があります", ignoreFocusOut: true }
+      { title, placeHolder: "投稿したときの本文が、現在は別の話の本文と同じ「投稿済み」があります", ignoreFocusOut: true }
     );
     if (!way || isCancelItem(way) || !("way" in way)) return undefined;
     if (way.way === "move") return { remove: [], add: [], move: moves };
@@ -228,7 +228,7 @@ async function decide(
     rows.map((row) => ({ label: row.label, description: describe(row), picked: row.record !== undefined, row })),
     {
       title,
-      placeHolder: "印の付いている話が「投稿済み」です。付け外しして OK を押すと、変わる所を確かめる窓が出ます",
+      placeHolder: "印の付いている話が「投稿済み」です。付け外しして OK を押すと、変更内容を確認する画面が表示されます",
       canPickMany: true,
       matchOnDescription: true,
       ignoreFocusOut: true,
@@ -273,7 +273,7 @@ async function confirmChoice(
   if (choice.move.length > 0) {
     parts.push(
       `移す（${choice.move.length}話）：${named(choice.move.map((move) => `${move.from.label}→${move.toLabel}`))}\n` +
-        "投稿した日・サイトの話の番号・出し直しの記録も一緒に移します。印の無くなった話は、「新話投稿」で新しい話として案内します。"
+        "投稿した日・サイトの話の番号・出し直しの記録も一緒に移します。印がなくなった話は、「新話投稿」で新しい話として案内します。"
     );
   }
   if (off.length > 0) {
@@ -349,7 +349,7 @@ async function undoLast(work: WorkEntry): Promise<boolean> {
       void vscode.window.showWarningMessage(`元に戻していません。${why}投稿の記録は変えていません。「${TITLE}」で1話ずつ付け外しできます。`);
       return false;
     };
-    if (!undo) return refuse("前回の見直しの控えが見つかりません。");
+    if (!undo) return refuse("前回の見直しのバックアップが見つかりません。");
     const stories = await readStories(work);
     if (!stories) return false;
     if (storiesShifted(undo.files, stories.files, undo.change)) {

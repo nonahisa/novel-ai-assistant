@@ -331,7 +331,7 @@ describe("はじめての記事", () => {
     await receive(noteBackupSample("article"));
     expect(snapshot()).toEqual(before);
     expect(picks).toEqual([]);
-    expect(informed[0]).toBe("「第1話 春の雨」は取り込み済みで、中身も同じでした。");
+    expect(informed[0]).toBe("「第1話 春の雨」は取り込み済みで、内容も同じでした。");
   });
 
   test("［開く］を押すと、置いた記事を開く", async () => {
@@ -391,14 +391,14 @@ describe("はじめての記事", () => {
   test("アカウント名も公開日時も題も読めない記事：作品を選んでもらい、日時を知らない記録として足す", async () => {
     answers = ["氷の街"];
     await receive(noteBackupSample("article-minimal"));
-    expect(picks[0].placeHolder).toContain("アカウント名を読めませんでした");
+    expect(picks[0].placeHolder).toContain("アカウント名を読み込めませんでした");
     expect(dec(path.join(NOVEL.folderPath, `${ID}.md`))).toBe("本文だけ\n");
     expect(json<{ posts: unknown[] }>(path.join(NOVEL.folderPath, "設定", "投稿状態.json")).posts).toEqual([
       { episodePath: `${ID}.md`, site: "note", postedAt: "2026-12-23T14:30:00.000Z", importedBaseline: true, siteEpisodeId: ID },
     ]);
     // 選んでもらっただけの作品を、どのアカウントのものとも決めない
     expect("account" in json(path.join(NOVEL.folderPath, "設定", "note記事一覧.json"))).toBe(false);
-    expect(warned[0]).toContain("題を読めなかったので、題の行は入れていません。");
+    expect(warned[0]).toContain("題を読み込めなかったため、題の行は入れていません。");
   });
 });
 
@@ -445,7 +445,7 @@ describe("手元に同じ番号の記事があって、中身が違う", () => {
     answers = ["別のファイル"];
     await receive(longer(LONG_HTML));
     expect(snapshot()).toEqual(before);
-    expect(informed.at(-1)).toContain("もう");
+    expect(informed.at(-1)).toContain("すでに");
     // 番号は手元の記事のもののまま
     expect(json<{ posts: unknown[] }>(LEDGER).posts).toHaveLength(1);
   });
@@ -459,7 +459,7 @@ describe("手元に同じ番号の記事があって、中身が違う", () => {
     const kept = [...disk.keys()].filter((key) => key.includes(".novelai-recovery") && key.startsWith(path.dirname(ARTICLE)));
     expect(kept.map(dec)).toEqual([local]);
     expect(changes.at(-1)).toEqual({ id: "work_note_sample_writer", manuscripts: true });
-    expect(informed.at(-1)).toContain("前の文は控えに残っています");
+    expect(informed.at(-1)).toContain("前の文はバックアップに残っています");
   });
 
   test("題が空の封筒では、手元の題を消さない", async () => {
@@ -528,7 +528,7 @@ describe("手元に同じ番号の記事があって、中身が違う", () => {
     const before = snapshot();
     locked.add(ARTICLE);
     await receive(noteBackupSample("article"));
-    expect(warned[0]).toContain("読めないため");
+    expect(warned[0]).toContain("読み込めないため");
     expect(snapshot()).toEqual(before);
   });
 
@@ -594,7 +594,7 @@ describe("手元で書いてから note に出した記事", () => {
     expect(records.articles).toMatchObject([{ id: ID, cover: expect.stringContaining("https://"), publishedAt: "2026-11-28T16:16:35.000+09:00" }]);
     expect("account" in records).toBe(false);
     expect(works).toEqual([NOVEL, MINE]);
-    expect(informed[0]).toContain("手元の「2026-11-28.md」と結びました（記事の番号だけを記録しました）。本文は変えていません。");
+    expect(informed[0]).toContain("手元の「2026-11-28.md」と関連付けました（記事の番号だけを記録しました）。本文は変えていません。");
 
     // 2度目からは番号で決まる。訊かれず、1バイトも変わらない
     const before = snapshot();
@@ -639,7 +639,7 @@ describe("手元で書いてから note に出した記事", () => {
     expect(diffs[0].left).toContain("雨の日の駅");
     expect(dec(DRAFT)).toBe(rewritten);
     expect(json<{ posts: unknown[] }>(MINE_LEDGER).posts).toHaveLength(1);
-    expect(informed.at(-1)).toContain("と結びました。本文は手元のままです。");
+    expect(informed.at(-1)).toContain("と関連付けました。本文は手元のままです。");
   });
 
   test("題を変えて出した記事は、中身がほぼ同じなら訊く", async () => {
@@ -653,7 +653,7 @@ describe("手元で書いてから note に出した記事", () => {
     placeWork(MINE);
     disk.set(DRAFT, enc(`# 進みぐあいの報告（4）\n\n${REPORTS.辞書}\n`));
     await receive(sentToNote(local));
-    expect(picks.map((pick) => pick.title)).toEqual(["note の記事の置き場"]);
+    expect(picks.map((pick) => pick.title)).toEqual(["note の記事の保存先"]);
   });
 
   test("別の記事として追加：置き場を訊いて足し、次からは訊かない", async () => {
@@ -694,7 +694,7 @@ describe("手元で書いてから note に出した記事", () => {
   test("種類の書かれていない SNS記事 の作品も探す。小説の作品の同じ題の話は見ない", async () => {
     disk.set(path.join(NOVEL.folderPath, "本文", "第1話.txt"), enc(`【タイトル】\n${TITLE}\n\n【本文】\n潮の匂い。\n`));
     await receive(sentToNote(local));
-    expect(picks.map((pick) => pick.title)).toEqual(["note の記事の置き場"]);
+    expect(picks.map((pick) => pick.title)).toEqual(["note の記事の保存先"]);
 
     placeWork(MINE, {});
     disk.set(path.join(MINE.folderPath, "設定", "plot.md"), enc("# プロット\n\n## 形式\n\nSNS記事\n"));
@@ -745,7 +745,7 @@ describe("手元で書いてから note に出した記事", () => {
     refuseWrites = (fsPath) => fsPath.includes("投稿状態.json");
     answers = ["この記事と結ぶ"];
     await receive(sentToNote(local));
-    expect(warned[1]).toContain("結べませんでした");
+    expect(warned[1]).toContain("関連付けられませんでした");
     expect(snapshot()).toEqual(before);
   });
 
@@ -757,7 +757,7 @@ describe("手元で書いてから note に出した記事", () => {
     await receive(sentToNote(local));
     expect(snapshot()).toEqual(before);
     expect(picks).toEqual([]);
-    expect(warned[0]).toContain("読めないため");
+    expect(warned[0]).toContain("読み込めないため");
   });
 });
 
@@ -806,7 +806,7 @@ describe("窓を見ている間に、手元が変わったとき", () => {
     expect(dec(LEDGER)).toBe(ledger);
     expect(manuscripts().sort()).toEqual([ARTICLE, MOVED].sort());
     expect(picks).toHaveLength(1);
-    expect(warned[0]).toContain("「下書き.md」が見つからなくなったため、結んでいません");
+    expect(warned[0]).toContain("「下書き.md」が見つからなくなったため、関連付けていません");
 
     whilePicking = undefined;
     answers = ["この記事と結ぶ"];
@@ -862,7 +862,7 @@ describe("窓を見ている間に、手元が変わったとき", () => {
     answers = ["別の記事として追加"];
     await receive(arrived());
     expect(snapshot()).toEqual(after);
-    expect(warned[0]).toContain("読めないため、取り込んでいません");
+    expect(warned[0]).toContain("読み込めないため、取り込んでいません");
   });
 });
 
@@ -894,7 +894,7 @@ describe("入らなかったものを言う", () => {
   test("画像のアドレスが足りないときは、先にそのことを言う", async () => {
     answers = ["新規作成"];
     await receive(noteBackupVariant("article", { images: [] }));
-    expect(warned[0].startsWith("画像が1枚足りません（アドレスが届いていません）。")).toBe(true);
+    expect(warned[0].startsWith("画像が1枚足りません（アドレスを受信していません）。")).toBe(true);
     expect(warned[0]).toContain("取り込みました");
   });
 
@@ -909,8 +909,8 @@ describe("入らなかったものを言う", () => {
     const text = dec(ARTICLE);
     expect(text).not.toMatch(/javascript|alert|onclick|悪い字/u);
     expect(text).toContain("朝ここ");
-    expect(warned[0]).toContain("リンクは字だけにしました。");
-    expect(warned[0]).toContain("読めない書式（table・tr・td）は字だけにしました。");
+    expect(warned[0]).toContain("リンクは文字だけにしました。");
+    expect(warned[0]).toContain("対応していない書式（table・tr・td）は文字だけにしました。");
     expect(warned[0]).toContain("本文でないもの（script）は入れていません。");
   });
 
@@ -1046,7 +1046,7 @@ describe("途中で書けない・読めない", () => {
     answers = ["新規作成"];
     await receive(noteBackupSample("article"));
     expect(manuscripts()).toEqual([ARTICLE]);
-    expect(warned[0]).toContain("番号を、投稿の記録に書けませんでした");
+    expect(warned[0]).toContain("番号を、投稿の記録に保存できませんでした");
 
     refuseWrites = undefined;
     await receive(noteBackupSample("article"));
@@ -1073,7 +1073,7 @@ describe("途中で書けない・読めない", () => {
     answers = ["新規作成"];
     await receive(noteBackupSample("article"));
     expect(manuscripts()).toEqual([ARTICLE]);
-    expect(warned[0].startsWith("公開日時と扉絵のアドレスを控えられませんでした")).toBe(true);
+    expect(warned[0].startsWith("公開日時と扉絵のアドレスを記録できませんでした")).toBe(true);
   });
 
   test("入れる先の投稿の記録が壊れていたら、直さずに止める", async () => {
@@ -1090,7 +1090,7 @@ describe("途中で書けない・読めない", () => {
     disk.set(path.join(NOVEL.folderPath, "設定", "投稿状態.json"), enc("{ 壊れた"));
     await receive(noteBackupVariant("article", { id: "n2b3c4d5e6f7a", title: "晴れ間" }));
     expect(manuscripts()).toHaveLength(2);
-    expect(warned[0]).toContain("「氷の街」の投稿の記録を読めなかった");
+    expect(warned[0]).toContain("「氷の街」の投稿の記録を読み込めなかった");
   });
 
   test("控えを読めない作品があるうちは、「まだ無い」と言って作品を作らない", async () => {
@@ -1138,13 +1138,13 @@ describe("一覧とマガジン", () => {
       ["n2b3c4d5e6f7a", undefined],
     ]);
     expect(informed[0]).toBe(
-      "note の記事の一覧（2件）を「note_sample_writer」に控えました。" +
-        "まだ手元に無い記事が1件あります。その記事の画面でアイコンを押すと取り込めます。"
+      "note の記事の一覧（2件）を「note_sample_writer」に記録しました。" +
+        "まだ手元にない記事が1件あります。その記事の画面でアイコンを押すと取り込めます。"
     );
     const before = snapshot();
     await receive(noteBackupSample("list"));
     expect(snapshot()).toEqual(before);
-    expect(informed[1]).toContain("前に控えたものと同じでした");
+    expect(informed[1]).toContain("前に記録したものと同じでした");
   });
 
   test("マガジンの並び：途中までなら途中と言い、よその記事は番号と題だけ・数にも入れない", async () => {
@@ -1261,7 +1261,7 @@ describe("画像と扉絵の保存", () => {
     await receive(noteBackupSample("article"));
     expect(visited).toEqual([]);
     expect(snapshot()).toEqual(before);
-    expect(informed).toEqual(["「第1話 春の雨」は取り込み済みで、中身も同じでした。"]);
+    expect(informed).toEqual(["「第1話 春の雨」は取り込み済みで、内容も同じでした。"]);
   });
 
   test("メモの行と画像のある記事も、もう一度取り込んで「中身が違う」と言わない（控えの組でそろえる）", async () => {
@@ -1272,7 +1272,7 @@ describe("画像と扉絵の保存", () => {
     picks = [];
     await receive(text);
     expect(picks).toEqual([]);
-    expect(informed.at(-1)).toContain("中身も同じでした");
+    expect(informed.at(-1)).toContain("内容も同じでした");
   });
 
   test("1枚だけ読めなければ、その画像はアドレスのまま。記事とほかの画像は入り、枚数を先に言う", async () => {
@@ -1290,7 +1290,7 @@ describe("画像と扉絵の保存", () => {
     answerOf = undefined;
     press = "画像の保存";
     await receive(withImages(["a", "b", "c"]));
-    await settled(() => informed.some((message) => message.includes("手元の画像に替えました")));
+    await settled(() => informed.some((message) => message.includes("保存した画像に置き換えました")));
     expect(dec(ARTICLE)).toContain(`![](${src(3)})`);
     expect(dec(ARTICLE)).not.toContain("https://");
     expect(images()).toHaveLength(3);
@@ -1312,7 +1312,7 @@ describe("画像と扉絵の保存", () => {
     answerOf = undefined;
     await receive(withImages(["a", "b"]));
     expect(disk.get(COVER)).toEqual(picture(COVER_URL));
-    expect(picks.map((pick) => pick.title)).toEqual(["note の記事の置き場"]);
+    expect(picks.map((pick) => pick.title)).toEqual(["note の記事の保存先"]);
   });
 
   test.each([
@@ -1482,7 +1482,7 @@ describe("画像と扉絵の保存", () => {
       expect(visited).toEqual([COVER_URL]);
       expect(pictures()).toEqual([]);
       expect(informed).toEqual([
-        "「第1話 春の雨」は取り込み済みで、中身も同じでした。扉絵を作品フォルダーに保存しました。" +
+        "「第1話 春の雨」は取り込み済みで、内容も同じでした。扉絵を作品フォルダーに保存しました。" +
           "本文の画像2枚は note のアドレスのままです。",
       ]);
       // 何度受けても同じ（扉絵は1度だけ）
@@ -1497,7 +1497,7 @@ describe("画像と扉絵の保存", () => {
       await receive(withImages(["a", "b"]));
       await settled(() => informed.length === 2);
       expect(dec(ARTICLE)).toBe(`# 第1話 春の雨\n\n朝。\n\n![](${src(1)})\n\n![](${src(2)})\n\n夜。\n`);
-      expect(informed[1]).toBe("「2026-11-28_第1話 春の雨.md」の画像2枚を保存し、本文を手元の画像に替えました。");
+      expect(informed[1]).toBe("「2026-11-28_第1話 春の雨.md」の画像2枚を保存し、本文の画像を、保存した画像に置き換えました。");
       expect([...disk].some(([key, bytes]) => key.includes(".novelai-recovery") && new TextDecoder().decode(bytes) === old)).toBe(true);
       // 今日書いた字を消さない
       expect(changes.every((change) => !change.manuscripts)).toBe(true);
@@ -1508,7 +1508,7 @@ describe("画像と扉絵の保存", () => {
       await receive(withImages(["a", "b"]));
       expect(snapshot()).toEqual(before);
       expect(visited).toEqual([]);
-      expect(informed[2]).toBe("「第1話 春の雨」は取り込み済みで、中身も同じでした。");
+      expect(informed[2]).toBe("「第1話 春の雨」は取り込み済みで、内容も同じでした。");
     });
 
     test("読んでいる間に手元で書き足した字を、戻さない", async () => {
@@ -1674,7 +1674,7 @@ describe("note のエクスポート（ZIP）", () => {
     await bring([NEW, NEXT, DRAFT]);
     expect(snapshot()).toEqual(before);
     expect(lists).toHaveLength(1);
-    expect(informed).toEqual(["note のエクスポートの記事は、どれも手元にあり、中身も同じでした（3本）。"]);
+    expect(informed).toEqual(["note のエクスポートの記事は、どれも手元にあり、内容も同じでした（3本）。"]);
   });
 
   test("下書きは「記事／下書き」へ入り、投稿の記録には書かない", async () => {
@@ -1765,7 +1765,7 @@ describe("note のエクスポート（ZIP）", () => {
       choose = () => true;
       await bring([linked]);
       expect(snapshot()).toEqual(before);
-      expect(warned.join("")).toContain(`手で足すリンク：${NOTE_LINK}`);
+      expect(warned.join("")).toContain(`手動で追加するリンク：${NOTE_LINK}`);
     });
 
     test("小説の話に付いた note の番号では、小説の原稿へリンクを足さない", async () => {
@@ -1852,7 +1852,7 @@ describe("note のエクスポート（ZIP）", () => {
     answers = ["新規作成"];
     await bring([NEW, NEXT], []);
     expect(manuscripts()).toEqual([article("2026-11-28_秋の駅.md")]);
-    expect(warned.join("")).toContain("画像を「画像」フォルダーに置けなかった");
+    expect(warned.join("")).toContain("画像を「画像」フォルダーに保存できなかった");
     expect(warned.join("")).toContain("記事1本を取り込みました。");
   });
 

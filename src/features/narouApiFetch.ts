@@ -248,7 +248,7 @@ export async function fetchNarouApi(work: WorkEntry, deps: NarouApiDeps): Promis
   if (!isKnownPostingSite(ledger, "narou")) {
     return {
       kind: "refused",
-      message: "この作品は小説家になろうに載っていることが分かっていません。「投稿サイト設定」で登録してください。",
+      message: "この作品は小説家になろうの作品として登録されていません。「投稿サイト設定」で登録してください。",
     };
   }
   const profile = siteProfile(ledger, "narou");
@@ -314,7 +314,7 @@ export async function fetchNarouApi(work: WorkEntry, deps: NarouApiDeps): Promis
   const parts = [
     applied.statsAdded
       ? "作品の数を記録しました"
-      : "作品の数は、今日いちど取った数と同じだったので積みませんでした",
+      : "作品の数は、今日取得した数と同じだったため、記録を追加しませんでした",
   ];
   if (rankFailure === undefined) {
     parts.push(

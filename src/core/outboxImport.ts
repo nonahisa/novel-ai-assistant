@@ -235,7 +235,7 @@ function notWritten(
 
 /** 断る理由。**本文のハッシュが送ったときと違う**（6.115 の決まり） */
 export const BODY_CHANGED_REASON =
-  "パソコンの本文が変わっています（送ったあとに書き換えられたため、入れませんでした。最新を送り直してから書いてください）";
+  "パソコンの本文が変わっています（送信後に書き換えられたため、取り込みませんでした。最新の本文を再送信してから書いてください）";
 
 /** 出先の編集者のメモの頭書き（6.115。画面の言い方を「編集者」にそろえた 2026-11-01 作者の判断。使っている人がいないので古い頭書きは読み替えない） */
 export const EDITORIAL_PREFIX = "編集者：";
@@ -250,7 +250,7 @@ export const AUTHOR_EDIT_NOTE = OUTBOX_DECISION_NOTES.authorEdit;
 
 /** 断る理由。同じ指摘に持ち主の判断が2件以上あり、これより新しいものがある */
 export const OVERLAP_REASON =
-  "重なり：同じ指摘に、これより新しい判断があります（いちばん新しい1件だけを入れました）。";
+  "重なり：同じ指摘に、これより新しい判断があります（最も新しい1件だけを取り込みました）。";
 
 const FINDINGS_PATH = `${AIWRITER_DIR}/${FINDINGS_FILE_NAME}`;
 const VERDICTS_PATH = `${AIWRITER_DIR}/${VERDICT_HISTORY_DIRECTORY}/${VERDICT_FILE_NAME}`;
@@ -433,7 +433,7 @@ export async function importOutboxRecords(
   const files = new Map<string, FileState | Error>();
   const unreadable = (key: string, error: unknown): BodyUnreadableError =>
     new BodyUnreadableError(
-      `本文を読めませんでした: ${key}（${error instanceof Error ? error.message : String(error)}）`
+      `本文を読み込めませんでした: ${key}（${error instanceof Error ? error.message : String(error)}）`
     );
 
   /*
@@ -574,7 +574,7 @@ export async function importOutboxRecords(
   for (const record of ordered) {
     if (results.has(outboxRecordKey(record))) continue; // 同じ記録が2度渡された
     if (done.has(outboxRecordKey(record))) {
-      finish(record, "already", "入れ済みです（前に取り込みました）。");
+      finish(record, "already", "取り込み済みです。");
       continue;
     }
     if (record.kind === "body") {
@@ -601,7 +601,7 @@ export async function importOutboxRecords(
     }
     // 念のための歯止め（持ち主でない記録など、上の振り分けに乗らないもの）
     if (record.findingId && decided.has(record.findingId)) {
-      finish(record, "refused", "この指摘には、同じ取り込みの中で先に判断を入れました。");
+      finish(record, "refused", "この指摘には、同じ取り込みの中で先に判断を取り込みました。");
       continue;
     }
     const outcome: DecisionOutcome =
@@ -675,7 +675,7 @@ async function readMemoMarkersOf(io: OutboxImportIo): Promise<MemoMarkers | Erro
     text = await io.readText(`${AIWRITER_DIR}/${CONFIG_FILE}`);
   } catch (error) {
     return new BodyUnreadableError(
-      `作品の設定（${AIWRITER_DIR}/${CONFIG_FILE}）を読めないので、メモの印が分かりません。` +
+      `作品の設定（${AIWRITER_DIR}/${CONFIG_FILE}）を読み込めないため、メモの印を判別できません。` +
         `（${error instanceof Error ? error.message : String(error)}）`
     );
   }
@@ -730,7 +730,7 @@ type BodyOutcome =
 async function importBody(record: OutboxRecord, context: Context): Promise<BodyOutcome> {
   const episode = toSlash(record.episode ?? "");
   if (context.heldBodies.has(episode)) {
-    return { ok: false, retry: true, reason: "同じ話の、先に送られた本文がまだ入っていないので、一緒に残しました。" };
+    return { ok: false, retry: true, reason: "同じ話の、先に送信された本文がまだ取り込まれていないため、一緒に残しました。" };
   }
   const outcome = await importBodyNow(record, context);
   if (!outcome.ok && outcome.retry) context.heldBodies.add(episode);
@@ -744,16 +744,16 @@ async function importBodyNow(record: OutboxRecord, context: Context): Promise<Bo
   if (!record.episode) return { ok: false, reason: "どの話の本文か分かりません（episode がありません）。" };
   // ページの欄から CRLF・BOM 付きで届いても、本文の空間（LF）にそろえる。書き戻しで元の形へ戻す
   const text = toLf((record.text ?? "").replace(/^﻿/, ""));
-  if (!text.trim()) return { ok: false, reason: "送られた本文が空です（話がまるごと消えるため、入れませんでした）。" };
+  if (!text.trim()) return { ok: false, reason: "送信された本文が空です（話の全文が消えるため、取り込みませんでした）。" };
   if (hasConflictMarkers(text)) {
-    return { ok: false, reason: "送られた本文に Git の競合の印（<<<<<<< など）があるため、入れませんでした。" };
+    return { ok: false, reason: "送信された本文に Git の競合の印（<<<<<<< など）があるため、取り込みませんでした。" };
   }
 
   const state = await context.stateOf(record.episode);
   if (state instanceof Error) return refusedBy(state);
   const lock = lockOf(context.locks, state.relative);
   if (lock && lock.holderKind === "editor") {
-    return { ok: false, reason: `${describeLock(lock, context.lockWho)} 校閲が終わってから送り直してください。` };
+    return { ok: false, reason: `${describeLock(lock, context.lockWho)} 校閲が終わってから再送信してください。` };
   }
 
   const base = record.baseBlobSha?.toLowerCase();
@@ -775,7 +775,7 @@ async function importBodyNow(record: OutboxRecord, context: Context): Promise<Bo
   if (text === state.content.text) {
     return {
       ok: true,
-      reason: `${toSlash(state.relative)} は、送られた本文と同じでした（書き換えはありません）。`,
+      reason: `${toSlash(state.relative)} は、送信された本文と同じでした（書き換えはありません）。`,
       blobSha: state.currentBlobSha,
     };
   }
@@ -801,7 +801,7 @@ export function describeBodyDifference(current: string, sent: string): string {
   let at = 0;
   while (at < a.length && at < b.length && a[at] === b[at]) at += 1;
   const lines = (list: string[]) => (list[list.length - 1] === "" ? list.length - 1 : list.length);
-  return `パソコンの本文と送られた本文は、${at + 1}行目から違います（パソコン ${lines(a)}行・送られた本文 ${lines(b)}行）。`;
+  return `パソコンの本文と送信された本文は、${at + 1}行目から違います（パソコン ${lines(a)}行・送信された本文 ${lines(b)}行）。`;
 }
 
 function describeBodyChange(text: string): string {
@@ -830,7 +830,7 @@ async function importMemo(record: OutboxRecord, context: Context): Promise<Outco
   // メモも本文の1行なので、校閲中の話には入れない。製品の書き込みは鍵を見て断るが、MCP の口は見ない
   const lock = lockOf(context.locks, state.relative);
   if (lock && lock.holderKind === "editor") {
-    return { ok: false, reason: `${describeLock(lock, context.lockWho)} 校閲が終わってから送り直してください。` };
+    return { ok: false, reason: `${describeLock(lock, context.lockWho)} 校閲が終わってから再送信してください。` };
   }
   // **送ったときの本文と違えば入れない**（6.115）
   if (!sameBaseAsSent(record, state)) {
@@ -868,7 +868,7 @@ async function importMemo(record: OutboxRecord, context: Context): Promise<Outco
   const written = await context.io.writeBody(state.relative, lines.join("\n"), state.content);
   if (!written.ok) return notWritten(written);
   await context.reread(state);
-  return { ok: true, reason: `メモを ${toSlash(file)} の${where}へ入れました。` };
+  return { ok: true, reason: `メモを ${toSlash(file)} の${where}へ追加しました。` };
 }
 
 async function importVerdict(record: OutboxRecord, context: Context): Promise<DecisionOutcome> {
@@ -955,7 +955,7 @@ async function importVerdict(record: OutboxRecord, context: Context): Promise<De
     // 作者が自分で直して片付けた。提案パネルの「解消」と同じく、採った側に数える（6.49.7）
     return {
       ok: true,
-      reason: "済み、として記録しました（本文には触れていません）。",
+      reason: "済み、として記録しました（本文は変更していません）。",
       decision: { findingId: view.id, status: "accepted", note: OUTBOX_DECISION_NOTES.done },
       verdict: verdictOf("accepted"),
     };
@@ -963,13 +963,13 @@ async function importVerdict(record: OutboxRecord, context: Context): Promise<De
 
   // ［直す］——提案パネルの［適用］と同じ計算で、いまの位置へ当てる
   if (!findingAppliesDirectly(view)) {
-    return { ok: false, reason: "この指摘には修正案が無いため、［直す］では当てられません。" };
+    return { ok: false, reason: "この指摘には修正案がないため、［直す］では反映できません。" };
   }
   if (state instanceof Error) return { ok: false, reason: state.message };
   const lock = lockOf(context.locks, view.file);
   if (lock && lock.holderKind === "editor") {
     // パネルは確認の窓を出すが、外からは確かめられないので断る
-    return { ok: false, reason: `${describeLock(lock, context.lockWho)} 校閲が終わってから、提案パネルで当ててください。` };
+    return { ok: false, reason: `${describeLock(lock, context.lockWho)} 校閲が終わってから、提案パネルで反映してください。` };
   }
   if (!overlapped && !carriedAimStands(view, text, line)) {
     return { ok: false, reason: "本文が変更されているため、この指摘の位置を特定できませんでした。" };
@@ -1032,7 +1032,7 @@ async function importEdit(record: OutboxRecord, context: Context): Promise<Decis
   if (!context.isOwner(record.writer)) {
     return { ok: false, reason: "持ち主でない人の直しは入れません（編集者の意見はメモで書いてください）。" };
   }
-  if (!record.findingId) return { ok: false, reason: "どの指摘への直しか分かりません（findingId がありません）。" };
+  if (!record.findingId) return { ok: false, reason: "どの指摘への直しかを特定できません（findingId がありません）。" };
   /*
     本文は LF の空間で持つ（`decodeBytes`）。ページの欄から CRLF で届いても、ここで LF に
     揃えて比べ、書き戻しで本文の改行の形へ戻す
@@ -1061,7 +1061,7 @@ async function importEdit(record: OutboxRecord, context: Context): Promise<Decis
     if (!original.includes(sent.original)) {
       return {
         ok: false,
-        reason: "出先に出ていた範囲に、指摘の原文が入っていません（この指摘への直しとしては入れられません）。",
+        reason: "出先のページに表示していた範囲に、指摘の原文が含まれていません（この指摘への直しとしては取り込めません）。",
       };
     }
   } else if (original !== sent.original && !isSnippetAroundTarget(sent, original)) {
@@ -1071,7 +1071,7 @@ async function importEdit(record: OutboxRecord, context: Context): Promise<Decis
     */
     return {
       ok: false,
-      reason: "出先に出ていた原文が、パソコンの記録の原文と違います（長い原文は切って送るため、出先では直せません）。",
+      reason: "出先のページに表示していた原文が、パソコンの記録の原文と違います（長い原文は一部だけを送信するため、出先のページでは直せません）。",
     };
   }
   if (text === original) return { ok: false, reason: "直した文が元の文と同じです。" };
@@ -1084,13 +1084,13 @@ async function importEdit(record: OutboxRecord, context: Context): Promise<Decis
   if (found.length === 0) {
     return {
       ok: false,
-      reason: `${what}が、パソコンの本文に見つかりません（送ったあとに書き換えられたため、入れませんでした）。`,
+      reason: `${what}が、パソコンの本文に見つかりません（送信後に書き換えられたため、取り込みませんでした）。`,
     };
   }
   if (found.length > 1) {
     return {
       ok: false,
-      reason: `${what}が、パソコンの本文に2か所以上あります（どこを直すか決められないため、入れませんでした）。`,
+      reason: `${what}が、パソコンの本文に2か所以上あります（どこを直すかを特定できないため、取り込みませんでした）。`,
     };
   }
   const at = found[0];

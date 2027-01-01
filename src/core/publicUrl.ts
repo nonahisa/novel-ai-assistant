@@ -25,7 +25,7 @@ export function publicHttpsRefusal(url: string): string | undefined {
   try {
     parsed = new URL(url);
   } catch {
-    return "URL として読めない";
+    return "URL として読み込めない";
   }
   if (parsed.protocol !== "https:") {
     return `https でない（${parsed.protocol.replace(/:$/, "")}）`;

@@ -1172,7 +1172,7 @@ export function describeThinkingOverheadSource(
     const at = tuning.thinkingMeasuredAt;
     return at !== undefined ? `同梱の初期値（${at} 測定）` : "同梱の初期値";
   }
-  return "この機械の実測";
+  return "このパソコンの実測";
 }
 
 const CONFIG_SECTION = "novelai";

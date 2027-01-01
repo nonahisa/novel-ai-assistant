@@ -157,7 +157,7 @@ export function describeStagePlan(
     (stage) => `${stage.label} ${stage.maxCalls(target)}回`
   );
   return (
-    `${parts.join("・")}——合わせて最大 ${plannedCallCount(target, stages)} 回送ります` +
+    `${parts.join("・")}——合わせて最大 ${plannedCallCount(target, stages)} 回送信します` +
     "（途中で決まれば、これより少なく済みます）。"
   );
 }

@@ -47,7 +47,7 @@ describe("罠に掛かった数を、案内の文に添える", () => {
       currentModel: "small",
       current: record({ model: "small", hits: 1, traps: 4, trapHits: 2 }),
     });
-    expect(text).toContain("当たりが多い側です");
+    expect(text).toContain("正解数が多いほうです");
     expect(text).toContain("罠に掛かった数 0/4");
     expect(text).toContain("罠に掛かった数 2/4");
   });

@@ -125,7 +125,7 @@ describe("空白の手前で閉じて救う", () => {
 
 describe("作者へ出す次の一手", () => {
   test("上限を大きくする案内をしない（直らないため）", () => {
-    expect(WHITESPACE_RUNAWAY_ADVICE).toContain("直りません");
+    expect(WHITESPACE_RUNAWAY_ADVICE).toContain("解消しません");
     expect(WHITESPACE_RUNAWAY_ADVICE).not.toContain("大きくしてお試し");
     expect(WHITESPACE_RUNAWAY_ADVICE).toContain("別のモデル");
   });

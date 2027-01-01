@@ -155,7 +155,7 @@ describe("作品の資料が読めないとき", () => {
     await vi.waitFor(() =>
       expect(
         h.posted.filter((message) => message.type === "context").at(-1)?.label
-      ).toBe(`${B.title}（作品の資料を読めませんでした）`)
+      ).toBe(`${B.title}（作品の資料を読み込めませんでした）`)
     );
   });
 });

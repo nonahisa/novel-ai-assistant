@@ -68,7 +68,7 @@ export function readNoteExport(bytes: Uint8Array, readAt: string): NoteExport {
     });
   } catch (error) {
     if (error instanceof NoteExportError) throw error;
-    throw new NoteExportError("ZIP を開けませんでした。ダウンロードが途中で切れているかもしれません。note からもう一度ダウンロードしてください。");
+    throw new NoteExportError("ZIP を開けませんでした。ダウンロードが途中で切れている可能性があります。note からもう一度ダウンロードしてください。");
   }
   const names = Object.keys(files).sort();
   if (names.length === 0) {

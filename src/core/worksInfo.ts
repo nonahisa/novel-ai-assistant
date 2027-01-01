@@ -223,7 +223,7 @@ export function applySitePatch(
     return {
       ok: false,
       moved: true,
-      message: `保存していません。${workInfoSiteLabel(site)}の${moved.join("・")}が、開いている間に別の所で変わりました。打った値に替えるなら、もう一度保存してください。`,
+      message: `保存していません。${workInfoSiteLabel(site)}の${moved.join("・")}が、開いている間にほかの場所で変更されました。入力した値に置き換えるときは、もう一度保存してください。`,
     };
   }
   if (next.workUrl !== current.workUrl) {
@@ -257,7 +257,7 @@ export function applyCompletion(
   const current = ledger.completion?.value ?? null;
   if (current === to) return { ok: true, ledger };
   if (current !== from) {
-    return { ok: false, message: "保存していません。状態が、開いている間に別の所で変わりました。いまの値を確かめて、もう一度選んでください。" };
+    return { ok: false, message: "保存していません。状態が、開いている間にほかの場所で変更されました。現在の値を確認して、もう一度選んでください。" };
   }
   return { ok: true, ledger: withWorkCompletion(ledger, to, setAt) };
 }

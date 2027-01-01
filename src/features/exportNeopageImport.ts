@@ -64,7 +64,7 @@ export async function exportNeopageImport(
     useLogFile(work.folderPath);
     logFailure("ネオページ用txt：メモの印の設定を読めなかった", { 作品: work.title, 内容: message });
     await vscode.window.showErrorMessage(
-      `作品の設定（メモの印）を読めないため、書き出しませんでした。${message}`
+      `作品の設定（メモの印）を読み込めないため、書き出しませんでした。${message}`
     );
     return;
   }
@@ -87,7 +87,7 @@ export async function exportNeopageImport(
       useLogFile(work.folderPath);
       logFailure("ネオページ用txt：本文を読めなかった", { ファイル: episode.fileName, 内容: message });
       await vscode.window.showErrorMessage(
-        `${episode.fileName} を読めないため、書き出しませんでした。${message}`
+        `${episode.fileName} を読み込めないため、書き出しませんでした。${message}`
       );
       return;
     }
@@ -119,7 +119,7 @@ export async function exportNeopageImport(
   if (conflicted.length > 0) {
     await vscode.window.showErrorMessage(
       `どちらの文を残すか決まっていない話があるため、書き出しませんでした（${conflicted.join("、")}）。` +
-        "1話でも抜けると、取り込んだ先で話の並びがずれます。残す文を選んでから、もう一度押してください。"
+        "1話でも抜けると、取り込んだ先で話の並びがずれます。残す文を選んでから、もう一度お試しください。"
     );
     return;
   }
@@ -135,7 +135,7 @@ export async function exportNeopageImport(
       .join("、");
     await vscode.window.showErrorMessage(
       `ネオページの上限（1話${NEOPAGE_EPISODE_CHAR_LIMIT.toLocaleString("ja-JP")}字。改行は数えず、ルビ・傍点の記号は数えた字数）を超える話があるため、書き出しませんでした：${list}。` +
-        "話を分けてから、もう一度押してください。"
+        "話を分けてから、もう一度お試しください。"
     );
     return;
   }
@@ -155,8 +155,8 @@ export async function exportNeopageImport(
   const refusedIn = refusingFolder(target, [work.folderPath, ...workFolders]);
   if (refusedIn) {
     void vscode.window.showWarningMessage(
-      "作品フォルダーの中には保存しません（原稿と同じ場所に置くと話として読まれ、原稿を上書きするおそれもあるため）。" +
-        "作品の外か、最初に出る保存先（.aiwriter の exports）を選んでください。"
+      "作品フォルダーの中には保存しません（原稿と同じ場所に置くと話として読み込まれ、原稿を上書きするおそれもあるため）。" +
+        "作品の外か、最初に表示される保存先（.aiwriter の exports）を選んでください。"
     );
     return;
   }
@@ -177,7 +177,7 @@ export async function exportNeopageImport(
   const reveal = "フォルダーを開く";
   // 入れなかった話があれば先に言う（作者は最初の1文で成否を読む）
   const emptyNote =
-    empty.length > 0 ? `本文が無いため入れなかった話が${empty.length}件あります（${empty.join("、")}）。` : "";
+    empty.length > 0 ? `本文がないため含めなかった話が${empty.length}件あります（${empty.join("、")}）。` : "";
   const answer = await vscode.window.showInformationMessage(
     emptyNote +
     `${episodes.length}話を1つのファイルにしました：${path.basename(target)}（UTF-8・改行CRLF）。原稿はそのままです。` +

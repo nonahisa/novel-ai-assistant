@@ -239,7 +239,7 @@ test("［次の話として足す］を選ぶと、後ろの話の番号が1つ�
         since
       );
       expect(await manuscriptText(session, "003.txt")).toBe(FILLED[2].text);
-      await waitForNotice(session, (message) => message.includes("として足しました") && message.includes("004.txt"), "第4話（004.txt）として足した知らせ", { since });
+      await waitForNotice(session, (message) => message.includes("として追加しました") && message.includes("004.txt"), "第4話（004.txt）として足した知らせ", { since });
 
       // 空いた番号の話が、いまの見た目のまま原稿エディターで開く
       const opened = await frontFrameShowing(page, "差し込んだ話", "取り込んだ文の話（004.txt）が前に出た面に描かれる", 30_000);
@@ -307,7 +307,7 @@ test("［上書きする］を選ぶと、原稿エディターの本文が取�
       await waitComposeWith(session, frame, "置き換えた本文", "原稿エディターの本文が取り込んだ文に変わる");
       // 話の数・名前は変わらない
       expect((await manuscriptNames(session)).join("|")).toBe(FIVE.join("|"));
-      const info = await waitForNotice(session, (message) => message.includes("書き換える前の本文は控え"), "控えの場所を書いた知らせ", { since });
+      const info = await waitForNotice(session, (message) => message.includes("書き換える前の本文はバックアップ"), "控えの場所を書いた知らせ", { since });
       expect(info).toContain(".novelai-recovery");
 
       // 書き換える前の本文が、控えのファイルに残っている

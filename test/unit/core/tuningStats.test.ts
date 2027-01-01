@@ -325,7 +325,7 @@ describe("実測一覧の組み立て", () => {
 
     expect(markdown).toContain(
       "速度は出力の実測（トークン/秒）です。普段のAI呼び出しからも記録します。" +
-        "同じモデルでも機械の負荷で変わるので目安です。"
+        "同じモデルでもパソコンの負荷で変わるため目安です。"
     );
   });
 
@@ -555,7 +555,7 @@ describe("分あたりの上限で決まった読める長さ", () => {
       measuredChars: 186_435,
       contextLimitedByRate: true,
     });
-    expect(detail).toBe("読める 186,435字（分あたりの上限で頭打ち）");
+    expect(detail).toBe("読める 186,435字（分あたりの上限に到達）");
     expect(detail).not.toContain("字以上");
   });
 
@@ -576,7 +576,7 @@ describe("分あたりの上限で決まった読める長さ", () => {
         contextHitCeiling: true,
         contextLimitedByRate: true,
       })
-    ).toBe("読める 1,000字（分あたりの上限で頭打ち）");
+    ).toBe("読める 1,000字（分あたりの上限に到達）");
   });
 });
 
@@ -631,7 +631,7 @@ describe("分あたりの上限の印が、設定から表まで届く", () => {
   test("**設定から読んだものを選ぶ画面に出しても、断りが出る**", () => {
     const tuning = parseModelTuning(raw).get("gemini/gemini-flash-lite-latest");
     expect(modelPickDetail([], tuning)).toBe(
-      "読める 186,435字（分あたりの上限で頭打ち）"
+      "読める 186,435字（分あたりの上限に到達）"
     );
   });
 });

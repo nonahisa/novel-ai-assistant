@@ -88,8 +88,8 @@ export async function splitCollectedFile(
   // 「たぶん大丈夫」で原稿へ書き込んではいけない
   if (!plan.lossless) {
     void vscode.window.showErrorMessage(
-      "分けたものを繋ぎ直しても元に戻らないため、中止しました。" +
-        "原稿には触れていません。この形のファイルに対応できていない可能性があります。"
+      "分割したものを結合しても元に戻らないため、中止しました。" +
+        "原稿は変更していません。この形のファイルに対応できていない可能性があります。"
     );
     // **記録の直前に書き先を向ける**（0.43.3 と同じ）
     useLogFile(work.folderPath);
@@ -134,7 +134,7 @@ export async function splitCollectedFile(
       const bytes = encodeForNewFile(part.text, file);
       if (!bytes) {
         throw new Error(
-          `${part.fileName} は元の文字コード（${file.encoding}）で書けない文字を含んでいます。`
+          `${part.fileName} は元の文字コード（${file.encoding}）で保存できない文字を含んでいます。`
         );
       }
       await atomicWriteFile(target, bytes, { mode: "create" });
@@ -173,7 +173,7 @@ export async function splitCollectedFile(
     void vscode.window.showWarningMessage(
       `${created.length}件へ分けましたが、元のファイルを退避できませんでした。` +
         "このままだと同じ本文を二重に数えます。 " +
-        `${path.basename(filePath)} を手で移動してください。` +
+        `${path.basename(filePath)} を手動で移動してください。` +
         (sectionNote ? ` ${sectionNote}` : "")
     );
     useLogFile(work.folderPath);
@@ -239,7 +239,7 @@ async function confirm(
       detail:
         `${preview}${rest}\n\n` +
         "前書き・後書き・リアクションも、そのまま残します。\n" +
-        "元のファイルは消さず、回復用の場所へ移します。\n" +
+        "元のファイルは削除せず、回復用の場所へ移します。\n" +
         (unnumbered > 0
           ? `\n${unnumbered}件は話数を読み取れないため、並び順で番号を付けます。`
           : "") +

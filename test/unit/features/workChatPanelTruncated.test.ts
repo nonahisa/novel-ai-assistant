@@ -223,7 +223,7 @@ describe("読み取れなかったJSONを作者に見せない", () => {
     expect(answer, "救えた答えが出ていない").toBeTruthy();
     expect(answer!.reply).toBe("第12話の視点は灯に寄っています。");
     const note = h.posted.find(
-      (m) => m.type === "note" && (m.message ?? "").includes("途中で切れて")
+      (m) => m.type === "note" && (m.message ?? "").includes("途中で終了して")
     );
     expect(note, "切れていることを伝えていない").toBeTruthy();
   });
@@ -235,7 +235,7 @@ describe("読み取れなかったJSONを作者に見せない", () => {
     await ask(h, "第12話の視点はどうですか");
 
     const note = h.posted.find(
-      (m) => m.type === "note" && (m.message ?? "").includes("途中で切れて")
+      (m) => m.type === "note" && (m.message ?? "").includes("途中で終了して")
     );
     expect(note).toBeUndefined();
   });

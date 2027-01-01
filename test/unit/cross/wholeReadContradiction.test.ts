@@ -58,7 +58,7 @@ describe("クラウドへまるごと送る前の同意", () => {
   });
 
   test("本文がまるごと、どのサービスへ出るかを言う（名前は渡されたもの）", () => {
-    expect(text).toContain("本文がまるごと Gemini へ出ます");
+    expect(text).toContain("本文の全文を Gemini へ送信します");
     expect(text).toContain("112,400字");
     expect(text).toContain("2回に区切って");
   });
@@ -69,7 +69,7 @@ describe("クラウドへまるごと送る前の同意", () => {
   });
 
   test("毎回出ること・覚えないことを言う", () => {
-    expect(text).toContain("毎回出ます（覚えません）");
+    expect(text).toContain("毎回表示します（回答は記録しません）");
     expect(text).toContain(`「${WHOLE_READ_CONSENT_LABEL}」`);
   });
 

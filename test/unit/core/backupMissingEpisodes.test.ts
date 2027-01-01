@@ -151,7 +151,7 @@ describe("確認画面の一覧", () => {
     const lines = describeMissingEpisodes(many);
 
     expect(lines[0]).toBe(
-      "・手元に無い話：12話。新しい話のファイルとして足します（既存の話には触りません）"
+      "・手元にない話：12話。新しい話のファイルとして追加します（既存の話は変更しません）"
     );
     expect(lines).toContain("　・10話");
     expect(lines).not.toContain("　・11話");

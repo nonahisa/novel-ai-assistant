@@ -246,7 +246,7 @@ export function describeLargerModelAdvice(
       basis: fits.basis,
     });
     lines.push(
-      `より大きいモデルが入っています。この機械なら ${fits.id}` +
+      `より大きいモデルが入っています。このパソコンなら ${fits.id}` +
         `（${fits.parameterSize}。${current}）で ${time}。` +
         "1回ずつが待ち時間の上限内に収まる見込みです。"
     );
@@ -254,7 +254,7 @@ export function describeLargerModelAdvice(
     if (accuracy) lines.push(accuracy);
     lines.push(
       `切り替えると「${params.featureLabel}」の割当が ${fits.id} になり、` +
-        "もう一度この確認を出します（割当は「機能別AI割当」で戻せます）。"
+        "もう一度この確認を表示します（割当は「機能別AI割当」で戻せます）。"
     );
   }
   if (advice.unmeasured) {
@@ -262,7 +262,7 @@ export function describeLargerModelAdvice(
     lines.push(
       `${unmeasured.id}（${unmeasured.parameterSize}` +
         (advice.fits ? "" : `。${current}`) +
-        "）も入っていますが、この機械での速さをまだ測っていないので、" +
+        "）も入っていますが、このパソコンでの速さをまだ測っていないため、" +
         "どれくらいかかるか分かりません。一度測ってみますか（AIチューニング）。"
     );
     const accuracy = accuracyOf(unmeasured.id, unmeasured.record);

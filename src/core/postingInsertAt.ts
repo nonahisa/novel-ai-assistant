@@ -107,7 +107,7 @@ export async function suggestInsertAt(input: {
     try {
       text = await input.readText(episode);
     } catch {
-      return { kind: "unknown", reason: `${episode.fileName} を読めませんでした` };
+      return { kind: "unknown", reason: `${episode.fileName} を読み込めませんでした` };
     }
     const units = postingUnitsOf(text, null).units.map((unit): PostingEpisodeTarget => ({
       episodePath: path,
@@ -151,5 +151,5 @@ export function readInsertAtInput(
   const value = /^\d+$/.test(plain) ? Number(plain) : Number.NaN;
   return Number.isSafeInteger(value) && value >= 1
     ? { kind: "number", value }
-    : { kind: "problem", problem: "1 以上の数字で入れてください" };
+    : { kind: "problem", problem: "1 以上の数字で入力してください" };
 }

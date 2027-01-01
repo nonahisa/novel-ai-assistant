@@ -134,7 +134,7 @@ class SingleLane {
   reset(): void {
     for (const waiter of this.waiting) {
       waiter.detach();
-      waiter.reject(new AiQueueAbortError("並びを片付けました。"));
+      waiter.reject(new AiQueueAbortError("順番待ちを取り消しました。"));
     }
     this.waiting.length = 0;
     this.holder = undefined;
@@ -234,7 +234,7 @@ class WideLane {
   reset(): void {
     for (const waiter of this.waiting) {
       waiter.detach();
-      waiter.reject(new AiQueueAbortError("並びを片付けました。"));
+      waiter.reject(new AiQueueAbortError("順番待ちを取り消しました。"));
     }
     this.waiting.length = 0;
     this.holders.length = 0;

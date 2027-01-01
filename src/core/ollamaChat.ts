@@ -552,8 +552,8 @@ export function repetitionNote(
   if (!stop) return undefined;
   return salvaged
     ? repetitionStopMessage(stop)
-    : `AIが同じ指摘を繰り返したため、${stop.stoppedAt}件目で受け取りを止めましたが、` +
-        "それまでの答えを閉じられませんでした。";
+    : `AIが同じ指摘を繰り返したため、${stop.stoppedAt}件目で受信を中止しましたが、` +
+        "それまでの回答を読み取れませんでした。";
 }
 
 /** バイト表記を戻したことを言う文。戻していなければ undefined */

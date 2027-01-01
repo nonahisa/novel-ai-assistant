@@ -90,7 +90,7 @@ export function buildImportRecord(
     input.placed.length > 0
       ? `- 作品情報から ${input.placed.join(
           "・"
-        )} を下書きとして置きました（設定フォルダーにあります）。`
+        )} を下書きとして保存しました（設定フォルダーにあります）。`
       : "- 作品情報からの下書きはありません。"
   );
   if (input.chapters) lines.push(`- ${input.chapters}`);

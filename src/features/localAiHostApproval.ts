@@ -57,12 +57,12 @@ export async function confirmLocalAiHost(target: LocalAiTarget): Promise<boolean
   const approved = readApproved();
 
   const picked = await vscode.window.showWarningMessage(
-    `${target.displayName}の接続先が、このパソコンの外（${key}）を指しています。本文をそこへ送りますか？`,
+    `${target.displayName}の接続先が、このパソコンの外（${key}）を指しています。本文をその接続先へ送信しますか？`,
     {
       modal: true,
       detail:
-        `［${SEND}］を押すと、このホストへは次から訊きません。` +
-        `心当たりのないホストなら、送らないでください（接続先は設定 ${target.settingKey} で変えられます）。`,
+        `［${SEND}］を押すと、このホストへは次から確認しません。` +
+        `心当たりのないホストなら、送信しないでください（接続先は設定 ${target.settingKey} で変更できます）。`,
     },
     SEND
   );

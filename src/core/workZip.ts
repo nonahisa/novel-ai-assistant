@@ -405,7 +405,7 @@ export function inspectWorkZip(
     });
   } catch (error) {
     throw new WorkZipError(
-      "ZIPファイルとして読めませんでした。",
+      "ZIPファイルとして読み込めませんでした。",
       `ダウンロードが途中で終わっていないか、ご確認ください。（${
         error instanceof Error ? error.message : String(error)
       }）`

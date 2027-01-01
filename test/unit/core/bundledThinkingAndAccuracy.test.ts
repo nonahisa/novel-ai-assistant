@@ -87,7 +87,7 @@ describe("考えるモデルの性質", () => {
 
     const tuning = modelTuning("sakura", "gpt-oss-120b");
     expect(unsuppressedThinkingTokens(tuning)).toBe(3000);
-    expect(describeThinkingOverheadSource(tuning)).toBe("この機械の実測");
+    expect(describeThinkingOverheadSource(tuning)).toBe("このパソコンの実測");
   });
 });
 

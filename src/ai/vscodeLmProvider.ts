@@ -208,14 +208,14 @@ function toAiError(error: unknown, model: string): AIError {
     const code = error.code;
     if (code === "NoPermissions") {
       return new AIError(
-        "VS Code のAIを使う許可がありません。もう一度実行して、出てくる確認で「許可」を選んでください。",
+        "VS Code のAIを使う許可がありません。もう一度実行して、表示される確認で「許可」を選んでください。",
         "permission_denied",
         error.message
       );
     }
     if (code === "Blocked") {
       return new AIError(
-        "VS Code のAIの利用枠を使い切ったか、要求が拒まれました。" +
+        "VS Code のAIの利用枠を使い切ったか、要求が拒否されました。" +
           "しばらく待つか、手元のAI（Ollama）へ切り替えてください。",
         "insufficient_credit",
         error.message
@@ -344,7 +344,7 @@ export class VsCodeLmProvider implements AIProvider {
         ok: false,
         message:
           "VS Code のAIが1つも見つかりません。" +
-          "GitHub Copilot にサインインするか、VS Code の設定でAIの鍵を入れてから、もう一度お試しください。",
+          "GitHub Copilot にサインインするか、VS Code の設定でAIのAPIキーを登録してから、もう一度お試しください。",
         // 届かないのではなく、まだ何も繋がっていない（AI未設定。設計書6.120）
         notConfigured: true,
       };

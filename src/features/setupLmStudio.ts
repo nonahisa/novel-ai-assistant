@@ -178,8 +178,8 @@ async function offerInstall(): Promise<boolean> {
 
   const action = await vscode.window.showInformationMessage(
     "LM Studioに接続できませんでした。" +
-      "まだ入れていなければ入れてください。" +
-      "すでに入っている場合は、このあとの案内どおりに起動してください。",
+      "まだインストールしていなければインストールしてください。" +
+      "インストール済みの場合は、このあとの案内どおりに起動してください。",
     ...choices
   );
 
@@ -283,7 +283,7 @@ async function askContextWindow(provider: LmStudioProvider): Promise<void> {
     prompt:
       detected === undefined
         ? "LM Studioでモデルを読み込んだときの Context Length と同じ値にしてください。" +
-          "実際より大きいと、入力が黙って切り捨てられます。"
+          "実際より大きいと、入力が予告なく切り捨てられます。"
         : "LM Studioから読み取った値です。通常はこのままでかまいません。",
     value: String(detected ?? current),
     validateInput: (value) => {

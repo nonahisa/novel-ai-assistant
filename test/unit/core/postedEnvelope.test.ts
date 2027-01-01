@@ -91,7 +91,7 @@ describe("封筒を読む", () => {
 
   test("版が違えば、両方を新しくするよう言って止まる", () => {
     const result = parse({ ...kakuyomu, "novelai-posted": 2 });
-    expect(result.ok === false && result.kind === "invalid" && result.reason).toContain("両方を新しく");
+    expect(result.ok === false && result.kind === "invalid" && result.reason).toContain("両方を更新");
   });
 
   test("知らないサイト（note）は止まる", () => {

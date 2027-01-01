@@ -92,7 +92,7 @@ export async function listPendingInbox(work: WorkEntry): Promise<string[]> {
       詳細: error instanceof Error ? error.message : String(error),
     });
     throw new InboxStoppedError(
-      `取り込んでいません。「${work.title}」の原稿箱を読めず、届いているものがあるかどうかは分かりません。${UNREADABLE_FOLDER_NEXT}`
+      `取り込んでいません。「${work.title}」の原稿箱を読み込めず、届いているものがあるかどうかは分かりません。${UNREADABLE_FOLDER_NEXT}`
     );
   }
   return pendingInboxNames(
@@ -126,14 +126,14 @@ function describeWriteFailure(reason: WriteTextFailureReason, detail?: string): 
     case "unsaved_changes":
       return "VS Code で開いたまま保存していない変更があります。保存してから取り込み直してください。";
     case "conflict_markers":
-      return "Gitの競合マーカーが残っているため、書きませんでした。先に解消してください。";
+      return "Gitの競合マーカーが残っているため、保存しませんでした。先に解消してください。";
     case "encoding_error":
       // 文字コード変換の案内を添える（作者の指示 2026-11-09）
-      return `この文字コード（Shift_JIS）で表せない文字が含まれているため、書きませんでした。${asSentence(detail)}${UTF8_CONVERT_HINT}${UTF8_CONVERT_WHERE}`;
+      return `この文字コード（Shift_JIS）で表せない文字が含まれているため、保存しませんでした。${asSentence(detail)}${UTF8_CONVERT_HINT}${UTF8_CONVERT_WHERE}`;
     case "path_conflict":
-      return `書き込めませんでした。${detail ?? ""}`.trim();
+      return `保存できませんでした。${detail ?? ""}`.trim();
     case "editor_locked":
-      return detail ?? "編集者が校閲中の話のため、書きませんでした。";
+      return detail ?? "編集者が校閲中の話のため、保存しませんでした。";
   }
 }
 
@@ -211,7 +211,7 @@ export async function runInboxImport(
     } catch (error) {
       broken.push({
         name,
-        reason: `読めませんでした（${error instanceof Error ? error.message : String(error)}）`,
+        reason: `読み込めませんでした（${error instanceof Error ? error.message : String(error)}）`,
         held: true,
       });
       continue;
@@ -384,8 +384,8 @@ function describeReceiveNote(outcome: InboxReceiveOutcome | undefined, imported:
   if (!outcome || outcome.kind === "received") return "";
   if (outcome.kind === "skipped") return outcome.reason;
   return imported
-    ? "GitHub からは受け取れなかったため、手元に届いていた分だけを取り込みました。"
-    : "GitHub からは受け取れなかったため、手元に届いている分だけを見ました。";
+    ? "GitHub から受信できなかったため、このパソコンにある分だけを取り込みました。"
+    : "GitHub から受信できなかったため、このパソコンにある分だけを確認しました。";
 }
 
 /** 受け取らなかったときのボタンが押されたら、「保存・同期」を開く */
@@ -436,7 +436,7 @@ export async function importOutboxInbox(
       `「${work.title}」の原稿箱に、取り込み待ちのものはありません。` +
         (received?.kind === "received"
           ? // 受け取ったあとなので「同期すると届きます」は言わない（もう同期した）
-            "GitHub の最新も受け取りました。出先のページで［パソコンへ送る］を押してから、もう一度押してください。"
+            "GitHub の最新も受信しました。出先のページで［パソコンへ送る］を押してから、もう一度お試しください。"
           : note ||
             // 同期の入口は「保存・同期」1つ（作者の判断 2026-11-01）
             `出先のページで［パソコンへ送る］を押したあと、「${saveAndSyncLabel()}」を押すと届きます。`),
@@ -451,21 +451,21 @@ export async function importOutboxInbox(
     const SAVE = "保存して取り込む";
     const answer = await vscode.window.showWarningMessage(
       `「${work.title}」に、保存していない変更があります（${dirty.length}件）。` +
-        "取り込みは本文を書き換えるので、先に保存します。",
+        "取り込みは本文を書き換えるため、先に保存します。",
       { modal: true },
       SAVE
     );
     if (answer !== SAVE) return;
     for (const document of dirty) {
       if (!(await saveDocument(document)).written) {
-        vscode.window.showWarningMessage("保存できなかった話があるため、取り込みを止めました。");
+        vscode.window.showWarningMessage("保存できなかった話があるため、取り込みを中止しました。");
         return;
       }
     }
     // 本文を書き換えるので、保存の間に打った字が残っていたら進めない（全部の話を保存し終えてから見る）
     if (dirtyBodyDocuments(work).length > 0) {
       vscode.window.showWarningMessage(
-        "保存しているあいだに打った字が、まだ保存されていないため、取り込みを止めました。打ち終えてから、もう一度押してください。"
+        "保存中に入力した文字がまだ保存されていないため、取り込みを中止しました。入力を終えてから、もう一度お試しください。"
       );
       return;
     }

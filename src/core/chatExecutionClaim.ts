@@ -56,7 +56,7 @@ const STORY_MARKS = /主人公|登場人物|人物|彼ら|彼女|彼は|彼が|�
 export function describeExecutionClaim(claim: string): string {
   const quoted = claim.length > 40 ? `${claim.slice(0, 39)}…` : claim;
   return (
-    `この返事には「${quoted}」とありますが、相談のAIは操作を動かせないため、` +
+    `この回答には「${quoted}」とありますが、相談のAIは操作を実行できないため、` +
     "何も始まっていません。操作は、メニューやボタンを押して始めてください" +
     "（押す場所が分からなければ「その操作はどこ？」と尋ねてください）。"
   );

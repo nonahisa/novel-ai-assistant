@@ -192,7 +192,7 @@ details .fields { padding: 4px 14px 10px; }
     name.title = work.title;
     line.appendChild(name);
     if (!ready(row)) {
-      line.appendChild(el("div", "wide dim", row && row.state === "error" ? "読めません。" + row.message : "読み込み中"));
+      line.appendChild(el("div", "wide dim", row && row.state === "error" ? "読み込めません。" + row.message : "読み込み中"));
       if (!row || row.state !== "error") name.disabled = true;
       return line;
     }
@@ -203,7 +203,7 @@ details .fields { padding: 4px 14px 10px; }
         if (fine) post({ type: "openPage", workId: work.workId, site: site.site });
         else openDetail(work.workId, fieldId(site.site, "workUrl"));
       }), site.site);
-      chip.title = site.check ? "作品ページのURLを確かめてください" : fine ? site.label + "の作品ページを開く" : "作品ページが未登録";
+      chip.title = site.check ? "作品ページのURLを確認してください" : fine ? site.label + "の作品ページを開く" : "作品ページが未登録";
       chips.appendChild(chip);
     });
     if (row.sites.length === 0) chips.appendChild(el("span", "dim", "投稿先なし"));
@@ -238,7 +238,7 @@ details .fields { padding: 4px 14px 10px; }
     bar.appendChild(back); bar.appendChild(more); view.appendChild(bar);
     view.appendChild(el("h1", "", "ヘルパーからまとめて登録"));
     if (incoming.hasMore) view.appendChild(el("p", "", "サイトの一覧には続きのページがあります。続きのページでもヘルパーで一覧を取り、「クリップボードの一覧を追加」を押してください。"));
-    if (incoming.dropped > 0) view.appendChild(el("p", "", "番号か作品名を読めない" + incoming.dropped + "件は、外しました。"));
+    if (incoming.dropped > 0) view.appendChild(el("p", "", "番号か作品名を読み込めない" + incoming.dropped + "件は、除外しました。"));
 
     var groups = { choose: [], held: [], registered: [] };
     incoming.rows.forEach(function (row) { groups[row.state].push(row); });
@@ -374,7 +374,7 @@ details .fields { padding: 4px 14px 10px; }
     view.appendChild(el("h1", "", works[at].title));
 
     if (!ready(row)) {
-      view.appendChild(el("p", "", row && row.state === "error" ? "読めません。" + row.message : "読み込み中"));
+      view.appendChild(el("p", "", row && row.state === "error" ? "読み込めません。" + row.message : "読み込み中"));
     } else {
       renderWork(row);
     }

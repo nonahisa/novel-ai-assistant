@@ -435,7 +435,7 @@ describe("APIキー（任意。作者の頼み 2026-12-18「StrataのAPIキー�
     expect(result.ok).toBe(false);
     expect(result.kind).toBe("authentication_failed");
     expect(result.message).toContain("APIキーが設定されています");
-    expect(result.message).not.toContain("思わぬ答え");
+    expect(result.message).not.toContain("想定外の応答");
   });
 
   test("鍵を入れてあって 403 で断られても、鍵の問題（請求設定の案内にしない）", async () => {

@@ -262,7 +262,7 @@ describe("打ち切った理由の文面", () => {
 
     expect(text).toContain("186,434 字で時間切れになりました");
     expect(text).toContain("待ち時間 1200 秒");
-    expect(text).toContain("もっと読める可能性があります");
+    expect(text).toContain("さらに長く扱える可能性があります");
   });
 
   /*
@@ -281,7 +281,7 @@ describe("打ち切った理由の文面", () => {
 
     expect(text).toContain("分あたりの上限");
     expect(text).toContain("300 秒待ちました");
-    expect(text).toContain("これ以上は待たずに、ここまでの結果を出しています");
+    expect(text).toContain("これ以上は待たずに、ここまでの結果を表示しています");
     expect(text).toContain("時間を置いてから測り直す");
     // **「これより長い長さは測れていません」とは言わない。**
     // 降りながら測ったので、その下は実際に測ってある
@@ -298,7 +298,7 @@ describe("打ち切った理由の文面", () => {
     });
 
     expect(text).toContain("32,000 字で「credit balance is too low」が返り");
-    expect(text).toContain("そこで測定を止めました");
+    expect(text).toContain("そこで測定を中止しました");
     expect(text).toContain("これより長い長さは測れていません");
   });
 
@@ -339,6 +339,6 @@ describe("打ち切った理由の文面", () => {
       seconds: 300,
     });
     expect(floor).not.toContain("測れていません");
-    expect(floor).toContain("ここまでの結果を出しています");
+    expect(floor).toContain("ここまでの結果を表示しています");
   });
 });

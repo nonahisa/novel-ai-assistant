@@ -127,7 +127,7 @@ describe("つながらないとき、起動の記録から今の口を探して�
     expect(result.text).toBe("{\"ok\":true}");
     expect(updates).toEqual([{ key: "strata.endpoint", value: NEW, target: ConfigurationTarget.Global }]);
     expect(notices).toEqual([
-      "Strata の口の港が変わっていたので、宛先を http://127.0.0.1:8080 から http://127.0.0.1:47831 に直しました。",
+      "Strata のポート番号が変わっていたため、接続先を http://127.0.0.1:8080 から http://127.0.0.1:47831 に変更しました。",
     ]);
     // 古い港へ1回 → 確かめ1回 → 新しい港へ1回
     expect(sent.map((entry) => entry.url)).toEqual([

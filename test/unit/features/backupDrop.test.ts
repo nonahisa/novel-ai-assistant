@@ -297,10 +297,10 @@ describe("既にある作品に当たったとき", () => {
 
     expect(modals).toHaveLength(1);
     expect(modals[0].message).toBe(
-      "「コールドスリープ」に当たりました（Nコード（N5078JI）が一致）。取り込みますか？"
+      "「コールドスリープ」と一致しました（Nコード（N5078JI）が一致）。取り込みますか？"
     );
     expect(modals[0].detail).toContain("章：2個立てます");
-    expect(modals[0].detail).toContain("いいね3話ぶん");
+    expect(modals[0].detail).toContain("いいね3話分");
     expect(modals[0].detail).toContain("本文の違い：ありません");
     expect(modals[0].buttons).toEqual(["取り込む"]);
   });
@@ -315,7 +315,7 @@ describe("既にある作品に当たったとき", () => {
       { works: [OTHER, WORK] }
     );
 
-    expect(result?.message).toBe("「コールドスリープ」へ取り込みました：章2・いいね3話ぶん");
+    expect(result?.message).toBe("「コールドスリープ」へ取り込みました：章2・いいね3話分");
     expect(JSON.parse(text(CHAPTERS) ?? "{}").chapters).toEqual([
       { name: "主治医", startEpisodePath: "本文/0001.txt" },
       { name: "学園", startEpisodePath: "本文/0003.txt" },
@@ -425,7 +425,7 @@ describe("既にある作品に当たったとき", () => {
 
     expect(modals[0].detail).toContain("既に1個あるため、立てません");
     expect(text(CHAPTERS)).toBe(authored);
-    expect(result?.message).toBe("「コールドスリープ」へ取り込みました：いいね3話ぶん");
+    expect(result?.message).toBe("「コールドスリープ」へ取り込みました：いいね3話分");
   });
 
   it("**手元に無い話は、題を並べて確かめてから、新しい話のファイルとして足す**（作者の裁定、2026-09-23）", async () => {
@@ -440,9 +440,9 @@ describe("既にある作品に当たったとき", () => {
     );
 
     expect(modals[0].detail).toContain(
-      "・手元に無い話：1話。新しい話のファイルとして足します（既存の話には触りません）\n　・3話　外へ"
+      "・手元にない話：1話。新しい話のファイルとして追加します（既存の話は変更しません）\n　・3話　外へ"
     );
-    expect(modals[0].detail).toContain("足すファイル：0003.txt");
+    expect(modals[0].detail).toContain("追加するファイル：0003.txt");
     expect(modals[0].buttons).toEqual(["取り込む", "話は足さずに取り込む"]);
 
     // 手元の話の名前の流儀（0001.txt）に合わせた名前で、区切り行ごと足す
@@ -496,7 +496,7 @@ describe("既にある作品に当たったとき", () => {
 
     expect(manuscriptSnapshot()).toEqual(before);
     expect(result?.message).not.toContain("新しい話");
-    expect(result?.message).toContain("いいね3話ぶん");
+    expect(result?.message).toContain("いいね3話分");
   });
 
   it("**同じ名前のファイルが既にあれば上書きせず、足せなかったと言う**", async () => {
@@ -512,7 +512,7 @@ describe("既にある作品に当たったとき", () => {
     );
 
     expect(text(occupied)).toBe("作者の下書き");
-    expect(result?.message).toContain("足せなかった話1話");
+    expect(result?.message).toContain("追加できなかった話1話");
   });
 
   it("章のある作品では、足した話から始まる章を台帳の末尾へ足す（作者の章は変えない）", async () => {
@@ -556,7 +556,7 @@ describe("既にある作品に当たったとき", () => {
       { works: [titled] }
     );
 
-    expect(modals[0].message).toBe("「眠りから覚めたら」に当たりました（題が一致）。取り込みますか？");
+    expect(modals[0].message).toBe("「眠りから覚めたら」と一致しました（題が一致）。取り込みますか？");
   });
 
   it("候補が曖昧なら、作品を選ばせる（候補を先頭に、新しい作品も選べる）", async () => {
@@ -627,7 +627,7 @@ describe("どの作品にも当たらないとき", () => {
     );
 
     expect(executed).toEqual(["novelai.importWorkFromZip"]);
-    expect(result?.message).toContain("もう一度選んでください");
+    expect(result?.message).toContain("もう一度同じファイルを選んでください");
   });
 });
 
@@ -638,7 +638,7 @@ describe("受け取れないもの", () => {
       { works: [WORK] }
     );
 
-    expect(result?.message).toContain("バックアップとして読めません");
+    expect(result?.message).toContain("バックアップとして読み込めません");
     expect(modals).toEqual([]);
   });
 
@@ -648,7 +648,7 @@ describe("受け取れないもの", () => {
       { works: [WORK] }
     );
 
-    expect(result?.message).toContain("ZIPファイルとして読めませんでした");
+    expect(result?.message).toContain("ZIPファイルとして読み込めませんでした");
     expect(disk.size).toBe(0);
   });
 });
@@ -979,7 +979,7 @@ describe("IDの無いバックアップを、本文の一致率でも照らす",
 
     const result = await receiveBackup({ fileName: "kakuyomu.zip", bytes: zip }, { works: [WORK] });
 
-    expect(result?.message).toBe("「コールドスリープ」に足すものはありませんでした。");
+    expect(result?.message).toBe("「コールドスリープ」に追加するものはありませんでした。");
     expect(modals[0].message).toBe("「コールドスリープ」（本文の一致 100%）");
   });
 

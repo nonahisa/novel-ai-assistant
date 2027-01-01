@@ -232,7 +232,7 @@ async function readTuningFile(): Promise<Record<string, unknown> | undefined> {
   try {
     const parsed: unknown = JSON.parse(text);
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-      return noteBroken(file, "中身が表の形ではありません");
+      return noteBroken(file, "内容が表の形式ではありません");
     }
     broken = false;
     return { ...(parsed as Record<string, unknown>) };

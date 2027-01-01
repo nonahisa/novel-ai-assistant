@@ -415,16 +415,16 @@ describe("矛盾検知の実行前に出す、地力の断り", () => {
   /** 抑制を残すときの断り */
   const STRICT_TEXT =
     "\nこのモデルでは、確信の持てない箇所は指摘しません。\n" +
-    "小さいモデルで疑わしい箇所まで挙げさせると、当たりは増えずに\n" +
+    "小さいモデルで疑わしい箇所まで挙げさせると、正しい指摘は増えずに\n" +
     "見当違いの指摘だけが増えるためです（実測）。";
   /** 抑制を残すときは、口調を照らさないことも続けて言う（P-12 1.9、2026-09-26） */
   const SPEECH_TEXT =
     "\nこのモデルには台詞の口調の食い違いを探させていません（小さいモデルでは誤検出が多いため）。" +
-    `口調も見るなら ${LARGE_MODEL_MIN_BILLIONS}B 以上のモデルを割り当ててください。`;
+    `口調も確認するには ${LARGE_MODEL_MIN_BILLIONS}B 以上のモデルを割り当ててください。`;
   /** 抑制をゆるめたときの断り */
   const LOOSE_TEXT =
-    "\nこのモデルでは、確信が持てない箇所も挙げます。\n" +
-    "どちらが正しいかは作者が決めるので、黙って見逃すより出します。";
+    "\nこのモデルでは、確信が持てない箇所も指摘します。\n" +
+    "どちらが正しいかは作者が決めるため、見逃しを減らすことを優先します。";
 
   // **境目は定数から導く。** 20 を直書きすると、実測で線を引き直したときに
   // テストだけが古い境目を守り続ける
@@ -440,7 +440,7 @@ describe("矛盾検知の実行前に出す、地力の断り", () => {
 
     const text = describeContradictionCapabilityForAuthor(profile);
 
-    expect(text).toContain("確信が持てない箇所も挙げます");
+    expect(text).toContain("確信が持てない箇所も指摘します");
     expect(text).not.toContain("指摘しません");
   });
 
@@ -454,7 +454,7 @@ describe("矛盾検知の実行前に出す、地力の断り", () => {
     const text = describeContradictionCapabilityForAuthor(profile);
 
     expect(text).toContain("確信の持てない箇所は指摘しません");
-    expect(text).not.toContain("確信が持てない箇所も挙げます");
+    expect(text).not.toContain("確信が持てない箇所も指摘します");
   });
 
   test("境目ちょうどの大きさは、ゆるめる側に入る", () => {
@@ -467,7 +467,7 @@ describe("矛盾検知の実行前に出す、地力の断り", () => {
     });
 
     expect(describeContradictionCapabilityForAuthor(profile)).toContain(
-      "確信が持てない箇所も挙げます"
+      "確信が持てない箇所も指摘します"
     );
   });
 

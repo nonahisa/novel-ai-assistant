@@ -72,7 +72,7 @@ test.skipIf(!versionAtLeast(E2E_VSCODE_VERSION, [1, 145]))(
         await waitDialogWith(session, "いまの本文 6字が消え", "上書きで消える字数を書いた確認の窓が出る");
         await pressDialogButton(page, "上書きする");
         await waitWithContext(session, async () => (await manuscriptText(session, "003.txt")) === IMPORTED, "003.txt の本文が取り込んだ文に変わる", 30_000, since);
-        await waitForNotice(session, (message) => message.includes("書き換える前の本文は控え"), "控えの場所を書いた知らせ", { since });
+        await waitForNotice(session, (message) => message.includes("書き換える前の本文はバックアップ"), "控えの場所を書いた知らせ", { since });
 
         // 欄を出す（原稿のタブは前に出ている）。控えの行は、欄が話を読み直したときに並ぶ
         await pressWorkbenchKey(page, TIMELINE_PRESS);

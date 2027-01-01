@@ -77,12 +77,12 @@ export function describeSentAgainstPlanned(params: {
   const planned = wholeChars(params.planned.totalChars);
   const sent = wholeChars(params.sentChars);
   const head =
-    `送った量: 約${formatChars(sent)}字（${params.sentCalls}回）／` +
+    `送信した量: 約${formatChars(sent)}字（${params.sentCalls}回）／` +
     `確認で示した量: 約${formatChars(planned)}字（${params.planned.calls}回）`;
   if (sent <= planned) return head;
   return (
     `${head}——確認で示した量を約${formatChars(sent - planned)}字超えました` +
-    "（入り切らずに分け直して送り直したぶんです）"
+    "（上限に収まらず、分け直して再送信した分です）"
   );
 }
 
@@ -96,7 +96,7 @@ export function describeSendVolume(volume: SendVolume): string {
   const total = wholeChars(volume.totalChars);
   const body = wholeChars(volume.bodyChars);
   const rest = total - body;
-  const head = `送る量: 約${formatChars(total)}字`;
+  const head = `送信する量: 約${formatChars(total)}字`;
   if (rest <= 0) return head;
   // 同じ本文を2度送るなら「のべ」と言う。言わないと、同じ画面に書いた
   // 本文の字数（重ねずに数えたもの）と食い違って見える

@@ -40,13 +40,13 @@ export function insecureCloudEndpointReason(endpoint: string): string | undefine
   try {
     url = new URL(endpoint.trim());
   } catch {
-    return `AIの宛先「${endpoint}」を URL として読めません。https:// で始まる宛先を設定してください。`;
+    return `AIの宛先「${endpoint}」を URL として読み込めません。https:// で始まる宛先を設定してください。`;
   }
   if (url.protocol === "https:") return undefined;
   if (url.protocol === "http:" && isLoopbackEndpoint(endpoint)) return undefined;
   return (
-    `AIの宛先「${url.host || endpoint}」が https ではないため、送りませんでした。` +
-    "APIキーと本文が暗号化されずに送られるのを防ぐためです。宛先の設定を https:// で始まるものにしてください。"
+    `AIの宛先「${url.host || endpoint}」が https ではないため、送信しませんでした。` +
+    "APIキーと本文が暗号化されずに送信されるのを防ぐためです。宛先の設定を https:// で始まるものにしてください。"
   );
 }
 

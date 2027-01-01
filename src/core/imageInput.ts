@@ -24,7 +24,7 @@ export type ImageSupport =
 
 /** 「分からない」の行に添える文（選ぶ画面と書き起こしの画面で同じ言い方にする） */
 export const IMAGE_SUPPORT_UNKNOWN_NOTE =
-  "写真を読めるかは、AIが申告していません。送って断られたら知らせます。";
+  "この AI が写真を読み取れるかは、確認できていません。送信して拒否されたときはお知らせします。";
 
 /**
  * そのプロバイダ・モデルが写真を読めるか。
@@ -44,12 +44,12 @@ export function imageSupportFor(
     case "sakura":
       return {
         kind: "no",
-        reason: "さくらのAIへ写真を送れることを、まだ確かめていません。",
+        reason: "さくらのAIへ写真を送信できることを、まだ確認していません。",
       };
     case "vscode-lm":
       return {
         kind: "no",
-        reason: "VS Code 経由の接続は、文字だけを送る作りです。",
+        reason: "VS Code 経由の接続は、文字だけの送信に対応しています。",
       };
     case "gemini":
     case "openai":
@@ -89,7 +89,7 @@ export function rejectImagesIfAny(
 ): void {
   if (!images || images.length === 0) return;
   throw new AIError(
-    `${providerLabel}へは写真を送れません。写真を読めるAIを選んでください。`,
+    `${providerLabel}には写真を送信できません。写真の読み取りに対応したAIを選んでください。`,
     "bad_response",
     `images: ${images.length}`
   );

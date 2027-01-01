@@ -194,7 +194,7 @@ describe("拡張機能の側", () => {
 
     expect(posted).toContainEqual({
       type: "note",
-      message: "バックアップの取り込みを取りやめました。",
+      message: "バックアップの取り込みを中止しました。",
     });
   });
 
@@ -250,11 +250,11 @@ describe("画面の側", () => {
       expect(html).not.toContain("pick-backup");
       expect(html).not.toContain("バックアップを渡す");
       expect(script).not.toContain("'pickBackup'");
-      expect(html).toContain('<div id="drop-overlay">落とすと取り込みます</div>');
+      expect(html).toContain('<div id="drop-overlay">ドロップすると取り込みます</div>');
     });
 
     test(`${where}：読めなかったときは、いまある手（Shift）だけを言う`, () => {
-      expect(script).toContain("Shiftを押しながら落とし直してください");
+      expect(script).toContain("Shiftを押しながら、もう一度ドロップしてください");
     });
   }
 });

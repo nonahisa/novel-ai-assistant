@@ -163,9 +163,9 @@ export function outputTokensWithinWindow(
  */
 export function describeWindowCappedOutput(cap: OutputWindowCap): string {
   return (
-    `このモデルが読める長さは${cap.contextWindow.toLocaleString("ja-JP")}トークンしか` +
-    "ないため、送る前に1回の応答の上限を、指示と本文の残り" +
-    `（約${cap.tokens.toLocaleString("ja-JP")}トークン）まで縮めてありました。` +
+    `このモデルが一度に扱える長さは${cap.contextWindow.toLocaleString("ja-JP")}トークンしか` +
+    "ないため、送信前に1回の応答の上限を、指示と本文の残り" +
+    `（約${cap.tokens.toLocaleString("ja-JP")}トークン）まで縮めていました。` +
     "設定の「1回の応答の上限」を大きくしても変わりません。"
   );
 }

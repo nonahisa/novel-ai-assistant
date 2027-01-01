@@ -324,17 +324,17 @@ function callTimeSourceLabel(estimate: CallTimeEstimate): string {
   if (estimate.source === "tuning") return WORK_RATE_LABEL;
   const missing =
     estimate.unmeasured === "amount"
-      ? "1回に書く量はまだ測っていないので"
+      ? "1回に書く量はまだ測っていないため"
       : estimate.unmeasured === "speed"
-        ? "書き出しの速さはまだ測っていないので"
-        : "書き出しの速さや1回に書く量をまだ測っていないので";
+        ? "書き出しの速さはまだ測っていないため"
+        : "書き出しの速さや1回に書く量をまだ測っていないため";
   if (estimate.source === "partial") {
-    return `読み込みは実測から。${missing}、決め打ちの見込みです`;
+    return `読み込みは実測から。${missing}、仮の見込みです`;
   }
   // 読み込みの速さも無い。書き出しの速さがあるなら、欠けたのは書く量だけ
   // ——「速さを測っていない」と言うと、測った速さを否定することになる
-  if (estimate.unmeasured === "amount") return `${missing}、決め打ちの見込みです`;
-  return "この機械ではまだ速さを測っていないので、決め打ちの見込みです";
+  if (estimate.unmeasured === "amount") return `${missing}、仮の見込みです`;
+  return "このパソコンではまだ速さを測っていないため、仮の見込みです";
 }
 
 /**
@@ -473,8 +473,8 @@ export function describeRunTimeEstimate(params: {
 }): string {
   if (params.ms === undefined) {
     return (
-      "このモデルでどれくらいかかるかは、まだ測っていないので見当が付きません。\n" +
-      `${MIN_ETA_SAMPLES}${params.unit}進んだところで、残り時間の目安を出します。`
+      "このモデルでどれくらいかかるかは、まだ測っていないため予測できません。\n" +
+      `${MIN_ETA_SAMPLES}${params.unit}進んだところで、残り時間の目安を表示します。`
     );
   }
   const source = RUN_TIME_BASIS_LABEL[params.basis];
@@ -513,14 +513,14 @@ export function describeRunTimeRange(params: {
   if (params.upperMs === undefined || params.upperBasis === undefined) {
     return (
       `${params.count}件 ≒ 読み込みだけで${lower}` +
-      "（読み込みは実測から。1回に書く量はまだ測っていないので、" +
+      "（読み込みは実測から。1回に書く量はまだ測っていないため、" +
       "実際はこれより長くかかります）"
     );
   }
   const source =
     params.upperBasis === "bundled-max" ? "同梱の目安" : "これまでの実測の最大";
   const note =
-    `読み込みは実測から。1回に書く量はまだ測っていないので、` +
+    `読み込みは実測から。1回に書く量はまだ測っていないため、` +
     `長いほうは${source}から多めに見ています`;
   // 「およそ10分からおよそ2時間」とは言わない。後ろの「およそ」は落とす
   const upper = describeDuration(params.upperMs).replace(/^およそ/, "");

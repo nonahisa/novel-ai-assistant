@@ -532,7 +532,7 @@ test.skipIf(SLOW_DRAG)("エクスプローラーの行を Shift を押しなが�
       await dropIntoChatFrame(session, chat, { items });
       const dialog = await waitForMatchDialog(page, chat);
       expect(await dragsInChat(chat), "相談画面の中に Shift つきの drop が来た").toContain("drop:shift=true");
-      expect(await chatLog(chat)).toContain(`「${BACKUP_NAME}」を受け取りました。どの作品のものか確かめています…`);
+      expect(await chatLog(chat)).toContain(`「${BACKUP_NAME}」を読み込みました。どの作品のものか確認しています…`);
       expect(dialog).toContain("登録済みの作品には見当たりませんでした。新しい作品として取り込みますか？");
       expect(dialog).toContain("話の数：1話");
 
@@ -554,7 +554,7 @@ test("OS のエクスプローラーからファイルを相談画面へ落と�
       const file = path.join(path.dirname(session.workFolder), BACKUP_NAME);
       await dropIntoChatFrame(session, chat, { items: [], files: [file] });
       const dialog = await waitForMatchDialog(page, chat);
-      expect(await chatLog(chat)).toContain(`「${BACKUP_NAME}」を受け取りました`);
+      expect(await chatLog(chat)).toContain(`「${BACKUP_NAME}」を読み込みました`);
       expect(dialog).toContain("登録済みの作品には見当たりませんでした。新しい作品として取り込みますか？");
       await pressDialogButton(page, "Cancel");
       expect(await libraryFolders(session), "取りやめたので、新しい作品はできない").toEqual([path.basename(session.workFolder)]);

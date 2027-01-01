@@ -797,7 +797,7 @@ async function insertBlock(
   if (!(await applyBlocks(state, next, at))) return;
   status(
     state,
-    `${label}を入れました（「保存」を押すと book.json に残ります）`
+    `${label}を入れました（「保存」を押すと book.json に保存されます）`
   );
 }
 
@@ -843,7 +843,7 @@ async function removeBlockAt(state: PanelState, index: number): Promise<void> {
   if (!canRemoveBookBlock(blocks, index)) {
     status(
       state,
-      "本文は1冊にちょうど1つなので、本の並びから外せません。",
+      "本文は1冊にちょうど1つのため、本の並びから外せません。",
       true
     );
     return;
@@ -913,7 +913,7 @@ function suspendRefusal(
 
   if (suspended) {
     return block.type === "body"
-      ? "本文は保留にできません（本文の無い本になります）。"
+      ? "本文は保留にできません（本文のない本になります）。"
       : null;
   }
   // 解除できないのは「同じ種類の有効な面が居る」ときだけである
@@ -1063,7 +1063,7 @@ async function applyPickedImage(
 
   status(
     state,
-    `${label}に ${relativePath} を入れました（「保存」を押すと book.json に残ります）`
+    `${label}に ${relativePath} を入れました（「保存」を押すと book.json に保存されます）`
   );
 }
 
@@ -1104,7 +1104,7 @@ async function importImage(state: PanelState): Promise<string | null> {
 
   const inside = workRelativePath(state.work.folderPath, sourcePath);
   if (inside) {
-    notifyDone(`作品フォルダの中の画像なので、写さずにそのまま使います：${inside}`);
+    notifyDone(`作品フォルダの中の画像のため、コピーせずにそのまま使います：${inside}`);
     return inside;
   }
 
@@ -1140,7 +1140,7 @@ async function copyIntoMaterials(
     new Date()
   );
   if (!name) {
-    status(state, "写し先の名前を決められませんでした。", true);
+    status(state, "コピー先の名前を決められませんでした。", true);
     return null;
   }
 
@@ -1156,7 +1156,7 @@ async function copyIntoMaterials(
   // **写した先は通知に残す**（`views/notify.ts` の分け方の3）。
   // 名前が変わったときに、どこへ入ったのかを追えないと困る
   void vscode.window.showInformationMessage(
-    `画像を作品フォルダへ写しました。\n${relative}\n` +
+    `画像を作品フォルダへコピーしました。\n${relative}\n` +
       "選んだ元のファイルは、そのまま残っています。"
   );
   return relative;
@@ -1298,7 +1298,7 @@ async function reportImageFailure(
 async function addChapter(state: PanelState): Promise<void> {
   const episodes = state.source.episodeFiles;
   if (episodes.length === 0) {
-    status(state, "本文の話が見つからないので、章を始められません。", true);
+    status(state, "本文の話が見つからないため、章を始められません。", true);
     return;
   }
 
@@ -1328,7 +1328,7 @@ async function addChapter(state: PanelState): Promise<void> {
     data: await previewData(state),
   });
   await vscode.commands.executeCommand("novelai.refresh");
-  status(state, "章立ての記録へ書きました（本の並びには入りません）");
+  status(state, "章立ての記録へ保存しました（本の並びには入りません）");
 }
 
 /**
@@ -1489,7 +1489,7 @@ export async function inspectCoverForRequest(
     } catch (error) {
       return {
         ok: false,
-        reason: `本の設計図（book.json）を読めませんでした：${error instanceof Error ? error.message : String(error)}`,
+        reason: `本の設計図（book.json）を読み込めませんでした：${error instanceof Error ? error.message : String(error)}`,
         nextAction: "作者に EPUBエディターを開いてもらい、知らせのとおり直してから頼んでください",
       };
     }
@@ -1606,7 +1606,7 @@ export async function bakeCoverForRequest(
       ? { ok: false, reason: result.reason, nextAction: result.nextAction }
       : {
           ok: false,
-          reason: `EPUBエディターから返事がありませんでした（${COVER_REQUEST_TIMEOUT_MS / 1000}秒）。`,
+          reason: `EPUBエディターから応答がありませんでした（${COVER_REQUEST_TIMEOUT_MS / 1000}秒）。`,
           nextAction: "作者に EPUBエディターの表紙の面が出ているかを見てもらってから、もう一度頼んでください",
         };
   }
@@ -1851,8 +1851,8 @@ function describeAfterUnbake(state: PanelState, side: CoverSide): string {
     return `次の書き出しからは、元イラスト（${source}）が${label}になります。`;
   }
   return side === "back"
-    ? "元イラストの指定も無いので、裏表紙の面は本に入りません。"
-    : "元イラストの指定も無いので、題名だけの扉が表紙になります。";
+    ? "元イラストの指定もないため、裏表紙の面は本に入りません。"
+    : "元イラストの指定もないため、題名だけの扉が表紙になります。";
 }
 
 /**
@@ -1892,7 +1892,7 @@ async function restoreStashedDraft(
   if (stashed === UNREADABLE_DRAFT) {
     // 「無い」とは分けて言う。待たせない（読めなくても、今の設計図では書き始められる）
     void vscode.window.showWarningMessage(
-      "前回、保存せずに閉じたEPUBエディターの控えを読めませんでした（控えは残してあります）。" +
+      "前回、保存せずに閉じたEPUBエディターの下書きを読み込めませんでした（下書きは残してあります）。" +
         "ほかのアプリで開いていれば閉じてから、EPUBエディターを開き直してください。"
     );
     return saved;
@@ -1953,7 +1953,7 @@ async function askAfterExternalChange(
   const discard = "捨てる";
   const reason =
     baseKind === "unknown"
-      ? "ただし、いつの下書きか分からないため確認します" +
+      ? "ただし、いつの下書きか特定できないため確認します" +
         "（退避したあとに設計図が変わっている可能性があります）。"
       : // 自分で［保存］したあとでも起きる（「下書きは残す」と答えて直し、保存して開き直した）。わけは書かない
         "ただし、退避したあとに設計図が保存されています。";
@@ -2211,7 +2211,7 @@ function insertTypeEntries(blocks: readonly BookBlock[]): InsertTypeEntry[] {
     label: "章区切り",
     enabled: true,
     reason:
-      "どの話から章を始めるかを訊いて、章立ての記録へ書きます（本の並びには入りません）。",
+      "どの話から章を始めるかを選び、章立ての記録へ保存します（本の並びには入りません）。",
   });
   return entries;
 }
@@ -2401,7 +2401,7 @@ async function sendParagraphs(
       episodePath,
       items: [],
       notice:
-        "この話は、どちらの文を残すか決まっていないため読めませんでした（本にも入りません）。",
+        "この話は、どちらの文を残すか決まっていないため読み込めませんでした（本にも入りません）。",
     });
     return;
   }
@@ -2558,7 +2558,7 @@ function composeState(
       enabled: false,
       uri: null,
       reason:
-        `${label}の元イラストが指定されていないので、合成の欄は使えません。` +
+        `${label}の元イラストが指定されていないため、合成の欄は使えません。` +
         `作品フォルダに画像を置き、上の欄にその場所（例：素材/${label}.png）を書いてください。`,
       baked: bakedNote,
     };
@@ -2777,7 +2777,7 @@ function coverPage(
     label: "表紙",
     html: buildCoverFragment(config, null, ornaments(state)),
     note:
-      "表紙の画像が指定されていないので、題名だけの扉が表紙になります" +
+      "表紙の画像が指定されていないため、題名だけの扉が表紙になります" +
       "（次のタイトルページと同じ組み方です）。",
     vertical,
   };
@@ -2858,7 +2858,7 @@ function charactersPage(state: PanelState, vertical: boolean): PreviewPage {
     ),
     note:
       "設定資料から組んだ面です（名前と紹介文だけが入ります）。" +
-      "内容を直すときは設定資料の側を直してください。",
+      "内容を直すときは設定資料を直してください。",
     vertical,
   };
 }
@@ -2917,9 +2917,9 @@ function bodyPage(state: PanelState, vertical: boolean): PreviewPage | null {
       rubyLayout: rubyLayoutSetting(),
     }),
     note:
-      "1話目の冒頭だけを出しています（本には全話が入ります）。" +
+      "1話目の冒頭だけを表示しています（本には全話が入ります）。" +
       (placed.hidden
-        ? "冒頭より後ろの挿絵・改ページは、ここには出ません。"
+        ? "冒頭より後ろの挿絵・改ページは、ここには表示されません。"
         : ""),
     vertical,
   };
@@ -3009,7 +3009,7 @@ function backCoverPage(
  */
 function tocNote(total: number, dropped: number): string | null {
   const notes: string[] = [];
-  if (total === 0) notes.push("本文が見つからないので、目次は空です。");
+  if (total === 0) notes.push("本文が見つからないため、目次は空です。");
   if (dropped > 0) {
     notes.push(`競合の印がある${dropped}話は、本にも目次にも入りません。`);
   }
@@ -3093,12 +3093,12 @@ function characterNotice(state: PanelState): string | null {
   const characters = state.source.characters;
   if (characters.length === 0) {
     return (
-      "載せられる人物が居ないので、この面は本に入りません" +
-      "（載るのは「登場済み・モブでない・公開」の人物だけです）。"
+      "掲載できる人物がいないため、この面は本に入りません" +
+      "（対象は「登場済み・モブでない・公開」の人物に限ります）。"
     );
   }
 
-  const base = `${characters.length}人が載ります。`;
+  const base = `${characters.length}人を掲載します。`;
   // イラストを添えない本で絵の話をしても仕方がない
   if (!state.current.characterPage.showIcons) return base;
 
@@ -3353,7 +3353,7 @@ async function openAfterword(state: PanelState): Promise<void> {
   await openInDefaultEditor(target);
   state.panel.webview.postMessage({
     type: "status",
-    text: `${AFTERWORD_FILE} を開きました（書いたらパネルを開き直すとプレビューに入ります）`,
+    text: `${AFTERWORD_FILE} を開きました（書いたあとにパネルを開き直すと、プレビューに反映されます）`,
   });
 }
 
@@ -3371,7 +3371,7 @@ function afterwordTemplate(markers: MemoMarkers): string {
   const mark = insert.prefix.trim();
   return [
     `${insert.prefix}ここにあとがきを書いてください。この行（先頭が「${mark}」）は本に入りません。${insert.suffix}`,
-    `${insert.prefix}見出しの「あとがき」は本の側で付くので、書かなくてかまいません。${insert.suffix}`,
+    `${insert.prefix}見出しの「あとがき」は本に自動で付くため、書かなくてかまいません。${insert.suffix}`,
     "",
     "",
   ].join("\n");
@@ -3480,7 +3480,7 @@ async function readFirstChapter(
       return {
         chapter: null,
         episodePath: null,
-        notice: `${episode.fileName} を読めませんでした。${message}`,
+        notice: `${episode.fileName} を読み込めませんでした。${message}`,
       };
     }
     if (conflicted) continue;

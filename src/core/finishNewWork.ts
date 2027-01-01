@@ -323,9 +323,9 @@ export function buildFinishConfirm(
     // 送る直前に分け直されて数が増える。上限のつもりで出した数が実際には
     // 下回りようのない数だった、というのがいちばん不親切である
     lines.push(
-      `本文を丸ごと読む段が${scanning.length}つあります` +
+      `本文全体を読む段が${scanning.length}つあります` +
         `（およそ ${scanning.length}×${estimate.chunkCount}＝${total}チャンク。` +
-        "処理済みのチャンクは飛ばし、指示や設定資料が増えたぶんは" +
+        "処理済みのチャンクは対象外です。指示や設定資料が増えた分は" +
         "分かれて数が増えることがあります）。"
     );
     if (estimate.isPaid) {
@@ -336,13 +336,13 @@ export function buildFinishConfirm(
       // 目安の出し方は校正のまとめ実行と同じ関数（速さの実測があれば
       // 送る量と速さから、無ければ決め打ち。設計書6.8.19）
       lines.push(
-        `${describeSuiteRunTime(total, estimate)}。処理済みのぶんだけ短くなります。`
+        `${describeSuiteRunTime(total, estimate)}。処理済みの分だけ短くなります。`
       );
     }
   } else if (scanning.length > 0) {
     // 見積もりが取れない（モデルの詳細を引けない）ときでも、確認は出す
     lines.push(
-      `本文を丸ごと読む段が${scanning.length}つあります` +
+      `本文全体を読む段が${scanning.length}つあります` +
         "（送る量は、実行時にモデルの大きさから決まります）。"
     );
     if (estimate?.isPaid) lines.push(paidPriceLine());
@@ -369,7 +369,7 @@ export function buildFinishConfirm(
     読まれるので、そちらは `core/finishReportDoc.ts` に分けてある。
   */
   lines.push(
-    "本文は1文字も書き換えません。指摘は「提案」パネルに溜まります。" +
+    "本文は1文字も書き換えません。指摘は「提案」パネルに追加されます。" +
       "途中で中止すると、残りは実行しません。"
   );
 
@@ -426,7 +426,7 @@ export function describeFinishHalted(summary: FinishRunSummary): string {
     return "ひと通り仕上げる：実行する段がありませんでした。";
   }
   return (
-    "ひと通り仕上げる：1段も実行せずに止まりました" +
+    "ひと通り仕上げる：1段も実行せずに終了しました" +
     `（残り：${summary.remaining.join("・")}）。`
   );
 }
@@ -447,7 +447,7 @@ export function describeFinishNotRunNotice(notRun: readonly FinishNotRun[]): str
   if (notRun.length === 0) return "";
   return (
     `${FINISH_RUN_LABEL}：${describeAiNotRun(notRun).join("。")}。` +
-    "ほかの段の結果は「ひと通り仕上げました」の紙にあります。"
+    "ほかの段の結果は「ひと通り仕上げました」の報告にあります。"
   );
 }
 

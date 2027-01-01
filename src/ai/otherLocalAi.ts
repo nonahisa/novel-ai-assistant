@@ -115,7 +115,7 @@ export async function noteOtherLocalAiRunning(
   return (
     `${names}も動いています。` +
     "手元のAIどうしが同じメモリを取り合うため、" +
-    `使わないほうの${names}を終了すると載ることがあります。`
+    `使わないほうの${names}を終了すると読み込めることがあります。`
   );
 }
 

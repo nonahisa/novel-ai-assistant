@@ -62,14 +62,14 @@ export function parseOwnWorksClipboard(text: string, now: Date): OwnWorksClipboa
   const version = envelope[OWN_WORKS_MARKER];
   if (version !== OWN_WORKS_ENVELOPE_VERSION) {
     return invalid(
-      "作品の一覧の形式のバージョンが、この拡張機能で読めるものと違います。" +
-        "統合小説執筆環境ヘルパーと統合小説執筆環境の両方を新しくしてから、もう一度お試しください。"
+      "作品の一覧の形式のバージョンが、この拡張機能で読み込めるものと違います。" +
+        "統合小説執筆環境ヘルパーと統合小説執筆環境の両方を更新してから、もう一度お試しください。"
     );
   }
   const site = SITES.find((one) => one === envelope.site);
-  if (!site) return invalid("作品の一覧の投稿サイトが読めませんでした。");
+  if (!site) return invalid("作品の一覧の投稿サイトを読み込めませんでした。");
   const source = envelope.source ?? "list";
-  if (source !== "list" && source !== "registered") return invalid("作品の一覧の出どころが読めませんでした。");
+  if (source !== "list" && source !== "registered") return invalid("作品の一覧の出どころを読み込めませんでした。");
   const time = typeof envelope.readAt === "string" ? Date.parse(envelope.readAt) : NaN;
   if (Number.isNaN(time)) return invalid("作品の一覧を読んだ日時が分かりませんでした。");
   const works = envelope.works;
@@ -87,7 +87,7 @@ export function parseOwnWorksClipboard(text: string, now: Date): OwnWorksClipboa
     if (item) items.set(ownWorkItemKey(item), item);
     else dropped++;
   }
-  if (items.size === 0) return invalid("作品の一覧から、作品を1つも読めませんでした。");
+  if (items.size === 0) return invalid("作品の一覧から、作品を1つも読み込めませんでした。");
   return { ok: true, items: [...items.values()], dropped, hasMore: envelope.hasMore === true };
 }
 

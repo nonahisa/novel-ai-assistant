@@ -254,9 +254,9 @@ export function describeAccuracyComparison(params: {
   const source = `同梱の測定（${candidate.measuredAt}・${candidate.bench}）`;
   if (current && accuracyRate(candidate) > accuracyRate(current)) {
     return (
-      `${source}では、この機能の当たりが ${params.candidateModel} で ` +
+      `${source}では、この機能の正解数が ${params.candidateModel} で ` +
       `${candidate.hits}/${candidate.total}${trapNote(candidate)}、いまの ${params.currentModel} で ` +
-      `${current.hits}/${current.total}${trapNote(current)} でした（当たりが多い側です）。`
+      `${current.hits}/${current.total}${trapNote(current)} でした（正解数が多いほうです）。`
     );
   }
   // 括弧を2つ並べないよう、添え書きは1つの括弧にまとめる
@@ -266,7 +266,7 @@ export function describeAccuracyComparison(params: {
   ].filter((note): note is string => note !== undefined);
   return (
     `${source}では、この機能で ${params.candidateModel} が ` +
-    `${candidate.hits}/${candidate.total} を当てました` +
+    `${candidate.hits}/${candidate.total} に正解しました` +
     (notes.length > 0 ? `（${notes.join("・")}）` : "") +
     "。"
   );

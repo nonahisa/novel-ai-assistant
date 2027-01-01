@@ -217,8 +217,8 @@ export class PostingStore {
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
       throw new PostingStoreError(
-        `設定/${POSTING_FILE} を読めませんでした。${detail}` +
-          "　直してからもう一度お試しください（こちらでは書き換えません）。",
+        `設定/${POSTING_FILE} を読み込めませんでした。${detail}` +
+          "　直してからもう一度お試しください（自動では書き換えません）。",
         "invalid_json",
         target
       );
@@ -464,8 +464,8 @@ export class PostingStore {
 function externalChangeMessage(reason: string): string {
   return (
     `投稿の記録（${POSTING_FILE}）が${reason}。` +
-    "こちらの内容で上書きしないよう保存を中止しました。" +
-    "ほかの操作（同期・ヘルパーからの取り込み・手での編集など）が先に書き換えています。" +
-    "もう一度お試しください（読み直してから保存します）。"
+    "この画面の内容で上書きしないよう保存を中止しました。" +
+    "ほかの操作（同期・ヘルパーからの取り込み・手動での編集など）が先に書き換えています。" +
+    "もう一度お試しください（最新の内容を読み込んでから保存します）。"
   );
 }

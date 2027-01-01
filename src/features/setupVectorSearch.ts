@@ -47,7 +47,7 @@ const buildIndexLabel = (): string =>
 export function announceVectorSearchReady(head: string): void {
   whenNoticePicked(
     vscode.window.showInformationMessage(
-      `${head}相談で使うには、作品ごとに検索索引が要ります。`,
+      `${head}相談で使うには、作品ごとに検索索引が必要です。`,
       buildIndexLabel()
     ),
     async (picked) => {
@@ -112,7 +112,7 @@ export async function setupVectorSearch(): Promise<void> {
   steps.push({
     label: enabled ? "設定を切にする（語句一致だけで動かす）" : "設定を入にする",
     detail: enabled
-      ? "非力な機械では切ったほうが軽く動きます"
+      ? "性能の低いパソコンでは、切にしたほうが軽く動きます"
       : "作品ごとに索引を作れるようになります",
     run: async () => {
       await vscode.workspace
@@ -166,13 +166,13 @@ export async function setupVectorSearch(): Promise<void> {
  */
 export const VECTOR_SEARCH_OVERVIEW = `相談のときに「質問に近い場面」を本文・設定資料・あらすじから探して渡します。
 
-- **入れなくても、質問を使って探すようになります**（語句一致）。追加のものは要りません
-- **入れると**、言い換えで聞いたときにも見つかりやすくなります
+- ***インストールしなくても、質問を使って探すようになります**（語句一致）。追加のものは不要です
+- ***インストールすると**、言い換えで質問したときにも見つかりやすくなります
   （例：「妬ましさを感じる場面」→「嫉妬」の場面を見つける）
 
-入れる場合にかかるもの
+インストールする場合に必要なもの
 - 埋め込みモデルの取得（既定の bge-m3 で約1.2GB。一度だけ）
 - 作品ごとの索引づくり（実測：78.5万字・219話で約39秒）
-- 置き場所（同じ作品で約10MB。\`.aiwriter/cache/\` に置くのでGitHubには送りません）
+- 容量（同じ作品で約10MB。\`.aiwriter/cache/\` に保存するためGitHubには送信しません）
 
-索引づくりは手元のOllamaで行うので**料金はかかりません**。`;
+索引づくりは手元のOllamaで行うため**料金はかかりません**。`;

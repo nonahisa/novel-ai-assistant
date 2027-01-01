@@ -103,7 +103,7 @@ export interface HeldStatsOutcome {
 }
 
 /** 控えた読者の反応を取り込んだときの知らせの頭 */
-export const HELD_STATS_LEAD = "登録した作品へ、登録の前に控えておいた読者の反応を移しました。";
+export const HELD_STATS_LEAD = "登録した作品へ、登録の前に保存しておいた読者の反応を移しました。";
 
 /** 設定の名前（`novelai.` の下）。空ならホームの「ダウンロード」（Downloads） */
 export const DOWNLOAD_FOLDER_SETTING = "ownWorks.downloadFolder";
@@ -521,13 +521,13 @@ export class UnregisteredOwnWorks implements vscode.Disposable {
 
     const how =
       target.kind === "page"
-        ? `${postingSiteInfo(entry.site).label}の作品管理の画面を開きました。${target.hint}バックアップを落としてください。`
+        ? `${postingSiteInfo(entry.site).label}の作品管理の画面を開きました。${target.hint}バックアップをダウンロードしてください。`
         : `${postingSiteInfo(entry.site).label}のバックアップの画面を開きました。`;
     void vscode.window.showInformationMessage(
       `「${label}」：${how}` +
         (waiting
           ? "ダウンロードのフォルダーに届いたら、そのまま取り込んで登録します（30分まで待ちます）。"
-          : "落とし終えたら、枠の［ファイル取込］で選んでください。")
+          : "ダウンロードが終わったら、枠の［ファイル取込］で選んでください。")
     );
   }
 
@@ -560,7 +560,7 @@ export class UnregisteredOwnWorks implements vscode.Disposable {
         ファイル: uri.toString(),
         詳細: messageOf(error),
       });
-      void vscode.window.showWarningMessage(`ファイルを読めませんでした：${messageOf(error)}`);
+      void vscode.window.showWarningMessage(`ファイルを読み込めませんでした：${messageOf(error)}`);
       return;
     }
     await this.importBytes(entry, { fileName: path.basename(uri.path), bytes }, options);
@@ -656,8 +656,8 @@ export class UnregisteredOwnWorks implements vscode.Disposable {
     } catch (error) {
       logFailure("ダウンロードのフォルダーを読む", { 場所: folder, 詳細: messageOf(error) });
       void vscode.window.showWarningMessage(
-        `ダウンロードのフォルダー（${folder || "既定の場所"}）を読めなかったため、届いたことに気づけません。` +
-          `設定「novelai.${DOWNLOAD_FOLDER_SETTING}」で見る場所を替えられます（${messageOf(error)}）。`
+        `ダウンロードのフォルダー（${folder || "既定の場所"}）を読み込めなかったため、届いても検出できません。` +
+          `設定「novelai.${DOWNLOAD_FOLDER_SETTING}」で対象のフォルダーを変更できます（${messageOf(error)}）。`
       );
       return false;
     }
@@ -672,7 +672,7 @@ export class UnregisteredOwnWorks implements vscode.Disposable {
         this.stopWait(wait.entry, "expired");
         void vscode.window.showInformationMessage(
           `「${ownWorkLabel(wait.entry)}」のバックアップを30分待ちましたが、届きませんでした。` +
-            "落とし終えていれば、枠の［ファイル取込］で選べます。"
+            "ダウンロードが終わっていれば、枠の［ファイル取込］で選べます。"
         );
         return;
       }
@@ -734,7 +734,7 @@ export class UnregisteredOwnWorks implements vscode.Disposable {
       useLogFile(undefined);
       logStep(`「${label}」はもう登録してあるため、届いたバックアップ（${name}）は取り込みませんでした`);
       void vscode.window.showInformationMessage(
-        `「${label}」はもう登録してある作品なので、届いたバックアップ（${name}）は取り込みませんでした。` +
+        `「${label}」は登録済みの作品のため、届いたバックアップ（${name}）は取り込みませんでした。` +
           "ファイルはダウンロードのフォルダーにそのまま残っています。"
       );
       return;
@@ -776,9 +776,9 @@ export class UnregisteredOwnWorks implements vscode.Disposable {
     logStep(`「${label}」のバックアップらしいファイルが届きました：${name}`);
     const reason =
       why === "several"
-        ? "一度に複数のファイルが届いたため、どれを取り込むかお訊きします。"
+        ? "一度に複数のファイルが届いたため、どれを取り込むかを確認します。"
         : why === "ambiguous"
-          ? `名前が「${others.map((entry) => ownWorkLabel(entry)).join("」「")}」にも当たるため、どの作品のものか決められませんでした。`
+          ? `名前が「${others.map((entry) => ownWorkLabel(entry)).join("」「")}」にも一致するため、どの作品のものか特定できませんでした。`
           : "同じ作品のファイルを取り込んでいる最中に、もう1つ届きました。";
     whenNoticePicked(
       vscode.window.showInformationMessage(
@@ -910,15 +910,15 @@ async function askNarouBackupId(label: string): Promise<string | undefined> {
     // 例に出すのは確かめてあるバックアップの画面のアドレスだけ（2026-11-01 作者の Chrome で確認）
     prompt:
       "なろうのこの作品のバックアップの画面のアドレス" +
-      "（https://syosetu.com/backup/top/ncode/〈数字〉/）にある数字を入れてください" +
+      "（https://syosetu.com/backup/top/ncode/〈数字〉/）にある数字を入力してください" +
       "（例：https://syosetu.com/backup/top/ncode/1702430/ なら 1702430）。" +
       "Nコード（n1234ab）とは別の番号です。アドレスをそのまま貼っても読み取ります。" +
-      "一度入れると覚えておきます。",
+      "一度入力すると、次から省略できます。",
     placeHolder: "1702430",
     validateInput: (value) =>
       value.trim() === "" || narouBackupIdFrom(value)
         ? undefined
-        : "数字だけか、バックアップの画面のアドレス（https://syosetu.com/backup/top/ncode/〈数字〉/）を入れてください。Nコードは使えません。",
+        : "数字だけか、バックアップの画面のアドレス（https://syosetu.com/backup/top/ncode/〈数字〉/）を入力してください。Nコードは使えません。",
   });
   return narouBackupIdFrom(input);
 }

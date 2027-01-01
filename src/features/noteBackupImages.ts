@@ -88,7 +88,7 @@ export async function wantedCover(
   try {
     return (await hasNoteCover(work, articlePath)) ? undefined : cover;
   } catch (error) {
-    logOf(work)(`note の扉絵の置き場を確かめられないので、読みに行きませんでした：${messageOf(error)}`);
+    logOf(work)(`note の扉絵の保存先を確認できないため、読み込みませんでした：${messageOf(error)}`);
     return undefined;
   }
 }
@@ -164,7 +164,7 @@ async function readOne(
 ): Promise<ReadImage> {
   const refusal = noteAssetRefusal(address);
   if (refusal) return missed(log, name, refusal, false);
-  if (all.aborted) return missed(log, name, "中止したか、時間が切れた", true);
+  if (all.aborted) return missed(log, name, "中止したか、時間切れになった", true);
   const one = new AbortController();
   let giveUp: (reason: Error) => void = () => undefined;
   // 中止の合図を聞かない `fetch` でも、待ち続けない
@@ -173,7 +173,7 @@ async function readOne(
   });
   const stop = (): void => {
     one.abort();
-    giveUp(new Error("中止したか、時間が切れた"));
+    giveUp(new Error("中止したか、時間切れになった"));
   };
   const timer = setTimeout(stop, EACH_MS);
   all.addEventListener("abort", stop);
@@ -286,7 +286,7 @@ export async function placeArrivedCover(
   try {
     return { saved: await placeNoteCover(work, articlePath, read.bytes) };
   } catch (error) {
-    logOf(work)(`note の扉絵を置けませんでした：${messageOf(error)}`);
+    logOf(work)(`note の扉絵を保存できませんでした：${messageOf(error)}`);
     return { saved: false, missed: { again: true } };
   }
 }

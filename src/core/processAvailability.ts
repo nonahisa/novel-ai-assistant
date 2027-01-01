@@ -140,8 +140,8 @@ export function describeProcessesBlocked(command: string): string {
   // 操作ごとに、その場から取れる手を示す
   if (command === "novelai.setupGithub") {
     return (
-      "ブラウザ版では、この設定は要りません。" +
-      "GitHubのリポジトリを開いている時点で、つながっています。" +
+      "ブラウザ版では、この設定は不要です。" +
+      "GitHubのリポジトリを開いている時点で、接続されています。" +
       "保存は「作品管理」→「GitHub作品管理」→「保存・同期」からご覧ください。"
     );
   }
@@ -150,7 +150,7 @@ export function describeProcessesBlocked(command: string): string {
   // （Geminiを使っているのに「Claudeの…」と出た不具合と同じ形）
   if (command === "novelai.setupLmStudio") {
     return (
-      "ブラウザ版のVS Codeでは、LM Studioのような手元で動くAIは使えません" +
+      "ブラウザ版のVS Codeでは、LM Studioのようなパソコンの中で動くAIは使えません" +
       "（外部プロセスを起動できないためです）。" +
       "クラウドのAI（Gemini・OpenAI・さくらのAI Engine・Claude）をお使いください。"
     );
@@ -161,18 +161,18 @@ export function describeProcessesBlocked(command: string): string {
     command === "novelai.unregisterRemoteAi"
   ) {
     return (
-      "ブラウザ版のVS Codeでは、Ollama・LM Studioのような手元で動くAIを使えないため、" +
+      "ブラウザ版のVS Codeでは、Ollama・LM Studioのようなパソコンの中で動くAIを使えないため、" +
       "別のパソコンも登録できません。" +
       "クラウドのAI（Gemini・OpenAI・さくらのAI Engine・Claude）をお使いください。"
     );
   }
   if (command === "novelai.manageTypoLearning") {
-    return "ブラウザ版のVS Codeでは、誤字の学習用データを貯められません。手元のVS Codeからお使いください。";
+    return "ブラウザ版のVS Codeでは、誤字の学習用データを貯められません。パソコンのVS Codeからお使いください。";
   }
   if (command === "novelai.unloadLocalModels") {
     return (
-      "ブラウザ版のVS Codeからは、Ollama・LM Studioのような手元で動くAIに届かないため、" +
-      "モデルを下ろせません。手元のVS Codeからお使いください。"
+      "ブラウザ版のVS Codeからは、Ollama・LM Studioのようなパソコンの中で動くAIに接続できないため、" +
+      "モデルを解放できません。パソコンのVS Codeからお使いください。"
     );
   }
   if (command.startsWith("novelai.setup") || command === "novelai.runFullSetup") {
@@ -186,34 +186,34 @@ export function describeProcessesBlocked(command: string): string {
   if (command === "novelai.gitRestore") {
     return (
       "ブラウザ版では、以前の状態に戻せません（gitコマンドを起動できないためです）。" +
-      "GitHubのサイトでファイルの履歴を開くと、過去の中身を見て写せます。"
+      "GitHubのサイトでファイルの履歴を開くと、過去の内容を見てコピーできます。"
     );
   }
   if (command === "novelai.resolveConflicts") {
     return (
       "ブラウザ版では、残す文を選ぶ画面が使えません（gitコマンドを起動できないためです）。" +
-      "手元のVS Codeで選んでください。"
+      "パソコンのVS Codeで選んでください。"
     );
   }
   if (command === "novelai.exportPdf") {
     return (
       "ブラウザ版では、印刷用のファイルをブラウザへ渡せません" +
-      "（作品がパソコンの中に無いためです）。" +
-      "手元のVS Codeで開いてからお使いください。"
+      "（作品がパソコンの中にないためです）。" +
+      "パソコンのVS Codeで開いてからお使いください。"
     );
   }
   if (command === "novelai.fetchOwnWorkBackup") {
     return (
       "ブラウザ版では、バックアップが届くのを待てません" +
-      "（このパソコンのダウンロードのフォルダーを見られないためです）。" +
-      keysForHost("サイトから落としたバックアップを、枠の右クリックの［ファイル取込］で選んでください。")
+      "（このパソコンのダウンロードのフォルダーを確認できないためです）。" +
+      keysForHost("サイトからダウンロードしたバックアップを、枠の右クリックの［ファイル取込］で選んでください。")
     );
   }
   if (command === "novelai.connectClaudeCode") {
     return (
-      "ブラウザ版では、Claude Code とつなげません" +
-      "（この機械で Claude Code のコマンドと MCP サーバーを起動する必要があるためです）。" +
-      "手元のVS Codeからお使いください。"
+      "ブラウザ版では、Claude Code と接続できません" +
+      "（このパソコンで Claude Code のコマンドと MCP サーバーを起動する必要があるためです）。" +
+      "パソコンのVS Codeからお使いください。"
     );
   }
   if (
@@ -225,7 +225,7 @@ export function describeProcessesBlocked(command: string): string {
   ) {
     return (
       "編集者とのやり取りはgitコマンドを使うため、ブラウザ版では使えません。" +
-      "手元のVS Codeをお使いください。"
+      "パソコンのVS Codeをお使いください。"
     );
   }
   return PROCESSES_BLOCKED_HINT;

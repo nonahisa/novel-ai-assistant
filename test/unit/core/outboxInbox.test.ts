@@ -67,7 +67,7 @@ describe("箱を読む", () => {
     expect(parseInboxFile(JSON.stringify({ records: [] })).ok).toBe(false);
     const future = parseInboxFile(box({ version: 3 }));
     expect(future.ok).toBe(false);
-    expect(!future.ok && future.reason).toContain("拡張機能を新しく");
+    expect(!future.ok && future.reason).toContain("拡張機能を更新");
   });
 
   it("版2の箱（原稿エディターのページ）の本文の全体を読む。続きの印も読む", () => {
@@ -156,11 +156,11 @@ describe("知らせの一文", () => {
   it("入れた・断った・入れ済み・読めない箱を並べる", () => {
     expect(describeInboxImport({ importedCount: 2, refusedCount: 1, alreadyCount: 0 }, 1)).toBe(
       // 入っていないことを先に言う（2026-12-24）
-      "読めない箱が1つあり、中の記録は入れていません（受け取り箱に残しました）。原稿箱から2件を入れました。1件は入れませんでした。"
+      "読み込めない箱が1つあり、中の記録は取り込んでいません（受け取り箱に残しました）。原稿箱から2件を入れました。1件は入れませんでした。"
     );
     // 一時的に読めなかっただけの箱は、壊れた箱と分けて、次にすることを添える
     expect(describeInboxImport({ importedCount: 0, refusedCount: 0, alreadyCount: 0 }, 0, 0, 1)).toBe(
-      "箱を1つ読めなかったので、中の記録はまだ入れていません（受け取り箱に残してあります）。少し待ってから、「原稿箱取込」をもう一度押してください。" +
+      "箱を1つ読み込めなかったため、中の記録はまだ取り込んでいません（受け取り箱に残してあります）。少し待ってから、もう一度「原稿箱取込」を押してください。" +
         "原稿箱から0件を入れました。"
     );
   });

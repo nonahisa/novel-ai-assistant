@@ -264,7 +264,7 @@ test("はじめての設定の広報素材を撮る", async () => {
     // 4-1. バックアップのファイルを選ぶ（簡易の窓。ダウンロードのフォルダーを開いて、ZIP を押す）
     await waitForQuickInput(page, BACKUP_DIALOG_TITLE, 20_000);
     await waitUntil(async () => (await dialogPath(page)).length > 0, "ファイルを選ぶ窓の入力欄に道が入る", 10_000);
-    await showCaption(page, "サイトから落としたバックアップ（ZIP）を選ぶ", CAPTION);
+    await showCaption(page, "サイトからダウンロードしたバックアップ（ZIP）を選ぶ", CAPTION);
     await fillInput(page, `${downloadFolder}${path.sep}`);
     await waitRow(page, BACKUP_NAME, `ファイルを選ぶ窓に「${BACKUP_NAME}」が並ぶ`);
     await page.waitForTimeout(1_200);
@@ -300,7 +300,7 @@ test("はじめての設定の広報素材を撮る", async () => {
 
     // 4-4. 作品名（バックアップの題が入っている。そのまま受ける）
     await waitUntil(
-      async () => ((await page.locator(".quick-input-widget").first().innerText().catch(() => "")) ?? "").includes("作品名を確かめてください"),
+      async () => ((await page.locator(".quick-input-widget").first().innerText().catch(() => "")) ?? "").includes("作品名を確認してください"),
       "作品名の入力欄が出る",
       30_000
     );

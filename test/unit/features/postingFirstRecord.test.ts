@@ -153,7 +153,7 @@ describe("投稿先はあるのに、投稿の記録が1件も無い作品", () 
     expect(env.opened).toEqual([MANAGE_PAGE]);
     await run();
     expect(env.opened).toEqual([MANAGE_PAGE]);
-    expect(picks.at(-1)?.title).toContain("もう出していますか");
+    expect(picks.at(-1)?.title).toContain("投稿済みですか");
   });
 
   test("直しに来た話より先まで「投稿済み」にしたら、次の話では訊かない", async () => {
@@ -382,7 +382,7 @@ describe("投稿先はあるのに、投稿の記録が1件も無い作品", () 
     test("作品から始めても、訊く前に第2話を新しい話のページで開かない", async () => {
       await run();
       expect(env.opened).toEqual([]);
-      expect(picks.at(-1)?.placeHolder).toContain("もう公開されているようです");
+      expect(picks.at(-1)?.placeHolder).toContain("すでに公開されているようです");
       expect(postsOf()).toHaveLength(1);
     });
 
@@ -403,7 +403,7 @@ describe("投稿先はあるのに、投稿の記録が1件も無い作品", () 
     await run(episodes[1]);
     const [pick] = baselinePicks();
     expect(pick.placeHolder).toContain("公開済みの、いちばん最後の話");
-    expect(pick.placeHolder).toContain("いま直す話ではありません");
+    expect(pick.placeHolder).toContain("これから直す話ではありません");
     // 行ごとの行き先を出すと、直したい話を選ぶ欄に見える
     expect(pick.items.map((item) => item.detail).join()).not.toMatch(/として進みます/u);
   });
@@ -420,7 +420,7 @@ describe("投稿先はあるのに、投稿の記録が1件も無い作品", () 
       await run();
       await run();
       expect(env.opened).toEqual([]);
-      expect(picks.filter((pick) => pick.title.includes("もう出していますか"))).toHaveLength(2);
+      expect(picks.filter((pick) => pick.title.includes("投稿済みですか"))).toHaveLength(2);
       expect(postsOf()).toHaveLength(1);
     });
 
@@ -429,7 +429,7 @@ describe("投稿先はあるのに、投稿の記録が1件も無い作品", () 
       await run();
       await run();
       expect(env.opened).toEqual([NEW_PAGE, NEW_PAGE]);
-      expect(picks.filter((pick) => pick.title.includes("もう出していますか"))).toHaveLength(1);
+      expect(picks.filter((pick) => pick.title.includes("投稿済みですか"))).toHaveLength(1);
       expect(postsOf()).toHaveLength(1);
     });
 
@@ -440,7 +440,7 @@ describe("投稿先はあるのに、投稿の記録が1件も無い作品", () 
       expect(env.opened).toEqual([]);
       expect(postsOf()).toHaveLength(1);
       // 訊いた窓の先頭が、この道
-      expect(picks.find((pick) => pick.title.includes("もう出していますか"))?.items[0]).toMatchObject({ answer: "range" });
+      expect(picks.find((pick) => pick.title.includes("投稿済みですか"))?.items[0]).toMatchObject({ answer: "range" });
     });
 
     test("選び直したら、その続きの話から始め、もう訊かない", async () => {
@@ -457,7 +457,7 @@ describe("投稿先はあるのに、投稿の記録が1件も無い作品", () 
       choose = (items) => items.find((item) => item.upto === 2);
       await run(episodes[1]);
       expect(env.opened).toEqual([MANAGE_PAGE]);
-      const asked = () => picks.filter((pick) => pick.title.includes("もう出していますか")).length;
+      const asked = () => picks.filter((pick) => pick.title.includes("投稿済みですか")).length;
       const before = asked();
       answerOne = "notYet";
       // 第2話は直しに来た話そのものなので、第3話ではもう一度だけ訊く
@@ -497,7 +497,7 @@ describe("投稿先はあるのに、投稿の記録が1件も無い作品", () 
       try {
         answerOne = "posted";
         await run(intro);
-        const asked = picks.find((pick) => pick.title.includes("もう出していますか"));
+        const asked = picks.find((pick) => pick.title.includes("投稿済みですか"));
         expect(asked?.items.map((item) => item.answer)).not.toContain("range");
         expect(asked?.items[0].label).toContain("もう公開している");
         expect(postsOf().map((post) => post.episodePath)).toEqual(["本文/001.txt", "本文/登場人物紹介.txt"]);
@@ -513,7 +513,7 @@ describe("投稿先はあるのに、投稿の記録が1件も無い作品", () 
       answerOne = "range";
       await run();
       expect(picks.at(-1)?.placeHolder).toContain("公開済みの、いちばん最後の話");
-      expect(picks.at(-1)?.placeHolder).not.toContain("いま直す話");
+      expect(picks.at(-1)?.placeHolder).not.toContain("これから直す話");
     });
 
     test("投稿サイト設定で線を引き直しても、記録の増えなかったサイトは、確かめたことにしない", async () => {

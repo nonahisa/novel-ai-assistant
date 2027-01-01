@@ -171,11 +171,11 @@ describe("尋ねてよいか（shouldAskPhotoOrient）", () => {
 describe("札の文", () => {
   test("向きと見開きを出し、手元のAIだと分かるようにする", () => {
     expect(describePhotoOrientGuess({ rotation: 90, spread: false })).toContain(
-      "向きを推しました：右へ90度・1ページ（手元のAI）"
+      "向きを推定しました：右へ90度・1ページ（手元のAI）"
     );
     expect(describePhotoOrientGuess({ rotation: 270, spread: true })).toContain("左へ90度・見開き");
     expect(describePhotoOrientGuess({ rotation: 0, spread: undefined })).toContain(
-      "向きを推しました：そのまま（手元のAI）"
+      "向きを推定しました：そのまま（手元のAI）"
     );
   });
 });

@@ -35,7 +35,7 @@ const BASE = "　港の朝は早い。";
 const ADDED = "（出先から足した1行）";
 const BOX_NAME = "20261101T151045Z-phone.json";
 
-const RECEIVE_FAILED_NOTE = "GitHub からは受け取れなかったため、手元に届いていた分だけを取り込みました。";
+const RECEIVE_FAILED_NOTE = "GitHub から受信できなかったため、このパソコンにある分だけを取り込みました。";
 
 /** git の blob SHA（`blob <長さ>\0<中身>` の SHA-1）。リポジトリ側＝LF の形で求める */
 function blobSha(text: string): string {
@@ -149,7 +149,7 @@ async function expectReceivedAndImported(session: E2ESession, shown: string, rem
   expect(await readEpisode(session), "箱の本文が話に入っていません").toBe(`${BASE}\n${ADDED}`);
   // 押した1回で、手元の記録が送り先と同じところまで進んだ（受け取った）
   expect(local, "手元の記録が送り先まで進んでいません（受け取っていない）").toBe(remoteHead);
-  expect(shown, `受け取れたのに断りが付いています：${shown}`).not.toContain("受け取れなかった");
+  expect(shown, `受け取れたのに断りが付いています：${shown}`).not.toContain("受信できなかった");
 }
 
 test("出先から箱を GitHub へ送ったあと、同期せずに［原稿箱取込］を押すと、先に受け取ってそのまま箱が入る", async () => {
@@ -181,7 +181,7 @@ test("原稿エディターで話を開いていたあとに出先から箱が�
   );
 }, 300_000);
 
-test("つながらないときに［原稿箱取込］を押すと、手元に届いている箱だけが入り、知らせの末尾に「GitHub からは受け取れなかったため…」が出る", async () => {
+test("つながらないときに［原稿箱取込］を押すと、手元に届いている箱だけが入り、知らせの末尾に「GitHub から受信できなかったため…」が出る", async () => {
   await withVsCode(
     "つながらないときの原稿箱",
     [{ name: EPISODE, text: BASE }],

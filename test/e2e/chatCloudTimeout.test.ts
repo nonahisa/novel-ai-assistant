@@ -360,15 +360,15 @@ test.skipIf(!LONG)("黙ったままの相手（ヘッダーも返さない）に
         const result = await askUntilError(session, fake, 16 * MINUTE);
         await report("hang 900秒", result, (await shootMain(session.page, result.frame, "timeout_hang_900")).file);
         const text = result.turn.text;
-        const cut = /Geminiの応答がタイムアウトしました（Node側の上限。(\d+)秒で切れました）。/.exec(text);
+        const cut = /Geminiの応答がタイムアウトしました（Node側の上限。(\d+)秒で終了しました）。/.exec(text);
         expect(cut, `Node の上限の頭が無い：${text}`).not.toBeNull();
         // 300秒の壁（実測302秒）。設定の900秒ではない
         const waited = Number(cut?.[1]);
         expect(waited).toBeGreaterThanOrEqual(280);
         expect(waited).toBeLessThan(400);
-        expect(text).toContain("この上限は待ち時間の設定では変わりません。一度に送る量を減らしてください。");
+        expect(text).toContain("この上限は待ち時間の設定では変わりません。一度に送信する量を減らしてください。");
         // 最初の問いなので、これまでのやり取りは軽い。質問を分けて送り直す手を言う
-        expect(text).toContain("質問を短く分けて、もう一度送ってください。");
+        expect(text).toContain("質問を短く分けて、もう一度送信してください。");
         expect(text).not.toContain("延ば");
         expect(text).not.toContain("900秒");
         expect(text).not.toContain("novelai.cloudMaxTimeoutSeconds");
@@ -443,8 +443,8 @@ test.skipIf(!LONG)("上限を1200秒に延ばして600秒で時間切れにな�
         // 押すのは大きい相談画面の札（横のパネルと同じ札。押したあとの知らせは両方の面に出る）
         await shot.large.locator("#log .turn.error button.option", { hasText: "タイムアウトを1200秒にする" }).last().click();
         await waitUntil(
-          async () => (await shot.large.evaluate(() => document.getElementById("log")?.innerText ?? "")).includes("のタイムアウトを1200秒にしました。もう一度お尋ねください"),
-          "「<AIの名前>のタイムアウトを1200秒にしました。もう一度お尋ねください。」が出る",
+          async () => (await shot.large.evaluate(() => document.getElementById("log")?.innerText ?? "")).includes("のタイムアウトを1200秒にしました。もう一度質問してください"),
+          "「<AIの名前>のタイムアウトを1200秒にしました。もう一度質問してください。」が出る",
           15_000
         );
         const settingsFile = path.join(session.root, "user-data", "User", "settings.json");

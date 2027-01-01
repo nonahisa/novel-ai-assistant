@@ -40,7 +40,7 @@ export function suiteAiDeps<Id extends string = ProofreadingCheckId>(
         if (resolved) ids.add(resolved.provider.id);
       }
       if (ids.size > 0) {
-        await withProgress("AIに届くか確かめています…", () =>
+        await withProgress("AIに接続できるか確認しています…", () =>
           checkProvidersInUse(registry, true, ids)
         );
       }

@@ -68,7 +68,7 @@ export interface RemoteLocalAiDeps {
  */
 async function checkWithKey(deps: RemoteLocalAiDeps, kind: LocalAiKind, url: string): Promise<RemoteLocalAiCheck> {
   const once = async () =>
-    deps.progress("接続を確かめています…", async () =>
+    deps.progress("接続を確認しています…", async () =>
       checkRemoteLocalAi(kind, url, deps.fetcher, await deps.authHeaders?.(kind))
     );
   const first = await once();
@@ -112,7 +112,7 @@ export async function registerRemoteLocalAi(deps: RemoteLocalAiDeps): Promise<bo
       remoteCheckText(check),
       ...(replaced ? [replaced] : []),
       // 外へ送る断りは残す（実装スタイル「画面の説明」の例外）
-      `${LOCAL_AI_KIND_LABELS[kind]}を使う機能の本文は、このパソコンの代わりに、登録したパソコンへ送ります。`,
+      `${LOCAL_AI_KIND_LABELS[kind]}を使う機能の本文は、このパソコンの代わりに、登録したパソコンへ送信します。`,
     ].join("\n"),
     REGISTER
   );

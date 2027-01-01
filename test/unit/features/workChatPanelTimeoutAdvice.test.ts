@@ -205,7 +205,7 @@ describe("待ち時間が上限に当たっているとき", () => {
     await ask(panel, "この作品の弱いところはどこですか");
 
     const error = posted.find((m) => m.type === "error")!;
-    expect(error.message).toMatch(/送った量は[0-9,]+字/);
+    expect(error.message).toMatch(/送信した量は[0-9,]+字/);
   });
 
   test("会話が長くないなら、より速いAIを選ぶよう案内する", async () => {

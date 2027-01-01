@@ -45,7 +45,7 @@ export function checkPhotoRequest(raw: unknown): PhotoRequestCheck {
   if (chars > PHOTO_REQUEST_MAX_CHARS) {
     return {
       ok: false,
-      reason: `AIへの頼みが${PHOTO_REQUEST_MAX_CHARS}字を超えています（${chars}字）。縮めてから、もう一度［書き起こす］を押してください。`,
+      reason: `AIへの頼みが${PHOTO_REQUEST_MAX_CHARS}字を超えています（${chars}字）。短くしてから、もう一度［書き起こす］を押してください。`,
     };
   }
   return { ok: true, text };
@@ -87,7 +87,7 @@ export function parsePhotoRequestFile(content: string): PhotoRequestFileRead {
       reason:
         `AIへの頼みのファイル（.aiwriter/${PHOTO_REQUEST_FILE_NAME}）に、同期で2台の内容が` +
         "混ざった印（<<<<<<< など）が入っています。ファイルを開いて残す頼みを1つにしてから、" +
-        "この画面を開き直してください。それまでは頼みを覚え直しません（いま欄にある頼みで書き起こしはできます）。",
+        "この画面を開き直してください。それまでは頼みを保存しません（いま欄にある頼みで書き起こしはできます）。",
     };
   }
   let raw: unknown;
@@ -97,7 +97,7 @@ export function parsePhotoRequestFile(content: string): PhotoRequestFileRead {
     return { ok: false, kind: "broken", reason: brokenReason(error instanceof Error ? error.message : String(error)) };
   }
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
-    return { ok: false, kind: "broken", reason: brokenReason("中身が { } の形ではありません") };
+    return { ok: false, kind: "broken", reason: brokenReason("内容が { } の形式ではありません") };
   }
   const request = (raw as Record<string, unknown>).request;
   if (request === undefined) return { ok: true, text: "" };
@@ -109,9 +109,9 @@ export function parsePhotoRequestFile(content: string): PhotoRequestFileRead {
 
 function brokenReason(detail: string): string {
   return (
-    `AIへの頼みのファイル（.aiwriter/${PHOTO_REQUEST_FILE_NAME}）を読めません（${detail}）。` +
-    "ファイルは直さずにそのままにしてあります。開いて直すか消してから、この画面を開き直してください。" +
-    "それまでは頼みを覚え直しません（いま欄にある頼みで書き起こしはできます）。"
+    `AIへの頼みのファイル（.aiwriter/${PHOTO_REQUEST_FILE_NAME}）を読み込めません（${detail}）。` +
+    "ファイルは変更していません。開いて直すか、削除してから、この画面を開き直してください。" +
+    "それまでは頼みを保存しません（いま欄にある頼みで書き起こしはできます）。"
   );
 }
 

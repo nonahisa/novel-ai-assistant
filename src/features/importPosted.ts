@@ -110,7 +110,7 @@ export async function importPostedFromHelper(deps: PostedImportDeps): Promise<vo
   } catch (error) {
     logLine(`投稿した話の番号を受け取るためにクリップボードを読めませんでした：${messageOf(error)}`);
     void vscode.window.showWarningMessage(
-      "クリップボードを読めなかったため、投稿した話の番号を受け取れませんでした。"
+      "クリップボードを読み込めなかったため、投稿した話の番号を取り込めませんでした。"
     );
     return;
   }
@@ -218,7 +218,7 @@ async function importSiteEpisode(
       logLine(`${siteLabel}の作品ID ${workId} を登録した作品が無かったので、記録しませんでした。`);
       void vscode.window.showWarningMessage(
         `${siteLabel}の作品ID ${workId} を登録した作品が見つからないため、話の番号を記録しませんでした。` +
-          "作品の「投稿サイト設定」で作品IDを登録してから、ヘルパーのボタンをもう一度押してください。"
+          "作品の「投稿サイト設定」で作品IDを登録してから、もう一度ヘルパーのボタンを押してください。"
       );
     }
     return;
@@ -274,7 +274,7 @@ async function importSiteEpisode(
       `${label}の${siteLabel}の話の番号（${episodeId}）を記録しました。` +
       (checked
         ? "修正版を出し直すとき、話の編集画面を直接開きます。"
-        : "題が届かず、この話の番号かを確かめられなかったので、修正版を出し直すときは作品の管理画面を開きます。"),
+        : "題が届かず、この話の番号かを確認できなかったため、修正版を出し直すときは作品の管理画面を開きます。"),
   });
 }
 
@@ -333,7 +333,7 @@ async function importNarou(
     entry =
       known.length === 1
         ? known[0]
-        : await pickWork(known, `なろうの小説番号 ${novelNo} を覚えている作品が2つ以上あります。選んでください`);
+        : await pickWork(known, `なろうの小説番号 ${novelNo} を登録した作品が2つ以上あります。選んでください`);
   } else {
     // 番号を覚えた作品が読めないだけなら、ほかの作品に同じ番号を覚えさせる（訊く前に止める）
     if (stoppedByUnreadable(unreadable)) return;
@@ -349,8 +349,8 @@ async function importNarou(
       useLogFile(undefined);
       logLine(`なろうの小説番号 ${novelNo} を覚える作品の候補が無かったので、記録しませんでした。`);
       void vscode.window.showWarningMessage(
-        `なろうの小説番号 ${novelNo} を覚える作品が見つかりませんでした。` +
-          "なろうを投稿先にした作品（「投稿サイト設定」）で、まだ小説番号を覚えていないものだけが候補です。"
+        `なろうの小説番号 ${novelNo} を登録する作品が見つかりませんでした。` +
+          "なろうを投稿先にした作品（「投稿サイト設定」）で、まだ小説番号を登録していない作品だけが候補です。"
       );
       return;
     }
@@ -411,7 +411,7 @@ async function importNarou(
     return;
   }
   const parts: string[] = [];
-  if (rememberNumber) parts.push(`なろうの小説番号（${novelNo}）を覚えました`);
+  if (rememberNumber) parts.push(`なろうの小説番号（${novelNo}）を登録しました`);
   if (updates.some((update) => update.kind === "episode")) {
     parts.push(`${label}の話の番号（${episodeId}）を記録しました`);
   }
@@ -492,8 +492,8 @@ async function decideEpisodeUpdate(
         {
           modal: true,
           detail:
-            `ヘルパーのボタンを押した画面が${label}の物なら、付け替えてください。${holder}からは番号が外れます` +
-            "（投稿した記録は消えません）。" +
+            `ヘルパーのボタンを押した画面が${label}のものなら、付け替えてください。${holder}からは番号が外れます` +
+            "（投稿した記録は削除されません）。" +
             (existing ? `${label}にいま付いている番号（${existing}）は、届いた番号に替わります。` : ""),
         },
         moveLabel
@@ -511,7 +511,7 @@ async function decideEpisodeUpdate(
       logLine(`${label}には${siteLabel}への投稿の記録が無いため、話の番号 ${episodeId} を記録しませんでした。`);
       void vscode.window.showWarningMessage(
         `${label}にはまだ${siteLabel}への投稿の記録がないため、番号を記録しませんでした。` +
-          "投稿キットで「投稿しました」を選んでから、ヘルパーのボタンをもう一度押してください。"
+          "投稿キットで「投稿しました」を選んでから、もう一度ヘルパーのボタンを押してください。"
       );
       return undefined;
     case "replace": {
@@ -522,7 +522,7 @@ async function decideEpisodeUpdate(
           modal: true,
           detail:
             "番号は、修正版を出し直すときに開く話の編集画面を決めます。" +
-            "どちらが正しいか分からなければ、替えずにサイトの話の編集画面のアドレスを確かめてください。",
+            "どちらが正しいか分からなければ、替えずにサイトの話の編集画面のアドレスを確認してください。",
         },
         replaceLabel
       );
@@ -552,8 +552,8 @@ async function commit(
     for (const update of updates) await queuePostingUpdate(entry.work.id, update);
     logLine(`投稿キットの案内が開いているので、届いた番号を預かりました（${entry.work.title}）。`);
     void vscode.window.showInformationMessage(
-      "番号を受け取りました。投稿キットで「投稿しました」を選ぶと（または案内を終えると）、投稿の記録に入れます。" +
-        "VS Code を閉じても預かったままにし、投稿の記録ができていれば次に開いたときに入れます。"
+      "番号を受信しました。投稿キットで「投稿しました」を選ぶと（または案内を終えると）、投稿の記録に反映します。" +
+        "VS Code を閉じても番号は保持され、投稿の記録ができていれば次に開いたときに反映します。"
     );
     return;
   }
@@ -721,7 +721,7 @@ async function askWorkAlways(
     ],
     {
       title: `なろうの小説番号 ${novelNo} の作品（一覧から選びます）`,
-      placeHolder: "なろうの管理画面で開いていた作品はどれですか（一度選ぶと、次からは訊きません）",
+      placeHolder: "なろうの管理画面で開いていた作品はどれですか（一度選ぶと、次からは確認しません）",
       ignoreFocusOut: true,
     }
   );
@@ -743,7 +743,7 @@ async function askEpisode(
     logLine(`「${work.title}」には${siteLabel}への投稿の記録が無いので、話の番号を記録しませんでした。`);
     void vscode.window.showWarningMessage(
       `「${work.title}」には${siteLabel}への投稿の記録がないため、話の番号を記録しませんでした。` +
-        "投稿キットで「投稿しました」を選んでから、ヘルパーのボタンをもう一度押してください。"
+        "投稿キットで「投稿しました」を選んでから、もう一度ヘルパーのボタンを押してください。"
     );
     return undefined;
   }
@@ -776,7 +776,7 @@ async function askEpisode(
     {
       title: `「${work.title}」の${siteLabel}の話（一覧から選びます）`,
       placeHolder:
-        (title ? `届いた題「${title}」の話を決められませんでした。` : "") +
+        (title ? `届いた題「${title}」の話を特定できませんでした。` : "") +
         `${siteLabel}で投稿した（保存した）話はどれですか`,
       ignoreFocusOut: true,
     }

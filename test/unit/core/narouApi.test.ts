@@ -163,14 +163,14 @@ describe("失敗の文（種類ごとに1文と次の一手）", () => {
     const http = describeNarouApiFailure("http", api, { ncode: "n1234ab", status: 503 });
     const notFound = describeNarouApiFailure("not_found", api, { ncode: "n1234ab" });
     const shape = describeNarouApiFailure("shape", api, { ncode: "n1234ab" });
-    expect(network).toContain("つながりませんでした");
+    expect(network).toContain("接続できませんでした");
     expect(network).toContain("インターネット");
     expect(http).toContain("HTTP 503");
     expect(http).toContain("時間をおいて");
     expect(notFound).toContain("n1234ab");
     expect(notFound).toContain("削除・非公開");
     expect(notFound).toContain("投稿サイト設定");
-    expect(shape).toContain("形と違いました");
+    expect(shape).toContain("想定と違いました");
     expect(shape).toContain("最新版");
     expect(new Set([network, http, notFound, shape]).size).toBe(4);
   });

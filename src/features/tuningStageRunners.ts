@@ -449,7 +449,7 @@ async function runThinkingStage(context: StageContext): Promise<StageOutcome> {
     const reason = onFailure ?? offFailure;
     return {
       summary:
-        "考えるモデルかどうかは確かめられませんでした" +
+        "考えるモデルかどうかは確認できませんでした" +
         (reason !== undefined ? `（${describeFailure(reason)}）` : "") +
         "。",
     };
@@ -483,17 +483,17 @@ export function describeThinkingVerdict(
       ? `（止める指定を送らないと、思考に約${on.thinkingChars.toLocaleString("ja-JP")}字）`
       : "";
   if (verdict.thinkingOffWorks === true) {
-    return `考えるモデルでした${amount}。思考を止める指定が効くことを確かめました。`;
+    return `考えるモデルでした${amount}。思考を止める指定が有効なことを確認しました。`;
   }
   if (verdict.thinkingOffWorks === false) {
     return (
-      `考えるモデルで、思考を止める指定が効きませんでした${amount}。` +
+      `考えるモデルで、思考を止める指定が無効でした${amount}。` +
       `出力の見込みに、1回あたり約${(verdict.thinkingOverheadTokens ?? 0).toLocaleString("ja-JP")}` +
-      "トークンの思考のぶんを足します。"
+      "トークンの思考の分を加えます。"
     );
   }
   return (
-    `考えるモデルでした${amount}。思考を止める指定が効くかは確かめられませんでした` +
+    `考えるモデルでした${amount}。思考を止める指定が有効かは確認できませんでした` +
     (offFailure !== undefined ? `（${describeFailure(offFailure)}）` : "") +
     "。"
   );
@@ -578,9 +578,9 @@ async function runWorkStage(context: StageContext): Promise<StageOutcome> {
     summary:
       `誤字脱字と同じ形で、${notes.join("、")}でした。` +
       `1回あたり約${rate.fixedSeconds}秒＋本文1000字あたり約${rate.secondsPer1000Chars}秒と見込みます` +
-      `（${WORK_REFERENCE_CHARS.toLocaleString("ja-JP")}字を1回送るなら約${Math.round(reference)}秒）。` +
+      `（${WORK_REFERENCE_CHARS.toLocaleString("ja-JP")}字を1回送信するなら約${Math.round(reference)}秒）。` +
       (nearlyEmpty
-        ? "答えがほとんど空の回があったので、実際の機能ではもっとかかることがあります。"
+        ? "回答がほとんど空の回があったため、実際の機能ではもっとかかることがあります。"
         : "") +
       residency.note,
     record: {
@@ -647,8 +647,8 @@ async function readResidency(context: StageContext): Promise<Residency> {
   if (others.length > 0) {
     notes.push(
       `測ったとき、ほかのモデル（${others.map((model) => model.name).join("・")}）も` +
-        "読み込まれていました。GPU を分け合っていた可能性があるので、時間は長めに" +
-        "出ているかもしれません（ほかのモデルは下ろしていません）。"
+        "読み込まれていました。GPU を分け合っていた可能性があるため、時間は長めに" +
+        "出ている可能性があります（ほかのモデルは解放していません）。"
     );
   }
   if (split === true) {
@@ -702,7 +702,7 @@ async function runAccuracyStage(context: StageContext): Promise<StageOutcome> {
     );
     return {
       summary:
-        `${label}は数えられませんでした（答えが` +
+        `${label}は数えられませんでした（回答が` +
         `${result.truncated ? "途中で切れました" : "空でした"}）。`,
     };
   }
@@ -712,7 +712,7 @@ async function runAccuracyStage(context: StageContext): Promise<StageOutcome> {
       `仕事に近い形の測定：精度の答えを読み取れませんでした（P-09 ${promptVersion}）。` +
         `答えの頭: ${result.text.slice(0, ACCURACY_LOG_EXCERPT_CHARS)}`
     );
-    return { summary: `${label}は数えられませんでした（答えを読み取れませんでした）。` };
+    return { summary: `${label}は数えられませんでした（回答を読み取れませんでした）。` };
   }
 
   // **検算は製品のものをそのまま使う**（書き換えない。作者の辞書と
@@ -794,8 +794,8 @@ async function runDeclaredLimitStage(context: StageContext): Promise<StageOutcom
     await sendDeclaredProbe(context, DECLARED_LIMIT_PROBE_OUTPUT_TOKENS);
     return {
       summary:
-        "大きな出力の上限を頼んでも断られなかったので、読める長さの申告は" +
-        "読めませんでした（サーバーが長さを述べない作りか、とても長く読めるモデルです）。",
+        "大きな出力の上限を指定しても拒否されなかったため、読める長さの申告は" +
+        "取得できませんでした（サーバーが長さを返さないか、とても長い文章を扱えるモデルです）。",
     };
   } catch (error) {
     if (isAborted(error) || isFatal(error)) return failedOutcome(label, error);
@@ -813,7 +813,7 @@ async function runDeclaredLimitStage(context: StageContext): Promise<StageOutcom
   const declared = parseDeclaredContextLimit(declaredText);
   if (declared === undefined) {
     return {
-      summary: "大きな出力の上限は断られましたが、断りの文に読める長さは書かれていませんでした。",
+      summary: "大きな出力の上限は拒否されましたが、拒否の文に読める長さは書かれていませんでした。",
     };
   }
 
@@ -833,14 +833,14 @@ async function runDeclaredLimitStage(context: StageContext): Promise<StageOutcom
     );
     return {
       summary:
-        `サーバーは読める長さを${declared.toLocaleString("ja-JP")}トークンと述べましたが、` +
-        "その長さに収まる要求が通らなかったので、覚えません。",
+        `サーバーは読める長さを${declared.toLocaleString("ja-JP")}トークンと返しましたが、` +
+        "その長さに収まる要求が通らなかったため、記録しません。",
     };
   }
   return {
     summary:
-      `サーバーが述べた読める長さは${declared.toLocaleString("ja-JP")}トークンでした` +
-      "（その長さに収まる要求が通ることを確かめました）。",
+      `サーバーが返した読める長さは${declared.toLocaleString("ja-JP")}トークンでした` +
+      "（その長さに収まる要求が通ることを確認しました）。",
     propose: {
       contextWindow: declared,
       contextDeclared: declaredText.slice(0, DECLARED_TEXT_EXCERPT_CHARS),
@@ -1016,6 +1016,6 @@ async function offerStageProposals(
   }
   logStep(`仕事に近い形の測定：${key} に反映しました（${parts.join(" / ")}）。`);
   void vscode.window.showInformationMessage(
-    `${key} の記録として覚えました（${parts.join(" / ")}）。ほかのモデルには影響しません。`
+    `${key} の記録として保存しました（${parts.join(" / ")}）。ほかのモデルには影響しません。`
   );
 }

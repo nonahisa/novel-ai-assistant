@@ -253,7 +253,7 @@ export const PRINT_PRESETS: readonly PrintPresetInfo[] = [
   {
     id: "a4-horizontal",
     label: "A4・横書き",
-    detail: "210mm × 297mm。手元のプリンタで刷って読み返すのに向きます",
+    detail: "210mm × 297mm。ご自宅のプリンターで印刷して読み返すのに向きます",
     size: "210mm 297mm",
     vertical: false,
     fontSize: "10.5pt",
@@ -392,7 +392,7 @@ export function buildPrintGuide(paper: string, margins: HeaderFooter, os: KeyOs 
       `紙：${paper}。` +
       `上下の余白：${escapeHtml(describeHeaderFooter(margins))}</p>`,
     keysInText("<p>Ctrl+P で印刷の画面を開き、送信先を「PDF に保存」にしてください。", os) +
-      "「詳細設定」の「ヘッダーとフッター」のチェックを外してください（入れたままだと、日付とファイルの場所が紙の端に刷られます）。" +
+      "「詳細設定」の「ヘッダーとフッター」のチェックを外してください（入れたままだと、日付とファイルの場所が紙の端に印刷されます）。" +
       "用紙サイズ・余白・倍率は「既定」のままにしてください。" +
       "印刷の画面の並びや名前は、ブラウザの種類やバージョンによって少し違うことがあります。</p>",
     PRINT_DIALOG_FIGURE,
@@ -446,7 +446,7 @@ export const PRINT_DIALOG_FIGURE = [
   '<ol class="pf-steps">',
   "<li><span class=\"pf-mark\">①</span>「送信先」で「PDF に保存」を選ぶ<small>Edge では「プリンター」で「PDF として保存」</small></li>",
   "<li><span class=\"pf-mark\">②</span>「詳細設定」を押して開く<small>Edge では「その他の設定」</small></li>",
-  "<li><span class=\"pf-mark\">③</span>「ヘッダーとフッター」のチェックを外す<small>入れたままだと、日付とファイルの場所が紙の端に刷られます</small></li>",
+  "<li><span class=\"pf-mark\">③</span>「ヘッダーとフッター」のチェックを外す<small>入れたままだと、日付とファイルの場所が紙の端に印刷されます</small></li>",
   "<li><span class=\"pf-mark\">④</span>「保存」を押して、保存先を選ぶ</li>",
   '<li class="pf-dont">灰色の「用紙サイズ」「余白」「倍率」は既定のまま（触りません）</li>',
   "</ol>",

@@ -176,8 +176,8 @@ export async function fetchJson<T>(request: JsonRequest): Promise<T> {
     if (!request.local && isResponseWaitCeiling(error)) {
       const waitedSeconds = Math.round((Date.now() - startedAt) / 1000);
       throw new AIFetchCeilingTimeoutError(
-        `${request.label}の応答がタイムアウトしました（Node側の上限。${waitedSeconds}秒で切れました）。` +
-          "この上限は待ち時間の設定では変わりません。一度に送る量を減らしてください。",
+        `${request.label}の応答がタイムアウトしました（Node側の上限。${waitedSeconds}秒で終了しました）。` +
+          "この上限は待ち時間の設定では変わりません。一度に送信する量を減らしてください。",
         describeFetchFailure(error),
         waitedSeconds,
         Math.round(request.timeoutMs / 1000)
@@ -186,7 +186,7 @@ export async function fetchJson<T>(request: JsonRequest): Promise<T> {
     if (isFetchTimeout(error)) {
       throw new AIError(
         `${request.label}の応答がタイムアウトしました（Node側の上限）。` +
-          "待ち時間を延ばすか、一度に送る量を減らしてください。",
+          "待ち時間を延ばすか、一度に送信する量を減らしてください。",
         "timeout",
         describeFetchFailure(error)
       );

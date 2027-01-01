@@ -137,7 +137,7 @@ function header(work: WorkEntry): string {
     `# ${work.title} の相談ログ`,
     "",
     "AIとのやり取りをそのまま残しています。**原稿の一部を含みます。**",
-    "このファイルは `.aiwriter/logs/` にあり、GitHubへは送られません。",
+    "このファイルは `.aiwriter/logs/` にあり、GitHubへは送信されません。",
     "残したくない場合は設定 `novelai.chatLog.enabled` を切ってください。",
     "",
   ].join("\n");

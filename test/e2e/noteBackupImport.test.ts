@@ -48,9 +48,9 @@ import { acceptQuickPick, closeQuickPick, pickQuickPickRow, quickPickTitle, read
 const NOTE_URI = `vscode://${EXTENSION_URI_AUTHORITY}${NOTE_IMPORT_URI_PATH}`;
 const NOTE_WORK = "note_sample_writer";
 const ARTICLE_TITLE = "第1話 春の雨";
-const PLACE_TITLE = "note の記事の置き場";
+const PLACE_TITLE = "note の記事の保存先";
 const SAME_ARTICLE_TITLE = "同じ題の記事が手元にあります。この記事ですか？";
-const DIFFERENCE_TITLE = `「${ARTICLE_TITLE}」は、手元と中身が違います`;
+const DIFFERENCE_TITLE = `「${ARTICLE_TITLE}」は、手元と内容が違います`;
 /** 違いの画面のタブの名前の頭（`features/importNoteBackup.ts` の askDifference） */
 const DIFFERENCE_TAB = `${ARTICLE_TITLE}：手元`;
 
@@ -135,7 +135,7 @@ test("note の記事のバックアップが届くと、置き場を1度だけ�
 
         /* ── 2. 同じ封筒の2度目：訊かれず、変わらない ── */
         const second = await handOver(session, article);
-        await waitForNotice(session, (message) => message.includes("取り込み済みで、中身も同じでした"), "取り込み済みと知らせる", {
+        await waitForNotice(session, (message) => message.includes("取り込み済みで、内容も同じでした"), "取り込み済みと知らせる", {
           since: second,
           timeoutMs: 30_000,
         });
@@ -183,7 +183,7 @@ test("note の記事のバックアップが届くと、置き場を1度だけ�
           since: fifth,
           timeoutMs: 30_000,
         });
-        expect(notice).toContain("まだ手元に無い記事が1件あります");
+        expect(notice).toContain("まだ手元にない記事が1件あります");
 
         /* ── 6. 手元で書いた同じ題の記事：訊いてから結ぶ。本文は変えない ── */
         const draft = path.join(path.dirname(articleOf(session)), "2026-12-05.md");
@@ -198,7 +198,7 @@ test("note の記事のバックアップが届くと、置き場を1度だけ�
         await pickQuickPickRow(page, "この記事と結ぶ");
         await waitForQuickPick(page, DIFFERENCE_TITLE, 30_000);
         await closeQuickPick(page);
-        await waitForNotice(session, (message) => message.includes("と結びました。本文は手元のままです。"), "結んだと知らせる", {
+        await waitForNotice(session, (message) => message.includes("と関連付けました。本文は手元のままです。"), "結んだと知らせる", {
           since: sixth,
           timeoutMs: 30_000,
         });

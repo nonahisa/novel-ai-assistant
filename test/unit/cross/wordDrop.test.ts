@@ -216,9 +216,9 @@ describe("既存作品の続きと分かったとき", () => {
     );
 
     expect(modals[0].message).toBe(
-      "「コールドスリープ」の新しい話として足しますか？（作品フォルダーの中から渡されました）"
+      "「コールドスリープ」の新しい話として追加しますか？（作品フォルダーの中から渡されました）"
     );
-    expect(modals[0].detail).toContain("足すファイル：0004.md");
+    expect(modals[0].detail).toContain("追加するファイル：0004.md");
     expect(modals[0].detail).toContain("題：4話　再会");
     expect(modals[0].buttons).toEqual(["新しい話として足す", "別の作品を選ぶ"]);
 
@@ -228,7 +228,7 @@ describe("既存作品の続きと分かったとき", () => {
     );
     for (const [name, hex] of before) expect(snapshot().get(name)).toBe(hex);
     expect(refreshed).toEqual([SLEEP.id]);
-    expect(result?.message).toContain("「コールドスリープ」に新しい話として足しました：0004.md");
+    expect(result?.message).toContain("「コールドスリープ」に新しい話として追加しました：0004.md");
   });
 
   it("ファイル名に作品の題が入っているだけなら、候補を先頭に選ばせてから確かめる", async () => {
@@ -241,7 +241,7 @@ describe("既存作品の続きと分かったとき", () => {
     );
 
     expect(quickPickItems[0]).toMatchObject({ label: "コールドスリープ", description: "候補" });
-    expect(modals[0].message).toBe("「コールドスリープ」の新しい話として足しますか？");
+    expect(modals[0].message).toBe("「コールドスリープ」の新しい話として追加しますか？");
     expect(text(paths.join(MANUSCRIPT, "0004.md"))).toBeDefined();
   });
 
@@ -270,7 +270,7 @@ describe("既存作品の続きと分かったとき", () => {
     );
 
     expect(text(occupied)).toBe("作者のメモ");
-    expect(result?.message).toContain("足せませんでした");
+    expect(result?.message).toContain("追加できませんでした");
     expect(result?.message).toContain("上書きしません");
   });
 });
@@ -293,7 +293,7 @@ describe("書き出しが既にある話と同じとき", () => {
     expect(modals[0].message).toContain("「コールドスリープ」の 本文/0002.txt と書き出しが同じです");
     expect(modals[0].buttons).toEqual(["それでも新しい話として足す"]);
     expect(snapshot()).toEqual(before);
-    expect(result?.message).toContain("既にある話と書き出しが同じなので、足しませんでした");
+    expect(result?.message).toContain("既にある話と書き出しが同じため、追加しませんでした");
   });
 });
 
@@ -339,7 +339,7 @@ describe("読めないもの", () => {
       { works: [SLEEP] }
     );
 
-    expect(result?.message).toContain("Word 原稿として読めませんでした");
+    expect(result?.message).toContain("Word 原稿として読み込めませんでした");
     expect(snapshot()).toEqual(before);
   });
 });

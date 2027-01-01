@@ -114,7 +114,7 @@ async function showGuide(browserName: string): Promise<void> {
     {
       modal: true,
       detail:
-        "読者の反応を取り込む「統合小説執筆環境ヘルパー」は Chrome の拡張機能なので、" +
+        "読者の反応を取り込む「統合小説執筆環境ヘルパー」は Chrome の拡張機能のため、" +
         "Chrome で開くと続けて取り込めます。\n" +
         `［${USE_CHROME_LABEL}］を押すと、VS Code の設定（workbench.externalBrowser）を chrome にします。` +
         "どれを選んでもリンクは開きます。この案内は次から出しません。",

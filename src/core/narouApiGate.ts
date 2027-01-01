@@ -149,7 +149,7 @@ export function judgeNarouApiAttempt(
         waitMinutes,
         message:
           `なろうのサーバーに負担をかけないよう、同じ作品は${NAROU_API_INTERVAL_MINUTES}分に1回までにしています。` +
-          `${waitMinutes}分後にもう一度押せます。`,
+          `${waitMinutes}分後にもう一度お試しください。`,
       };
     }
   }
@@ -159,8 +159,8 @@ export function judgeNarouApiAttempt(
     return {
       allowed: false,
       message:
-        `同じ作品は1日に${NAROU_API_DAILY_LIMIT}回までにしています（今日はもう${todayCount}回取りました）。` +
-        "明日もう一度押せます。",
+        `同じ作品は1日に${NAROU_API_DAILY_LIMIT}回までにしています（今日はもう${todayCount}回取得しました）。` +
+        "明日もう一度お試しください。",
     };
   }
   return { allowed: true };

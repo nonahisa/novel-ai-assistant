@@ -37,7 +37,7 @@ describe("書く側で欠けたものを名指しする", () => {
     });
     expect(estimate?.source).toBe("partial");
     const text = describeCallTimeEstimate(estimate!);
-    expect(text).toContain("1回に書く量はまだ測っていないので、決め打ちの見込みです");
+    expect(text).toContain("1回に書く量はまだ測っていないため、仮の見込みです");
     // 実機で出た、事実と違う言い方
     expect(text).not.toContain("書き出しはまだ測っていない");
   });
@@ -52,7 +52,7 @@ describe("書く側で欠けたものを名指しする", () => {
     });
     expect(estimate?.source).toBe("partial");
     const text = describeCallTimeEstimate(estimate!);
-    expect(text).toContain("書き出しの速さはまだ測っていないので、決め打ちの見込みです");
+    expect(text).toContain("書き出しの速さはまだ測っていないため、仮の見込みです");
     expect(text).not.toContain("1回に書く量");
   });
 
@@ -64,7 +64,7 @@ describe("書く側で欠けたものを名指しする", () => {
       fallbackSecondsPerCall: 60,
     });
     expect(describeCallTimeEstimate(estimate!)).toContain(
-      "書き出しの速さや1回に書く量をまだ測っていないので、決め打ちの見込みです"
+      "書き出しの速さや1回に書く量をまだ測っていないため、仮の見込みです"
     );
   });
 
@@ -77,7 +77,7 @@ describe("書く側で欠けたものを名指しする", () => {
     });
     expect(estimate?.source).toBe("fixed");
     const text = describeCallTimeEstimate(estimate!);
-    expect(text).toContain("1回に書く量はまだ測っていないので、決め打ちの見込みです");
+    expect(text).toContain("1回に書く量はまだ測っていないため、仮の見込みです");
     expect(text).not.toContain("速さを測っていない");
   });
 
@@ -88,7 +88,7 @@ describe("書く側で欠けたものを名指しする", () => {
       fallbackSecondsPerCall: 60,
     });
     expect(describeCallTimeEstimate(estimate!)).toBe(
-      "目安 1 分程度（この機械ではまだ速さを測っていないので、決め打ちの見込みです）"
+      "目安 1 分程度（このパソコンではまだ速さを測っていないため、仮の見込みです）"
     );
   });
 });
@@ -102,7 +102,7 @@ describe("同じ台帳なら、どの確認画面でも同じ言い方になる"
     });
     const single = describeCallTimeEstimate(estimate!);
     const detect = describeRunTimeRange({ count: 1, readMs: 120_000 });
-    const phrase = "1回に書く量はまだ測っていないので";
+    const phrase = "1回に書く量はまだ測っていないため";
     expect(single).toContain(phrase);
     expect(detect).toContain(phrase);
     // どちらも読み込みは実測から、と言う
@@ -124,7 +124,7 @@ describe("同じ台帳なら、どの確認画面でも同じ言い方になる"
       isPaid: false,
       chunkTime: merged,
     });
-    expect(text).toContain("1回に書く量はまだ測っていないので");
+    expect(text).toContain("1回に書く量はまだ測っていないため");
   });
 
   it("機能ごとに欠けたものが違えば、どちらとも言い切らない", () => {
@@ -134,7 +134,7 @@ describe("同じ台帳なら、どの確認画面でも同じ言い方になる"
     ]);
     expect(merged?.unmeasured).toBe("both");
     expect(describeCallTimeEstimate(merged!)).toContain(
-      "書き出しの速さや1回に書く量をまだ測っていないので"
+      "書き出しの速さや1回に書く量をまだ測っていないため"
     );
   });
 

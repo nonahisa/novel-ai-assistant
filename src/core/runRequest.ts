@@ -163,7 +163,7 @@ export const RUN_FEATURES: readonly RunFeatureDef[] = [
     takesFile: false,
     // 冒頭診断は1回きりの呼び出しで、チャンクの控えを持たない
     skipsProcessed: false,
-    confirmNotes: ["送るのは第1話の冒頭だけです（上の字数）。診断の文書は作者の画面に開きません。"],
+    confirmNotes: ["送信するのは第1話の冒頭だけです（上の字数）。診断の文書は作者の画面に開きません。"],
   },
   {
     feature: "factContradiction",
@@ -171,7 +171,7 @@ export const RUN_FEATURES: readonly RunFeatureDef[] = [
     assigned: "factExtract",
     verifyAssigned: "contradiction",
     confirmNotes: [
-      "本文から事実を取り出すAIと、見つかった候補を1件ずつ確かめるAI（矛盾検知の割当）の2つを使います。",
+      "本文から事実を取り出すAIと、見つかった候補を1件ずつ確認するAI（矛盾検知の割当）の2つを使います。",
     ],
   },
   {
@@ -185,8 +185,8 @@ export const RUN_FEATURES: readonly RunFeatureDef[] = [
     */
     skipsProcessed: false,
     confirmNotes: [
-      "検算を通った答えを、作品の .aiwriter/cache/external-extract.json（Git に載らない控え）に貯めます。",
-      "設定資料への保存はしません。保存は頼んだ側が novel.extract.commit で行います" +
+      "検算を通った答えを、作品の .aiwriter/cache/external-extract.json（Git に記録されない一時ファイル）に保存します。",
+      "設定資料への保存はしません。保存は依頼した側が novel.extract.commit で行います" +
         "（新しい記録は保存、既にある記録への変更は承認待ち）。",
     ],
   },
@@ -352,8 +352,8 @@ export function describeTestAiConfirm(input: RunTestAiConfirmInput): {
 } {
   const who = clientKeyOf(input.ticket.client);
   const deadline = new Date(Date.parse(input.ticket.createdAt) + RUN_CONFIRM_MS);
-  const aiLine = `確かめるAI：${input.providerName}（${input.model}）※AI設定で選んだAI（機能ごとの割当ではありません）`;
-  const steps = "接続を確かめたあと、「はい」とだけ答える短い文を1回送って、生成できるかを試します。";
+  const aiLine = `確認するAI：${input.providerName}（${input.model}）※AI設定で選んだAI（機能ごとの割当ではありません）`;
+  const steps = "接続を確認したあと、「はい」とだけ答える短い文を1回送信して、生成できるかを試します。";
   // **有料なら、画面の確認と同じ3行を先頭に置く**（設計書7.1.1）。
   // モデル名と手順の説明は［詳しく］へ
   const notice = input.paid
@@ -367,11 +367,11 @@ export function describeTestAiConfirm(input: RunTestAiConfirmInput): {
   const lines = [
     ...(notice ? [...notice.lines, ""] : []),
     `どこから：外部AI（名乗り：${who}。名乗りは自己申告です）`,
-    `作品：${input.workTitle}（許可を確かめるための作品で、本文は送りません）`,
+    `作品：${input.workTitle}（許可を確認するための作品で、本文は送信しません）`,
     `機能：${RUN_TEST_AI_LABEL}`,
     ...(notice ? [] : [aiLine, steps, "料金：無料・手元で実行（API課金なし）"]),
     "",
-    "結果（繋がったか・繋がらなければ理由と次の操作）は拡張機能の保管庫に置き、頼んだ側が読みます。" +
+    "結果（接続できたか・できなければ理由と次の操作）は拡張機能の保存場所に保存し、依頼した側が読み込みます。" +
       "原稿・設定資料・提案パネルは変わりません。",
     `期限：${formatClock(deadline)} を過ぎて押しても試しません。`,
     "覚えのない依頼なら「実行」を押さずに閉じてください。",
@@ -460,7 +460,7 @@ export function describeExportConfirm(input: RunExportConfirmInput): {
   const label = runFeatureLabel(input.ticket.feature) ?? String(input.ticket.feature);
   const lines = [
     `どこから：外部AI（名乗り：${who}。名乗りは自己申告です）`,
-    `作品：${input.workTitle}（本文のファイル ${input.episodeCount}話ぶん）`,
+    `作品：${input.workTitle}（本文のファイル ${input.episodeCount}話分）`,
     `機能：${label}`,
     ...(pdf
       ? input.pdfPlan
@@ -469,20 +469,20 @@ export function describeExportConfirm(input: RunExportConfirmInput): {
             `向き：${input.pdfPlan.direction}`,
             `範囲：${input.pdfPlan.range}`,
             `上下の余白：${input.pdfPlan.margins}`,
-            `（${input.pdfPlan.source}。作者名を置く枠は、外からは名前を訊けないため空けます。紙や話・余白を変えたいときは、ご自分で［PDF出力］を使ってください。次からはそこで選んだ設定を使います）`,
+            `（${input.pdfPlan.source}。作者名の欄は、外部からの実行では名前を入力できないため空けます。紙や話・余白を変えたいときは、ご自分で［PDF出力］を使ってください。次からはそこで選んだ設定を使います）`,
           ]
         : [
             "組み方：前回の［PDF出力］で選んだ紙・向き・範囲・上下の余白（記録が無ければ文庫サイズ・縦書き・全話、余白はその紙の既定）。",
           ]
       : [
-          "組み方：本の設計図（設定/書籍/book.json。無ければ作品名から既定で組む）のとおり。" +
-            "表紙・裏表紙は焼いた画像があればそれを、無ければ元の絵を使います。",
+          "組み方：本の設計図（設定/書籍/book.json。なければ作品名から既定で組む）のとおり。" +
+            "表紙・裏表紙は焼いた画像があればそれを、なければ元のイラストを使います。",
         ]),
-    `作るもの：作品の ${RUN_EXPORT_DIRECTORY} に新しいファイルを1つ作ります（同じ名前があれば別名にし、上書きしません）。`,
+    `作るもの：作品の ${RUN_EXPORT_DIRECTORY} に新しいファイルを1つ作成します（同じ名前があれば別名にし、上書きしません）。`,
     pdf
       ? "ブラウザは開きません。印刷してPDFにするのは、あなたがファイルを開いてから行います。"
-      : "書き出しの知らせ（フォルダーを開く）は出しません。",
-    "AIは呼びません。本文はどこへも送りません。料金はかかりません。",
+      : "書き出しの知らせ（フォルダーを開く）は表示しません。",
+    "AIは使いません。本文はどこへも送信しません。料金はかかりません。",
     "原稿・設定資料・本の設計図（book.json）は変わりません。",
     "",
     `期限：${formatClock(deadline)} を過ぎて押しても作りません。`,
@@ -1135,9 +1135,9 @@ export function describeRunConfirm(input: RunConfirmInput): {
   const deadline = new Date(Date.parse(input.ticket.createdAt) + RUN_CONFIRM_MS);
   const volume = `本文 約${input.bodyChars.toLocaleString("ja-JP")}字（${input.episodeCount}話）`;
   const volumeNotes = [
-    input.def?.skipsProcessed === false ? "" : "処理済みの部分は送りません。",
-    "指示と設定資料のぶんが加わります。",
-    "保存していない変更は含まれません（保存済みの本文を読みます）。",
+    input.def?.skipsProcessed === false ? "" : "処理済みの部分は送信しません。",
+    "指示と設定資料の分が加わります。",
+    "保存していない変更は含まれません（保存済みの本文を読み込みます）。",
   ].filter(Boolean);
   const aiLine = input.verifier
     ? `使うAI：取り出し ${input.providerName}（${input.model}）・判定 ` +
@@ -1145,7 +1145,7 @@ export function describeRunConfirm(input: RunConfirmInput): {
     : `使うAI：${input.providerName}（${input.model}）※機能別AI割当のとおり`;
   const tail = [
     "",
-    "結果は拡張機能の保管庫（この機械の中）に置き、頼んだ側が読みます。" +
+    "結果は拡張機能の保存場所（このパソコンの中）に保存し、依頼した側が読み込みます。" +
       "原稿・設定資料・提案パネルは変わりません。",
     `期限：${formatClock(deadline)} を過ぎて押しても実行しません。`,
     "覚えのない依頼なら「実行」を押さずに閉じてください。",
@@ -1159,7 +1159,7 @@ export function describeRunConfirm(input: RunConfirmInput): {
       `対象：${input.targetLabel}`,
       `機能：${input.featureLabel}`,
       aiLine,
-      `送る量：${volume}。${volumeNotes.join("")}`,
+      `送信する量：${volume}。${volumeNotes.join("")}`,
       ...(input.def?.confirmNotes ?? []),
       "料金：無料・手元で実行（API課金なし）",
       ...tail,
@@ -1257,9 +1257,9 @@ export function describeIndexConfirm(input: RunIndexConfirmInput): {
       : `作品：${titles}`,
     `どこから：外部AI（名乗り：${who}。名乗りは自己申告です）`,
     `機能：${RUN_INDEX_LABEL}`,
-    `使うAI：手元の Ollama（${input.model}）。料金：無料・手元で実行（本文はこの機械から出ません）`,
+    `使うAI：手元の Ollama（${input.model}）。料金：無料・手元で実行（本文はこのパソコンの外へ送信しません）`,
     "変わっていない場面は作り直しません。1作品ずつ順に回し、1作品で失敗しても次へ進みます。",
-    "右下の「中止」で止められます（そこまでは保存します）。",
+    "右下の「中止」で中止できます（そこまでは保存します）。",
     ...(input.skipped.length > 0
       ? [
           `回さない作品：${input.skipped
@@ -1268,7 +1268,7 @@ export function describeIndexConfirm(input: RunIndexConfirmInput): {
         ]
       : []),
     "",
-    "書くのは各作品の .aiwriter/cache/vector/（Git に載らない、作り直せる控え）だけです。" +
+    "保存するのは各作品の .aiwriter/cache/vector/（Git に記録されない、作り直せる一時ファイル）だけです。" +
       "原稿・設定資料・提案パネルは変わりません。",
     `期限：${formatClock(deadline)} を過ぎて押しても実行しません。`,
     "覚えのない依頼なら「実行」を押さずに閉じてください。",
@@ -1311,12 +1311,12 @@ export function describeCoverConfirm(input: RunCoverConfirmInput): {
     `どこから：外部AI（名乗り：${who}。名乗りは自己申告です）`,
     `機能：${RUN_COVER_LABEL}`,
     `面と体裁：${side}・${describeRunCoverSpec(input.cover)}` +
-      "（題名だけに当てます。置き場所・色・ほかの文字は本の設計図のまま）",
-    "AIは呼びません。本文はどこへも送りません。料金はかかりません。",
+      "（題名だけに適用します。配置・色・ほかの文字は本の設計図のまま）",
+    "AIは使いません。本文はどこへも送信しません。料金はかかりません。",
     "EPUBエディターの画面が開きます（開いていればそれを使います。焦点は移しません）。",
     input.bakedExists
       ? `いまの焼いた画像（${input.bakedRelative}）は、この体裁で焼いた画像に置き換わります。` +
-        "設定/ は Git 管理下なので、前の画像は復元できます。"
+        "設定/ は Git 管理下のため、前の画像は復元できます。"
       : `焼いた画像を ${input.bakedRelative} へ保存します（次の書き出しから${side}に入ります）。`,
     "焼いたあと、EPUBエディターの欄にも同じ体裁が入ります（未保存のまま。本の設計図（book.json）に残るのは［保存］を押したときだけです）。",
     "原稿と本の設計図（book.json）は変わりません。",

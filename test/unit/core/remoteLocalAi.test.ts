@@ -40,7 +40,7 @@ describe("住所の検査", () => {
   });
 
   test("断る文はモバイル版と同じ", () => {
-    expect(LOCAL_AI_ONLY_TAILSCALE).toBe("Tailscale の住所（https://〜.ts.net）だけ登録できます");
+    expect(LOCAL_AI_ONLY_TAILSCALE).toBe("Tailscale のアドレス（https://〜.ts.net）だけ登録できます");
   });
 });
 
@@ -95,7 +95,7 @@ describe("接続の確認は、モデルの一覧を GET で訊くだけ", () =>
     const { calls, fetcher } = recorder({ models: [{ name: "gemma4:e4b" }, { name: "qwen3:8b" }] });
     const check = await checkRemoteLocalAi("ollama", "https://a.b.ts.net", fetcher);
     expect(check).toEqual({ kind: "ok", modelCount: 2 });
-    expect(remoteCheckText(check)).toBe("つながりました（モデル 2個）");
+    expect(remoteCheckText(check)).toBe("接続しました（モデル 2個）");
     expect(calls).toEqual([{ url: "https://a.b.ts.net/api/tags", init: { method: "GET" }, timeoutMs: 10_000 }]);
   });
 
@@ -113,7 +113,7 @@ describe("接続の確認は、モデルの一覧を GET で訊くだけ", () =>
     };
     const check = await checkRemoteLocalAi("ollama", "https://a.b.ts.net", failing);
     expect(check).toEqual({ kind: "unreachable" });
-    expect(remoteCheckText(check)).toContain("つながりませんでした");
+    expect(remoteCheckText(check)).toContain("接続できませんでした");
     const { fetcher } = recorder({}, false);
     expect(await checkRemoteLocalAi("ollama", "https://a.b.ts.net", fetcher)).toEqual({ kind: "unreachable" });
   });

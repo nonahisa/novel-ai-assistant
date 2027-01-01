@@ -28,7 +28,7 @@ export type StrataLogTexts =
 /** 作者の PC の記録の置き場から読む。Windows 以外・置き場が無いときは「見つからない」 */
 export async function readStrataDesktopLogs(): Promise<StrataLogTexts> {
   if (!isWindowsHost()) {
-    return { ok: false, reason: "Windows 以外では Strata のアプリの記録の置き場が分かりません。" };
+    return { ok: false, reason: "Windows 以外では Strata のアプリの記録の保存場所を特定できません。" };
   }
   const localAppData = environmentVariable("LOCALAPPDATA");
   if (!localAppData) {
@@ -46,7 +46,7 @@ export async function readStrataLogsIn(folder: string): Promise<StrataLogTexts> 
   try {
     names = await readdir(folder);
   } catch (error) {
-    return { ok: false, reason: `記録のフォルダーを読めません（${codeOf(error)}）。` };
+    return { ok: false, reason: `記録のフォルダーを読み込めません（${codeOf(error)}）。` };
   }
 
   const entries: { name: string; mtimeMs: number }[] = [];
@@ -73,7 +73,7 @@ export async function readStrataLogsIn(folder: string): Promise<StrataLogTexts> 
     }
   }
   if (texts.length === 0) {
-    return { ok: false, reason: "起動の記録を読めませんでした。" };
+    return { ok: false, reason: "起動の記録を読み込めませんでした。" };
   }
   return { ok: true, texts };
 }

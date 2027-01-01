@@ -180,6 +180,6 @@ describe("ファイルが壊れているとき", () => {
     await forgetTuning(registry);
 
     expect(offered).toEqual([]);
-    expect(informed.join("\n")).toContain("読めない");
+    expect(informed.join("\n")).toContain("読み込めない");
   });
 });

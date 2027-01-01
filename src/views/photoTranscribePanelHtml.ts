@@ -109,9 +109,9 @@ mark.example { background: var(--vscode-editorInfo-foreground, #3794ff); color: 
 </head>
 <body>
 <h1>写真から原稿を起こす</h1>
-<p class="sub">写真ごとに向きを直し、見開きなら左右に切ってから書き起こします。挿入の印や取り消し線の扱いは、起こした文を見ながらご自分で直してください（AIには決めさせません）。読めない字は「${UNREADABLE_MARK}」になります。</p>
+<p class="sub">写真ごとに向きを直し、見開きなら左右に切ってから書き起こします。挿入の印や取り消し線の扱いは、起こした文を見ながらご自分で直してください（AIには決めさせません）。読み取れない文字は「${UNREADABLE_MARK}」になります。</p>
 
-<div class="ai" id="ai" data-testid="photo-ai">AIを確かめています…</div>
+<div class="ai" id="ai" data-testid="photo-ai">AIを確認しています…</div>
 <div class="bar">
   <button id="addPhotos" class="secondary" data-testid="photo-add">写真を足す</button>
   <button id="pickAi" class="secondary" data-testid="photo-pick-ai">AIを選ぶ</button>
@@ -122,7 +122,7 @@ mark.example { background: var(--vscode-editorInfo-foreground, #3794ff); color: 
 <div class="request">
   <label for="request">AIへの頼み（なくてもかまいません。この作品のフォルダーに保存し、同期でほかのパソコンとも共有します）</label>
   <textarea id="request" data-testid="photo-request" placeholder="例：旧字体はそのまま。ルビの小さい字は（）に入れる。"></textarea>
-  <div class="note">書いてあるとおりに写す・読めない字を補わない、という決まりとぶつかる頼みは聞きません。</div>
+  <div class="note">書いてあるとおりに書き起こす・読み取れない文字を補わない、という決まりに反する頼みには対応しません。</div>
   <div id="requestCount" class="count" data-testid="photo-request-count"></div>
   <div id="requestNote" class="count err" data-testid="photo-request-note"></div>
 </div>
@@ -135,7 +135,7 @@ mark.example { background: var(--vscode-editorInfo-foreground, #3794ff); color: 
 
 <div class="bar">
   <label><input type="checkbox" id="viewLines" data-testid="photo-view-lines"> ノートの行で見る</label>
-  <span class="view-note">書き起こした文は、段落ごとにつないで出しています。保存・差し込みは、いま出ている形で行います。</span>
+  <span class="view-note">書き起こした文は、段落ごとにつないで表示しています。保存・差し込みは、表示中の形で行います。</span>
 </div>
 
 <div class="pages" id="pages" data-testid="photo-pages"></div>
@@ -350,7 +350,7 @@ mark.example { background: var(--vscode-editorInfo-foreground, #3794ff); color: 
     var n = requestChars();
     var box = document.getElementById("requestCount");
     if (n > REQUEST_MAX) {
-      box.textContent = n + "／" + REQUEST_MAX + "字　" + REQUEST_MAX + "字を超えています。縮めてください（超えている間は書き起こせません）。";
+      box.textContent = n + "／" + REQUEST_MAX + "字　" + REQUEST_MAX + "字を超えています。短くしてください（超えている間は書き起こせません）。";
       box.className = "count err";
     } else {
       box.textContent = n > 0 ? n + "／" + REQUEST_MAX + "字" : "";
@@ -379,7 +379,7 @@ mark.example { background: var(--vscode-editorInfo-foreground, #3794ff); color: 
     var text = page.textarea.value;
     page.marks.innerHTML = markUp(text);
     var n = countMark(text);
-    page.count.textContent = n > 0 ? "読めない字（" + MARK + "）：" + n + "か所" : "読めない字（" + MARK + "）はありません";
+    page.count.textContent = n > 0 ? "読み取れない文字（" + MARK + "）：" + n + "か所" : "読み取れない文字（" + MARK + "）はありません";
     updateTotal();
   }
 
@@ -420,7 +420,7 @@ mark.example { background: var(--vscode-editorInfo-foreground, #3794ff); color: 
     textarea.disabled = true;
     var count = el("div", { "class": "count" });
     var next = el("button", { "class": "secondary", "data-testid": "photo-next-mark" }, "次の" + MARK + "へ");
-    var marks = el("div", { "class": "marks", "aria-label": "読めない字と英字の目印" });
+    var marks = el("div", { "class": "marks", "aria-label": "読み取れない文字と英字の目印" });
     var viewNote = el("div", { "class": "view-note", "data-testid": "photo-view-note" });
     edit.appendChild(status); edit.appendChild(viewNote); edit.appendChild(textarea); edit.appendChild(count); edit.appendChild(next); edit.appendChild(marks);
     row.appendChild(shot); row.appendChild(edit);
@@ -550,13 +550,13 @@ mark.example { background: var(--vscode-editorInfo-foreground, #3794ff); color: 
         page.linesAfterPara = false;
         page.textarea.disabled = false;
         var notes = [];
-        if (message.stoppedEarly) notes.push("同じ行が繰り返されたので、途中で止めました。写真の向きをお確かめください。");
+        if (message.stoppedEarly) notes.push("同じ行が繰り返されたため、途中で停止しました。写真の向きをご確認ください。");
         if (message.repeatStopped) notes.push(REPEAT_NOTE);
-        if (message.truncated) notes.push("答えが途中で切れています。");
-        if (message.latin > 0) notes.push("英字が混じった所が " + message.latin + "か所あります（黄色）。");
+        if (message.truncated) notes.push("回答が途中で終了しています。");
+        if (message.latin > 0) notes.push("英字が混じった箇所が " + message.latin + "か所あります（黄色）。");
         if (message.descriptive > 0) notes.push("写真の説明らしい行が " + message.descriptive + "行あります。");
-        if (message.exampleChars > 0) notes.push("指示に例として挙げた字（" + EXAMPLE_CHARS.join("・") + "）が " + message.exampleChars + "か所あります（青）。写真にあるかお確かめください。");
-        if (message.droppedEchoes > 0) notes.push("指示の言葉がそのまま返った " + message.droppedEchoes + "行を外しました。");
+        if (message.exampleChars > 0) notes.push("指示に例として挙げた文字（" + EXAMPLE_CHARS.join("・") + "）が " + message.exampleChars + "か所あります（青）。写真にあるかご確認ください。");
+        if (message.droppedEchoes > 0) notes.push("指示の言葉がそのまま返った " + message.droppedEchoes + "行を除外しました。");
         page.status.textContent = notes.length > 0 ? notes.join(" ") : "書き起こしました。写真と見比べて直してください。";
         page.status.className = notes.length > 0 ? "warn" : "count";
         showForm(page);

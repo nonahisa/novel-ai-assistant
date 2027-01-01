@@ -121,7 +121,7 @@ export async function importBackupIntoWork(input: {
   const { entries, empty } = backupImportEntries(inspection);
   if (entries.length === 0) {
     void vscode.window.showWarningMessage(
-      `「${sourceName}」には、本文の入った話がありませんでした（何も足していません）。`
+      `「${sourceName}」には、本文の入った話がありませんでした（何も追加していません）。`
     );
     return none;
   }
@@ -136,8 +136,8 @@ export async function importBackupIntoWork(input: {
       // 本文を書き換えるので、書けていても残りの字があれば進めない
       void vscode.window.showWarningMessage(
         written
-          ? "保存しているあいだに打った字が、まだ保存されていないため、取り込みをやめました（何も書いていません）。打ち終えてから、もう一度お試しください。"
-          : "開いている話を保存できなかったため、取り込みをやめました（何も書いていません）。保存してからもう一度お試しください。"
+          ? "保存中に入力した文字が、まだ保存されていないため、取り込みを中止しました（何も変更していません）。入力を終えてから、もう一度お試しください。"
+          : "開いている話を保存できなかったため、取り込みを中止しました（何も変更していません）。保存してからもう一度お試しください。"
       );
       return none;
     }
@@ -152,13 +152,13 @@ export async function importBackupIntoWork(input: {
       詳細: messageOf(error),
     });
     void vscode.window.showErrorMessage(
-      `開いている話（${current.fileName}）を読めなかったため、取り込みをやめました：${messageOf(error)}`
+      `開いている話（${current.fileName}）を読み込めなかったため、取り込みを中止しました：${messageOf(error)}`
     );
     return none;
   }
   if (disk.hasConflictMarkers) {
     void vscode.window.showErrorMessage(
-      `開いている話（${current.fileName}）に同期の競合の印（<<<<<<< など）が残っているため、取り込みをやめました。先に、どちらの文を残すか選んで直してください。`
+      `開いている話（${current.fileName}）に同期の競合の印（<<<<<<< など）が残っているため、取り込みを中止しました。先に、どちらの文を残すか選んで直してください。`
     );
     return none;
   }
@@ -223,7 +223,7 @@ export async function importBackupIntoWork(input: {
 
   const emptyNote =
     empty.length > 0
-      ? [`本文の無い${empty.length}話は並べていません（${empty.slice(0, 5).join("、")}${empty.length > 5 ? " ほか" : ""}）。`]
+      ? [`本文のない${empty.length}話は表示していません（${empty.slice(0, 5).join("、")}${empty.length > 5 ? " ほか" : ""}）。`]
       : [];
 
   return withCancellableProgress(`「${sourceName}」から取り込んでいます…`, async (_progress, token) => {
@@ -315,7 +315,7 @@ async function pickAndReadBackup(): Promise<
       ファイル: sourceName,
       詳細: messageOf(error),
     });
-    void vscode.window.showErrorMessage(`バックアップを読めませんでした：${messageOf(error)}`);
+    void vscode.window.showErrorMessage(`バックアップを読み込めませんでした：${messageOf(error)}`);
     return undefined;
   }
 }
@@ -335,8 +335,8 @@ async function pickEntries(
     entry,
   }));
   const chosen = await showQuickPickKeepingFocus(items, {
-    title: `「${sourceName}」から足す話を選んでください（${entries.length}話）`,
-    placeHolder: "足さない話のチェックを外してから OK を押してください",
+    title: `「${sourceName}」から追加する話を選んでください（${entries.length}話）`,
+    placeHolder: "追加しない話のチェックを外してから OK を押してください",
     canPickMany: true,
     ignoreFocusOut: true,
   });
@@ -366,8 +366,8 @@ async function singleTitlePlan(
     }
     return {
       place: null,
-      line: "冒頭の題の欄にはもう題が入っているので、題は変えません。",
-      notice: `題「${entry.title}」は付けていません（冒頭の題の欄にもう題が入っているため）。`,
+      line: "冒頭の題の欄にはすでに題が入っているため、題は変えません。",
+      notice: `題「${entry.title}」は付けていません（冒頭の題の欄にすでに題が入っているため）。`,
     };
   }
   if (place === "rename") {
@@ -378,7 +378,7 @@ async function singleTitlePlan(
   }
   return {
     place: null,
-    notice: `題「${entry.title}」は、この話に題の置き場（冒頭の題の欄・サブタイトルの無いファイル名）が無いため付けていません。`,
+    notice: `題「${entry.title}」は、この話に題を入れる場所（冒頭の題の欄・サブタイトルのないファイル名）がないため付けていません。`,
   };
 }
 
@@ -396,8 +396,8 @@ async function confirmFill(
       modal: true,
       detail:
         `取り込む元：${sourceName}（${entry.chars}字）\n` +
-        "この話の本文は空なので、本文の欄へ入れます（冒頭の欄のほかの項目はそのまま）。" +
-        "前書き・後書き・リアクションなど、本文の外の欄は入りません。" +
+        "この話の本文は空のため、本文の欄へ入れます（冒頭の欄のほかの項目はそのまま）。" +
+        "前書き・後書き・リアクションなど、本文以外の欄は取り込みません。" +
         (titleLine ? `\n${titleLine}` : ""),
     },
     { title: "入れる" },
@@ -420,7 +420,7 @@ async function askChoice(
   ];
   const answer = await vscode.window.showWarningMessage(
     count > 1
-      ? `${count}話を足します。どこへ足しますか？`
+      ? `${count}話を追加します。どこへ追加しますか？`
       : "この話には本文が入っています。取り込む話をどうしますか？",
     {
       modal: true,
@@ -465,7 +465,7 @@ async function addAllAsNext(input: {
     const bytes = encodeForNewFile(text, input.reference);
     if (!bytes) {
       void vscode.window.showErrorMessage(
-        `取り込んでいません（どの話も足していません）。「${entry.label}」に、手元の原稿の文字コード（${input.reference.encoding}）では書けない文字が入っています。`
+        `取り込んでいません（どの話も追加していません）。「${entry.label}」に、手元の原稿の文字コード（${input.reference.encoding}）では保存できない文字が入っています。`
       );
       return { changed: false };
     }
@@ -500,10 +500,10 @@ async function addAllAsNext(input: {
       「第N話が空いた」の1つでは言えない）。動いた話の名前は付け替えの知らせに出ている
     */
     void vscode.window.showWarningMessage(
-      `「${sourceName}」の話はまだどこにも入れていません。話の番号を後ろへずらす途中で止まりました` +
-        `（「${result.stoppedAt.rename.fromFileName}」の付け替えで止まりました）。ずらし終えた話とまだの話のあいだで番号が空いています。` +
+      `「${sourceName}」の話はまだどこにも取り込んでいません。話の番号を後ろへずらす途中で停止しました` +
+        `（「${result.stoppedAt.rename.fromFileName}」の付け替えで停止しました）。ずらし終えた話とまだの話のあいだで番号が空いています。` +
         "本文は1文字も失われていません。" +
-        "作品一覧で並びを確かめ、止まった理由を取り除いてから、ずらした話の名前を戻してください（どの話を動かしたかは、付け替えの知らせのとおりです）。"
+        "作品一覧で並びを確認し、停止した原因を解消してから、ずらした話の名前を戻してください（どの話を動かしたかは、付け替えの知らせのとおりです）。"
     );
     return { changed: result.changed };
   }
@@ -512,8 +512,8 @@ async function addAllAsNext(input: {
 
   const head =
     created.length === count
-      ? `「${sourceName}」から${count}話を、${range}として足しました。`
-      : `「${sourceName}」から足せたのは${count}話のうち${created.length}話です（${range}の番号は空けてあります。足せなかった話は知らせのとおりです）。`;
+      ? `「${sourceName}」から${count}話を、${range}として追加しました。`
+      : `「${sourceName}」から追加できたのは${count}話のうち${created.length}話です（${range}の番号は空けてあります。追加できなかった話は知らせのとおりです）。`;
   logStep(`原稿エディター：${head}`);
   const text = [head, ...input.notes].join("\n");
   if (created.length === count) void vscode.window.showInformationMessage(text);
@@ -578,9 +578,9 @@ async function addAllAsLast(input: {
     */
     const rest = named.length - written.added.length - written.skipped.length;
     const text =
-      `取り込みを中止しました。残りの${rest}話は足していません。` +
+      `取り込みを中止しました。残りの${rest}話は追加していません。` +
       (written.added.length > 0
-        ? `足したのは${written.added.length}話です（${written.added
+        ? `追加したのは${written.added.length}話です（${written.added
             .map((entry) => path.basename(entry.path))
             .join("、")}）。`
         : "");
@@ -593,7 +593,7 @@ async function addAllAsLast(input: {
   if (written.added.length === 0) {
     logStep(`原稿エディター：「${sourceName}」の話を最後に足せませんでした：${skippedText.join("、")}`);
     void vscode.window.showErrorMessage(
-      [`取り込んでいません（どの話も足していません）。`, ...skippedText].join("\n")
+      [`取り込んでいません（どの話も追加していません）。`, ...skippedText].join("\n")
     );
     return { changed: false };
   }
@@ -601,8 +601,8 @@ async function addAllAsLast(input: {
   const range = numberRangeLabel(first, entries.length);
   const head =
     skipped.length === 0
-      ? `「${sourceName}」から${entries.length}話を、最後の話のあとに足しました（${range}）。`
-      : `「${sourceName}」から足せたのは${entries.length}話のうち${added.length}話です。足せなかった話：`;
+      ? `「${sourceName}」から${entries.length}話を、最後の話のあとに追加しました（${range}）。`
+      : `「${sourceName}」から追加できたのは${entries.length}話のうち${added.length}話です。追加できなかった話：`;
   logStep(`原稿エディター：${head}${skippedText.join("、")}`);
   const text = [head, ...skippedText, ...input.notes].join("\n");
   if (skipped.length === 0) void vscode.window.showInformationMessage(text);

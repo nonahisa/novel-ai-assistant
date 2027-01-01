@@ -191,8 +191,8 @@ export async function receiveBackup(
   if (!isBackupFileName(source.fileName)) {
     return {
       message:
-        `「${source.fileName}」はバックアップとして読めません。` +
-        "投稿サイトからダウンロードした ZIP か .txt、または Word 原稿（.docx）を渡してください。",
+        `「${source.fileName}」はバックアップとして読み込めません。` +
+        "投稿サイトからダウンロードした ZIP か .txt、または Word 原稿（.docx）を選んでください。",
     };
   }
   if (source.bytes.byteLength > BACKUP_DROP_MAX_BYTES) {
@@ -214,7 +214,7 @@ export async function receiveBackup(
       ファイル: source.fileName,
       詳細: messageOf(error),
     });
-    return { message: `バックアップを読めませんでした：${messageOf(error)}` };
+    return { message: `バックアップを読み込めませんでした：${messageOf(error)}` };
   }
 
   const identity = backupIdentityOf(inspection);
@@ -415,7 +415,7 @@ async function chooseTarget(
         .map((id) => byId.get(id))
         .filter((work): work is WorkEntry => work !== undefined),
       works,
-      `「${identity.title}」に当たりそうな作品が${match.workIds.length}つあります（${describeAmbiguousReason(match, identity)}）。どれへ取り込みますか？`,
+      `「${identity.title}」に該当しそうな作品が${match.workIds.length}つあります（${describeAmbiguousReason(match, identity)}）。どれへ取り込みますか？`,
       notes
     );
   }
@@ -511,7 +511,7 @@ async function importAsNewWork(
   await vscode.commands.executeCommand("novelai.importWorkFromZip");
   return {
     message:
-      "「バックアップ取込」を開きました。同じファイルをもう一度選んでください。",
+      "「バックアップ取込」を開きました。もう一度同じファイルを選んでください。",
   };
 }
 
@@ -589,7 +589,7 @@ async function mergeIntoWork(
       ? reason
         ? `「${work.title}」へ取り込みますか？（${reason}）`
         : `「${work.title}」へ取り込みますか？`
-      : `「${work.title}」に当たりました（${reason}）。取り込みますか？`;
+      : `「${work.title}」と一致しました（${reason}）。取り込みますか？`;
 
   if (isEmptyMergePlan(plan)) {
     // 足すものが無くても、**当たった作品は見せる**（違う作品に当たっていないか
@@ -605,14 +605,14 @@ async function mergeIntoWork(
       modal: true,
       detail: [
         plan.undecidedEpisodes > 0
-          ? "いま足せるものはありませんでした。"
-          : "足すものはありませんでした。",
+          ? "いま追加できるものはありませんでした。"
+          : "追加するものはありませんでした。",
         "",
         ...describeMergePlan(plan, describeOptions),
       ].join("\n"),
     });
     logStep(`相談パネル：「${work.title}」に足すものはありませんでした`);
-    return { message: `「${work.title}」に足すものはありませんでした。` };
+    return { message: `「${work.title}」に追加するものはありませんでした。` };
   }
 
   /*
@@ -630,13 +630,13 @@ async function mergeIntoWork(
   const episodeLines: string[] = [];
   if (naming.named.length > 0) {
     episodeLines.push(
-      `　足すファイル：${listNames(naming.named.map((entry) => entry.name))}` +
+      `　追加するファイル：${listNames(naming.named.map((entry) => entry.name))}` +
         `（${path.basename(scan.manuscriptDir)} の中）`
     );
   }
   if (notAdded.length > 0) {
     episodeLines.push(
-      `　足せない話が${notAdded.length}話あります：` +
+      `　追加できない話が${notAdded.length}話あります：` +
         notAdded
           .slice(0, 3)
           .map((entry) => `${entry.label}（${entry.reason}）`)
@@ -940,7 +940,7 @@ async function applyMergePlan(
   // **足せなかった話は黙って落とさない**（同じ名前のファイルがあった等）
   const notAddedNote =
     notAdded.length > 0
-      ? `（足せなかった話${notAdded.length}話：${notAdded
+      ? `（追加できなかった話${notAdded.length}話：${notAdded
           .slice(0, 3)
           .map((entry) => `${entry.label}——${entry.reason}`)
           .join("、")}）`
@@ -948,7 +948,7 @@ async function applyMergePlan(
   return {
     message:
       (failures.length > 0
-        ? `${summary}（${failures.join("・")}は書けませんでした。詳しくは記録（ログ）をご覧ください）`
+        ? `${summary}（${failures.join("・")}は保存できませんでした。詳しくは記録（ログ）をご覧ください）`
         : summary) + notAddedNote,
     recordPath,
   };
@@ -959,14 +959,14 @@ async function applyMergePlan(
 function describeMatchForLog(match: BackupMatch): string {
   switch (match.kind) {
     case "matched":
-      return `当たり（${match.by}）`;
+      return `一致（${match.by}）`;
     case "ambiguous":
       return `候補${match.workIds.length}件（${match.by}${
         (match.addedByBody ?? []).length > 0
-          ? `。本文で足した候補${(match.addedByBody ?? []).length}件`
+          ? `。本文から追加した候補${(match.addedByBody ?? []).length}件`
           : ""
       }）`;
     case "none":
-      return "当たりなし";
+      return "一致なし";
   }
 }

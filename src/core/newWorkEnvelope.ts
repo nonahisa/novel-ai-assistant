@@ -28,7 +28,7 @@ export type NewWorkEnvelope =
 
 export function buildNewWorkEnvelope(input: { title: string; synopsis: string; tags: readonly string[] }): NewWorkEnvelope {
   const title = input.title.trim();
-  if (title === "" || /[\r\n]/.test(title)) return { ok: false, message: "作品名を読めないため、コピーしていません。" };
+  if (title === "" || /[\r\n]/.test(title)) return { ok: false, message: "作品名を読み込めないため、コピーしていません。" };
   if (lengthOf(title) > NEW_WORK_LIMITS.title) {
     return { ok: false, message: `作品名が${lengthOf(title)}字あり、ネオページの上限（${NEW_WORK_LIMITS.title}字）を超えています。コピーしていません。` };
   }
@@ -49,9 +49,9 @@ export function buildNewWorkEnvelope(input: { title: string; synopsis: string; t
       ...(tags.length > 0 ? { tags } : {}),
     }),
     omitted: tooLong
-      ? `あらすじは載せていません（${lengthOf(synopsis)}字。ネオページの上限は${NEW_WORK_LIMITS.synopsis.toLocaleString("en-US")}字）。`
+      ? `あらすじは含めていません（${lengthOf(synopsis)}字。ネオページの上限は${NEW_WORK_LIMITS.synopsis.toLocaleString("en-US")}字）。`
       : synopsis === ""
-        ? "あらすじは空なので載せていません。"
+        ? "あらすじは空のため含めていません。"
         : "",
   };
 }

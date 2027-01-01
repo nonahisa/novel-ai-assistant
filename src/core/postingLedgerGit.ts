@@ -93,7 +93,7 @@ export async function planPostings(
     // 大きすぎて受け取れない物は、何度やり直しても同じ。話ではないとみて、中身の無い物として比べない
     const size = await run(["cat-file", "-s", oid], root, TIMEOUT_MS);
     if (size.code === 0 && Number(size.stdout.trim()) > MAX_OUTPUT) return "";
-    throw new Error(`git から中身を読めませんでした（${oid}）`);
+    throw new Error(`git から内容を読み込めませんでした（${oid}）`);
   });
   // 同じ中身を何度も訊かない（話の多い作品で、比べる口ごとに読み直すと git を何千回も起こす）
   const readStory = (oid: string): Promise<string> => {

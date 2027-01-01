@@ -468,7 +468,7 @@ describe("時間切れの扱い", () => {
 
     expect(notice).toContain("時間切れになりました");
     expect(notice).toContain("測れていません");
-    expect(notice).toContain("もっと読める可能性があります");
+    expect(notice).toContain("さらに長く扱える可能性があります");
   });
 
   test("「入らないものとして数えました」とは言わない", async () => {
@@ -641,7 +641,7 @@ describe("分あたりの上限に当たったとき", () => {
 
     // 1分止まって見えるので、理由を言わないと「固まった」と受け取られる
     expect(state.progress.join("\n")).toContain(
-      "分あたりの上限に当たりました。60秒待って測り直します"
+      "分あたりの上限に達しました。60秒待って測り直します"
     );
   });
 
@@ -665,8 +665,8 @@ describe("分あたりの上限に当たったとき", () => {
     // **打ち切りの文は出ない。** 測れなかったのではなく、降りて測り切った
     expect(notice).not.toContain("これより長い長さは測れていません");
     // **降りたことは必ず言う**（この結果は窓の広さで決まっているかもしれない）
-    expect(notice).toContain("AIの分あたりの上限に当たりました");
-    expect(notice).toContain("1分のあいだに送れる量");
+    expect(notice).toContain("AIの分あたりの上限に達しました");
+    expect(notice).toContain("1分のあいだに送信できる量");
     expect(notice).toContain("しばらく待ってから測り直す");
     // 窓の手前まで詰めた値が出る。**4,000字で終わらない**
     expect(tuning.measuredChars as number).toBeGreaterThan(4_000);
@@ -701,7 +701,7 @@ describe("分あたりの上限に当たったとき", () => {
     */
     expect(tuning.contextLimitedByRate).toBe(false);
     // 当たっていないのだから、件数の文も出ない
-    expect(notice).not.toContain("AIの分あたりの上限に当たりました");
+    expect(notice).not.toContain("AIの分あたりの上限に達しました");
   });
 
   test("同じ長さでは2回までしか粘らない（窓が分単位とは限らない）", async () => {
@@ -749,8 +749,8 @@ describe("分あたりの上限に当たったとき", () => {
     expect(tuning.measuredChars as number).toBeGreaterThan(100_000);
     expect(tuning.measuredChars as number).toBeLessThanOrEqual(GEMINI_WALL);
     // **窓の広さを「このモデルの実力」として黙って名乗らない**
-    expect(notice).toContain("AIの分あたりの上限に当たりました");
-    expect(notice).toContain("1分のあいだに送れる量");
+    expect(notice).toContain("AIの分あたりの上限に達しました");
+    expect(notice).toContain("1分のあいだに送信できる量");
     expect(tuning.contextLimitedByRate).toBe(true);
     // **「入らない」とは数えない**（理由の違う2つを混ぜない）
     expect(notice).not.toContain("入らないものとして数えました");
@@ -828,7 +828,7 @@ describe("待っても直らない失敗に当たったとき", () => {
 
     // 直し方の手がかりは向こうの言葉にしかない（CLAUDE.md 規則5）
     expect(notice).toContain("credit balance is too low");
-    expect(notice).toContain("そこで測定を止めました");
+    expect(notice).toContain("そこで測定を中止しました");
     expect(notice).toContain("これより長い長さは測れていません");
   });
 
@@ -925,7 +925,7 @@ describe("打ち切った測定が、台帳より小さいとき", () => {
     const { notice } = await measure({ before });
 
     expect(notice).toContain(
-      "いまの記録（186,435字）のほうが大きいので、置き換えません"
+      "いまの記録（186,435字）のほうが大きいため、置き換えません"
     );
     // 測れたところまでは、これまでどおり見せる（黙って終えない）
     expect(notice).toContain("実効の上限");

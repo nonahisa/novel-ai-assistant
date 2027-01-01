@@ -111,7 +111,7 @@ function reply(text: string, run: string | null = null): string {
   return JSON.stringify({ reply: text, options: [], needFiles: [], run });
 }
 
-const CLAIM_NOTE = "相談のAIは操作を動かせないため";
+const CLAIM_NOTE = "相談のAIは操作を実行できないため";
 
 const originalConfig = workspace.getConfiguration;
 beforeEach(async () => {

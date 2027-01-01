@@ -266,7 +266,7 @@ describe("待ち", () => {
       expect(infos.some((message) => message.includes("取り込みますか"))).toBe(true)
     );
     expect(infos.find((message) => message.includes("取り込みますか"))).toContain(
-      "どの作品のものか決められませんでした"
+      "どの作品のものか特定できませんでした"
     );
     expect(importAsNew).not.toHaveBeenCalled();
   });
@@ -284,7 +284,7 @@ describe("待ち", () => {
     await own.pollNow(ALPHAPOLIS);
     await own.pollNow(ALPHAPOLIS);
     await vi.waitFor(() =>
-      expect(infos.some((message) => message.includes("もう登録してある作品なので"))).toBe(true)
+      expect(infos.some((message) => message.includes("登録済みの作品のため"))).toBe(true)
     );
     expect(importAsNew).not.toHaveBeenCalled();
     expect(read).toBe(0);
@@ -348,7 +348,7 @@ describe("取り込む前に照らす", () => {
       bytes: new TextEncoder().encode(ALPHAPOLIS_TEXT),
     });
     expect(work).toBeUndefined();
-    expect(warned[0]).toContain("ではないかもしれません");
+    expect(warned[0]).toContain("ではない可能性があります");
     expect(importAsNew).not.toHaveBeenCalled();
     expect(own.list()).toHaveLength(1);
   });
@@ -445,7 +445,7 @@ describe("読者の反応の控え", () => {
       registeredKeys: async () => registered,
       importHeldStats: async (envelopes, lead) => {
         handed.push([...envelopes]);
-        expect(lead).toContain("控えておいた読者の反応");
+        expect(lead).toContain("保存しておいた読者の反応");
         return [];
       },
     });

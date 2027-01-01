@@ -230,6 +230,8 @@ describe("ネオページの作品の登録用にコピー", () => {
     disk.set(fileOf("a", "synopsis.md"), new TextEncoder().encode("# a\n\n紹介文。\n"));
     const before = read("a");
     await open(["a"]);
+    // 開く前に、ヘルパーのアイコンを押す案内の窓が出る（受付 T0105）
+    Object.assign(window, { showQuickPick: async (items: { label: string }[]) => items.find((item) => item.label.includes("開く")) });
     await send({ type: "copyNewWork", workId: "a" });
     expect(JSON.parse(env.clipboard.text)).toEqual({ "novelai-work": 1, site: "neopage", title: "a", synopsis: "紹介文。", tags: ["届いた", "海", "船"] });
     expect(opened).toEqual(["https://www.neopage.com/author/author-new-book"]);

@@ -286,7 +286,7 @@ export async function handleRunRequest<W extends RunWork>(
   // **1回限り。** 最初に状態を作れた1回だけが受ける（同じ URI を2度開かれても走らない）
   if (!(await deps.claim(stateOf(ticket, "confirming", now)))) {
     deps.log(`外部AIからの実行の依頼を断りました：使用済みの合言葉（${ticket.id}）`);
-    deps.warn(`${HEAD}この依頼はもう受けています（依頼の合言葉は1回しか使えません）。`);
+    deps.warn(`${HEAD}この依頼は受け付け済みです（依頼の合言葉は1回しか使えません）。`);
     return;
   }
 
@@ -521,7 +521,7 @@ export async function handleRunRequest<W extends RunWork>(
   deps.log(`外部AIから頼まれた実行を終えました：${forLog}（${outcome.findings.length}件）`);
   deps.info(
     `外部AIから頼まれた「${def.label}」を終えました（${outcome.findings.length}件）。` +
-      "結果は頼んだ側が読みます。原稿・設定資料・提案パネルは変わっていません。"
+      "結果は依頼した側が読み込みます。原稿・設定資料・提案パネルは変わっていません。"
   );
 }
 

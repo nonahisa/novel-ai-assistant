@@ -242,7 +242,7 @@ async function waitForIndexConfirm(session: E2ESession): Promise<string> {
   await waitUntil(
     async () => {
       text = await dialogText(page);
-      if (text?.includes("手元のAIへ送る前に確かめてください")) await passLocalAiGate(page);
+      if (text?.includes("手元のAIへ送信する前に確認してください")) await passLocalAiGate(page);
       return (text ?? "").includes("検索用の索引を作りますか");
     },
     "外部AIの依頼の確認の窓が出る",
@@ -463,7 +463,7 @@ test("意味検索が「切」のとき、パレットの「検索索引作成�
         "意味検索が切の知らせ",
         { since }
       );
-      expect(message).toContain("切のままでも相談は語句一致で場面を探すので、索引は要りません。");
+      expect(message).toContain("切のままでも相談は語句一致で場面を探すため、索引は不要です。");
       // 記録（MCP の notices.recent が読むファイル）にも残る
       await waitUntil(
         async () => (await recordedNotices(session)).some((entry) => entry.message.includes("意味検索が「切」になっています")),

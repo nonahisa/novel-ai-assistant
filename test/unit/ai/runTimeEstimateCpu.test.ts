@@ -116,7 +116,7 @@ describe("CPUだけの機械でも、目安が実際の時間の桁に入る", (
     expect(estimate?.source).toBe("partial");
     // 読み込みだけでも20分を超える。決め打ちの2分へは落ちない
     expect(estimate!.ms / 60_000).toBeGreaterThan(20);
-    expect(describeCallTimeEstimate(estimate!)).toContain("決め打ち");
+    expect(describeCallTimeEstimate(estimate!)).toContain("仮の見込み");
   });
 
   it("速さを一度も測っていなければ、これまでの決め打ちへ落ちる（遅い値を仮定しない）", () => {
@@ -134,7 +134,7 @@ describe("CPUだけの機械でも、目安が実際の時間の桁に入る", (
       unmeasured: "both",
     });
     const text = describeCallTimeEstimate(estimate!);
-    expect(text).toBe("目安 2 分程度（この機械ではまだ速さを測っていないので、決め打ちの見込みです）");
+    expect(text).toBe("目安 2 分程度（このパソコンではまだ速さを測っていないため、仮の見込みです）");
   });
 
   it("読み込みの速さを返さないAI（クラウドなど）は、出力の速さだけで見る", async () => {

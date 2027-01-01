@@ -275,11 +275,11 @@ describe("ログの1行と窓の文", () => {
     expect(
       peerLoadWarning("ollama", [{ peer: "strata", models: ["qwen4-35b-a3b-compact"] }])
     ).toEqual({
-      message: "手元のAIへ送る前に確かめてください。",
+      message: "手元のAIへ送信する前に確認してください。",
       detail:
-        "Strata がモデル（qwen4-35b-a3b-compact）を載せています。" +
-        "このまま Ollama へ送ると、GPU のメモリが足りずにモデルが載らないことがあります。" +
-        "Strata のアプリの［モデル］で［読み込み解除］を押すと空きます。",
+        "Strata がモデル（qwen4-35b-a3b-compact）を読み込んでいます。" +
+        "このまま Ollama へ送信すると、GPU のメモリが足りずにモデルを読み込めないことがあります。" +
+        "Strata のアプリの［モデル］で［読み込み解除］を押すとメモリが空きます。",
     });
   });
 
@@ -287,9 +287,9 @@ describe("ログの1行と窓の文", () => {
     expect(
       peerLoadWarning("strata", [{ peer: "ollama", models: ["gemma4:26b", "gemma4:e4b"] }]).detail
     ).toBe(
-      "Ollama がモデル（gemma4:26b・gemma4:e4b）を載せています。" +
-        "このまま Strata へ送ると、GPU のメモリが足りずにモデルが載らないことがあります。" +
-        "Ollama は使わずにいると数分で自分で下ろします。"
+      "Ollama がモデル（gemma4:26b・gemma4:e4b）を読み込んでいます。" +
+        "このまま Strata へ送信すると、GPU のメモリが足りずにモデルを読み込めないことがあります。" +
+        "Ollama は使わずにいると、数分で自動的にモデルを解放します。"
     );
   });
 
@@ -298,9 +298,9 @@ describe("ログの1行と窓の文", () => {
       { peer: "ollama", models: ["gemma4:26b"] },
       { peer: "lmstudio", models: ["gemma-4-12b-qat"] },
     ]).detail;
-    expect(detail.split("このまま Strata へ送ると").length - 1).toBe(1);
-    expect(detail).toContain("Ollama がモデル（gemma4:26b）を載せています。");
-    expect(detail).toContain("LM Studio がモデル（gemma-4-12b-qat）を載せています。");
+    expect(detail.split("このまま Strata へ送信すると").length - 1).toBe(1);
+    expect(detail).toContain("Ollama がモデル（gemma4:26b）を読み込んでいます。");
+    expect(detail).toContain("LM Studio がモデル（gemma-4-12b-qat）を読み込んでいます。");
     expect(detail).toContain("LM Studio のアプリ");
   });
 });

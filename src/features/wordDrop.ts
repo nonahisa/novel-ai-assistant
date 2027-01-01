@@ -80,12 +80,12 @@ export async function receiveWordManuscript(
     });
     return {
       message:
-        `「${source.fileName}」を Word 原稿として読めませんでした：${messageOf(error)}` +
+        `「${source.fileName}」を Word 原稿として読み込めませんでした：${messageOf(error)}` +
         "（古い形式の .doc なら、Word で .docx として保存し直してください）",
     };
   }
 
-  const scans = await withProgress("既にある作品と照らしています…", () =>
+  const scans = await withProgress("既にある作品と照合しています…", () =>
     readWorks(deps.works)
   );
   const match = matchWordToWorks({
@@ -107,7 +107,7 @@ export async function receiveWordManuscript(
 
   const scan = scans.find((entry) => entry.work.id === target.work.id)?.scan;
   if (!scan) {
-    return { message: `「${target.work.title}」の原稿を読めなかったため、足せませんでした。` };
+    return { message: `「${target.work.title}」の原稿を読み込めなかったため、追加できませんでした。` };
   }
   return addToWork(target.work, target.note, doc, source.fileName, scan, deps);
 }
@@ -189,10 +189,10 @@ async function chooseTarget(
         {
           modal: true,
           detail: [
-            "既にある話なので、新しい話としては足しません。",
+            "既にある話のため、新しい話としては追加しません。",
             "同じ話を直したものなら、その話を開いて直してください（2つの違いを並べて見る機能は、まだありません）。",
             "",
-            "別の話として足したいときは「それでも新しい話として足す」を押してください。",
+            "別の話として追加するときは「それでも新しい話として足す」を押してください。",
           ].join("\n"),
         },
         FORCE
@@ -200,7 +200,7 @@ async function chooseTarget(
       if (answer === FORCE) return { work, note: "" };
       return {
         stopped: {
-          message: `「${title}」は「${work.title}」の既にある話と書き出しが同じなので、足しませんでした（${match.relPath}）。`,
+          message: `「${title}」は「${work.title}」の既にある話と書き出しが同じため、追加しませんでした（${match.relPath}）。`,
         },
       };
     }
@@ -247,7 +247,7 @@ async function chooseTarget(
   );
   if (answer === NEW) return "new";
   if (answer === EXISTING) {
-    const picked = await pickDropTarget([], works, `「${title}」をどの作品に足しますか？`);
+    const picked = await pickDropTarget([], works, `「${title}」をどの作品に追加しますか？`);
     if (picked === undefined || picked === "new") return picked;
     return { work: picked, note: "" };
   }
@@ -311,7 +311,7 @@ async function addToWork(
     `取り込む元：${path.basename(fileName)}`,
     `題：${doc.heading ?? "（見出しがありません）"}`,
     `字数：${doc.charCount}字${kept.length > 0 ? `（${kept.join("・")}を保存）` : ""}`,
-    ...(doc.skipped.length > 0 ? [`入らないもの：${doc.skipped.join("、")}`] : []),
+    ...(doc.skipped.length > 0 ? [`取り込めないもの：${doc.skipped.join("、")}`] : []),
     // 入らないものとは別に言う（字は入る。気をつけるのは投稿サイト向けの変換。残課題 F3）
     ...(doc.notationClashLines.length > 0
       ? [`${NOTATION_CLASH_ADVICE}：${describeNotationClashLines(doc.notationClashLines)}`]
@@ -319,21 +319,21 @@ async function addToWork(
     "",
     ...(naming.named.length > 0
       ? [
-          `足すファイル：${naming.named[0].name}（${path.basename(scan.manuscriptDir)} の中）`,
+          `追加するファイル：${naming.named[0].name}（${path.basename(scan.manuscriptDir)} の中）`,
           "既存の話には触りません。元の .docx もそのままです。",
         ]
-      : naming.skipped.map((entry) => `足せません：${entry.reason}`)),
+      : naming.skipped.map((entry) => `追加できません：${entry.reason}`)),
   ].join("\n");
 
   const ADD = "新しい話として足す";
   const OTHER = "別の作品を選ぶ";
   const answer = await vscode.window.showInformationMessage(
-    `「${work.title}」の新しい話として足しますか？${note ? `（${note}）` : ""}`,
+    `「${work.title}」の新しい話として追加しますか？${note ? `（${note}）` : ""}`,
     { modal: true, detail },
     ...(naming.named.length > 0 ? [ADD, OTHER] : [OTHER])
   );
   if (answer === OTHER) {
-    const picked = await pickDropTarget([], deps.works, `「${file.label}」をどの作品に足しますか？`);
+    const picked = await pickDropTarget([], deps.works, `「${file.label}」をどの作品に追加しますか？`);
     if (picked === undefined) return undefined;
     if (picked === "new") return importAsNewWork(fileName, doc, deps);
     // 選び直した作品の原稿を読み直す（名前の流儀と、ぶつかる名前はその作品のもの）
@@ -341,7 +341,7 @@ async function addToWork(
     try {
       other = await scanWork(picked);
     } catch (error) {
-      return { message: `「${picked.title}」の原稿を読めませんでした：${messageOf(error)}` };
+      return { message: `「${picked.title}」の原稿を読み込めませんでした：${messageOf(error)}` };
     }
     return addToWork(picked, "", doc, fileName, other, deps);
   }
@@ -354,7 +354,7 @@ async function addToWork(
   if (written.added.length === 0) {
     const reason = written.skipped.map((entry) => entry.reason).join("、");
     logStep(`相談パネル：Word 原稿を「${work.title}」へ足せませんでした：${reason}`);
-    return { message: `「${work.title}」へ足せませんでした：${reason}` };
+    return { message: `「${work.title}」へ追加できませんでした：${reason}` };
   }
   if (deps.afterEpisodesAdded) {
     try {
@@ -370,9 +370,9 @@ async function addToWork(
   logStep(`相談パネル：Word 原稿「${fileName}」を「${work.title}」へ ${addedName} として足しました`);
   return {
     message:
-      `「${work.title}」に新しい話として足しました：${addedName}` +
+      `「${work.title}」に新しい話として追加しました：${addedName}` +
       (kept.length > 0 ? `（${kept.join("・")}を保存）` : "") +
-      "。元の .docx はそのままです。",
+      "。元の .docx は変更していません。",
   };
 }
 
@@ -409,10 +409,10 @@ function describeMatchForLog(match: WordMatch): string {
     case "already":
       return `既にある話と書き出しが同じ（${match.relPath}）`;
     case "matched":
-      return `当たり（${match.by}）`;
+      return `一致（${match.by}）`;
     case "ambiguous":
       return `候補${match.workIds.length}件（${match.by}）`;
     case "none":
-      return "当たりなし";
+      return "一致なし";
   }
 }

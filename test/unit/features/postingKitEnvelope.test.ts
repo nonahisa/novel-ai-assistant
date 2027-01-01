@@ -459,10 +459,10 @@ describe("note の封筒", () => {
     // 字だけの本文も今までどおり付く（ヘルパーが字数を確かめる）
     expect(typeof raw.body).toBe("string");
     expect(parsePostingEnvelope(JSON.stringify(raw))).not.toBeNull();
-    expect(hint).toContain("画像1枚を載せました");
+    expect(hint).toContain("画像1枚を含めました");
     expect(hint).toContain("送信はご自身で");
     // 載せなかった画像があることを、案内の書き出しで先に言う
-    expect(hint).toMatch(/^画像3枚は載せていません/);
+    expect(hint).toMatch(/^画像3枚は含めていません/);
   });
 
   test("本文が `# 題名` で始まる記事は、その字を題の欄へ入れる（本文からは外れる）", async () => {
@@ -480,9 +480,9 @@ describe("note の封筒", () => {
   test("載せなかった画像は、どれを・なぜを知らせに出す", async () => {
     await copiedNoteEnvelope();
     expect(warned).toHaveLength(1);
-    expect(warned[0]).toMatch(/^画像3枚はヘルパーへ渡す形に載せませんでした。/);
+    expect(warned[0]).toMatch(/^画像3枚はヘルパーへ渡す形に含めませんでした。/);
     expect(warned[0]).toContain("犬（dog.webp）：JPEG・PNG・GIF ではありません");
     expect(warned[0]).toContain("外（outside.png）：作品フォルダーの中のファイルではありません");
-    expect(warned[0]).toContain("無い（none.png）：ファイルが見つからないか、読めません");
+    expect(warned[0]).toContain("無い（none.png）：ファイルが見つからないか、読み込めません");
   });
 });

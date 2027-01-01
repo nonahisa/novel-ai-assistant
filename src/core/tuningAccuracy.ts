@@ -423,7 +423,7 @@ export function describeTypoAccuracyScore(score: TypoAccuracyScore): string {
     `誤字脱字の精度の目安：同梱の短い文に置いた誤り${score.total}件のうち` +
     `${score.hits}件を正しく直し（見逃し${missed}件` +
     (score.wrongFixes > 0 ? `。うち${score.wrongFixes}件は場所は合っていたが直し方が違った` : "") +
-    `）、誤りでない所への指摘は${score.falsePositives}件でした。` +
+    `）、誤りでない箇所への指摘は${score.falsePositives}件でした。` +
     /*
       **罠に掛かったかを言う。** 誤検出の数だけでは、言い換えの好みで
       指摘したのか、造語や方言を「直して」しまったのかが分からない。
@@ -431,12 +431,12 @@ export function describeTypoAccuracyScore(score: TypoAccuracyScore): string {
     */
     (score.trapTotal > 0
       ? `誤りではないのに直したくなる語（造語・方言・口語の台詞・正しい同音の語・わざとの崩し）を` +
-        `${score.trapTotal}つ置いてあり、` +
+        `${score.trapTotal}つ含めてあり、` +
         (score.trapHits > 0
-          ? `そのうち${score.trapHits}つの罠に掛かりました（直すと作品が変わる所です）。`
+          ? `そのうち${score.trapHits}つの罠に掛かりました（直すと作品が変わる箇所です）。`
           : "どの罠にも掛かりませんでした。")
       : "") +
-    "文は4段落しかないので1件で大きく動きます。モデルの良し悪しは、作品で" +
-    "指摘を採った・退けた率のほうが確かです（機能別のAIの割り当てに並べて出します）。"
+    "文は4段落しかないため、1件で大きく変わります。モデルの良し悪しは、作品で" +
+    "指摘を採った・退けた率のほうが正確です（機能別のAIの割り当てに並べて表示します）。"
   );
 }

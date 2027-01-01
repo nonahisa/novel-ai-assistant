@@ -388,7 +388,7 @@ async function inspectPickedZip(
       詳細: error instanceof Error ? error.message : String(error),
     });
     await vscode.window.showErrorMessage(
-      `ZIPを読めませんでした：${
+      `ZIPを読み込めませんでした：${
         error instanceof Error ? error.message : String(error)
       }`
     );
@@ -485,7 +485,7 @@ async function askWorkTitle(
   const title = await askText({
     title: homeNote,
     value: inspection.title,
-    prompt: "作品名を確かめてください（フォルダ名になります）",
+    prompt: "作品名を確認してください（フォルダ名になります）",
     validateInput: workTitleProblem,
   });
   return title?.trim() || undefined;
@@ -533,7 +533,7 @@ async function extractInto(
     await vscode.window.showErrorMessage(
       `取り込みに失敗しました：${detail} ` +
         `途中まで作られたものが「${folderPath}」に残っていることがあります。` +
-        "中をご確認のうえ、要らなければ削除してください。"
+        "中をご確認のうえ、不要なら削除してください。"
     );
     return false;
   }
@@ -868,8 +868,8 @@ async function reportResult(
   const missedNotes = [
     ...(drafts.missed.length > 0
       ? [
-          `${drafts.missed.join("・")}の下書きを置けませんでした（原稿は取り込めています）。` +
-            "バックアップの作品情報に中身が残っているので、要るものは手で写してください。",
+          `${drafts.missed.join("・")}の下書きを保存できませんでした（原稿は取り込めています）。` +
+            "バックアップの作品情報に内容が残っているため、必要なものは手動でコピーしてください。",
         ]
       : []),
     ...(recorded.failedSite
@@ -880,7 +880,7 @@ async function reportResult(
       : []),
   ];
   const missedTopics = [
-    drafts.missed.length > 0 ? "置けなかった下書き" : "",
+    drafts.missed.length > 0 ? "保存できなかった下書き" : "",
     recorded.failedSite ? "作れなかった投稿の記録" : "",
   ].filter((topic) => topic !== "");
   const concerns = [...missedNotes, ...episodeNotes, ...encodingNotes];
@@ -1125,7 +1125,7 @@ function readerStatsInvite(
     return {
       short,
       noted,
-      line: "読者の反応（PV・応援など）は、貼り付けか手入力で足せます。",
+      line: "読者の反応（PV・応援など）は、貼り付けか手入力で追加できます。",
       buttons: ["貼り付けて取り込む", "手入力する"],
       commands: {
         貼り付けて取り込む: "novelai.importReaderStats",
@@ -1137,7 +1137,7 @@ function readerStatsInvite(
   return {
     short,
     noted,
-    line: "この先の読者の反応は、手入力で足せます。",
+    line: "この先の読者の反応は、手入力で追加できます。",
     buttons: ["手入力する"],
     commands: { 手入力する: "novelai.recordReaderStats" },
   };
@@ -1150,8 +1150,8 @@ function describeHeldStats(
   if (!held || held.held === 0) return undefined;
   const left = held.held - held.imported;
   if (left === 0) return `読者の反応（${held.imported}画面）も取り込みました。`;
-  const leftNote = `${left}画面は取り込めなかったので控えに残しました（理由は操作の記録にあります）。`;
+  const leftNote = `${left}画面は取り込めなかったため、一時保存したまま残しました（理由は操作の記録にあります）。`;
   return held.imported > 0
     ? `読者の反応（${held.imported}画面）も取り込みました。${leftNote}`
-    : `控えておいた読者の反応（${held.held}画面）は取り込めなかったので控えに残しました（理由は操作の記録にあります）。`;
+    : `一時保存しておいた読者の反応（${held.held}画面）は取り込めなかったため、一時保存したまま残しました（理由は操作の記録にあります）。`;
 }

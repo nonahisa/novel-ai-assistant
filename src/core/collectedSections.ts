@@ -191,7 +191,7 @@ export function describeSplitSections(plan: SectionPlan): string | null {
       );
     case "unreadable":
       return (
-        "章立ての記録を読めなかったため、合本の章の見出し" +
+        "章立ての記録を読み込めなかったため、合本の章の見出し" +
         `（${plan.sections.length}個）から章は立てません。見出しは分けたファイルに残ります。`
       );
   }
@@ -312,10 +312,10 @@ export function describeEpisodeSections(
   const notes: string[] = [];
   if (reading.unreadable > 0) {
     notes.push(
-      `読めなかったファイルが${reading.unreadable}件あります（そこに見出しがあっても拾えていません）。`
+      `読み込めなかったファイルが${reading.unreadable}件あります（そこに見出しがあっても取得できていません）。`
     );
   }
-  notes.push("章立ての記録（設定/章立て.json）に書くだけで、原稿は書き換えません。");
+  notes.push("章立ての記録（設定/章立て.json）に保存するだけで、原稿は書き換えません。");
 
   return [...lines, "", ...notes].join("\n");
 }

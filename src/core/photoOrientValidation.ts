@@ -156,7 +156,7 @@ export function describePhotoOrientGuess(guess: PhotoOrientGuess): string {
           ? "180度"
           : "左へ90度";
   const layout = guess.spread === undefined ? "" : guess.spread ? "・見開き" : "・1ページ";
-  return `向きを推しました：${turn}${layout}（手元のAI）。違っていれば下のボタンで直してください。`;
+  return `向きを推定しました：${turn}${layout}（手元のAI）。違っていれば下のボタンで直してください。`;
 }
 
 function parseObject(text: string): Record<string, unknown> | undefined {

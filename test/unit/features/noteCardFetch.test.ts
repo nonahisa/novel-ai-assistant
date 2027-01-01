@@ -210,7 +210,7 @@ describe("カードの問い合わせ：転送と絵の置き場の行き先を�
     source.want(["https://example.com/a"], () => undefined);
     await source.settled();
     expect(source.known("https://example.com/a")).toBeUndefined();
-    expect(logs.join("\n")).toContain("転送の行き先を確かめられない");
+    expect(logs.join("\n")).toContain("転送の行き先を確認できない");
   });
 
   it("転送が多すぎるときは、途中でやめて URL の形のまま", async () => {

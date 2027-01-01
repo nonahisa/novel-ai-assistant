@@ -140,7 +140,7 @@ function listOf(raw: unknown, what: string): JsonObject[] {
 
 function checkVersion(raw: JsonObject): void {
   if (raw.schemaVersion !== SCHEMA_VERSION) {
-    throw new NoteLibraryFormatError("このバージョンでは読めない形です（schemaVersion）");
+    throw new NoteLibraryFormatError("このバージョンでは読み込めない形式です（schemaVersion）");
   }
 }
 
@@ -219,7 +219,7 @@ const idOf = (item: JsonObject): string | undefined => (typeof item.id === "stri
  * ファイル名の変更に付いていくのもそちらだけのため
  */
 export function readNoteArticles(raw: unknown): JsonObject {
-  const value = objectOf(raw, "記事の一覧の控え");
+  const value = objectOf(raw, "記事の一覧の記録");
   checkVersion(value);
   if (value.account !== undefined && (typeof value.account !== "string" || !NOTE_ACCOUNT.test(value.account))) {
     throw new NoteLibraryFormatError("アカウント名（account）の形が正しくありません");

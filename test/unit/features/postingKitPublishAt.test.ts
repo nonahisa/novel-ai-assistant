@@ -357,7 +357,7 @@ describe("渡したあとに過ぎた日時", () => {
     await run();
     expect(asked[1].prompt).toContain("過ぎた");
     expect(shown[1].clipboard).toBe("");
-    expect(shown[1].placeHolder).toContain("コピーを取りやめました");
+    expect(shown[1].placeHolder).toContain("コピーを中止しました");
   });
 
   test("ほかのものをコピーしていれば、そちらは消さない", async () => {

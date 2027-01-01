@@ -154,7 +154,7 @@ describe("表紙を焼く依頼", () => {
     expect(detail).toContain("題名：縦・大");
     expect(detail).toContain("置き換わります");
     expect(detail).toContain("EPUBエディターの画面が開きます");
-    expect(detail).toContain("AIは呼びません");
+    expect(detail).toContain("AIは使いません");
     expect(cover.bake).toHaveBeenCalledWith(WORK, COVER);
     // AIの割当も送る量も見ない
     expect(d.resolveAi).not.toHaveBeenCalled();

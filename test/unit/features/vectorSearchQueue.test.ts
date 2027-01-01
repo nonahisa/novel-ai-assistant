@@ -247,7 +247,7 @@ describe("索引づくりは同時に1つ（順番待ち）", () => {
       await cancelRunningTask();
       expect(await screen).toBeUndefined();
       expect(informed).toEqual([
-        "索引づくりを中止しました（順番待ちのあいだに止めたので、何も作っていません）。",
+        "索引づくりを中止しました（順番待ちのあいだに中止したため、何も作成していません）。",
       ]);
       // 待っていた作品は材料集めにも入っていない。先の索引づくりは続く
       expect(corpusCalls).toEqual(["星の町"]);

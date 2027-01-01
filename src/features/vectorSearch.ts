@@ -536,7 +536,7 @@ export async function buildVectorIndex(
   }
   if (outcome.result.cancelledWhileWaiting) {
     vscode.window.showInformationMessage(
-      "索引づくりを中止しました（順番待ちのあいだに止めたので、何も作っていません）。"
+      "索引づくりを中止しました（順番待ちのあいだに中止したため、何も作成していません）。"
     );
     return undefined;
   }
@@ -797,7 +797,7 @@ export async function buildVectorIndexAll(
       detail:
         `作品：${works.map((work) => work.title).join("・")}\n` +
         `手元の Ollama（${provider.model}）で作ります。料金はかかりません。` +
-        "変わっていない場面は作り直しません。途中で止めても、そこまでは保存します。",
+        "変わっていない場面は作り直しません。途中で中止しても、そこまでは保存します。",
     },
     yes
   );

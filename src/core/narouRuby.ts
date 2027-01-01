@@ -76,7 +76,7 @@ export function escapeKeptParens(source: string, kept: readonly ParenRubyKept[])
 /** 「そのまま」なのに縦線を置けず、なろうではルビになる丸括弧があるときの一言。無ければ空 */
 export function unescapedKeptNotice(source: string, kept: readonly ParenRubyKept[]): string {
   const { left } = placeBars(source, kept);
-  return left === 0 ? "" : `「そのまま」と決めた丸括弧のうち${left}か所は、すぐうしろに《》があるため縦線を付けられず、ルビになります。`;
+  return left === 0 ? "" : `「そのまま」と決めた丸括弧のうち${left}か所は、すぐ後ろに《》があるため縦線を付けられず、ルビになります。`;
 }
 
 function placeBars(source: string, kept: readonly ParenRubyKept[]): { text: string; left: number } {
@@ -136,7 +136,7 @@ export function longNarouRubyNotice(converted: string, site: PostingSiteId | und
   if (words.length === 0) return undefined;
   const first = Array.from(words[0]);
   return (
-    `小説家になろうでルビにならない見込みのルビが${words.length}か所あります` +
+    `小説家になろうでルビにならない可能性のあるルビが${words.length}か所あります` +
     `（「${first.slice(0, 12).join("")}${first.length > 12 ? "…" : ""}」${words.length > 1 ? "など" : ""}。語も読みも10文字までで、& " < > は使えません）。`
   );
 }

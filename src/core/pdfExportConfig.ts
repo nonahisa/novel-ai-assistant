@@ -231,7 +231,7 @@ export function describePdfExportPlan(plan: PdfExportRequestPlan): PdfExportPlan
     source:
       plan.source === "last"
         ? "前回の［PDF出力］で選んだ設定です"
-        : "前回の［PDF出力］の記録が無いため、既定（文庫サイズ・縦書き・全話）です",
+        : "前回の［PDF出力］の記録がないため、既定（文庫サイズ・縦書き・全話）です",
   };
 }
 

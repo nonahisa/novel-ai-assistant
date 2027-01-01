@@ -172,7 +172,7 @@ export async function openPhotoTranscribe(
       const detail = error instanceof Error ? error.message : String(error);
       logFailure("写真の書き起こし：AIへの頼みを覚える", { 内容: detail });
       postRequestNote(
-        `AIへの頼みを作品フォルダーに覚えられませんでした（${detail}）。いまの欄の頼みで書き起こしはできます。`
+        `AIへの頼みを作品フォルダーに保存できませんでした（${detail}）。いまの欄の頼みで書き起こしはできます。`
       );
     }
   };
@@ -202,7 +202,7 @@ export async function openPhotoTranscribe(
         break;
       case "photoError":
         void vscode.window.showWarningMessage(
-          `写真「${String(message.name)}」を読めませんでした。jpg・png・webp の写真をお選びください。`
+          `写真「${String(message.name)}」を読み込めませんでした。jpg・png・webp の写真をお選びください。`
         );
         break;
       case "pickAi": {
@@ -275,7 +275,7 @@ async function addPhotos(panel: vscode.WebviewPanel): Promise<void> {
     const name = path.basename(path.fromUri(uri));
     const mime = IMAGE_TYPES[path.extname(name).toLowerCase()];
     if (!mime) {
-      void vscode.window.showWarningMessage(`「${name}」は写真として読めません（jpg・png・webp だけ）。`);
+      void vscode.window.showWarningMessage(`「${name}」は写真として読み込めません（対応しているのは jpg・png・webp です）。`);
       continue;
     }
     try {
@@ -291,7 +291,7 @@ async function addPhotos(panel: vscode.WebviewPanel): Promise<void> {
       });
     } catch (error) {
       void vscode.window.showWarningMessage(
-        `「${name}」を読めませんでした：${error instanceof Error ? error.message : String(error)}`
+        `「${name}」を読み込めませんでした：${error instanceof Error ? error.message : String(error)}`
       );
     }
   }
@@ -318,12 +318,12 @@ async function describeAssignedAi(
   const assigned = registry.assignments().transcribe !== undefined;
   const label =
     `${featureLabel}に使うAI：${resolved.provider.displayName}（${resolved.model}）${localAiDestinationNotice(resolved.provider.id)}` +
-    (assigned ? "" : "　※割当が無いので、既定のAIです");
+    (assigned ? "" : "　※割当がないため、既定のAIを使用します");
   return { label, canSend: canSendImages(support), note: supportNote(support) };
 }
 
 function supportNote(support: ImageSupport): string | undefined {
-  if (support.kind === "no") return `写真を送れません：${support.reason}［AIを選ぶ］から選び直してください。`;
+  if (support.kind === "no") return `写真を送信できません：${support.reason}［AIを選ぶ］から選び直してください。`;
   if (support.kind === "unknown") return support.note;
   return undefined;
 }
@@ -568,7 +568,7 @@ async function transcribePages(
   signal: AbortSignal
 ): Promise<void> {
   const resolved = await ensureConfigured(registry, "transcribe");
-  if (!resolved) return failAll(panel, pages, "AIが決まっていないので書き起こしませんでした。");
+  if (!resolved) return failAll(panel, pages, "AIが決まっていないため、書き起こしを中止しました。");
 
   /*
     **既定へ落ちた先が写真を読めないなら、始めない**（設計書6.117.4）。
@@ -580,7 +580,7 @@ async function transcribePages(
   if (!canSendImages(support)) {
     const PICK = "AIを選ぶ";
     const answer = await vscode.window.showWarningMessage(
-      `${resolved.provider.displayName}（${resolved.model}）へは写真を送れません。`,
+      `${resolved.provider.displayName}（${resolved.model}）には写真を送信できません。`,
       { modal: true, detail: support.kind === "no" ? support.reason : undefined },
       PICK
     );
@@ -589,12 +589,12 @@ async function transcribePages(
       await assignOneFeatureAI(registry, "transcribe");
       await postAiState(panel, registry);
     }
-    return failAll(panel, pages, "写真を読めるAIを選んでから、もう一度［書き起こす］を押してください。");
+    return failAll(panel, pages, "写真の読み取りに対応したAIを選んでから、もう一度［書き起こす］を押してください。");
   }
 
   // **繋がるかを、送る確認より先に確かめる**（設計書6.51）
   if (!(await confirmProviderReachable(resolved.provider, "写真の書き起こし", resolved.model))) {
-    return failAll(panel, pages, "AIにつながらなかったので書き起こしませんでした。");
+    return failAll(panel, pages, "AIに接続できなかったため、書き起こしを中止しました。");
   }
 
   // **外へ送る前の確認は毎回出す**（設計書6.117.5。「以降は訊かない」を付けない）
@@ -613,7 +613,7 @@ async function transcribePages(
     confirm.proceed
   );
   if (answer !== confirm.proceed) {
-    return failAll(panel, pages, "送るのをやめました。");
+    return failAll(panel, pages, "送信を中止しました。");
   }
 
   logStep(
@@ -674,7 +674,7 @@ async function transcribePages(
           */
           error:
             result.truncated && !repeatStopped
-              ? `${parsed.reason}答えが途中で切れました。写真の向きをお確かめください。`
+              ? `${parsed.reason}回答が途中で終了しました。写真の向きをご確認ください。`
               : parsed.reason,
         });
       } else {
@@ -736,7 +736,7 @@ async function saveAsNewEpisode(
     scan = await scanWork(work);
   } catch (error) {
     void vscode.window.showErrorMessage(
-      `「${work.title}」の原稿を読めませんでした：${error instanceof Error ? error.message : String(error)}`
+      `「${work.title}」の原稿を読み込めませんでした：${error instanceof Error ? error.message : String(error)}`
     );
     return;
   }
@@ -844,7 +844,7 @@ async function insertAtCaret(work: WorkEntry, text: string): Promise<void> {
 
   // 確かめの窓を出している間に、その行が消えていないか（行が減った等）
   if (target.document.isClosed || target.position.line >= target.document.lineCount) {
-    void vscode.window.showWarningMessage("差し込む先の行が変わったので、差し込みませんでした。もう一度お試しください。");
+    void vscode.window.showWarningMessage("差し込む先の行が変わったため、差し込みませんでした。もう一度お試しください。");
     return;
   }
   const atLineHead = target.position.character === 0;

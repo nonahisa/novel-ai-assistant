@@ -336,7 +336,7 @@ export function judgeExternalLoad(input: ExternalLoadInput): ExternalLoadJudgeme
     return {
       external: false,
       reasons: [],
-      summary: `GPU の使用率は見られません（nvidia-smi なし）。${ollamaText}`,
+      summary: `GPU の使用率は取得できません（nvidia-smi なし）。${ollamaText}`,
     };
   }
 

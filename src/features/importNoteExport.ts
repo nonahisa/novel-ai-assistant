@@ -152,17 +152,17 @@ async function run(filePath: string, deps: NoteBackupImportDeps): Promise<void> 
   const drafts = read.articles.filter((one) => one.draft).length;
   logLine(`note のエクスポートを読みました：公開${read.articles.length - drafts}本・下書き${drafts}本・読めない記事${read.unreadable}本。`);
 
-  if (read.account === undefined) throw new ImportStopped("ZIP の記事から note のアカウント名を読めなかったため、取り込んでいません。");
+  if (read.account === undefined) throw new ImportStopped("ZIP の記事から note のアカウント名を読み込めなかったため、取り込んでいません。");
   const { account } = read;
   const loaded = await loadWorks(works);
   const own = accountWorks(account, loaded);
   // 投稿の記録を読めない作品が混ざっていると、「まだ無い」と言い切れない。入れてから2本になるより、先に止める
   const broken = own.find((entry) => entry.problem);
-  if (broken) throw new ImportStopped(`「${broken.work.title}」の記録を読めないため、取り込んでいません。${broken.problem ?? ""}`);
+  if (broken) throw new ImportStopped(`「${broken.work.title}」の記録を読み込めないため、取り込んでいません。${broken.problem ?? ""}`);
 
   const { items, same, empty } = await sortArticles(read.articles, loaded, own);
   if (items.length === 0) {
-    void vscode.window.showInformationMessage(`note のエクスポートの記事は、どれも手元にあり、中身も同じでした（${same}本）。`);
+    void vscode.window.showInformationMessage(`note のエクスポートの記事は、どれも手元にあり、内容も同じでした（${same}本）。`);
     return;
   }
   const picked = await showQuickPickKeepingFocus(items, {
@@ -170,8 +170,8 @@ async function run(filePath: string, deps: NoteBackupImportDeps): Promise<void> 
     title: `note のエクスポート：公開${read.articles.length - drafts}本・下書き${drafts}本`,
     placeHolder:
       "取り込む記事を選んでください" +
-      (same > 0 ? `（手元と同じ${same}本は出していません）` : "") +
-      (empty > 0 ? `（本文の無い${empty}本は入れられません）` : ""),
+      (same > 0 ? `（手元と同じ${same}本は表示していません）` : "") +
+      (empty > 0 ? `（本文のない${empty}本は取り込めません）` : ""),
     matchOnDescription: true,
     ignoreFocusOut: true,
   });
@@ -199,7 +199,7 @@ async function readZip(filePath: string): Promise<Uint8Array> {
     return await vscode.workspace.fs.readFile(uri);
   } catch (error) {
     if (error instanceof ImportStopped) throw error;
-    throw new ImportStopped(`「${name}」を読めませんでした（${error instanceof Error ? error.message : String(error)}）。`);
+    throw new ImportStopped(`「${name}」を読み込めませんでした（${error instanceof Error ? error.message : String(error)}）。`);
   }
 }
 
@@ -358,7 +358,7 @@ async function confirmLinkFixes(tasks: readonly LinkTask[]): Promise<boolean> {
     await vscode.commands.executeCommand("vscode.changes", title, rows);
     const picked = await showQuickPickKeepingFocus(
       // 続けて Enter を押しただけで書かないように、「手元のまま」を先頭に置く
-      [cancelItem("手元のまま"), { label: "$(check) 直す", detail: "左の文は原稿に残りません（控えには残ります）", fix: true }],
+      [cancelItem("手元のまま"), { label: "$(check) 直す", detail: "左の文は原稿に残りません（バックアップには残ります）", fix: true }],
       { title, placeHolder: `左がいまの原稿、右が直したあとです（リンク${count}件）`, ignoreFocusOut: true }
     );
     return picked !== undefined && "fix" in picked;
@@ -466,7 +466,7 @@ async function carryOut(
     ...(done.draft > 0 ? [`下書き${done.draft}本を「記事／下書き」に入れました`] : []),
     ...(already > 0 ? [`下書き${already}本は、同じものが手元にありました`] : []),
   ];
-  const summary = `${stopped ? "途中で止めました。" : ""}${parts.length > 0 ? `${parts.join("。")}。` : ""}`;
+  const summary = `${stopped ? "途中で中止しました。" : ""}${parts.length > 0 ? `${parts.join("。")}。` : ""}`;
   logLine(`note のエクスポートの取り込み：${summary}${problems.length > 0 ? `知らせ${problems.length}件。` : ""}`);
   if (problems.length > 0) {
     // 入らなかったものを先に言う。全部は並べず、残りはログに在る
@@ -501,23 +501,23 @@ async function fillLinks(task: LinkTask, deps: NoteBackupImportDeps): Promise<nu
   useLogFile(work.folderPath);
   stopWhilePostingKitOpen(work);
   const bytes = await readManuscript(filePath, name);
-  if (!bytes) throw new ImportStopped(`手元の「${name}」が見つからないため、リンクを足していません。`);
+  if (!bytes) throw new ImportStopped(`手元の「${name}」が見つからないため、リンクを追加していません。`);
   const local = decodeBytes(bytes);
-  if (local.hasConflictMarkers) throw new ImportStopped(`手元の「${name}」に、同期の食い違いの印が残っているため、リンクを足していません。`);
-  if (local.text !== task.before) throw new ImportStopped(`違いを見ている間に手元の「${name}」が変わったため、リンクを直していません。もう一度取り込むと、今の中身と比べます。`);
+  if (local.hasConflictMarkers) throw new ImportStopped(`手元の「${name}」に、同期の食い違いの印が残っているため、リンクを追加していません。`);
+  if (local.text !== task.before) throw new ImportStopped(`違いを見ている間に手元の「${name}」が変わったため、リンクを直していません。もう一度取り込むと、今の内容と比べます。`);
   const { gaps } = task;
   if (gaps.added.length + gaps.restored.length === 0) {
-    if (gaps.unplaced.length > 0) throw new ImportStopped(`入れる場所を決められないため、足していません。手で足すリンク：${gaps.unplaced.join("、")}`);
+    if (gaps.unplaced.length > 0) throw new ImportStopped(`入れる場所を決められないため、追加していません。手動で追加するリンク：${gaps.unplaced.join("、")}`);
     return 0;
   }
   const result = await writeTextFilePreservingFormat(filePath, gaps.text, local, local.hash);
   if (!result.ok) logLine(`${name} のリンクを直せませんでした：${result.reason}${result.detail ? `／${result.detail}` : ""}`);
-  if (!result.ok) throw new ImportStopped(`「${name}」にリンクを足していません。${REPLACE_FAILURE[result.reason]}`);
+  if (!result.ok) throw new ImportStopped(`「${name}」にリンクを追加していません。${REPLACE_FAILURE[result.reason]}`);
   // 引用やカードの字がアドレスに替わると字数が大きく減る。その分を「今日書いた字」から引かない
   await changed(deps, work, { manuscripts: true });
   deps.batch?.told(
     `「${name}」の埋め込みリンクを直しました（${linkCounts(gaps)}）。` +
-      (gaps.unplaced.length > 0 ? `場所を決められず、足していないリンク：${gaps.unplaced.join("、")}。` : ""),
+      (gaps.unplaced.length > 0 ? `場所を決められず、追加していないリンク：${gaps.unplaced.join("、")}。` : ""),
     gaps.unplaced.length > 0
   );
   return gaps.added.length + gaps.restored.length;
