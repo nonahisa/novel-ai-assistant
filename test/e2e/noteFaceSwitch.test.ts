@@ -4,7 +4,7 @@
  *
  * - わけを出して1回確かめ、同じ中身の .md に替えて原稿（note）で開く。.txt は残らない
  * - 押す直前に打った（保存していない）字も、ルビの記号も、投稿の記録も残る
- * - ［はい］と答えた作品では、VS Code のファイル一覧の道（クイックオープン）から開いても原稿（note）
+ * - note の画面を選んだ作品では、VS Code のファイル一覧の道（クイックオープン）から開いても原稿（note）
  * - 「ふつうの原稿の画面で書く」で戻せる
  *
  * 写真：環境変数 NOVELAI_NOTE_SHOTS に置き場を渡す。AI・GitHub は呼ばない。
@@ -78,10 +78,9 @@ test(".txt の記事 →「note の画面で書く」→ note の画面。字と
       await shootNoteFace(page, "4-替える前に確かめる窓");
       await pressDialogButton(page, "替えて開く");
 
-      await waitWith(session, async () => ((await dialogText(page)) ?? "").includes("note の記事を書く作品ですか"), "開いてから、作品のことを訊く");
-      await pressDialogButton(page, "はい");
       const note = await frontFrameShowing(page, "朝の記事です", "原稿（note）が前に出る", 20_000);
       await waitWith(session, async () => (await isNote(note)) === true, "note の画面で開く");
+      await waitWith(session, async () => (await notificationTexts(page)).some((text) => text.includes("これから note で開きます")), "作品の開く画面が替わったことを知らせる");
       await shootNoteFace(page, "5-noteの画面で開いた所");
 
       expect((await readFile(path.join(session.manuscriptFolder, NEW), "utf8")).replace(/\r\n/g, "\n")).toBe(WANT);
