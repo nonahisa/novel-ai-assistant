@@ -2056,14 +2056,6 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
       : dictationCaretNow();
   }
 
-  /**
-   * 右傍線の欄へ焦点を入れる。**rline.focus() を直に呼ばない**——この欄はブラウザのカーソルを持たないので、
-   * 画面が話の頭まで流れる（作者の報告 2027-01-01。コピー・切り取りで飛んだ）。見せたい所へは呼ぶ側が流す
-   */
-  function rlFocus() {
-    rline.focus({ preventScroll: true });
-  }
-
   /** 押したあとは本文へ戻す。1回ごとに手で選び直させない */
   function dictationRefocus(at) {
     dictationCaretAtPress = null;
@@ -11081,6 +11073,15 @@ ${IME_ENTER_GUARD_SOURCE}
   */
 ${RIGHT_IME_LINE_SOURCE}
   const rline = document.getElementById("rline");
+
+  /**
+   * 右傍線の欄へ焦点を入れる。**rline.focus() を直に呼ばない**——この欄はブラウザのカーソルを持たないので、
+   * 画面が話の頭まで流れる（作者の報告 2027-01-01。コピー・切り取りで飛んだ）。見せたい所へは呼ぶ側が流す
+   */
+  function rlFocus() {
+    rline.focus({ preventScroll: true });
+  }
+
   /** 設定「変換中の線」（"left"／"right"。本文の便に添えて届く） */
   let rlSetting = "left";
   /** 右の入力欄を出しているか */
