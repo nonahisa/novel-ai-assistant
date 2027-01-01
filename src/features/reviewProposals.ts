@@ -227,7 +227,7 @@ export async function showEditorProposals(
       詳細: error instanceof Error ? error.message : String(error),
     });
     void vscode.window.showWarningMessage(
-      `「${work.title}」の編集者の提案を読めませんでした。未決の提案があるかどうかは分かりません（消えたわけではありません）。` +
+      `「${work.title}」の編集者の提案を読み込めませんでした。未決の提案があるかどうかは分かりません（消えたわけではありません）。` +
         "同期やウイルス対策のソフトが一時的に使っていることがあります。少し待ってから、もう一度お試しください。"
     );
     return { pending: 0 };
@@ -281,13 +281,13 @@ export async function showEditorProposals(
  */
 function describeReceiveTrouble(outcome: EditorReceiveOutcome): string {
   if (outcome.kind === "unavailable") {
-    return "ブラウザ版ではGitHubから受け取れません。";
+    return "ブラウザ版ではGitHubから受信できません。";
   }
   if (outcome.kind === "failed") {
-    return "GitHubから受け取れませんでした（詳しくは「ログ」に残しました）。";
+    return "GitHubから受信できませんでした（詳しくは「ログ」に残しました）。";
   }
   if (outcome.kind === "received" && outcome.pullFailed) {
-    return "GitHubから受け取れませんでした。";
+    return "GitHubから受信できませんでした。";
   }
   return "";
 }
@@ -579,7 +579,7 @@ export async function toggleReviewLock(work: WorkEntry): Promise<void> {
     // 済んだ記録も、この作品のログへ（直前に触った作品へ流さない。0.81.4）
     useLogFile(work.folderPath);
     notifyDone(
-      `${path.basename(relative)} のロックを外しました。`
+      `${path.basename(relative)} のロックを解除しました。`
     );
     return;
   }
@@ -601,7 +601,7 @@ export async function toggleReviewLock(work: WorkEntry): Promise<void> {
       (holderKind === "editor"
         ? `「${finishReviewLabel()}」で作者へ届きます。`
         : `「${saveAndSyncLabel()}」で送ると、編集者にも伝わります。`) +
-      "終わったらもう一度押して外してください。"
+      "終わったら、もう一度実行してロックを解除してください。"
   );
 }
 
@@ -1008,7 +1008,7 @@ const UNSURE_PROPOSAL_REASON =
 
 /** 採るときにメモの印（作品の設定）が読めずに断ったときの理由（作者の決定 2026-12-10） */
 const CONFIG_UNREADABLE_REASON =
-  "作品の設定ファイル（.aiwriter/config.json）が読めないため、この提案を採れませんでした。設定ファイルを直してから、もう一度［採る］を押してください。";
+  "作品の設定ファイル（.aiwriter/config.json）が読み込めないため、この提案を採れませんでした。設定ファイルを直してから、もう一度［採る］を押してください。";
 
 /**
  * 提案を照らす行を、届いたときの行の文で決める（`locateProposalLine`）。

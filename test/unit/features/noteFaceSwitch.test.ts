@@ -236,7 +236,7 @@ describe("替えない話", () => {
   test.each([
     ["編集者モード", () => void (face.editor = true), "編集者"],
     ["校閲中", () => void (face.lock = { id: "x" }), "校閲しています"],
-    ["校閲中かを見られない", () => void (face.lockError = new Error("読めない")), "確かめられませんでした"],
+    ["校閲中かを見られない", () => void (face.lockError = new Error("読めない")), "確認できませんでした"],
   ])("%s", async (_name, arrange, reason) => {
     const file = seed("本文");
     arrange();

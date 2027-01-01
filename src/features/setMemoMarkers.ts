@@ -159,8 +159,8 @@ async function confirmSwitch(
   const shown = found.places.slice(0, 5).join("、");
   const rest = found.places.length > 5 ? ` ほか${found.places.length - 5}か所` : "";
   const unreadable =
-    (found.unreadable > 0 ? `（読めなかった話が${found.unreadable}話あり、そこは数えていません）` : "") +
-    (found.skippedFolders ? `（${found.skippedFolders}を読めず、中の話は数えていません）` : "");
+    (found.unreadable > 0 ? `（読み込めなかった話が${found.unreadable}話あり、そこは数えていません）` : "") +
+    (found.skippedFolders ? `（${found.skippedFolders}を読み込めず、中の話は数えていません）` : "");
   const detail =
     found.places.length > 0
       ? `「${work.title}」の本文に、${memoMarkerLabels(added)} で始まる行が${found.places.length}か所あります` +

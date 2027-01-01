@@ -175,7 +175,7 @@ async function runContrast(session: E2ESession, cards: number, requestsFrom: num
     async () => {
       await passLocalAiGate(page);
       const rows = await quickPickRows(page);
-      if (!rows.map((row) => row.label).join(" ").includes("照らし合わせます")) return false;
+      if (!rows.map((row) => row.label).join(" ").includes("照合します")) return false;
       await pickQuickPickRow(page, "実行");
       return true;
     },

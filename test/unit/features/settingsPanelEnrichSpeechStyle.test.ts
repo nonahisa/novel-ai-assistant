@@ -92,6 +92,6 @@ describe("AIで再読込：口調", () => {
     const proposal = posted.find((message) => message.type === "proposal");
     const proposals = proposal?.proposals as Array<{ key: string }>;
     expect(proposals.map((entry) => entry.key)).toEqual(["role"]);
-    expect(String(proposal?.notice)).toContain("口調の提案は、指示の言葉をそのまま写したもの");
+    expect(String(proposal?.notice)).toContain("口調の提案は、指示の言葉をそのまま繰り返したもの");
   });
 });

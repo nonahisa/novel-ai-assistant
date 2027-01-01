@@ -117,7 +117,7 @@ export async function runReaderTargetDiagnosis(
       // **理由は本文へ混ぜる。** `warnWithLog` の第2引数はボタンの名前で、
       // ここへエラー文を渡すと、エラー文の書かれたボタンが出て押しても
       // ログが開かなかった（0.75.1で直した）
-      await warnWithLog(`読者像を読めませんでした。${error.message}`);
+      await warnWithLog(`読者像を読み込めませんでした。${error.message}`);
       return CHECK_FAILED;
     }
     throw error;
@@ -414,7 +414,7 @@ export async function readFromWork(
       応答: responseExcerptForLog(responseText),
     });
     await warnWithLog(
-      "読者像を読み取れませんでした。AIの返した形が読めませんでした。" +
+      "読者像を読み取れませんでした。AIの返した形式を解釈できませんでした。" +
         "もう一度お試しください。"
     );
     return undefined;
@@ -472,7 +472,7 @@ async function collectMaterial(
   if (!first) {
     vscode.window.showWarningMessage(
       loaded.conflicted.length > 0
-        ? "どちらの文を残すか決まっていない所があるため、本文を読めませんでした。残す文を選んでから実行してください。"
+        ? "どちらの文を残すか決まっていない箇所があるため、本文を読み込めませんでした。残す文を選んでから実行してください。"
         : "読める本文がありません。"
     );
     return undefined;

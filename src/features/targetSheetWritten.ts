@@ -60,13 +60,13 @@ export async function collectTargetSheetWritten(
     const { episodes, unreadableFolders } = await scanWork(work);
     // 少ない数字が「書けた実績」としてシートに残るので、抜けがあることも一緒に残す
     if (unreadableFolders?.length) {
-      notices.push(`${describeUnreadableFolders(work, unreadableFolders)}を読めず、中の話は数えていません`);
+      notices.push(`${describeUnreadableFolders(work, unreadableFolders)}を読み込めず、中の話は数えていません`);
     }
     facts = await collectWritten(work, episodes, deviceId, notices);
   } catch (error) {
     // 話の一覧そのものが取れない（作品フォルダーが読めない等）。
     // 実績の節は「まだ記録がありません」になるが、黙ってそうしない
-    notices.push(`原稿の一覧を読めませんでした：${messageOf(error)}`);
+    notices.push(`原稿の一覧を読み込めませんでした：${messageOf(error)}`);
     logFailure("ターゲットシート：原稿の一覧を読めなかった", {
       作品: work.title,
       詳細: messageOf(error),
@@ -144,7 +144,7 @@ async function collectDays(
     if (active === 0) return undefined;
     return { active, streak: currentStreak(days, today) };
   } catch (error) {
-    notices.push(`執筆の記録を読めませんでした：${messageOf(error)}`);
+    notices.push(`執筆の記録を読み込めませんでした：${messageOf(error)}`);
     return undefined;
   }
 }
@@ -177,7 +177,7 @@ async function collectSettingsCounts(
       { label: KIND_LABELS.world, count: world.records.length },
     ].filter((entry) => entry.count > 0);
   } catch (error) {
-    notices.push(`設定資料を読めませんでした：${messageOf(error)}`);
+    notices.push(`設定資料を読み込めませんでした：${messageOf(error)}`);
     return [];
   }
 }
@@ -224,7 +224,7 @@ async function collectStyle(
   }
   if (unreadable > 0) {
     notices.push(
-      `本文を${unreadable}件読めませんでした。文体は残りから読んでいます。`
+      `本文を${unreadable}件読み込めませんでした。文体は残りから読んでいます。`
     );
   }
 
@@ -256,7 +256,7 @@ async function readReactions(
   try {
     ledger = await new PostingStore(work).load();
   } catch (error) {
-    notices.push(`投稿の記録を読めませんでした：${messageOf(error)}`);
+    notices.push(`投稿の記録を読み込めませんでした：${messageOf(error)}`);
     return undefined;
   }
   return collectReactions(ledger);

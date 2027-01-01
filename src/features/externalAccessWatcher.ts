@@ -126,7 +126,7 @@ export class ExternalAccessWatcher {
       const decided = await askAboutKnock(work, latest);
       if (others > 0) {
         void vscode.window.setStatusBarMessage(
-          `$(shield) ほかに ${others} 件のノックがありました（編集履歴で見られます）`,
+          `$(shield) ほかに ${others} 件のノックがありました（編集履歴で確認できます）`,
           8_000
         );
       }

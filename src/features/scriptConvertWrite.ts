@@ -72,7 +72,7 @@ export async function readScriptManuscript(filePath: string): Promise<ReadScript
   try {
     bytes = await vscode.workspace.fs.readFile(path.toUri(filePath));
   } catch (error) {
-    return { ok: false, message: `「${name}」を読めませんでした（${messageOf(error)}）。` };
+    return { ok: false, message: `「${name}」を読み込めませんでした（${messageOf(error)}）。` };
   }
   const content = decodeBytes(bytes);
   const document = openDocumentOf(filePath);
@@ -89,7 +89,7 @@ export async function readScriptManuscript(filePath: string): Promise<ReadScript
     // 文字コードの読み違い（保存すると化けた字で書かれる）か、外の変更をまだ読み直していない
     return {
       ok: false,
-      message: `開いている「${name}」の中身がファイルと違うため、変換しません。原稿を開き直してから、もう一度押してください。`,
+      message: `開いている「${name}」の中身がファイルと違うため、変換しません。原稿を開き直してから、もう一度お試しください。`,
     };
   }
   if (!hasUnsavedEdits(document) && content.hasMixedEol) {
@@ -146,7 +146,7 @@ export async function writeScriptConversion(input: {
   const { work, shown, conversion } = input;
   const { filePath } = shown;
   const name = path.basename(filePath);
-  const stale = `「${name}」は、確かめている間に変わったため書き換えていません。もう一度「台本の書式への変換」を押してください。`;
+  const stale = `「${name}」は、確認している間に変わったため書き換えていません。もう一度「台本の書式への変換」を押してください。`;
 
   // 選んでいる間に、ほかの機能が記録の書き先を別の作品へ向けていることがある
   useLogFile(work.folderPath);
@@ -186,7 +186,7 @@ export async function writeScriptConversion(input: {
       logFailure("台本の書式への変換の前の写し", { 話: name, 詳細: kept.detail });
       return {
         ok: false,
-        message: `「${PREVIOUS_VERSIONS_DIR}」に写しを残せなかったため、「${name}」は書き換えていません。${asSentence(kept.detail)}`,
+        message: `「${PREVIOUS_VERSIONS_DIR}」にコピーを保存できなかったため、「${name}」は書き換えていません。${asSentence(kept.detail)}`,
       };
     }
     keptPath = kept.filePath;
@@ -235,7 +235,7 @@ async function applyToDocument(
     edit.replace(document.uri, document.lineAt(index).range, change.after);
   }
   if (!(await vscode.workspace.applyEdit(edit))) {
-    return { ok: false, message: `開いている「${name}」へ書けませんでした。原稿を開き直してから、もう一度押してください。` };
+    return { ok: false, message: `開いている「${name}」に保存できませんでした。原稿を開き直してから、もう一度お試しください。` };
   }
   try {
     return { ok: true, saved: (await saveDocument(document)).written, via: "document" };
@@ -268,7 +268,7 @@ export function previousBytesOf(
   if (encoded.ok) return { ok: true, bytes: encoded.bytes };
   return {
     ok: false,
-    detail: `Shift_JIS で書けない字があります：${describeUnencodable(encoded.unencodable)}。${UTF8_CONVERT_HINT}`,
+    detail: `Shift_JIS で保存できない文字があります：${describeUnencodable(encoded.unencodable)}。${UTF8_CONVERT_HINT}`,
   };
 }
 
@@ -287,7 +287,7 @@ function describeWriteFailure(
     case "conflict_markers":
       return `「${name}」に競合の印（<<<<<<<）が残っているため、書き換えていません。`;
     default:
-      return `「${name}」へ書けませんでした。${asSentence(detail)}`;
+      return `「${name}」に保存できませんでした。${asSentence(detail)}`;
   }
 }
 

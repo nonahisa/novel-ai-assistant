@@ -314,7 +314,7 @@ function describeMappingKind(entry: RenameMappingEntry): string {
  */
 function describeMappingDetail(entry: RenameMappingEntry): string | undefined {
   if (!entry.to) {
-    return "付け替え先が空なので、この呼び方は本文にも資料にも残ります";
+    return "付け替え先が空のため、この呼び方は本文にも資料にも残ります";
   }
   if (entry.kind === "reading") {
     return (
@@ -502,7 +502,7 @@ export function describeRenameDetail(
     "提案パネルに並べます。ここではまだ本文は書き換わりません。",
     "1件ずつ「適用」するか、「まとめて適用」で一括にできます。",
     ...(unsure > 0
-      ? [`確信度「低」の${unsure}件は、もう新しい名前で書いてある所かもしれません。まとめて適用には入らないので、1件ずつ確かめてください。`]
+      ? [`確信度「低」の${unsure}件は、すでに新しい名前で書いてある箇所かもしれません。まとめて適用には入らないため、1件ずつ確認してください。`]
       : []),
     ...ambiguousRenames(mapping).map(
       ({ to }) => `「${to}」のあとに助詞・敬称・記号が続く所は、もう新しい名前とみなして並べていません。`
@@ -755,7 +755,7 @@ function noteUnreadableRecords(
   for (const entry of errors) {
     logFailure("名前の付け替え（資料を読めなかった）", { ファイル: entry.file, 内容: entry.message });
     result.failures.push(
-      `${label}「${path.basename(entry.file)}」（${entry.duplicate ? "番号がほかと重なっています" : "読めません"}）`
+      `${label}「${path.basename(entry.file)}」（${entry.duplicate ? "番号がほかと重なっています" : "読み込めません"}）`
     );
   }
 }
@@ -763,7 +763,7 @@ function noteUnreadableRecords(
 /** フォルダーごと読めなかったとき。残りの種別は続ける */
 function noteUnreadableStore(label: string, error: unknown, result: RenameRecordsResult): void {
   messageOf(error);
-  result.failures.push(`${label}の資料ぜんぶ（フォルダーを読めません）`);
+  result.failures.push(`${label}の資料ぜんぶ（フォルダーを読み込めません）`);
 }
 
 /** 1つの設定資料ストアへ当てる。書き換えのあったレコードだけを保存する */
@@ -962,7 +962,7 @@ export function describeRenameRecordsResult(
   }
   // **済んでいないことを先に言う。** 作者は最初の1文で成否を読む
   return (
-    `名前の変更が済んでいない資料が${result.failures.length}件あります：${result.failures.join(" / ")}。` +
+    `名前の変更が完了していない資料が${result.failures.length}件あります：${result.failures.join(" / ")}。` +
     (parts.length > 0 ? `直した分：${parts.join(" / ")}。` : "") +
     left
   );

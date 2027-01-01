@@ -555,7 +555,7 @@ function renderActions(row) {
     } else {
       buttons.push(
         '<button class="done" data-act="proposalAccept" data-key="' + key +
-          '" title="編集者の修正案を本文へ当てます（採ったことは編集者へ返ります）">採る</button>'
+          '" title="編集者の修正案を本文に適用します（採ったことは編集者へ返ります）">採る</button>'
       );
     }
     buttons.push(
@@ -591,7 +591,7 @@ function renderActions(row) {
     } else if (row.fixAction === "apply") {
       buttons.push(
         '<button class="done" data-act="fix" data-key="' + key +
-          '" title="修正案を本文へ当てます（上に出る［戻す］で元に戻せます）">直す</button>'
+          '" title="修正案を本文に適用します（上に出る［戻す］で元に戻せます）">直す</button>'
       );
     } else {
       buttons.push(

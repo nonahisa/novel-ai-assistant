@@ -41,10 +41,10 @@ const WHAT_HAPPENS =
   "許可すると、この作品の本文・設定資料・プロットを、その外部AIが" +
   "MCPサーバー経由で読めるようになります。\n\n" +
   "・読むだけで、原稿も設定資料も書き換えません\n" +
-  "・読まれた記録は残り、編集履歴の画面で見られます\n" +
-  "・手元の Ollama で処理する分には、原稿はこの機械から出ません\n" +
+  "・読まれた記録は残り、編集履歴の画面で確認できます\n" +
+  "・手元の Ollama で処理する分には、原稿はこのパソコンから出ません\n" +
   "・外部AI自身に読ませる使い方では、本文がその会社のサーバーへ渡ります\n" +
-  "・許可はこの機械だけに効きます（同期しません）。いつでも取り消せます";
+  "・許可はこのパソコンだけに有効です（同期しません）。いつでも取り消せます";
 
 /**
  * 接続元の名乗りについての断り。**鍵だと思わせない。**
@@ -82,7 +82,7 @@ const WHAT_SAMPLING_MEANS =
  * いる作者は、どこで許すのかを探すことになる。
  */
 const WHAT_SEPARATE_KEYS_MEAN =
-  "相談ログ・ログ・編集履歴は、「全部の機能」を許可していても読めません" +
+  "相談ログ・ログ・編集履歴は、「全部の機能」を許可していても読み取れません" +
   "（作者が1つずつ許可します）。\n\n" +
   "・相談ログ：相談パネルなどでの質問・返事・渡した場面の冒頭が出ます\n" +
   "・ログ：動作の記録です。AIの返事の断片（本文の一部）が入ることがあります\n" +
@@ -124,7 +124,7 @@ export async function askAboutKnock(
         detail:
           `断りました（許可がないためです）。\n\n${ABOUT_CLIENT_NAME}\n\n` +
           `${WHAT_SEPARATE_KEYS_MEAN}\n\n` +
-          "「この機能だけ許可」を選ぶと、この相手のこの読み方だけが通るようになります（ほかの2つは別に許可が要ります）。",
+          "「この機能だけ許可」を選ぶと、この相手のこの読み方だけが通るようになります（ほかの2つは別に許可が必要です）。",
       },
       allow
     );
@@ -255,7 +255,7 @@ export async function toggleExternalAccessPermission(
         modal: true,
         detail:
           "指示書と MCP の登録が無いと、外部AIはこの拡張機能に" +
-          "繋がらないので、お尋ねする機会そのものが来ません。\n\n" +
+          "接続できないため、お尋ねする機会そのものが来ません。\n\n" +
           "指示書を置くと、外部AIが機能を使おうとしたときに、" +
           "この画面で1件ずつ許可を決められるようになります（既定は拒否のままです）。" +
           legacyNote(permission.legacy),
@@ -277,7 +277,7 @@ export async function toggleExternalAccessPermission(
         label: client.name,
         description: describeScope(client),
         detail: client.decidedAt
-          ? `${client.decidedAt.slice(0, 10)} に ${client.decidedOn || "この機械"} で決めました`
+          ? `${client.decidedAt.slice(0, 10)} に ${client.decidedOn || "このパソコン"} で決めました`
           : undefined,
         client,
       })),

@@ -103,7 +103,7 @@ async function retract(work: WorkEntry, shown: Character): Promise<void> {
   try {
     if ((await store.dirtyDocumentPaths()).length > 0) {
       void vscode.window.showWarningMessage(
-        `未保存の人物設定があるので、「${shown.name}」は取り下げませんでした。` +
+        `未保存の人物設定があるため、「${shown.name}」は取り下げませんでした。` +
           "保存してから、設定資料パネルの「取り下げ」で取り下げてください。"
       );
       return;

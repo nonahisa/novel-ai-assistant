@@ -325,7 +325,7 @@ export async function generateSettingsDocs(
       if (!options.silent || synopsisRefusals.get(settingsDir) !== detail) {
         synopsisRefusals.set(settingsDir, detail);
         void vscode.window.showWarningMessage(
-          `各話あらすじを ${SYNOPSIS_FILE} へ書けませんでした。${detail}`
+          `各話あらすじを ${SYNOPSIS_FILE} に保存できませんでした。${detail}`
         );
       }
     }
@@ -388,7 +388,7 @@ export async function generateSettingsDocs(
   // 抽出直後（silent）でも必ず伝える
   if (protectedFiles.length > 0) {
     void vscode.window.showWarningMessage(
-      `${protectedFiles.join("・")} は作者が書いたファイルのようなので、` +
+      `${protectedFiles.join("・")} は作者が書いたファイルの可能性があるため、` +
         "上書きせずそのままにしました。生成し直す場合は、内容を移してから削除してください。"
     );
   }
@@ -400,9 +400,9 @@ export async function generateSettingsDocs(
   if (toNotify.length > 0) {
     for (const target of toNotify) unreadableNotified.add(target);
     void vscode.window.showWarningMessage(
-      `${toNotify.map((target) => `設定/${path.basename(target)}`).join("・")} を読めないので、` +
+      `${toNotify.map((target) => `設定/${path.basename(target)}`).join("・")} を読み込めないため、` +
         "作り直していません（元のままです）。ほかのアプリで開いていれば閉じてから、" +
-        "「設定資料集出力」をもう一度押してください。"
+        "「設定資料集出力」をもう一度実行してください。"
     );
   }
 

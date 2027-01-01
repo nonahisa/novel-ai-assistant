@@ -166,7 +166,7 @@ export async function saveNoteCover(input: {
   const retry = input.retry ?? "扉絵の窓を閉じて開き直してから、もう一度［保存］を押してください。";
   if (typeof input.dataUrl !== "string" || input.dataUrl.length > DATA_URL_MAX) {
     input.log("扉絵：画面から届いた画像の形か大きさが合わないので保存しませんでした");
-    return { kind: "failed", message: `扉絵を保存できませんでした（画像を受け取れませんでした）。${retry}` };
+    return { kind: "failed", message: `扉絵を保存できませんでした（画像を取得できませんでした）。${retry}` };
   }
   let bytes: Uint8Array;
   try {
@@ -174,7 +174,7 @@ export async function saveNoteCover(input: {
   } catch (error) {
     // 断りの文は表紙の合成のもの（「焼いた表紙」）なので、作者へは扉絵の言い方で出し、元の文はログへ
     input.log(`扉絵：画面から届いた画像を復元できませんでした：${error instanceof Error ? error.message : String(error)}`);
-    return { kind: "failed", message: `扉絵を保存できませんでした（画像を受け取れませんでした）。${retry}` };
+    return { kind: "failed", message: `扉絵を保存できませんでした（画像を取得できませんでした）。${retry}` };
   }
   const size = pngSize(bytes);
   if (!size || size.width !== NOTE_COVER_SIZE.width || size.height !== NOTE_COVER_SIZE.height) {
@@ -188,7 +188,7 @@ export async function saveNoteCover(input: {
   } catch (error) {
     // 作品設定が壊れていれば直さずに止める（実装ルール2。理由はログへ）
     input.log(`扉絵：作品設定を読めないので保存しませんでした：${error instanceof Error ? error.message : String(error)}`);
-    return { kind: "failed", message: "作品設定（.aiwriter/config.json）を読めないので、扉絵を保存できませんでした。" };
+    return { kind: "failed", message: "作品設定（.aiwriter/config.json）を読み込めないため、扉絵を保存できませんでした。" };
   }
   const target = noteCoverPath(settingsDir, input.episodePath);
   const relative = paths.relative(input.work.folderPath, target).split("\\").join("/");

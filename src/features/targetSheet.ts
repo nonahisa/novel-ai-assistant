@@ -280,7 +280,7 @@ export async function openTargetSheet(
     // 書く口の断りは、もう紙の名前と次にすることを言っている（二重に言わない）
     const complete = detail.startsWith(TARGET_SHEET_LABEL) || detail === AUTHOR_OWNED_NOTICE;
     await warnWithLog(
-      complete ? detail : `設定/${TARGET_SHEET_FILE} を書けませんでした。${detail}`
+      complete ? detail : `設定/${TARGET_SHEET_FILE} を保存できませんでした。${detail}`
     );
     return false;
   }
@@ -297,7 +297,7 @@ async function loadProfile(
     return await new ReaderTargetStore(work).load();
   } catch (error) {
     if (error instanceof ReaderTargetStoreError) {
-      await warnWithLog(`読者像を読めませんでした。${error.message}`);
+      await warnWithLog(`読者像を読み込めませんでした。${error.message}`);
       return undefined;
     }
     throw error;
@@ -349,7 +349,7 @@ async function recordHistory(
   } catch (error) {
     logFailure("ターゲットシートの控え", { 理由: messageOf(error) });
     notices.push(
-      `今回の控えを残せませんでした（${messageOf(error)}）。推移には出ません。`
+      `今回の記録を保存できませんでした（${messageOf(error)}）。推移には出ません。`
     );
     return history;
   }
@@ -392,7 +392,7 @@ async function readHistory(
 
   if (unreadable > 0) {
     notices.push(
-      `控えのうち${unreadable}件を読めませんでした（こちらでは直しません）。`
+      `これまでの記録のうち${unreadable}件を読み込めませんでした（こちらでは直しません）。`
     );
   }
   return sortTargetSheetHistory(entries);
@@ -424,7 +424,7 @@ export async function readTitleFitRecord(
   }
   if (!record) {
     notices.push(
-      `設定/${TARGET_SHEET_HISTORY_DIR}/${TITLE_FIT_FILE} を読めませんでした（こちらでは直しません）。` +
+      `設定/${TARGET_SHEET_HISTORY_DIR}/${TITLE_FIT_FILE} を読み込めませんでした（こちらでは直しません）。` +
         "適合度の欄は空にしてあります。"
     );
   }
@@ -454,7 +454,7 @@ export async function readTargetSheetAdviceRecord(
   }
   if (!record) {
     notices.push(
-      `設定/${TARGET_SHEET_HISTORY_DIR}/${TARGET_SHEET_ADVICE_FILE} を読めませんでした（こちらでは直しません）。` +
+      `設定/${TARGET_SHEET_HISTORY_DIR}/${TARGET_SHEET_ADVICE_FILE} を読み込めませんでした（こちらでは直しません）。` +
         "助言の欄は空にしてあります。"
     );
   }

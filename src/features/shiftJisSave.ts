@@ -405,7 +405,7 @@ export function createLateSaveRepair(deps: LateSaveRepairDeps): {
           break;
         }
         if (tries >= REPAIR_APPLY_TRIES || document.isClosed) {
-          warnBroken(document, workFolder, "置き換えを原稿に当てられませんでした");
+          warnBroken(document, workFolder, "置き換えを原稿に反映できませんでした");
           return;
         }
       }
@@ -470,7 +470,7 @@ async function planEdits(
       deps.notifyUnregistered(
         document,
         signature,
-        `Shift_JIS に無い字を置き換えて保存しました（${name}：${described}）。この原稿は作品一覧に登録していないので、記録は拡張機能のログに残しました。`
+        `Shift_JIS に無い字を置き換えて保存しました（${name}：${described}）。この原稿は作品一覧に登録していないため、記録は拡張機能のログに残しました。`
       );
     }
   }
@@ -570,12 +570,12 @@ export function createUnencodableWarner(deps: UnencodableWarnerDeps): {
         const [first] = report.marks;
         const count = report.marks.length;
         const message =
-          `Shift_JIS に無い字が${count}字あったので、「${SJIS_UNENCODABLE_MARK}」にして保存しました` +
+          `Shift_JIS に無い字が${count}字あったため、「${SJIS_UNENCODABLE_MARK}」にして保存しました` +
           `（「${first.char}」${first.line}行目${count > 1 ? " ほか" : ""}）。` +
           (recorded
             ? "校正・メモパネルに場所を残しました。"
             : report.workFolder === undefined
-              ? "この原稿は作品一覧に登録していないので、校正・メモパネルには場所を残していません。"
+              ? "この原稿は作品一覧に登録していないため、校正・メモパネルには場所を残していません。"
               : "校正・メモパネルには場所を残せませんでした。") +
           // 原稿の文字コード変換を案内する（作者の指示 2026-11-09「知らせる時は、原稿の文字コード変換を案内してください」）
           UTF8_CONVERT_HINT;
@@ -588,9 +588,9 @@ export function createUnencodableWarner(deps: UnencodableWarnerDeps): {
           `場所：${places}${count > PLACES_LIMIT ? ` ほか${count - PLACES_LIMIT}字` : ""}`,
           recoveryPath
             ? `元の字を含む本文は控えに残しました：${recoveryPath}`
-            : "元の字を含む本文の控えを残せませんでした。「〓」の場所を確かめて、字を直してください。",
+            : "元の字を含む本文の控えを残せませんでした。「〓」の場所を確認して、字を直してください。",
           // 変換しても、もう〓になった字は戻らない。変換のあとで直す字だと分かるように書く
-          "［UTF-8 に変換する］を押すと、この話を UTF-8 にします。「〓」は変換しても元の字に戻らないので、変換したあとで直してください。",
+          "［UTF-8 に変換する］を押すと、この話を UTF-8 にします。「〓」は変換しても元の字に戻らないため、変換したあとで直してください。",
         ].join("\n\n");
         const buttons = [
           ...(recorded ? [OPEN_PANEL] : []),

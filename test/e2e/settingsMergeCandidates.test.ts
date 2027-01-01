@@ -168,7 +168,7 @@ test("設定資料パネルの重複の候補3組を、［まとめる］2回と
         "最後の1組を片づけると候補の欄が消える",
         15_000
       );
-      expect(await bandText(frame)).toContain("「近所のおばあさん」と「ばあさん」を別人として覚えました");
+      expect(await bandText(frame)).toContain("「近所のおばあさん」と「ばあさん」を別人として記録しました");
       await waitUntil(async () => {
         const neighbor = await readJsonWhenPresent<Character>(path.join(folder, characterFileName(cast()[4])));
         const granny = await readJsonWhenPresent<Character>(path.join(folder, characterFileName(cast()[5])));
@@ -232,7 +232,7 @@ test("［別人］を押した直後の帯の［戻す］で、別人の記録�
 
       await pressInPair(frame, "char_005|char_006", "別人");
       await waitUntil(async () => (await candidatePairs(frame)).length === 2, "別人にした組が候補から消える", 15_000);
-      expect(await bandText(frame)).toContain("別人として覚えました");
+      expect(await bandText(frame)).toContain("別人として記録しました");
       await waitUntil(async () => {
         const neighbor = await readJsonWhenPresent<Character>(path.join(folder, characterFileName(cast()[4])));
         return neighbor.distinctFrom.some((entry) => entry.id === "char_006");

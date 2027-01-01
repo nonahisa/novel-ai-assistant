@@ -395,10 +395,10 @@ async function pickWork(
 /** 一覧に添える、その作品のいまの登録 */
 function stateOf(candidate: LoadedWork, entry: PendingReaderStatsRegistration): string {
   const siteLabel = postingSiteInfo(entry.site).label;
-  if (!candidate.ledger) return "投稿状態を読めません";
+  if (!candidate.ledger) return "投稿状態を読み込めません";
   const existing = siteProfile(candidate.ledger, entry.site)?.workId?.trim();
   return existing
-    ? `${siteLabel}の作品ID ${existing} を登録済み（置き換えるときは確かめます）`
+    ? `${siteLabel}の作品ID ${existing} を登録済み（置き換えるときは確認します）`
     : `${siteLabel}の作品ID 未登録`;
 }
 

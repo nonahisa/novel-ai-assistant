@@ -143,7 +143,7 @@ describe("提案パネルに出す前の確認の文", () => {
       [{ confidence: "high" }, { confidence: "low" }, { confidence: "low" }],
       [entry("ゆき", "ゆきの")]
     );
-    expect(detail).toContain("確信度「低」の2件は、もう新しい名前で書いてある所かもしれません。");
+    expect(detail).toContain("確信度「低」の2件は、すでに新しい名前で書いてある箇所かもしれません。");
     expect(detail).toContain("「ゆきの」のあとに助詞・敬称・記号が続く所は、もう新しい名前とみなして並べていません。");
   });
 });

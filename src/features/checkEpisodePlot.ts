@@ -570,7 +570,7 @@ export async function contrastEpisodePlot(
       return undefined;
     }
     const confirmed = await confirmRun(
-      `${chapterLabel}の本文と、単話プロットを照らし合わせます。`,
+      `${chapterLabel}の本文と、単話プロットを照合します。`,
       "実行",
       {
         detail: withLocalAiDestinationLine(resolved.provider.id, describeEpisodePlotContrastConfirm({
@@ -608,7 +608,7 @@ export async function contrastEpisodePlot(
   const findings: EpisodePlotContrastFinding[] = [];
 
   await withCancellableProgress(
-    "本文と単話プロットを照らしています",
+    "本文と単話プロットを照合しています",
     async (progress, token) => {
       const controller = new AbortController();
       token.onCancellationRequested(() => {
@@ -763,7 +763,7 @@ async function loadEpisodePlot(
       詳細: messageOf(error),
     });
     void vscode.window.showErrorMessage(
-      `単話プロットを読めませんでした：${messageOf(error)}`
+      `単話プロットを読み込めませんでした：${messageOf(error)}`
     );
     return undefined;
   }
@@ -829,7 +829,7 @@ async function findEpisode(
       詳細: messageOf(error),
     });
     void vscode.window.showErrorMessage(
-      `本文を読めませんでした：${messageOf(error)}`
+      `本文を読み込めませんでした：${messageOf(error)}`
     );
     return undefined;
   }

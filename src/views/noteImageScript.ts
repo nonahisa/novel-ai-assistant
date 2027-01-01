@@ -86,14 +86,14 @@ const IMAGE_BODY = String.raw`
       try {
         images.push({ name: name, bytes: new Uint8Array(await file.arrayBuffer()) });
       } catch (error) {
-        problems.push("「" + name + "」を読めませんでした");
+        problems.push("「" + name + "」を読み込めませんでした");
       }
     }
     return { images: images, problems: problems };
   }
 
   function notePicUnreadable(name) {
-    return "「" + name + "」は PNG・JPEG・GIF・WebP の画像として読めないので入れていません";
+    return "「" + name + "」は PNG・JPEG・GIF・WebP の画像として読み込めないため入れていません";
   }
 
   /** 絵として開く。開けなければ理由を投げる（中身のおかしい絵を置くと、note に貼ったときに初めて分かる） */
@@ -183,7 +183,7 @@ const IMAGE_BODY = String.raw`
       return false;
     }
     if (notePicCoverBusy || noteCoverWaiting !== "") {
-      notePicSay("前の扉絵がまだ済んでいません。済んでから、もう一度入れてください");
+      notePicSay("前の扉絵がまだ処理中です。完了後に、もう一度入れてください");
       return false;
     }
     return true;
@@ -210,7 +210,7 @@ const IMAGE_BODY = String.raw`
       } finally {
         opened.bitmap.close();
       }
-      if (opened.moving) problems.push("動く絵なので、止めた絵にしています");
+      if (opened.moving) problems.push("動く絵のため、止めた絵にしています");
     } catch (error) {
       notePicCoverDone();
       notePicSay(notePicReason(image.name, error));
@@ -260,10 +260,10 @@ const IMAGE_BODY = String.raw`
   /** 入れられない理由（入れてよければ空）。頼むときと、保存が済んで行を足すときの2回見る */
   function notePicBodyBlock() {
     if (notePicEditorMode) return "編集者モードでは画像を入れられません";
-    if (composing) return "変換の途中なので、画像を入れていません";
+    if (composing) return "変換の途中のため、画像を入れていません";
     if (rlOn) return "右傍線の入力欄では、画像を入れられません";
     // 名前を変える間も校閲と同じ止め方をするので、先に見る（校閲のせいにしない）
-    if (renameHeld) return "ファイル名を変えている途中なので、画像を入れていません。少し待ってから、もう一度入れてください";
+    if (renameHeld) return "ファイル名を変えている途中のため、画像を入れていません。少し待ってから、もう一度入れてください";
     if (refuseWhileReviewLocked()) return "編集者が校閲中のため、画像を入れられません";
     if (composeOn && composeOpenChunks.length > 0) return "傍点の語の中には画像を入れられません。語の外にカーソルを置いてください";
     return "";
@@ -634,7 +634,7 @@ const IMAGE_BODY = String.raw`
       back: target,
       timer: setTimeout(function () {
         notePicDisarm();
-        notePicSay("貼り付けを受け取れませんでした。［画像の選択］から入れてください");
+        notePicSay("貼り付けた画像を取得できませんでした。［画像の選択］から入れてください");
       }, 1500),
     };
     notePicBox.focus({ preventScroll: true });

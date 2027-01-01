@@ -132,7 +132,7 @@ export async function addForeshadowByHand(work: WorkEntry): Promise<void> {
     // 済んだ記録も、この作品のログへ（直前に触った作品へ流さない。0.81.4）
     useLogFile(work.folderPath);
     notifyDone(
-      `「${saved.label}」を伏線として登録しました。「伏線一覧」で見られます。`
+      `「${saved.label}」を伏線として登録しました。「伏線一覧」で確認できます。`
     );
   } catch (error) {
     const detail = messageOf(error);

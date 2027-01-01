@@ -381,7 +381,7 @@ async function reportOnDiscord(localPath: string): Promise<void> {
   await openSiteLink(BUG_REPORT_CHANNEL_URL);
   for (;;) {
     const picked = await vscode.window.showInformationMessage(
-      "記録ファイルの場所を写しました。Discord の #不具合報告 で送ってください。",
+      "記録ファイルの場所をコピーしました。Discord の #不具合報告 で送ってください。",
       { modal: true, detail: bugReportSteps(hostPlatform()).join("\n") },
       COPY_REPORT_PATH_AGAIN_LABEL,
       JOIN_COMMUNITY_LABEL

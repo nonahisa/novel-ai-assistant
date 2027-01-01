@@ -307,7 +307,7 @@ describe("編集者の提案一覧（受け取ってから並べる）", () => {
     expect(result.pending).toBe(7);
     expect(openedMemoPanelFor()).toHaveLength(1);
     const said = [...informed, ...warned].join("\n");
-    expect(said).toContain("GitHubから受け取れませんでした");
+    expect(said).toContain("GitHubから受信できませんでした");
     expect(said).toContain("手元にある分");
     // エラー文から原因を当てない（実装ルール5）。生の文は画面に出さない
     expect(said).not.toContain("fatal");
@@ -322,7 +322,7 @@ describe("編集者の提案一覧（受け取ってから並べる）", () => {
     );
 
     expect(openedMemoPanelFor()).toHaveLength(1);
-    expect([...informed, ...warned].join("\n")).toContain("GitHubから受け取れませんでした");
+    expect([...informed, ...warned].join("\n")).toContain("GitHubから受信できませんでした");
   });
 
   test("ブラウザ版では受け取らずに、手元の未決を開いて理由を添える", async () => {
@@ -358,7 +358,7 @@ describe("編集者の提案一覧（受け取ってから並べる）", () => {
 
     const said = [...informed, ...warned].join("\n");
     expect(said).toContain("未決の提案はありません");
-    expect(said).toContain("GitHubから受け取れませんでした");
+    expect(said).toContain("GitHubから受信できませんでした");
   });
 
   test("校閲の範囲が動いた知らせも出す", async () => {

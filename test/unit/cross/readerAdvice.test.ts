@@ -649,7 +649,7 @@ describe("画面：助言", () => {
     expect(html).toContain("序盤でよく続いています。");
     expect(html).toContain("第9話は、読者の反応の記録にありません");
     expect(html).toContain("gemma4:e4b");
-    expect(html).toContain("前の答えを出しています");
+    expect(html).toContain("前の答えを表示しています");
     expect(html).toContain("AIに聞き直す");
     expect(html).toContain('data-force="1"');
   });

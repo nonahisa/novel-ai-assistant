@@ -81,7 +81,7 @@ export async function convertEpisodeToScriptFormat(input: ScriptConvertInput): P
   // 合本（話の区切りが2つ以上）は、話ごとの頭の欄を見分ける道がここには無い。欄まで書き換えうるので止める
   if (shown.text.split("\n").filter(isEpisodeSeparatorLine).length > 1) {
     void vscode.window.showWarningMessage(
-      `「${name}」には複数の話が入っているため、変換しません。「話ごとのファイル分割」で分けてから、もう一度押してください。`
+      `「${name}」には複数の話が入っているため、変換しません。「話ごとのファイル分割」で分けてから、もう一度お試しください。`
     );
     return false;
   }
@@ -119,7 +119,7 @@ export async function convertEpisodeToScriptFormat(input: ScriptConvertInput): P
       file: editHistoryFile(work.folderPath, filePath),
       detail:
         `直した行 ${conversion.changed.length}・迷った行 ${conversion.unsure.length}` +
-        (result.keptPath ? `・変換前の写し ${path.basename(result.keptPath)}` : ""),
+        (result.keptPath ? `・変換前のコピー ${path.basename(result.keptPath)}` : ""),
     });
   }
   report(name, conversion, result);
@@ -217,7 +217,7 @@ async function chooseWithPreview(
         void notice.then((late) => {
           if (late === undefined || late === CANCEL) return;
           void vscode.window.showInformationMessage(
-            `差分の画面を閉じたので、「${name}」は変換していません。もう一度「${SCRIPT_CONVERT_LABEL}」を押してください。`
+            `差分の画面を閉じたため、「${name}」は変換していません。もう一度「${SCRIPT_CONVERT_LABEL}」を押してください。`
           );
         });
         return undefined;

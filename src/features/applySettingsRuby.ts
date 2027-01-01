@@ -418,7 +418,7 @@ async function pickExcludedTerms(
   if (chosen.length === 0) {
     // **全部外したのに「見つかりませんでした」と言わない**（事実と違う）
     void vscode.window.showInformationMessage(
-      "すべての語を外したので、ルビは振りませんでした。"
+      "すべての語を外したため、ルビは振りませんでした。"
     );
     return undefined;
   }

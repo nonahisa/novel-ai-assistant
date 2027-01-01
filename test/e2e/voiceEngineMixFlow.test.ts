@@ -15,7 +15,7 @@
  *    「AivisSpeech（…）が動いています。こちらで読みますか。」が出て、［AivisSpeech で読む］で［声］が替わり、
  *    灯の台詞は代わりの声で AivisSpeech へ頼まれ、右下の一言は1回だけ（29行）
  * 4. AivisSpeech だけが動いているとき、［声の割り当て］の選ぶ窓の入力欄の薄い字（placeholder）に
- *    「VOICEVOX に繋がらないので、VOICEVOX の声は並んでいません（…）。」が出る（30行）
+ *    「VOICEVOX に接続できないため、VOICEVOX の声は並んでいません（…）。」が出る（30行）
  *
  * リストの27行（VOICEVOX を閉じたまま読むと止まらず、灯の台詞も AivisSpeech 役へ代わりの声で頼み、一言は1回）は、
  * `voiceEngineChoiceFlow.test.ts` の「VOICEVOX で選んだ声の人物がいる作品を、VOICEVOX を閉じたまま AivisSpeech で
@@ -343,7 +343,7 @@ test("VOICEVOX を読んでいる途中に止めると、真ん中の窓の2つ�
   }
 }, 240_000);
 
-test("AivisSpeech だけが動いているとき、［声の割り当て］の選ぶ窓の入力欄の薄い字に「VOICEVOX に繋がらないので、VOICEVOX の声は並んでいません…」が出る", async () => {
+test("AivisSpeech だけが動いているとき、［声の割り当て］の選ぶ窓の入力欄の薄い字に「VOICEVOX に接続できないため、VOICEVOX の声は並んでいません…」が出る", async () => {
   const aivis = await startFakeVoiceEngine({ brand: "AivisSpeech" });
   const voicevoxClosed = await closedEngineUrl();
   try {
@@ -357,7 +357,7 @@ test("AivisSpeech だけが動いているとき、［声の割り当て］の�
         await clickAloudButton(frame, "aloudVoiceAssign");
         // 届いた側（AivisSpeech）の声だけから選べる題
         await waitForQuickPick(page, `声の割り当て（この作品の声。選ぶと ${VOICE_ENGINE_LABEL.aivisspeech} の声から選べます）`, 20_000);
-        const expected = `${VOICE_ENGINE_LABEL.voicevox} に繋がらないので、${VOICE_ENGINE_LABEL.voicevox} の声は並んでいません（${VOICE_ENGINE_LABEL.voicevox} を起動してから開き直すと並びます）。`;
+        const expected = `${VOICE_ENGINE_LABEL.voicevox} に接続できないため、${VOICE_ENGINE_LABEL.voicevox} の声は並んでいません（${VOICE_ENGINE_LABEL.voicevox} を起動してから開き直すと並びます）。`;
         let placeholder: string | undefined;
         await waitUntil(async () => (placeholder = await quickPickPlaceholder(page)) === expected, "入力欄の薄い字に「VOICEVOX に繋がらないので…」が出る", 10_000).catch(
           async (error: unknown) => {

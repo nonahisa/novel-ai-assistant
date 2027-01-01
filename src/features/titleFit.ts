@@ -82,7 +82,7 @@ export async function measureTitleFit(
   const recordPath = titleFitPath(settings);
   if (await isUnreadableRecord(recordPath)) {
     await warnWithLog(
-      `設定/${TARGET_SHEET_HISTORY_DIR}/${path.basename(recordPath)} を読めませんでした。` +
+      `設定/${TARGET_SHEET_HISTORY_DIR}/${path.basename(recordPath)} を読み込めませんでした。` +
         "こちらでは直しません。中身を直すか、名前を変えて避けてから、もう一度お試しください。"
     );
     return "failed";
@@ -209,7 +209,7 @@ export async function measureTitleFit(
     if (lastError) reportAIError(actionLabel, lastError);
     else {
       await warnWithLog(
-        "適合度を読み取れませんでした。AIの返した形が読めませんでした。もう一度お試しください。"
+        "適合度を読み取れませんでした。AIの返した形式を解釈できませんでした。もう一度お試しください。"
       );
     }
     return "failed";
@@ -248,8 +248,8 @@ export async function measureTitleFit(
 
   if (failedBatches > 0) {
     await warnWithLog(
-      `適合度：${batches.length}回のうち${failedBatches}回は答えを受け取れませんでした。` +
-        "受け取れた分だけを残しています。"
+      `適合度：${batches.length}回のうち${failedBatches}回は答えを受信できませんでした。` +
+        "受信できた分だけを残しています。"
     );
   }
   return "done";

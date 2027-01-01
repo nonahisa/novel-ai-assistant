@@ -49,7 +49,7 @@ export async function settleManuscriptsOf(work: WorkEntry, actionLabel: string):
   if (left.length === 0) return true;
   const names = left.map((face) => path.basename(face.filePath)).join("」「");
   void vscode.window.showWarningMessage(
-    `「${names}」に打った字がまだ本文へ入っていないため、${actionLabel}を中止しました。原稿を保存してから、もう一度実行してください。`
+    `「${names}」に入力した文字がまだ本文へ入っていないため、${actionLabel}を中止しました。原稿を保存してから、もう一度実行してください。`
   );
   return false;
 }

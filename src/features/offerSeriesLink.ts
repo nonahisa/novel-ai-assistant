@@ -62,7 +62,7 @@ export async function offerSeriesLink(
 
   const answer = await deps.notify(
     "同じフォルダーに、ほかの作品が並んでいます。" +
-      "同じ世界・同じ人物の作品なら、つないでおくと名前の表記が揃います" +
+      "同じ世界・同じ人物の作品なら、関連付けておくと名前の表記が統一されます" +
       "（相手の名前と読み仮名だけを借ります。中身は読まず、相手の資料も書き換えません）。",
     SERIES_ACTION_LABEL
   );

@@ -64,10 +64,10 @@ describe("一部が失敗したら「完了」と言わない", () => {
     expect(directCompletionNotices()).toEqual([]);
   });
 
-  /** 本文を読めなかった話も「見ていない部分」である（2026-12-24 の点検） */
-  test("読めなかった話を並べる知らせは、どれもその数を失敗に数える", () => {
+  /** 本文を読み込めなかった話も「見ていない部分」である（2026-12-24 の点検） */
+  test("読み込めなかった話を並べる知らせは、どれもその数を失敗に数える", () => {
     const code = source();
-    const listed = [...code.matchAll(/parts\.push\(`読めなかった話 /g)].map((match) => match.index);
+    const listed = [...code.matchAll(/parts\.push\(`読み込めなかった話 /g)].map((match) => match.index);
     // 推敲・異字同訓・伏線の検知と回収・逸脱・矛盾・事実の照合
     expect(listed).toHaveLength(7);
     const missing = listed

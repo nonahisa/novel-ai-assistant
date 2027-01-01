@@ -407,7 +407,7 @@ export class VoiceReadingService {
     if (!url) {
       throw new VoiceEngineError(
         "badResponse",
-        `${VOICE_ENGINE_LABEL[engine]}の接続先（${engineUrlSettingLabel(engine)}）が読めません。${DEFAULT_ENGINE_URLS[engine]} の形で書いてください`,
+        `${VOICE_ENGINE_LABEL[engine]}の接続先（${engineUrlSettingLabel(engine)}）の形式が正しくありません。${DEFAULT_ENGINE_URLS[engine]} の形で書いてください`,
         undefined,
         engine
       );
@@ -515,7 +515,7 @@ export class VoiceReadingService {
     });
     if (!planned) {
       return {
-        problem: `音声合成のエンジン（${VOICE_ENGINE_LABEL[engine]}）に話者が1人も見つかりませんでした。${VOICE_ENGINE_LABEL[engine]}で話者（音声合成モデル）を入れてから、もう一度押してください。`,
+        problem: `音声合成のエンジン（${VOICE_ENGINE_LABEL[engine]}）に話者が1人も見つかりませんでした。${VOICE_ENGINE_LABEL[engine]}で話者（音声合成モデル）を入れてから、もう一度お試しください。`,
       };
     }
     const notice = voicePlanNotice(planned, this.downEngines);
@@ -537,7 +537,7 @@ export class VoiceReadingService {
     const allowed = await this.mayCarryText(unit.engine);
     if (!allowed.ok) {
       return {
-        problem: `本文を ${allowed.host} へ送ることを許可していないので、人物の声では読めません。この PC の外のホストへ送りたくなければ、設定 ${engineUrlSettingLabel(unit.engine)} を ${DEFAULT_ENGINE_URLS[unit.engine]} にするか、［声］で OS の声を選んでください。`,
+        problem: `本文を ${allowed.host} へ送ることを許可していないため、人物の声では読み上げられません。この PC の外のホストへ送りたくなければ、設定 ${engineUrlSettingLabel(unit.engine)} を ${DEFAULT_ENGINE_URLS[unit.engine]} にするか、［声］で OS の声を選んでください。`,
       };
     }
     let current: Promise<Uint8Array>;
@@ -833,7 +833,7 @@ function describeEngineFailure(error: unknown, work: WorkEntry | undefined): str
   }
   const message = error instanceof Error ? error.message : String(error);
   logFailure("人物の声で朗読", { 内容: message });
-  return `人物の声で読めませんでした（${message}）。詳しくはログにあります。`;
+  return `人物の声で読み上げられませんでした（${message}）。詳しくはログにあります。`;
 }
 
 export async function loadPeople(work: WorkEntry): Promise<Character[]> {
@@ -1115,11 +1115,11 @@ export async function runVoiceCast(
           calls: plannedCalls,
           sends:
             `この話の本文 ${chars.toLocaleString("ja-JP")}字と登場人物の名前・口調` +
-            "（前回から変わっていない所は送りません）",
+            "（前回から変わっていない箇所は送信しません）",
           more: [
-            `話者と感情を分けて訊くので、1区切りにつきAIを2回まで呼びます（${breakdown}）。`,
+            `話者と感情を分けて問い合わせるため、1区切りにつきAIを2回まで呼びます（${breakdown}）。`,
             ...(speakerMaybe > 0
-              ? ["話者は前の区切りの答えに続けて訊くので、前と同じ答えが返れば回数は減ります。"]
+              ? ["話者は前の区切りの答えに続けて問い合わせるため、前と同じ答えが返れば回数は減ります。"]
               : []),
             "本文は書き換えません。推定の結果は作者が［台詞の一覧］で直せます。",
           ],
@@ -1128,9 +1128,9 @@ export async function runVoiceCast(
         })
       : await confirmRun(
           `この話の台詞${pendingDialogues}個の話者と感情を推定します。` +
-            `AIを${upTo}${plannedCalls}回呼びます（${breakdown}。話者と感情を分けて訊きます。` +
+            `AIを${upTo}${plannedCalls}回呼びます（${breakdown}。話者と感情を分けて問い合わせます。` +
             `${resolved.provider.displayName}・${resolved.model}、` +
-            `本文 ${chars.toLocaleString("ja-JP")}字）。前回から変わっていない所は送りません。本文は書き換えません。`,
+            `本文 ${chars.toLocaleString("ja-JP")}字）。前回から変わっていない箇所は送信しません。本文は書き換えません。`,
           "推定する",
           { work }
         );
@@ -1254,9 +1254,9 @@ export async function runVoiceCast(
     void warnWithLog(
       `台詞の推定で${failed}か所が失敗しました。結果は書き換えていません。` +
         (speakerHeld > 0
-          ? `話者は前の区切りの答えに続けて訊くので、その後ろの${speakerHeld}区切りの話者も送っていません。`
+          ? `話者は前の区切りの答えに続けて問い合わせるため、その後ろの${speakerHeld}区切りの話者も送信していません。`
           : "") +
-        "もう一度押すと、失敗した所から送り直します。"
+        "もう一度実行すると、失敗した箇所から送信し直します。"
     );
     return;
   }
@@ -1524,7 +1524,7 @@ export async function assignVoices(
   if (available.length === 0) {
     const engineLabel = VOICE_ENGINE_LABEL[engine];
     void warnWithLog(
-      `音声合成のエンジン（${engineLabel}）に話者が1人も見つかりませんでした。${engineLabel}で話者を入れてから、もう一度押してください。`
+      `音声合成のエンジン（${engineLabel}）に話者が1人も見つかりませんでした。${engineLabel}で話者を入れてから、もう一度お試しください。`
     );
     return;
   }
@@ -1536,11 +1536,11 @@ export async function assignVoices(
       describeEngineFailure(result.error, work);
       notes.push(
         isEngineUnreachable(result.error)
-          ? `${name} に繋がらないので、${name} の声は並んでいません（${name} を起動してから開き直すと並びます）。`
-          : `${name} から話者の一覧を受け取れなかったので、${name} の声は並んでいません（詳しくはログにあります）。`
+          ? `${name} に接続できないため、${name} の声は並んでいません（${name} を起動してから開き直すと並びます）。`
+          : `${name} から話者の一覧を受信できなかったため、${name} の声は並んでいません（詳しくはログにあります）。`
       );
     } else if (result.list.length === 0) {
-      notes.push(`${name} に話者が1人も見つからないので、${name} の声は並んでいません。`);
+      notes.push(`${name} に話者が1人も見つからないため、${name} の声は並んでいません。`);
     }
   }
   const placeHolder = notes.length > 0 ? notes.join("") : undefined;

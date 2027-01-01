@@ -278,7 +278,7 @@ test("人物の声の接続先がこの PC の外なら［▶ 読む］で送り
 
         /* ── 5. 「確認省略解除」に並び、外せる ── */
         await runCommand(session.page, "確認省略解除");
-        const rows = await waitForQuickPick(session.page, "訊かないことにした確認（1件）", 20_000);
+        const rows = await waitForQuickPick(session.page, "表示を省略した確認（1件）", 20_000);
         const label = `人物の声の送り先：${fake.host}へ本文を送る`;
         expect(rows.map((row) => row.label), `見直しの一覧：${JSON.stringify(rows)}`).toContain(label);
         await toggleQuickPickRow(session.page, label);

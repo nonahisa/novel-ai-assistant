@@ -207,7 +207,7 @@ describe("走査が読んだバイトから付箋を作っても、パネルの�
     try {
       const data = await openPanel();
       expect(String(data.notice)).toContain("004.txt は、どちらの文を残すか決まっていないため読みません。");
-      expect(String(data.notice)).toContain("005.txt を読めませんでした。");
+      expect(String(data.notice)).toContain("005.txt を読み込めませんでした。");
     } finally {
       setFileReaderForTests(vscodeFileReaderForTests());
     }

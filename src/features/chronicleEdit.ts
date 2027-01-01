@@ -195,7 +195,7 @@ async function createTimepoint(
     title: `時期を作る（2/${steps}）　作中の日時（省略できます）`,
     placeHolder: "例: 四月 / 王暦312年春",
     prompt:
-      "暦のある作品だけで構いません。年表に必要なのは順序だけなので、" +
+      "暦のある作品だけで構いません。年表に必要なのは順序だけです。" +
       "分からなければ空のままにしてください。",
   });
   if (absolute === undefined) return undefined;
@@ -394,7 +394,7 @@ async function pickLineKind(): Promise<TimelineLineKind | undefined> {
     {
       kind: "branch",
       detail:
-        "ある時点から別の筋へ分かれるもの。本編とは両立しないので、資料には混ぜません。",
+        "ある時点から別の筋へ分かれるもの。本編とは両立しないため、資料には混ぜません。",
     },
     {
       kind: "dream",

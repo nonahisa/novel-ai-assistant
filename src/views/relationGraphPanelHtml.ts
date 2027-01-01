@@ -318,7 +318,7 @@ body.still .wheel-row { transition: none; }
   <h1 id="title">人物相関図</h1>
   <button id="toAll" title="作品全体の相関図に戻ります">全体図へ</button>
   <button id="back" title="ひとつ前に見ていた人物へ戻ります（マウスの戻るボタンでも同じ）">戻る</button>
-  <button id="forward" title="「戻る」で戻ったぶんを進みます（マウスの進むボタンでも同じ）">進む</button>
+  <button id="forward" title="「戻る」で戻った分を進みます（マウスの進むボタンでも同じ）">進む</button>
   <button id="openRecord" title="中心の人物の設定資料を開きます">設定資料を開く</button>
   <button id="export" title="いま見えている図をSVGファイルとして書き出します">SVGを書き出す</button>
   <button id="print" title="渡す相手と話の範囲を選んで、A4横の印刷用の紙をブラウザで開きます">印刷</button>
@@ -1474,13 +1474,13 @@ function renderSide() {
     el.side.appendChild(sideRow(
       "→は" + centerName + "から相手へ、←は相手から" + centerName + "へ。『』は呼び方です。" +
         "図の線の上には、" + centerName + "から見た関係を1つだけ書きます（無いときは←を付けて相手から見た関係）。" +
-        "全部はこの一覧か、線を押して読めます。"
+        "全部はこの一覧か、線を押すと確認できます。"
     ));
     // 置き場が無くて線の上の言葉を省いたとき（相手のとても多い人）。省いたことを黙らない
     const omitted = Number(data.scene.omittedLabels) || 0;
     if (omitted > 0) {
       el.side.appendChild(sideRow(
-        "図が混んでいるため、" + omitted + "本は線の上の言葉を省いています。この一覧か、線を押して読めます。"
+        "図が混んでいるため、" + omitted + "本は線の上の言葉を省いています。この一覧か、線を押すと確認できます。"
       ));
     }
     const neighbours = neighboursOf(data.centerId);

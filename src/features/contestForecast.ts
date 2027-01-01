@@ -127,7 +127,7 @@ export async function prepareForecast(
       title: `「${work.title}」の予定の文字数`,
       prompt:
         `書き上げたときの作品全体の字数を入れてください（いま ${count(written)}字）。` +
-        "応募先の字数を作品目標設定で入れておくと、次からは訊きません",
+        "応募先の字数を作品目標設定で入れておくと、次からは入力不要です",
       placeHolder: "100000",
       ignoreFocusOut: true,
       validateInput: (value) => (parseCount(value) === null ? "1以上の数を入れてください" : null),
@@ -216,7 +216,7 @@ export function excludedSummary(selection: ForecastSelection): string {
   const parts = [
     tooSoon > 0 ? `締切が完成予定より${DEFAULT_SLACK_DAYS}日以上あとでないもの ${tooSoon}件` : "",
     charMismatch > 0 ? `字数が合わないもの ${charMismatch}件` : "",
-    noDeadline > 0 ? `締切を読めなかったもの ${noDeadline}件` : "",
+    noDeadline > 0 ? `締切を読み取れなかったもの ${noDeadline}件` : "",
     past > 0 ? `締切の過ぎたもの ${past}件` : "",
   ].filter(Boolean);
   return parts.length > 0 ? `外したもの：${parts.join("・")}` : "";
@@ -334,7 +334,7 @@ function forecastItems(
         label:
           candidate.chars === "fits"
             ? "締切に間に合い、字数の合うもの"
-            : "締切に間に合うが、字数を読めなかったもの（原文で確かめてください）",
+            : "締切に間に合うが、字数を読み取れなかったもの（原文で確認してください）",
         kind: vscode.QuickPickItemKind.Separator,
       });
     }

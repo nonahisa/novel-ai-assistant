@@ -734,7 +734,7 @@ function renderContest() {
     );
   }
   if (contest.asOf) {
-    links.push(escapeHtml(contest.asOf) + '（応募の前に募集要項で確かめてください）');
+    links.push(escapeHtml(contest.asOf) + '（応募の前に募集要項で確認してください）');
   }
   if (links.length > 0) {
     rows.push('<div class="contest-detail">' + links.join(' ／ ') + '</div>');
@@ -1074,7 +1074,7 @@ function renderSiteRecords() {
       短く言う（空の面を見せない。名前はメニューの字面に揃える）
     */
     guide.innerHTML = failure
-      ? '読者の反応の記録を読めませんでした：' + escapeHtml(failure)
+      ? '読者の反応の記録を読み込めませんでした：' + escapeHtml(failure)
       : sites.length === 0
         ? '読者の反応はまだありません。「投稿サイト設定」で投稿先を登録するか、' +
           '「読者反応自動取込」で取り込むと、サイトごとのタブ（「カクヨムの反応」など）が出ます。'
@@ -1377,9 +1377,9 @@ function renderRankChart(chart) {
     (chart.hiddenLabels && chart.hiddenLabels.length > 0
       ? '<div class="site-meta">ほかに' + chart.hiddenLabels.length + '本の線（' +
         escapeHtml(chart.hiddenLabels.slice(0, 3).join('・')) + (chart.hiddenLabels.length > 3 ? 'など' : '') +
-        '）は、下の順位の表で見られます。</div>'
+        '）は、下の順位の表で確認できます。</div>'
       : '') +
-    '<div class="site-foot">線が切れている所は、その種別で順位が無かった（圏外）。</div>';
+    '<div class="site-foot">線が切れている箇所は、その種別で順位が無かった（圏外）。</div>';
 }
 
 /**
@@ -1521,7 +1521,7 @@ function renderReaderAdviceAnswer(outcome) {
     });
   }
   const points = answer.points || [];
-  parts.push('<div class="advice-title">確かめてほしい所</div>');
+  parts.push('<div class="advice-title">確認してほしい箇所</div>');
   if (points.length === 0) {
     parts.push('<div class="advice-item">直すべき所は見当たりません。</div>');
   }
@@ -1534,7 +1534,7 @@ function renderReaderAdviceAnswer(outcome) {
   const foot = ['AI（' + escapeHtml(outcome.provider || '') + ' / ' +
     escapeHtml(outcome.model || '') + '）の答えです。'];
   if (outcome.fromCache) {
-    foot.push('材料が前と同じなので、前の答えを出しています。');
+    foot.push('材料が前と同じため、前の答えを表示しています。');
   }
   (answer.notes || []).forEach((note) => foot.push(escapeHtml(note)));
   parts.push('<div class="site-foot">' + foot.join('') + '</div>');
@@ -1929,7 +1929,7 @@ function renderEpisodes() {
   // 中の全話の合計なので平均・中央値から外してあり、そのことをその場で断る
   const collectedNote = summary.collectedFiles > 0
     ? '<div class="note">合本の ' + summary.collectedFiles +
-      '件は、1話ぶんの長さではないため平均・中央値・長短の印から外しています' +
+      '件は、1話分の長さではないため平均・中央値・長短の印から外しています' +
       '（合計字数には入っています）。</div>'
     : '';
   // 種類の目安の列（設計書6.109.7）。**どの話にも目安が無ければ列ごと出さない**
@@ -1951,7 +1951,7 @@ function renderEpisodes() {
         ? '<span class="flag short">短い</span>'
         : row.flag === 'long' ? '<span class="flag long">長い</span>' : '';
       const collected = row.collectedCount !== null
-        ? ' <span class="flag">' + row.collectedCount + '話ぶん</span>' : '';
+        ? ' <span class="flag">' + row.collectedCount + '話分</span>' : '';
       return '<tr class="clickable" data-path="' + escapeHtml(row.filePath) + '">' +
         '<td class="nowrap">' + escapeHtml(row.chapterLabel || '—') + '</td>' +
         '<td class="episode-title">' + escapeHtml(row.title || row.fileName) + collected + '</td>' +

@@ -88,9 +88,9 @@ const CHARS_PER_SECOND = 7;
 
 /** 止めたときに添える「どこを確かめればよいか」（作者の答え4） */
 const WHERE_TO_CHECK: Record<EngineBrand, string> = {
-  aivis: "AivisSpeech の画面の［音声合成モデルの管理］で、このモデルのライセンスを確かめてください。",
+  aivis: "AivisSpeech の画面の［音声合成モデルの管理］で、このモデルのライセンスを確認してください。",
   voicevox:
-    "VOICEVOX の［ヘルプ］の［音声ライブラリの利用規約］で、このキャラクターの規約を確かめてください。",
+    "VOICEVOX の［ヘルプ］の［音声ライブラリの利用規約］で、このキャラクターの規約を確認してください。",
 };
 
 export interface VoiceExportTarget {
@@ -151,8 +151,8 @@ function shownFolder(work: WorkEntry, folder: string): string {
  */
 export function voiceExportPlaceLine(shown: string): string {
   const cut = shown.lastIndexOf("/");
-  if (cut <= 0) return `置き場：${shown}/`;
-  return `置き場：${shown.slice(0, cut)} の中の「${shown.slice(cut + 1)}」`;
+  if (cut <= 0) return `保存先：${shown}/`;
+  return `保存先：${shown.slice(0, cut)} の中の「${shown.slice(cut + 1)}」`;
 }
 
 /** 使った声（話者ごと）。スタイルは使った順 */
@@ -239,7 +239,7 @@ async function gatherTerms(
     logEngineFailure("音声合成モデルの一覧を引く", error, work);
     return {
       problems: [
-        `音声合成モデルの一覧（aivm_models）が取れず、どの声のライセンスも確かめられませんでした。${WHERE_TO_CHECK.aivis}`,
+        `音声合成モデルの一覧（aivm_models）が取れず、どの声のライセンスも確認できませんでした。${WHERE_TO_CHECK.aivis}`,
       ],
     };
   }
@@ -431,8 +431,8 @@ export async function exportVoiceAudio(
     if (!brand) {
       // 名乗りが読めない・知らないエンジン。どのライセンスの声か確かめられないので書き出さない
       return stop(
-        "音声合成のエンジンが AivisSpeech か VOICEVOX か分からないため、声のライセンス・規約を確かめられず、書き出しませんでした。" +
-          `設定 ${engineUrlSettingLabel(engine)} が ${VOICE_ENGINE_LABEL[engine]} を指しているか確かめてください。詳しくはログにあります。`
+        "音声合成のエンジンが AivisSpeech か VOICEVOX か分からないため、声のライセンス・規約を確認できず、書き出しませんでした。" +
+          `設定 ${engineUrlSettingLabel(engine)} が ${VOICE_ENGINE_LABEL[engine]} を指しているか確認してください。詳しくはログにあります。`
       );
     }
     if (ENGINE_OF_BRAND[brand.brand] !== engine) {
@@ -447,7 +447,7 @@ export async function exportVoiceAudio(
           : `設定 ${engineUrlSettingLabel(engine)} を ${VOICE_ENGINE_LABEL[engine]} の接続先にするか、［声の割り当て］で選び直してください。`;
       return stop(
         `${why}、接続先のエンジンは ${brand.name} と名乗りました。` +
-          `声のライセンス・規約を確かめられないので、書き出しませんでした（ファイルは作っていません）。` +
+          `声のライセンス・規約を確認できないため、書き出しませんでした（ファイルは作っていません）。` +
           fix
       );
     }
@@ -467,7 +467,7 @@ export async function exportVoiceAudio(
   }
   if (problems.length > 0) {
     return stop(
-      `ライセンス・規約を確かめられない声があるので、書き出しませんでした（ファイルは作っていません）。\n` +
+      `ライセンス・規約を確認できない声があるため、書き出しませんでした（ファイルは作っていません）。\n` +
         problems.map((line) => `・${line}`).join("\n")
     );
   }
@@ -530,7 +530,7 @@ export async function exportVoiceAudio(
     const allowed = await service.allowCarryText(engine);
     if (!allowed.ok) {
       return stop(
-        `本文を ${allowed.host} へ送ることを許可していないので、書き出しませんでした。` +
+        `本文を ${allowed.host} へ送ることを許可していないため、書き出しませんでした。` +
           `この PC の外のホストへ送りたくなければ、設定 ${engineUrlSettingLabel(engine)} をこの PC の接続先にしてください。`
       );
     }
@@ -667,7 +667,7 @@ export async function exportVoiceAudio(
     });
     // **届いていないことを先に書く**（MP3 が無いのに「済んだ」と読ませない）
     return stop(
-      `音声のファイルを書けませんでした（${error instanceof Error ? error.message : String(error)}）。` +
+      `音声のファイルを保存できませんでした（${error instanceof Error ? error.message : String(error)}）。` +
         (written.length > 0
           ? `途中まで書いたもの（${written.map((f) => path.basename(f)).join("、")}）は残っています。`
           : "ファイルは作っていません。") +

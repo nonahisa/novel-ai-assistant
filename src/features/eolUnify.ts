@@ -70,7 +70,7 @@ export async function unifyEol(work: WorkEntry): Promise<void> {
   }
   if (audit.differing.length === 0) {
     void vscode.window.showInformationMessage(
-      `この作品の改行コードは揃っています（${describeEolAudit(audit)}）`
+      `この作品の改行コードは統一されています（${describeEolAudit(audit)}）`
     );
     return;
   }
@@ -119,7 +119,7 @@ async function pickTarget(
   const picked = await showQuickPickKeepingFocus(
     [...items, cancelItem()],
     {
-      title: "改行コードを揃える",
+      title: "改行コードの統一",
       placeHolder: describeEolAudit(audit),
       ignoreFocusOut: true,
     }
@@ -139,7 +139,7 @@ async function convertAll(
   const failed: Skipped[] = [];
 
   await withCancellableProgress(
-    `改行コードを ${eolLabel(target)} に揃えています…`,
+    `改行コードを ${eolLabel(target)} に統一しています…`,
     async (progress, token) => {
       let index = 0;
       for (const filePath of targets) {
@@ -245,7 +245,7 @@ function report(
   ).length;
   const conflicted = skipped.length - unsaved;
 
-  const notes = [`${done.length}件を ${eolLabel(target)} に揃えました。`];
+  const notes = [`${done.length}件を ${eolLabel(target)} に統一しました。`];
   if (unsaved > 0 || conflicted > 0) {
     notes.push(`（飛ばした：未保存 ${unsaved}件・競合 ${conflicted}件）`);
   }

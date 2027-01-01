@@ -99,7 +99,7 @@ export async function summarizeIntroductions(
   if (!(await confirmProviderReachable(provider, "人物紹介まとめ", model))) return undefined;
 
   const detail = [
-    `${targets.length}人の紹介をまとめます。1人に1回、AI に訊きます` +
+    `${targets.length}人の紹介をまとめます。1人に1回、AI に問い合わせます` +
       `${upToDate > 0 ? `（変わっていない ${upToDate}人は飛ばします）` : ""}。`,
     estimateRunTimeText({
       providerId: provider.id,

@@ -540,7 +540,7 @@ function draw() {
     if (line.conflict) {
       const index = line.conflict.index;
       const hit = svgEl("line", { class: "s-conflict-hit", x1: a.x, y1: a.y, x2: b.x, y2: b.y, "data-conflict": index });
-      hit.appendChild(svgEl("title", {}, "押すと提案パネルの「矛盾」の同じ行と、本文の同じ所を開きます"));
+      hit.appendChild(svgEl("title", {}, "押すと提案パネルの「矛盾」の同じ行と、本文の同じ箇所を開きます"));
       group.appendChild(hit);
       const width = textWidth(line.conflict.label, LINE_SIZE);
       const at = placeText(occupied, lineCandidates(mx, my + LINE_SIZE * 1.4, width, LINE_SIZE), width, LINE_SIZE);
@@ -778,7 +778,7 @@ function placementForm(id) {
   const place = placeOf(id);
   const now = draft || { kind: place.kind || "", building: place.building || "", floor: place.floor || "" };
   const box = htmlEl("div");
-  box.appendChild(htmlEl("h3", "", place.guessed ? "種類（名前と関係からの見立て。まだ確かめていません）" : "種類（作者が決めた）"));
+  box.appendChild(htmlEl("h3", "", place.guessed ? "種類（名前と関係からの見立て。まだ確認していません）" : "種類（作者が決めた）"));
   const field = function (label, control, key) {
     const row = htmlEl("div", "form-row");
     control.id = "place-" + key;
@@ -959,7 +959,7 @@ function drawRest() {
   el.legend.textContent = "";
   el.legend.appendChild(htmlEl("h3", "", "見方"));
   const rows = insideId ? [
-    ["点線の枠", "名前と関係からの見立て（まだ確かめていない）"],
+    ["点線の枠", "名前と関係からの見立て（まだ確認していない）"],
     ["実線の枠", "作者が決めた場所"],
     ["敷地", "建物の外で、敷地の中にある場所"],
   ] : [
@@ -988,7 +988,7 @@ function drawRest() {
   el.notice.textContent = view.warning || "";
   if (insideId) return;
   el.legend.appendChild(htmlEl("div", "sub",
-    "関係でつながらない場所どうしは、離れた塊（島）として横に並べています。島どうしの距離や向きには意味がありません。"));
+    "関係で結ばれていない場所どうしは、離れた塊（島）として横に並べています。島どうしの距離や向きには意味がありません。"));
   if (sketch.conversions) {
     el.legend.appendChild(htmlEl("h3", "", "乗り物の換算（乗り物が混ざる所だけ）"));
     const speeds = htmlEl("table", "legend");

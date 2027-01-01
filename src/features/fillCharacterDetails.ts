@@ -151,7 +151,7 @@ function proposalsOf(material: Material, cache: ChunkCache, bases: ReturnType<ty
     for (const look of looks.filter((one) => one.characterId === characterId)) {
       const { key, value, evidence, label } = look;
       const shared = sharesEvidence(look, looks);
-      const from = `${label}「${evidence.replace(/\s+/gu, " ")}」${shared ? "（ほかの人物の案も同じ所です）" : ""}`;
+      const from = `${label}「${evidence.replace(/\s+/gu, " ")}」${shared ? "（ほかの人物の案も同じ箇所です）" : ""}`;
       found.push({ characterId, name, key, value, from, backed: !shared });
     }
     const declined = cache.get(declinedHash(characterId), DECLINED_BASE);
@@ -312,7 +312,7 @@ const REVIEW_BUTTON = "案を見て選ぶ";
 async function confirmJobs(work: WorkEntry, provider: AIProvider, model: string, jobs: readonly DetailJob[]): Promise<boolean> {
   const chars = jobs.reduce((sum, job) => sum + job.userPrompt.length, 0);
   const detail = [
-    `AI に${jobs.length}回訊きます（合わせて約${chars.toLocaleString("ja-JP")}字）。前に調べて変わっていない人物は飛ばします。`,
+    `AI に${jobs.length}回問い合わせます（合わせて約${chars.toLocaleString("ja-JP")}字）。前に調べて変わっていない人物は飛ばします。`,
     estimateRunTimeText({ providerId: provider.id, model, feature: FEATURE, count: jobs.length, unit: "回" }),
     "",
     "送るのは、名前と、本文のうち外見が書いてありそうな所だけです。",

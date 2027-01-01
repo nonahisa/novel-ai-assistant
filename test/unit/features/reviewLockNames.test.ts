@@ -312,9 +312,9 @@ describe("素のエディターで読み取り専用を外して打ったとき�
     expect(result.executed).toContain("workbench.action.files.setActiveEditorReadonlyInSession");
     const kept = JSON.stringify([...result.rescues.values()]);
     expect(kept).toContain("朝の駅は静かだった。あ");
-    const notice = warnings.find((message) => message.includes("打った字は控えました"));
+    const notice = warnings.find((message) => message.includes("入力した文字は原稿に入れず、一時保存しました"));
     expect(notice, `出た知らせ：${JSON.stringify(warnings)}`).toBeDefined();
-    expect(notice).toContain("は編集者が校閲中のため、書けません（編集者 kmizu");
+    expect(notice).toContain("は編集者が校閲中のため、編集できません（編集者 kmizu");
     expect(notice).not.toContain(GIT_NAME);
   }, 30_000);
 

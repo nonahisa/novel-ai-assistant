@@ -54,8 +54,8 @@ export async function manageConfirmSkips(): Promise<void> {
       })),
     ],
     {
-      title: `訊かないことにした確認（${entries.length}件）`,
-      placeHolder: "また訊くようにするものを選んでください",
+      title: `表示を省略した確認（${entries.length}件）`,
+      placeHolder: "再び表示する確認を選んでください",
       canPickMany: true,
       ignoreFocusOut: true,
     }

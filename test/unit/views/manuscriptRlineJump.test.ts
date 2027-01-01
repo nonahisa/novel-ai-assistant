@@ -594,7 +594,7 @@ describe("右の面でも、ほかの面と同じになる物", () => {
       s.drop(headOf(5), "【落】");
       s.advance(1500);
       expect(s.text()).not.toContain("【落】");
-      expect(s.note()).toContain("落とした字を入れていません");
+      expect(s.note()).toContain("ドロップした文字を入れていません");
     });
 
     it("校閲中・字の無い物は入れない", () => {

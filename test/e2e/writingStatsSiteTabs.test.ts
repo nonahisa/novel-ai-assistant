@@ -449,7 +449,7 @@ test("順位の推移は種別ごとに線と凡例が分かれ、API の日間�
       expect((top as { cy: number }).cy).toBeLessThan((bottom as { cy: number }).cy);
       // 圏外の日（10-03 の日間）には点が無い
       expect(narou.dots.some((entry) => entry.cls.includes("rank-s0") && entry.title.includes("2026-10-03"))).toBe(false);
-      expect(narou.text).toContain("線が切れている所は、その種別で順位が無かった（圏外）。");
+      expect(narou.text).toContain("線が切れている箇所は、その種別で順位が無かった（圏外）。");
 
       // 順位の無いカクヨム：グラフの代わりに1行
       await frame.locator('.tab[data-page="site-kakuyomu"]').click();

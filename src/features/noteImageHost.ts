@@ -83,7 +83,7 @@ export class NoteImagesLeft {
 /** 本文に入らずに残った画像の置き場所を、VS Code の知らせで出す */
 export function tellNoteImagesLeft(relatives: string[]): void {
   void vscode.window.showWarningMessage(
-    `画像は ${relatives.join("・")} に保存しましたが、原稿の画面が閉じたので、本文には入れていません`
+    `画像は ${relatives.join("・")} に保存しましたが、原稿の画面が閉じたため、本文には入れていません`
   );
 }
 
@@ -150,14 +150,14 @@ export async function answerNoteImage(message: NoteImageIncoming, given: NoteIma
   if (ctx.editorMode) return failed("編集者モードでは画像を入れられません");
   if (!ctx.work) {
     return failed(
-      "作品フォルダーの外の原稿なので、画像を入れられません（作品一覧に登録した作品の原稿で開いてください）"
+      "作品フォルダーの外の原稿のため、画像を入れられません（作品一覧に登録した作品の原稿で開いてください）"
     );
   }
   try {
     // **保存の前に見る。** 行を足せない原稿だと、画像のファイルだけが残る（扉絵は本文を書き換えないので入れてよい）
     const forBody = message.type === "noteImageSave" || (message.type !== "noteImageCover" && message.purpose !== "cover");
     if (forBody && (ctx.readOnly || (await isReadOnlyFile(ctx.documentUri)))) {
-      return failed("この原稿は読み取り専用なので、画像を入れられません");
+      return failed("この原稿は読み取り専用のため、画像を入れられません");
     }
     switch (message.type) {
       case "noteImagePick":
@@ -203,7 +203,7 @@ async function pick(
   // 選ぶ窓を出している間に、名前を変えた・閉じたなどで画面が無くなると、選んでも何も起きない
   if (ctx.left.gone && picked && picked.length > 0) {
     void vscode.window.showWarningMessage(
-      "原稿の画面が閉じたので、選んだ画像は入れていません。原稿を開き直してから、もう一度選んでください"
+      "原稿の画面が閉じたため、選んだ画像は入れていません。原稿を開き直してから、もう一度選んでください"
     );
     return;
   }
@@ -234,7 +234,7 @@ async function readDropped(
     ctx.post({
       type: "noteImageFailed",
       seq: message.seq,
-      message: "落とされた画像を読めませんでした。画像のファイルを保存してから、もう一度入れてください",
+      message: "落とされた画像を読み込めませんでした。画像のファイルを保存してから、もう一度入れてください",
     });
     return;
   }
@@ -270,14 +270,14 @@ async function readAndPost(
       const bytes = await vscode.workspace.fs.readFile(uri);
       // 画像でない中身は画面へ渡さない（場所を名指しするのは画面なので、何でも読める口にしない）
       if (!sniffNoteSourceImage(bytes)) {
-        problems.push(`「${name}」は PNG・JPEG・GIF・WebP の画像として読めないので入れていません`);
+        problems.push(`「${name}」は PNG・JPEG・GIF・WebP の画像として読み込めないため入れていません`);
         continue;
       }
       // **写して渡す。** VS Code は画面へ送る値を種類の名前で見分け、Node の Buffer（手元のファイルを読んだ結果）は化ける
       images.push({ name, bytes: new Uint8Array(bytes) });
     } catch (error) {
       ctx.log(`原稿（note）の画像：「${name}」を読めませんでした：${textOf(error)}`);
-      problems.push(`「${name}」を読めませんでした`);
+      problems.push(`「${name}」を読み込めませんでした`);
     }
   }
   // 選ぶ窓を閉じただけなら、何も言わずに終わる（images も message も空）
@@ -386,7 +386,7 @@ async function saveBody(
   const episodePath = paths.fromUri(ctx.documentUri);
   const dir = noteImageDir(episodePath);
   if (!paths.isPathInside(work.folderPath, dir)) {
-    return failed("作品フォルダーの外の原稿なので、画像を入れられません");
+    return failed("作品フォルダーの外の原稿のため、画像を入れられません");
   }
 
   // **1枚でもだめなら1枚も書かない**（画面が先に確かめて外しているので、ここに来るのは画面の側の誤り）
@@ -398,9 +398,9 @@ async function saveBody(
     const { name, bytes: value } = (image ?? {}) as { name?: unknown; bytes?: unknown };
     const bytes = bytesOf(value);
     const extension = bytes && noteBodyImageExtension(bytes);
-    if (!bytes || !extension) return failed("PNG・JPEG・GIF・WebP の画像として読めないので、入れていません");
+    if (!bytes || !extension) return failed("PNG・JPEG・GIF・WebP の画像として読み込めないため、入れていません");
     if (bytes.length > NOTE_IMAGE_LIMITS.bodyBytes) {
-      return failed(`${megabytes(NOTE_IMAGE_LIMITS.bodyBytes)}を超える画像があるので、入れていません`);
+      return failed(`${megabytes(NOTE_IMAGE_LIMITS.bodyBytes)}を超える画像があるため、入れていません`);
     }
     total += bytes.length;
     items.push({ alt: noteImageAlt(name, writable), bytes, extension });

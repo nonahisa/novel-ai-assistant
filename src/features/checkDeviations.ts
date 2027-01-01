@@ -606,11 +606,11 @@ async function loadPlot(
       return undefined;
     }
     const answer = await vscode.window.showWarningMessage(
-      "照らし合わせるプロットがまだありません。",
+      "照合するプロットがまだありません。",
       {
         modal: true,
         detail:
-          "この機能は、書いたプロットと本文を照らし合わせます。" +
+          "この機能は、書いたプロットと本文を照合します。" +
           "プロットが無いまま実行すると、AIは本文だけを見て" +
           "「逸脱していそうなこと」を作り出します。\n\n" +
           "「プロット自力作成」で書くか、「プロット逆算」で" +

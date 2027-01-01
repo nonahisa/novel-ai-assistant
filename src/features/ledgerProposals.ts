@@ -185,7 +185,7 @@ export async function applyLedgerProposal(
 ): Promise<{ ok: boolean; reason?: string }> {
   const file = await readProposal(work, id);
   if (!file) {
-    return { ok: false, reason: "案のファイルがありません（別の機械で採ったか、消されています）。" };
+    return { ok: false, reason: "案のファイルがありません（別のパソコンで採ったか、削除されています）。" };
   }
   const view = describeLedgerProposal(file);
   const log = workLog(work.folderPath);

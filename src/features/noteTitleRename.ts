@@ -277,7 +277,7 @@ export class NoteTitleRenamer {
     if (picked === AUTO_LABEL) await setAuto();
     if (result.kind === "busy") {
       void vscode.window.showWarningMessage(
-        "書いている途中のため、ファイル名を変えませんでした。保存すると、もう一度訊きます。"
+        "書いている途中のため、ファイル名を変えませんでした。保存すると、もう一度確認します。"
       );
     }
     if (result.kind !== "none") return result.kind;
@@ -315,7 +315,7 @@ export class NoteTitleRenamer {
       if (result.kind === "failed" && result.reason) {
         void vscode.window.showWarningMessage(
           `${result.reason}、「${paths.basename(filePath)}」の名前を変えませんでした。` +
-            (result.reason === FILE_MOVED_REASON ? "" : "保存できると、もう一度確かめます。")
+            (result.reason === FILE_MOVED_REASON ? "" : "保存できると、もう一度確認します。")
         );
       }
       return result;
@@ -510,7 +510,7 @@ export class NoteTitleRenamer {
           );
           logRename(work, `「${oldName}」の名前の変更が返ってきません（${RENAME_LIMIT_MS / 1000}秒）。待つのをやめました。`);
           void vscode.window.showWarningMessage(
-            `「${oldName}」の名前の変更が終わりません。作品一覧で、名前が変わっているかを確かめてください。`
+            `「${oldName}」の名前の変更が終わりません。作品一覧で、名前が変わっているかを確認してください。`
           );
           return false;
         },
@@ -737,7 +737,7 @@ async function keepEncoding(work: WorkEntry, to: string, encoding: string | unde
     logRename(work, `文字コード（${encoding}）を保って開き直せませんでした：${messageOf(error)}`);
   }
   void vscode.window.showWarningMessage(
-    `「${paths.basename(to)}」を、前と同じ文字コードで開き直せませんでした。字が化けていたら、保存せずに閉じてください。`
+    `「${paths.basename(to)}」を、前と同じ文字コードで開き直せませんでした。文字化けしていたら、保存せずに閉じてください。`
   );
 }
 

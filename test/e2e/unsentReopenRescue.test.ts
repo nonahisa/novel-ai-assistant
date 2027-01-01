@@ -8,7 +8,7 @@
  *
  * 何を見張るか：
  * 1. 打った字が入らないと、4秒で赤字の知らせ（1段目「送り直しています（N秒）」）が出て、30秒で
- *    2段目「入りません。［本文をコピー］で控えてから、［開き直す］を押してください」へ変わり、
+ *    2段目「入りません。［本文をコピー］でコピーし、別の場所に保存してから、［開き直す］を押してください」へ変わり、
  *    ［開き直す］が**出るが押せない**。［本文をコピー］で押せるようになる。
  *    ［開き直す］で同じ話が開き直り（2枚目のタブはできない）、開き直した画面の上に
  *    「前回、原稿に入らなかった字があります」と［戻す］が出る。［戻す］→ 保存で、打った字が
@@ -128,17 +128,17 @@ async function typeUntilReopenEnabled(session: E2ESession, frame: Frame): Promis
   const shownAfter = Date.now() - typedAt;
   expect(shownAfter, `打ってから赤字が出るまで ${shownAfter}ms（製品の待ちは4秒）`).toBeGreaterThanOrEqual(3_500);
   const first = await unsentText(frame);
-  expect(first, `1段目の文：${JSON.stringify(first)}`).toMatch(/打った字を原稿へ送り直しています（\d+秒）/);
+  expect(first, `1段目の文：${JSON.stringify(first)}`).toMatch(/入力した文字を原稿へ送信し直しています（\d+秒）/);
   expect((await reopenButtonState(frame)).hidden, "1段目では［開き直す］は出ない").toBe(true);
 
   // 30秒で2段目。拡張機能からの便は届いているので［開き直す］を出す（コピーするまで押せない）
-  await waitUntil(async () => (await unsentText(frame)).includes("打った字が原稿に入りません"), "30秒で2段目（入りません）に変わる", 45_000).catch(
+  await waitUntil(async () => (await unsentText(frame)).includes("入力した文字が原稿に入りません"), "30秒で2段目（入りません）に変わる", 45_000).catch(
     async (error: unknown) => {
       throw new Error(`${String(error)}（いまの文：${JSON.stringify(await unsentText(frame))}）`);
     }
   );
   const second = await unsentText(frame);
-  expect(second).toContain("［本文をコピー］で控えてから、［開き直す］を押してください");
+  expect(second).toContain("［本文をコピー］でコピーし、別の場所に保存してから、［開き直す］を押してください");
   expect(second, "相手がいるのに再読み込みへ誘わない").not.toContain("ウィンドウの再読み込み");
   expect(second, "タブを閉じる道へ誘わない").toContain("タブは閉じないでください");
   expect(await reopenButtonState(frame), "2段目：［開き直す］は出るが、コピーするまで押せない").toEqual({ hidden: false, disabled: true });
@@ -151,7 +151,7 @@ async function typeUntilReopenEnabled(session: E2ESession, frame: Frame): Promis
   expect(copied.length, "［本文をコピー］で1回写した").toBe(1);
   expect(copied[0], "写した本文に打った字が入っている").toContain(`${FIRST_LINE}${TYPED}`);
   const afterCopy = await unsentText(frame);
-  expect(afterCopy).toContain("クリップボードへ写しました");
+  expect(afterCopy).toContain("クリップボードにコピーしました");
   expect(afterCopy).toContain("［開き直す］を押してください");
 
   // 打った字はファイルに入っていない
@@ -179,7 +179,7 @@ test("拡張機能は応えるが打った字が原稿へ入らないと、30秒
         );
       });
       const bar = await rescueBarText(reopened);
-      expect(bar, `帯の文：${JSON.stringify(bar)}`).toMatch(/前回、原稿に入らなかった字があります（\d+字の差）/);
+      expect(bar, `帯の文：${JSON.stringify(bar)}`).toMatch(/前回、原稿に入らなかった文字があります（\d+字の差）/);
       expect(await reopened.locator("#rescueRestore").isVisible(), "［戻す］がある").toBe(true);
       expect(await classOpen(reopened, "unsent"), "開き直した画面には赤字の知らせは無い").toBe(false);
 
@@ -231,7 +231,7 @@ test("拡張機能は応えるが打った字が原稿へ入らないとき、�
       const pressedAt = Date.now();
       await frame.locator("#unsentReopen").click();
       expect(await unsentText(frame), "押した直後は頼んでいる最中の文").toContain("開き直しを頼んでいます");
-      await waitUntil(async () => (await unsentText(frame)).includes("拡張機能に届きません"), "3秒で再読み込みの案内に変わる", 10_000).catch(
+      await waitUntil(async () => (await unsentText(frame)).includes("拡張機能に接続できません"), "3秒で再読み込みの案内に変わる", 10_000).catch(
         async (error: unknown) => {
           throw new Error(`${String(error)}（いまの文：${JSON.stringify(await unsentText(frame))}）`);
         }
@@ -240,7 +240,7 @@ test("拡張機能は応えるが打った字が原稿へ入らないとき、�
       expect(waited, `押してから案内まで ${waited}ms（製品の待ちは3秒）`).toBeGreaterThanOrEqual(2_500);
       const guide = await unsentText(frame);
       expect(guide).toContain(keysInTextFor("コマンドパレット（Ctrl+Shift+P）で「開発者: ウィンドウの再読み込み」を実行してください"));
-      expect(guide).toContain("開き直した画面で、打った字を戻せます");
+      expect(guide).toContain("開き直した画面で、入力した文字を戻せます");
       expect((await reopenButtonState(frame)).disabled, "頼んだあとは［開き直す］を押し直せない").toBe(true);
 
       // 開き直してはいない：タブは1枚のまま、ファイルも変わらない

@@ -743,7 +743,7 @@ function renderAdvice() {
         cautions.push("いま書いてある文を置き換える案です（書く前に確認します）。");
       }
       if (!s.grounded) {
-        cautions.push("あなたの発言に無い言葉が多い案です。確かめてから採ってください。");
+        cautions.push("あなたの発言に無い言葉が多い案です。確認してから採ってください。");
       }
       let foot = "";
       if (s.state === "open") {

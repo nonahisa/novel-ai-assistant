@@ -414,8 +414,8 @@ export function locationRecordView(
     settingSays: issue.settingSays,
     textSays: issue.textSays,
     note:
-      `${issue.summary}。どちらの記述にも本文の根拠が無いので、本文の行には置けません。` +
-      "AIを使わず、設定資料の位置関係を照らしました。",
+      `${issue.summary}。どちらの記述にも本文の根拠が無いため、本文の行には置けません。` +
+      "AIを使わず、設定資料の位置関係を照合しました。",
     confidence: "high",
     status: "pending",
     canRegisterForeshadow: false,
@@ -4124,7 +4124,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       false
     );
 
-    notifyDone("伏線として登録しました（伏線の一覧で見られます）。");
+    notifyDone("伏線として登録しました（伏線の一覧で確認できます）。");
   }
 
   /**
@@ -4367,7 +4367,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
         modal: true,
         detail:
           remaining > 0
-            ? `まだ手を付けていないものが${remaining}件あります。\n本文は書き換わりません（一覧から消えるだけです）。`
+            ? `未処理のものが${remaining}件あります。\n本文は書き換わりません（一覧から消えるだけです）。`
             : "本文は書き換わりません（一覧から消えるだけです）。",
       },
       "空にする"
@@ -4525,7 +4525,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     // 異字同訓は1件ずつ（画面にも口を出さない。`canApplyAll`）。古い画面から届いても当てない
     if (scope.category === "異字同訓") {
       void vscode.window.showInformationMessage(
-        "異字同訓の提案は1件ずつ確かめて適用してください（意図した書き分けかもしれないため）。"
+        "異字同訓の提案は1件ずつ確認して適用してください（意図した書き分けかもしれないため）。"
       );
       return;
     }
@@ -4580,7 +4580,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
         : `${applied}/${targets.length}件を適用しました。` +
             (targets.every((item) => this.bucketAt(scope).items.includes(item))
               ? "残りは一覧に理由が出ています。"
-              : "当てなかったものは、一覧に理由が出ているか、一覧が新しい検知の結果に替わっています。")
+              : "適用しなかったものは、一覧に理由が出ているか、一覧が新しい検知の結果に替わっています。")
     );
   }
 
@@ -4741,7 +4741,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
         detail:
           `${bulkApprovalDetail(targets)}\n\n` +
           "作者が書いたメモや、作者が固定した呼び方は変わりません（1件ずつ反映するときと同じ守りが効きます）。" +
-          "差分は一覧で1件ずつ見られます。✕ を付けた項目は落とします。",
+          "差分は一覧で1件ずつ確認できます。✕ を付けた項目は除外します。",
       },
       approve
     );
@@ -4897,7 +4897,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
           "failed",
           // 編集者は本文を直せない。直す所を自分で選べる「修正提案」へ向ける
           reason === AMBIGUOUS_AI_REASON
-            ? "直す字がこの文に2つ以上あり、どれか決められません。本文で直す所を選んで「修正提案」で送ってください。"
+            ? "直す字がこの文に2つ以上あり、どれか決められません。本文で直す箇所を選んで「修正提案」で送ってください。"
             : reason
         );
         return;
@@ -5185,10 +5185,10 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
         item,
         stay,
         direction === "apply"
-          ? "違いを並べたあとで原稿が変わっているため、当てませんでした。" +
+          ? "違いを並べたあとで原稿が変わっているため、適用しませんでした。" +
               "バックアップをもう一度相談パネルへ落とすと、いまの原稿と比べ直します。"
-          : "当てたあとで原稿が変わっているため、戻しませんでした。" +
-              "当てる前の原稿は回復用の場所（.novelai-recovery）に残っています。"
+          : "適用したあとで原稿が変わっているため、戻しませんでした。" +
+              "適用する前の原稿は回復用の場所（.novelai-recovery）に残っています。"
       );
       return;
     }
@@ -5587,7 +5587,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       if (!item.original.includes(item.target)) {
         // 断りの文を本文の語としてAIへ送らない（本当の語が分かっていれば、決められない行でも訊ける）
         void vscode.window.showWarningMessage(
-          "どの語を指すか決められない指摘なので、再チェックできません。もう一度検知してください。"
+          "どの語を指すか決められない指摘のため、再チェックできません。もう一度検知してください。"
         );
         return;
       }
@@ -5860,7 +5860,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     // どの語か決められない行の `target` は、本文の語でなく断りの文のことがある
     const problem =
       !item.original.includes(item.target)
-        ? "どの語を指すか決められない指摘なので、直さない語に登録できません。もう一度検知してください。"
+        ? "どの語を指すか決められない指摘のため、直さない語に登録できません。もう一度検知してください。"
         : validateKeepWord(item.target);
     if (problem) {
       void vscode.window.showWarningMessage(problem);
@@ -5875,7 +5875,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       void vscode.window.showInformationMessage(
         added
           ? `「${item.target}」を今後直しません。` +
-              "設定/keep_words.json に控えました。"
+              "設定/keep_words.json に記録しました。"
           : `「${item.target}」は既に登録されています。`
       );
     } catch (error) {
@@ -5922,7 +5922,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
         (added
           ? `この作品では、「${group.reading}」を「${kanji}」で通します。`
           : `「${group.reading}」の「${kanji}」は既に通す字に入っています。`) +
-          `設定/${IJI_DOKUN_CHOICES_FILE} に控えました。`
+          `設定/${IJI_DOKUN_CHOICES_FILE} に記録しました。`
       );
     } catch (error) {
       void vscode.window.showErrorMessage(
@@ -6005,7 +6005,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       return;
     }
 
-    this.markStatus(item, "applied", "提案として作者へ送りました。");
+    this.markStatus(item, "applied", "提案として作者へ送信しました。");
     await recordEdit(work, {
       actor: "editor",
       action: `${scope.category}の修正を提案した`,
@@ -6293,7 +6293,7 @@ function notifyRowGone(item?: ProposalViewItem): void {
       : `「${item.original}」への指摘`
     : "押した指摘";
   void vscode.window.showWarningMessage(
-    `${what}は、一覧が新しい検知の結果に替わって見当たらないため、何もしませんでした。いまの一覧を確かめて、もう一度押してください。`
+    `${what}は、一覧が新しい検知の結果に替わって見当たらないため、何もしませんでした。いまの一覧を確認して、もう一度お試しください。`
   );
 }
 

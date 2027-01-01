@@ -224,7 +224,7 @@ export async function followEpisodePlots(
     directory = await episodePlotsDirOf(work);
     plotChapters = await listEpisodePlotChapters(directory);
   } catch (error) {
-    result.failures.push(`単話プロット：置き場を読めませんでした（${messageOf(error)}）`);
+    result.failures.push(`単話プロット：保存先を読み込めませんでした（${messageOf(error)}）`);
     return result;
   }
   if (plotChapters.length === 0) return result;
@@ -270,7 +270,7 @@ export async function followEpisodePlots(
         ? `単話プロット：話数をずらせませんでした（${outcome.failedStep}：${outcome.detail}）。元の名前に戻してあります`
         : `単話プロット：話数のずらしが途中で止まり、元に戻せなかったファイルがあります（${outcome.stranded
             .map((entry) => `${entry.now} は元の ${entry.original}`)
-            .join("、")}）。置き場の中で名前を戻してください`
+            .join("、")}）。保存先のフォルダーの中で名前を戻してください`
     );
     return result;
   }
@@ -326,7 +326,7 @@ export function offerRetiredEpisodePlot(
   void vscode.window
     .showInformationMessage(
       `削除した第${retired.chapter}話の単話プロットは、「${retired.fileName}」として残しました` +
-        "（予定の話の一覧には出ません。要らなければ、確かめてから手で消してください）。",
+        "（予定の話の一覧には出ません。不要であれば、確認してから手動で削除してください）。",
       keep,
       open
     )

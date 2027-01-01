@@ -865,7 +865,7 @@ async function collectMemos(
       if (wanted.has(key)) findingTexts.set(key, content.text);
     } catch (error) {
       // **数えて残す。** 黙って落とすと、その話のメモが無いことにされる
-      notices.push(`${episode.fileName} を読めませんでした。`);
+      notices.push(`${episode.fileName} を読み込めませんでした。`);
       workLog(work.folderPath).failure("校正・メモパネル：本文の読み込み", {
         ファイル: episode.filePath,
         詳細: messageOf(error),
@@ -943,7 +943,7 @@ async function collectEditorProposals(
       };
     });
   } catch (error) {
-    notices.push("編集者の提案を読めませんでした。");
+    notices.push("編集者の提案を読み込めませんでした。");
     workLog(work.folderPath).failure("校正・メモパネル：編集者の提案の読み込み", {
       作品: work.title,
       詳細: messageOf(error),
@@ -1785,7 +1785,7 @@ class SceneMemoPanel {
       if (outcome.detail) void vscode.window.showInformationMessage(outcome.detail);
     } else if (outcome.reason) {
       void vscode.window.showWarningMessage(
-        `この指摘を本文へ当てられませんでした。${outcome.reason}`
+        `この指摘を本文に適用できませんでした。${outcome.reason}`
       );
     }
     await this.load();

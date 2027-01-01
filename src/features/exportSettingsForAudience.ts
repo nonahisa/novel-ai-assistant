@@ -248,13 +248,13 @@ export function exportFormatChoices(canRun: boolean): ExportFormatChoice[] {
     {
       id: "markdown",
       label: "Markdown（.md）",
-      detail: "これまでと同じ形式です。VS Code やテキストエディターで読めます",
+      detail: "これまでと同じ形式です。VS Code やテキストエディターで開けます",
       blockedReason: null,
     },
     {
       id: "html",
       label: "HTML（.html）",
-      detail: "目次と表のついた1枚のページ。ブラウザで開くだけで読めます",
+      detail: "目次と表のついた1枚のページ。ブラウザで開くだけで閲覧できます",
       blockedReason: null,
     },
     {
@@ -438,7 +438,7 @@ export async function exportSettingsForAudience(
               ? "この範囲には、相関図にできる関係がありません。" +
                   (chapter === null
                     ? "資料抽出で人物の関係を読み取ると、印刷できます。"
-                    : "始まった話の記録が無い関係は、範囲を絞ると図に入りません。全話ぶんなら入ります。")
+                    : "始まった話の記録が無い関係は、範囲を絞ると図に入りません。「全話ぶん」を選ぶと入ります。")
               : `${label}の資料には人物の関係を出さないため、相関図は作れません。`
           );
           return;
@@ -455,8 +455,8 @@ export async function exportSettingsForAudience(
           // （控えは資料そのものを書き出したときだけ新しくなる）
           await vscode.window.showInformationMessage(
             (previous?.reason === "broken"
-              ? "前回の控えを読めなかったため、"
-              : `${label}へ書き出した控えがまだ無いため、`) +
+              ? "前回の記録を読み込めなかったため、"
+              : `${label}へ書き出した記録がまだ無いため、`) +
               "差分は作れませんでした。先にこの提供先へ資料（Markdown・HTML・CSV・PDF・Wordのどれか）を書き出すと、" +
               "その時点が次回からの差分の起点になります。"
           );
@@ -643,7 +643,7 @@ async function saveSnapshot(
     useLogFile(work.folderPath);
     logFailure("設定資料の書き出しの控え", { 作品: work.title, 内容: message });
     void vscode.window.showWarningMessage(
-      "書き出しは済みましたが、次回の差分に使う控えを残せませんでした。" + message
+      "書き出しは完了しましたが、次回の差分に使う記録を保存できませんでした。" + message
     );
   }
 }

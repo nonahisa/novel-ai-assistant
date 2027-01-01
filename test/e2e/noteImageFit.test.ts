@@ -155,9 +155,9 @@ describe("大きい画像", () => {
 
 describe("絵として使えないもの", () => {
   test.each([
-    ["中身の壊れた PNG", b64(pngOf(10, 10)), "画像として読めない"],
+    ["中身の壊れた PNG", b64(pngOf(10, 10)), "画像として読み込めない"],
     ["広げると巨大になる PNG", b64(pngOf(60000, 60000)), "縦横が大きすぎる"],
-    ["縦横の読めない JPEG", b64([0xff, 0xd8, 0xff, 0xe0, 0, 16, 1]), "画像として読めない"],
+    ["縦横の読めない JPEG", b64([0xff, 0xd8, 0xff, 0xe0, 0, 16, 1]), "画像として読み込めない"],
   ])("%s は、保存を頼む前に断る", async (_name, image, reason) => {
     await withNote(DOC, async (h) => {
       await caretTo(h, 16);

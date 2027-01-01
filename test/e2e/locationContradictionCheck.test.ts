@@ -9,7 +9,7 @@
  *   提案パネルの「矛盾」の分類へ、区分「場所」の1件として並ぶ。説明に「AIを使わず」とあり、
  *   飛ぶ先の記述は第7話（あとの話）、もう一方は第3話の引用
  * - ［本文を見る］で、第7話のその行（「港は学校の北に見えた」）へ原稿のカーソルが来る
- * - 完了の知らせに「うち場所の位置関係（機械で照合） 1件」が出る
+ * - 完了の知らせに「うち場所の位置関係（AIを使わない照合） 1件」が出る
  * - 本文も場所の資料も書き換わらない
  *
  * **本物の AI は呼ばない。** 偽の Ollama は「指摘0件」を返す。だから並ぶ1件は、AI を通らない
@@ -76,7 +76,7 @@ afterAll(async () => {
   await fake.close();
 });
 
-const COMPLETION_MARK = "場所の位置関係（機械で照合）";
+const COMPLETION_MARK = "場所の位置関係（AIを使わない照合）";
 
 /** 完了の知らせ（記録ファイルか右下）のうち、`since` より後の矛盾検知のもの */
 async function completionNotice(session: E2ESession, since: number): Promise<string | undefined> {

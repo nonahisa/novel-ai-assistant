@@ -80,10 +80,10 @@ const RESTART_LAUNCH = {
 };
 
 /** 製品のモーダル（`features/manuscriptEditor.ts` の `warnDisconnected`）の見出し */
-const DISCONNECTED_MESSAGE = "開いていた原稿エディターとのつながりが切れました";
+const DISCONNECTED_MESSAGE = "開いていた原稿エディターとの接続が切れました";
 
 /** 切れた原稿へ飛ぶときの問いの窓（`features/manuscriptEditor.ts` の `askDisconnectedReveal`）の見出し */
-const REVEAL_DISCONNECTED_MESSAGE = "拡張機能の再起動でつながりが切れています";
+const REVEAL_DISCONNECTED_MESSAGE = "拡張機能の再起動で接続が切れています";
 
 /** 問いの窓の、既定のボタン（`RELOAD_WINDOW_ITEM`） */
 const RELOAD_BUTTON = "ウィンドウを再読み込み";
@@ -301,7 +301,7 @@ const CLOSE_REOPEN_BUTTON = "閉じて開き直す";
 const COPIED_CLOSE_REOPEN_BUTTON = "コピーしたので、閉じて開き直す";
 
 /** 1回目の［閉じて開き直す］のあとに出る、コピーを頼む窓の見出し */
-const COPY_FIRST_MESSAGE = "閉じる前に、つながりの切れた原稿エディターで［本文をコピー］を押してください";
+const COPY_FIRST_MESSAGE = "閉じる前に、接続の切れた原稿エディターで［本文をコピー］を押してください";
 
 /** いま出ている窓のボタンの名前（前後の空白を落とす） */
 async function dialogButtons(page: Page): Promise<string[]> {
@@ -687,7 +687,7 @@ async function reopenButtonState(frame: Frame): Promise<{ hidden: boolean; disab
 
 // 2026-10-12 ノートPC（89d8c269）で落ちた（2段目が hostSilent でない文になる）のは、muteHostToFace の止め方がテストの誤りだったため。
 // 拡張機能からの count が製品の受け手に届いていた。2026-10-15 に渡す手前で止めるよう直して skip を外した（実機確認リスト 288）
-test("つながりが切れたまま打つと、4秒で赤字「打った字を原稿へ送り直しています（N秒）」が出て秒が数え上がり、30秒で再読み込みを案内する2段目に変わる（［開き直す］は出さない）", async () => {
+test("つながりが切れたまま打つと、4秒で赤字「入力した文字を原稿へ送信し直しています（N秒）」が出て秒が数え上がり、30秒で再読み込みを案内する2段目に変わる（［開き直す］は出さない）", async () => {
   await withVsCode(
     "つながりの切れ：届かない字の知らせの段",
     [{ name: UNSENT_EPISODE, text: `${UNSENT_FIRST_LINE}\n` }],
@@ -706,7 +706,7 @@ test("つながりが切れたまま打つと、4秒で赤字「打った字を�
       const shownAfter = Date.now() - typedAt;
       expect(shownAfter, `打ってから赤字が出るまで ${shownAfter}ms（製品の待ちは4秒）`).toBeGreaterThanOrEqual(3_500);
       const firstText = await unsentText(frame);
-      const firstSeconds = /打った字を原稿へ送り直しています（(\d+)秒）/.exec(firstText);
+      const firstSeconds = /入力した文字を原稿へ送信し直しています（(\d+)秒）/.exec(firstText);
       expect(firstSeconds, `1段目の文：${JSON.stringify(firstText)}`).not.toBeNull();
       // 秒が数え上がる
       await waitUntil(
@@ -723,14 +723,14 @@ test("つながりが切れたまま打つと、4秒で赤字「打った字を�
       expect(await frame.locator("#unsentCopy").isVisible(), "1段目から［本文をコピー］がある").toBe(true);
 
       // 30秒で2段目。拡張機能から何も届いていないので、再読み込みを案内し、［開き直す］は出さない
-      await waitUntil(async () => (await unsentText(frame)).includes("打った字が原稿に入りません"), "30秒で2段目（入りません）に変わる", 45_000).catch(
+      await waitUntil(async () => (await unsentText(frame)).includes("入力した文字が原稿に入りません"), "30秒で2段目（入りません）に変わる", 45_000).catch(
         async (error: unknown) => {
           throw new Error(`${String(error)}（いまの文：${JSON.stringify(await unsentText(frame))}）`);
         }
       );
       const second = await unsentText(frame);
-      expect(second).toContain("拡張機能の更新や再起動で、つながりが切れたのかもしれません");
-      expect(second).toContain(keysInTextFor("［本文をコピー］で控えてから、Ctrl+Shift+P →「開発者: ウィンドウの再読み込み」を"));
+      expect(second).toContain("拡張機能の更新や再起動で、接続が切れた可能性があります");
+      expect(second).toContain(keysInTextFor("［本文をコピー］でコピーし、別の場所に保存してから、Ctrl+Shift+P →「開発者: ウィンドウの再読み込み」を"));
       expect(second, "タブを閉じる道へ誘わない").toContain("タブは閉じないでください");
       expect((await reopenButtonState(frame)).hidden, "相手がいないので［開き直す］は出さない").toBe(true);
       expect(await frame.locator("#unsentCopy").isVisible(), "2段目にも［本文をコピー］がある").toBe(true);

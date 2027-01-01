@@ -110,7 +110,7 @@ describe("RSS から取り込む", () => {
     expect(inbox[0].source).toBe("tsukuritemirai");
     expect(inbox[0].url).toBe("https://tsukuritemirai.com/kobo/aaa");
     expect(inbox[0].sourcePage).toBe("https://tsukuritemirai.com/kobo/novel/");
-    expect(informed.join("\n")).toContain("公募を1件読みました（公募として読めなかったもの 1件）");
+    expect(informed.join("\n")).toContain("公募を1件読みました（公募として読み取れなかったもの 1件）");
     // 本物のフィードは説明を500字で切っており、締切の欄が落ちることがある（2026-09-23 に実測）
     expect(informed.join("\n")).toContain(RSS_SKIPPED_NOTE);
   });
@@ -128,7 +128,7 @@ describe("RSS から取り込む", () => {
       throw new TypeError("fetch failed");
     });
     await importContestsFromRss(deps(), undefined, fetcher);
-    expect(warned.join("\n")).toContain("つなげませんでした");
+    expect(warned.join("\n")).toContain("接続できませんでした");
     expect(memory.values.has(CONTEST_INBOX_KEY)).toBe(false);
   });
 
@@ -144,6 +144,6 @@ describe("RSS から取り込む", () => {
       response(200, '<rss version="2.0"><channel><title>空</title></channel></rss>')
     );
     await importContestsFromRss(deps(), undefined, fetcher);
-    expect(warned.join("\n")).toContain("公募を1件も読めませんでした");
+    expect(warned.join("\n")).toContain("公募を1件も読み取れませんでした");
   });
 });

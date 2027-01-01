@@ -407,7 +407,7 @@ export class MainMenuPanel implements vscode.WebviewViewProvider {
     if (!isCommandAllowed(command, mode)) {
       return this.refuseAndRedraw({
         reason: "blocked",
-        title: "編集者モードでは使えないので、動かしていません",
+        title: "編集者モードでは使えないため、実行していません",
         nextStep: describeBlocked(command),
       });
     }

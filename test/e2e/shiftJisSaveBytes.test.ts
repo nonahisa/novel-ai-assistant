@@ -134,7 +134,7 @@ test("作品一覧に登録していない Shift_JIS の原稿でも、「〜」
     ).catch((error: unknown) => {
       throw new Error(`${String(error)}（いまの窓：${JSON.stringify(shown)}）`);
     });
-    expect(shown).toContain("作品一覧に登録していないので、校正・メモパネルには場所を残していません");
+    expect(shown).toContain("作品一覧に登録していないため、校正・メモパネルには場所を残していません");
   }, sjisLaunch(PLAIN_EDITOR));
 });
 

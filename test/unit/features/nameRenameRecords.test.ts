@@ -181,7 +181,7 @@ describe("名前の付け替えを、人物以外の資料にも当てる", () =
       expect(result.failures).toHaveLength(1);
       expect(result.failures[0]).toContain(path.basename(file as string));
       expect(describeOf(result)).not.toContain("残っていません");
-      expect(describeOf(result)).toMatch(/^名前の変更が済んでいない資料が1件あります/);
+      expect(describeOf(result)).toMatch(/^名前の変更が完了していない資料が1件あります/);
     });
 
     test.each([
@@ -204,7 +204,7 @@ describe("名前の付け替えを、人物以外の資料にも当てる", () =
       expect(result.failures.join("\n")).toContain(label);
       const [after] = (await createWorldStore(work).loadAll()).records;
       expect(after.description).toBe(`${NEW}の家では、名乗りを先にする`);
-      expect(describeOf(result)).toMatch(/^名前の変更が済んでいない資料が1件あります/);
+      expect(describeOf(result)).toMatch(/^名前の変更が完了していない資料が1件あります/);
       expect(describeOf(result)).toContain("直した分");
     });
 

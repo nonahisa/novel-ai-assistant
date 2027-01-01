@@ -192,7 +192,7 @@ test("編集者の操作動画を撮る", async () => {
         await waitUntil(async () => (await quickPickRows(page)).find((row) => row.label === group.label)?.checked === true, "組にチェックが付く", 5_000);
         await page.waitForTimeout(800);
         await clickWithCursor(page, page.locator(".quick-input-widget .quick-input-action .monaco-button", { hasText: "OK" }).first(), "［OK］");
-        await waitUntil(async () => ((await quickPickTitle(page)) ?? "").includes("どちらに揃えますか"), "揃え先を訊かれる", 15_000);
+        await waitUntil(async () => ((await quickPickTitle(page)) ?? "").includes("どちらに統一しますか"), "揃え先を訊かれる", 15_000);
         await caption(page, "どちらに揃えるかを選ぶ");
         await page.waitForTimeout(1_200);
         const forms = await quickPickRows(page);

@@ -208,7 +208,7 @@ async function repair(work: WorkEntry): Promise<void> {
     const unreadable = unreadableDuplicates(snapshot.files, resumed.note);
     if (unreadable.length > 0) {
       void vscode.window.showWarningMessage(
-        `番号の重なりを確かめられません。読めないファイルがあります（${unreadable.join("、")}）。先にそのファイルを直してください。`
+        `番号の重なりを確認できません。読み込めないファイルがあります（${unreadable.join("、")}）。先にそのファイルを直してください。`
       );
       return;
     }
@@ -222,7 +222,7 @@ async function repair(work: WorkEntry): Promise<void> {
   const blocked = filesBlockingRepair(snapshot.files, groups);
   if (blocked.length > 0) {
     void vscode.window.showWarningMessage(
-      `番号の重なりを直せません。読めないファイルに同じ番号が書いてあります（${blocked
+      `番号の重なりを直せません。読み込めないファイルに同じ番号が書いてあります（${blocked
         .map(baseName)
         .join("、")}）。先にそのファイルを直してください。`
     );
@@ -401,9 +401,9 @@ function resume(
   };
   const stopped = (reason: string): string =>
     `前の「${DUPLICATE_ID_REPAIR_LABEL}」が途中で止まっていて、続きができません。${reason}` +
-    `設定資料は変えていません。（控えの場所：${REPAIR_NOTE_PLACE}）`;
+    `設定資料は変えていません。（作業の記録の場所：${REPAIR_NOTE_PLACE}）`;
 
-  if (!note) return stop(stopped("控えが読めないためです。"));
+  if (!note) return stop(stopped("作業の記録を読み込めないためです。"));
   const resumed = resumeNotedRepair(snapshot.files, groups, note);
   if (foreign) {
     // 重なりも、直しの残りも無ければ、片づけるのはそちらのパソコンに任せる
@@ -446,9 +446,9 @@ async function restartRepair(
     "番号の重なりの修正を、初めからやり直しますか",
     ...(names.length > 0 ? [`いまあるファイル：${names.join("、")}`] : []),
     groups.length > 0
-      ? "途中までの分は、そのまま残ります。同じ資料が2件に見えるときは訊きます。"
-      : "途中までの分は、そのまま残ります。番号はもう重なっていないので、問いは出ません。" +
-        "同じ資料が2件になっていないか、呼称などの相手が入れ替わっていないかを、確かめてください。",
+      ? "途中までの分は、そのまま残ります。同じ資料が2件に見えるときは確認します。"
+      : "途中までの分は、そのまま残ります。番号はもう重なっていないため、確認は表示されません。" +
+        "同じ資料が2件になっていないか、呼称などの相手が入れ替わっていないかを、確認してください。",
     ...(foreign ? ["ほかのパソコンでは、続きをしないでください。"] : []),
   ];
   if (!(await confirmRun(lines.join("\n"), RESTART_LABEL, { kind: "warning", work }))) {
@@ -861,7 +861,7 @@ export function describeRepairFailure(error: unknown): string {
     return (
       "番号の重なりの修正が途中で止まり、一部を元に戻せませんでした。元の中身は消えていません。" +
       `もう一度［${DUPLICATE_ID_REPAIR_LABEL}］を押すと続きができます。` +
-      `確かめる場所：${error.paths.map((file) => path.basename(file)).join("、")}。${error.message}`
+      `確認する場所：${error.paths.map((file) => path.basename(file)).join("、")}。${error.message}`
     );
   }
   return `番号の重なりを直せませんでした。何も変えていません。${messageOf(error)}`;

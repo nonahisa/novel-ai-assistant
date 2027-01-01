@@ -330,7 +330,7 @@ export class PlotAdviceSession {
           ? `${error.message} ${recoveryForAIError(error)}`
           : messageOf(error);
       logFailure("プロットの相談", { 作品: work.title, 内容: message });
-      this.finishFailed(`答えを受け取れませんでした。${message}`);
+      this.finishFailed(`答えを受信できませんでした。${message}`);
       return false;
     }
 
@@ -590,7 +590,7 @@ export class PlotAdviceSession {
       file = await readTextFile(plotFile);
     } catch (error) {
       void vscode.window.showWarningMessage(
-        `プロット（plot.md）を読めませんでした：${messageOf(error)}`
+        `プロット（plot.md）を読み込めませんでした：${messageOf(error)}`
       );
       return false;
     }
@@ -662,7 +662,7 @@ export class PlotAdviceSession {
       }
       void vscode.window.showWarningMessage(
         written.reason === "edit_rejected"
-          ? "開いているプロット（plot.md）へ書けませんでした。plot.md を開き直してから、もう一度押してください。"
+          ? "開いているプロット（plot.md）に保存できませんでした。plot.md を開き直してから、もう一度お試しください。"
           : describeWriteFailure({ ok: false, reason: written.reason })
       );
       return false;
@@ -721,9 +721,9 @@ function describeWriteFailure(result: WriteTextFileResult): string {
     case "unsaved_changes":
       return "プロット（plot.md）に保存していない変更があります。保存してから押してください。";
     case "modified_externally":
-      return "読んだあとにプロット（plot.md）が書き換わったため、書くのを止めました。もう一度押してください。";
+      return "読んだあとにプロット（plot.md）が書き換わったため、保存を中止しました。もう一度お試しください。";
     case "conflict_markers":
-      return "プロット（plot.md）に競合の印（<<<<<<<）が残っているため、書くのを止めました。";
+      return "プロット（plot.md）に競合の印（<<<<<<<）が残っているため、保存を中止しました。";
     case "encoding_error":
       return `プロット（plot.md）を元の文字コードで書き出せないため、書くのを止めました。${asSentence(result.detail)}${UTF8_CONVERT_HINT}`;
     default:

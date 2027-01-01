@@ -212,7 +212,7 @@ async function refresh(open: OpenPanel, work: WorkEntry, deps: ParenRubyPanelDep
     keptWords: kept.filter((one) => !one.line).map((one) => one.word),
     keptLines: rows.filter((row) => lines.has(JSON.stringify([row.word, parenRubyLineMark(row.word, row.lineText)]))).map((row) => JSON.stringify([row.word, row.lineText])),
     canUndo: open.done.length > 0,
-    note: [note, unread.length > 0 ? `読めなかった物があります。\n${unread.join("\n")}` : ""].filter(Boolean).join("\n"),
+    note: [note, unread.length > 0 ? `読み込めなかったものがあります。\n${unread.join("\n")}` : ""].filter(Boolean).join("\n"),
   });
 }
 
@@ -238,7 +238,7 @@ async function saveKept(open: OpenPanel, work: WorkEntry): Promise<void> {
     const detail = error instanceof Error ? error.message : String(error);
     useLogFile(work.folderPath);
     logFailure(`${SOURCE}：「そのまま」を書けなかった`, { 詳細: detail });
-    void vscode.window.showWarningMessage(`${SOURCE}：「そのまま」を覚えられませんでした。${detail}`);
+    void vscode.window.showWarningMessage(`${SOURCE}：「そのまま」を記録できませんでした。${detail}`);
   }
 }
 
@@ -264,7 +264,7 @@ async function apply(open: OpenPanel, work: WorkEntry, deps: ParenRubyPanelDeps,
     detail: [
       ...listed.slice(0, 12),
       ...(listed.length > 12 ? [`ほか${listed.length - 12}語`] : []),
-      ...(posted > 0 ? [`投稿済みの話が${posted}話あります。投稿サイトの文は変わらないので、直すときは貼り直してください。`] : []),
+      ...(posted > 0 ? [`投稿済みの話が${posted}話あります。投稿サイトの文は変わらないため、直すときは貼り直してください。`] : []),
     ].join("\n"),
   });
   if (!ok) return post(open, { type: "idle" });
@@ -363,13 +363,13 @@ function finish(open: OpenPanel, work: WorkEntry, done: string, failed: readonly
 function describeFailure(result: Extract<WriteTextFileResult, { ok: false }>): string {
   switch (result.reason) {
     case "unsaved_changes":
-      return "保存していない変更があります。保存してから、もう一度押してください";
+      return "保存していない変更があります。保存してから、もう一度お試しください";
     case "conflict_markers":
       return "競合の印（<<<<<<<）が残っています";
     case "modified_externally":
-      return "読み込んだあとに、ほかの場所で変わりました。もう一度押してください";
+      return "読み込んだあとに、ほかの場所で変わりました。もう一度お試しください";
     case "encoding_error":
-      return `この原稿の文字コードで書けない字があります。${UTF8_CONVERT_HINT}`;
+      return `この原稿の文字コードで保存できない文字があります。${UTF8_CONVERT_HINT}`;
     default:
       return result.detail ?? "書き込めませんでした";
   }

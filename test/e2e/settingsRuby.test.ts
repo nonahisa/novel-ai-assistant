@@ -7,7 +7,7 @@
  * - 数えたあとに「ルビを振る語を選んでください」の一覧が出て、行に語・件数・読みが並び、全部チェック済み
  * - 1語外すと、確認画面の見出しの件数が減り「外した語（…）には振りません。」が出て、
  *   振ったあとの本文のその語にはルビが付かない（**ファイルで見る**）
- * - 全部外すと「すべての語を外したので、ルビは振りませんでした。」で終わり、本文は変わらない
+ * - 全部外すと「すべての語を外したため、ルビは振りませんでした。」で終わり、本文は変わらない
  * - 当たった語が1つだけのときは一覧が出ず、そのまま確認画面になる
  *
  * 外し方と件数の数え方そのものは単体テスト（`core/settingsRuby.test.ts`「語ごとに外す」）が見ている。
@@ -180,7 +180,7 @@ test("ルビを追加で、語を全部外すと振らずに終わり、当た�
       for (const label of ["白瀬灯", "黒川湊", "青木"]) await toggleQuickPickRow(page, label);
       await acceptQuickPick(page);
 
-      const toast = page.locator(".notification-toast", { hasText: "すべての語を外したので、ルビは振りませんでした。" });
+      const toast = page.locator(".notification-toast", { hasText: "すべての語を外したため、ルビは振りませんでした。" });
       await waitUntil(async () => (await toast.count()) > 0, "「すべての語を外したので…」の知らせが出る", 10_000);
       // 確認画面は出ず、本文は変わらない
       await holdsFor(async () => (await dialogText(page)) === undefined, "確認画面が出ない", 2_000);

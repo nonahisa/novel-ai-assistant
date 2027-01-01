@@ -579,7 +579,7 @@ function settingsTargets(review: PendingSettingsReview): ApplyTarget[] {
     creation: false,
     apply: async () => {
       const ledger = review.ledgers[item.update.recordKind];
-      if (!ledger) throw new Error("台帳を開けませんでした。読み込み直してください。");
+      if (!ledger) throw new Error("記録を開けませんでした。読み込み直してください。");
       // 取り込み済みのレコードを書く。読んだあとに作者が書き換えていたら
       // `SettingsStore` のハッシュ照合で止まり、承認待ちは残る
       await ledger.save(item.merged);
@@ -704,7 +704,7 @@ function showInPanel(
         // 消せなければ、次に開いたときまた並ぶ。見送れたことにしない
         if (!(await target.discard())) {
           throw new Error(
-            "見送れませんでした。更新案のファイルを消せないためです（設定資料は変えていません）。少し待ってから、もう一度押してください。"
+            "見送りにできませんでした。更新案のファイルを消せないためです（設定資料は変えていません）。少し待ってから、もう一度お試しください。"
           );
         }
         logVerdict(work, target, "dismissed", "提案パネル");
@@ -816,7 +816,7 @@ export async function applyPendingCharacterUpdates(
     vscode.window.showInformationMessage(
       // 読めない案は残っている（わけは上の知らせで言ってある）
       pendingErrors.length > 0
-        ? "読めた分には、反映待ちの更新はありません。読めなかった更新案は残しています。"
+        ? "読み込めた分には、反映待ちの更新はありません。読み込めなかった更新案は残しています。"
         : "反映待ちの更新はありません。"
     );
     return;
@@ -899,7 +899,7 @@ export async function applyPendingCharacterUpdates(
           : "古い更新案は片付けました。";
     vscode.window.showInformationMessage(
       (partial
-        ? "読めた分には、反映が必要な更新はありませんでした。読めなかった分の更新案は残しています。"
+        ? "読み込めた分には、反映が必要な更新はありませんでした。読み込めなかった分の更新案は残しています。"
         : "反映が必要な更新はありませんでした。") + leftNote
     );
     return;

@@ -145,7 +145,7 @@ async function updatePlotTitle(
       return [
         `プロットの見出しは書き換えられませんでした（${
           result.reason === "edit_rejected"
-            ? "開いている plot.md へ書けませんでした。開き直してから手で直してください"
+            ? "開いている plot.md に保存できませんでした。開き直してから手で直してください"
             : describeWriteFailure({ ok: false, reason: result.reason })
         }）。`,
       ];

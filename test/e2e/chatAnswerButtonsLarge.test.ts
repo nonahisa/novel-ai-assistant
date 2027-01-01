@@ -313,7 +313,7 @@ test("大きい画面で質問すると答えが返り、選択肢は次の質�
       expect(row.label).toContain("沢山");
       await toggleQuickPickRow(page, row.label);
       await acceptQuickPick(page);
-      await waitForQuickPick(page, `${row.label} — どちらに揃えますか`);
+      await waitForQuickPick(page, `${row.label} — どちらに統一しますか`);
       await pickQuickPickRow(page, "「たくさん」に揃える");
       // 検知が終わると、指摘は校正・メモパネルに並ぶ（設計書6.96.5）
       await waitUntil(

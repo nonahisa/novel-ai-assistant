@@ -96,7 +96,7 @@ async function chooseAction(
         label: "$(refresh) 全部やり直す",
         detail:
           "9問の診断からやり直します（前回の答えに印が付きます）。" +
-          "相談での推定で動いたぶんは、答えた値に戻ります",
+          "相談での推定で動いた分は、答えた値に戻ります",
         action: "redo" as const,
       },
       {

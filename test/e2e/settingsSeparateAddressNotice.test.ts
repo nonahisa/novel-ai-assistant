@@ -120,7 +120,7 @@ test("呼びかけにしか出ない別名「お嬢様」を分けようとす�
       expect(firstBullet, `窓の字：${addressed}`).toBeGreaterThan(notice);
       // 見出しと知らせの間に、ほかの段が挟まっていない（説明の頭に出ている）
       expect(addressed.slice(heading + "「お嬢様」を、別の人物として分けますか？".length, notice).trim(), `窓の字：${addressed}`).toBe("");
-      expect(addressed).toContain(`本文の「お嬢様」1か所が、どれも「${ORIGINAL}」に呼びかけているか、「${ORIGINAL}」と同じ所に出ています`);
+      expect(addressed).toContain(`本文の「お嬢様」1か所が、どれも「${ORIGINAL}」に呼びかけているか、「${ORIGINAL}」と同じ箇所に出ています`);
       expect(addressed).toContain("別の人物なら、このまま分けてください。");
       // 止めはしない：分けるボタンはそのまま並ぶ
       const buttons = (await page.locator(".monaco-dialog-box .monaco-button").allInnerTexts()).map((label) => label.trim());

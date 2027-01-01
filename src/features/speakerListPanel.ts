@@ -148,7 +148,7 @@ async function write(open: OpenPanel, work: WorkEntry, file: ListedFile, dialogu
   const target = dialogues.find((one) => castEntryKey(one) === castEntryKey(dialogue));
   // 同じ字の台詞の数が変わっていれば、何番目かの指す先がずれている
   if (!target || same(dialogues) !== same(file.dialogues)) {
-    await refresh(open, work, "原稿が変わっていたので、読み直しました。話者は変えていません。もう一度選んでください。");
+    await refresh(open, work, "原稿が変わっていたため、読み直しました。話者は変えていません。もう一度選んでください。");
     return;
   }
   for (let attempt = 0; ; attempt++) {
@@ -240,6 +240,6 @@ async function refresh(open: OpenPanel, work: WorkEntry, note = ""): Promise<voi
   post(open, {
     type: "list",
     sections: sections.map(({ label, file, rows }) => ({ label, rows: rows.map((at) => file.rows[at]) })),
-    note: [note, unread.length > 0 ? `読めなかった話があります。\n${unread.join("\n")}` : ""].filter(Boolean).join("\n"),
+    note: [note, unread.length > 0 ? `読み込めなかった話があります。\n${unread.join("\n")}` : ""].filter(Boolean).join("\n"),
   });
 }

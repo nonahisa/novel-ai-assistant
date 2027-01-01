@@ -210,7 +210,7 @@ test("コマンドパレットから動かした矛盾検知の「設定資料�
       const fail = async (error: unknown): Promise<never> => {
         throw new Error(`${String(error)}\n${await stateText(page, session, frame)}`);
       };
-      const GATE = "「矛盾検知」には「設定資料」が要ります";
+      const GATE = "「矛盾検知」には「設定資料」が必要です";
       await runCommand(page, "矛盾検知");
       await waitUntil(async () => (await quickPickTitle(page)) === GATE, "「設定資料が要ります」の窓が出る", 20_000).catch(fail);
 

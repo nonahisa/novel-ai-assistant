@@ -149,7 +149,7 @@ async function requireMarkdown(): Promise<vscode.TextEditor | undefined> {
         // どちらも事実と違っていた（作者の実機報告、2026-09-08）
         "名前を .md に変えます。文字コードも改行も、書いた字もそのままです。\n" +
         "投稿サイトの書き方のルビ・傍点があれば、この拡張機能の書き方へ直します" +
-        "（直す前の本文は控えが残ります）。",
+        "（直す前の本文はバックアップが残ります）。",
     },
     "このファイルを .md にする",
     "このフォルダーの .txt をまとめて .md にする"
@@ -173,13 +173,13 @@ async function requireMarkdown(): Promise<vscode.TextEditor | undefined> {
     const already = await alreadyMarkdown(fromUri(document.uri));
     if (already !== undefined) {
       void vscode.window.showWarningMessage(
-        `${name} は、もう ${path.basename(already)} に替わっています。${name} のタブに残っている、保存していない字を ${path.basename(already)} へ写してから、もう一度押してください。`
+        `${name} は、すでに ${path.basename(already)} に替わっています。${name} のタブに残っている、保存していない文字を ${path.basename(already)} にコピーしてから、もう一度お試しください。`
       );
       return undefined;
     }
     if ((await saveDocument(document)).pending) {
       void vscode.window.showWarningMessage(
-        `${name} にまだ保存していない字があるため、.md にしていません。保存してから、もう一度押してください。`
+        `${name} にまだ保存していない文字があるため、.md にしていません。保存してから、もう一度お試しください。`
       );
       return undefined;
     }
@@ -195,7 +195,7 @@ async function requireMarkdown(): Promise<vscode.TextEditor | undefined> {
   // 替えている間に打った字は .md へ入っていない
   if (hasUnsavedEdits(editor.document) || editor.document.getText() !== before) {
     void vscode.window.showWarningMessage(
-      `${path.basename(converted)} に替えている間に打った字が、元の .txt のタブに残っています。${path.basename(converted)} へ写してください。`
+      `${path.basename(converted)} に替えている間に入力した文字が、元の .txt のタブに残っています。${path.basename(converted)} にコピーしてください。`
     );
     return undefined;
   }
@@ -208,13 +208,13 @@ async function requireMarkdown(): Promise<vscode.TextEditor | undefined> {
   if (hasUnsavedEdits(document)) {
     await vscode.window.showTextDocument(document);
     void vscode.window.showWarningMessage(
-      `${path.basename(converted)} に、まだ保存していない字があります。保存してから、選び直してもう一度押してください。`
+      `${path.basename(converted)} に、まだ保存していない文字があります。保存してから、選び直してもう一度お試しください。`
     );
     return undefined;
   }
   if (!(await showsFile(document, converted))) {
     void vscode.window.showWarningMessage(
-      `${path.basename(converted)} の読み直しが終わっていないため、続きをしていません。少し待ってから、選び直してもう一度押してください。`
+      `${path.basename(converted)} の読み直しが終わっていないため、続きをしていません。少し待ってから、選び直してもう一度お試しください。`
     );
     return undefined;
   }
@@ -232,7 +232,7 @@ async function requireMarkdown(): Promise<vscode.TextEditor | undefined> {
   const selected = samePlace(opened) ? await vscode.window.showTextDocument(document, { selection }) : undefined;
   if (selected === undefined || !samePlace(selected)) {
     void vscode.window.showInformationMessage(
-      `${path.basename(converted)} を開きました。文字の位置が変わったので、もう一度選び直してから押してください。`
+      `${path.basename(converted)} を開きました。文字の位置が変わったため、もう一度選び直してから実行してください。`
     );
     return undefined;
   }

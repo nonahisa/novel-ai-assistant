@@ -531,7 +531,7 @@ function proposeSubtitles(
   */
   whenNoticePicked(
     vscode.window.showInformationMessage(
-      `サブタイトルの案が ${candidates.length} 話ぶんあります。確認しますか？`,
+      `サブタイトルの案が ${candidates.length} 話分あります。確認しますか？`,
       "確認する",
       "あとで"
     ),

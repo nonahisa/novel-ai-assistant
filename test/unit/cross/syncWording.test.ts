@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import "../support/sweepTimeout";
 import { checkCasual, findCasual } from "../support/casualWording";
+import { SYNC_SCOPE } from "../support/wordingScopes";
 
 /**
  * 同期・GitHub・Google ドライブ・編集者との受け渡しの文に、くだけた言い方を戻さない
@@ -11,10 +12,6 @@ import { checkCasual, findCasual } from "../support/casualWording";
  * **ボタンと一覧の項目の名前は、ここでは直していない**（作者が別の表で見てから替える）。
  * 替えたら `NAMES` から消す——当たらなくなった行が残っていると、下の試験が落ちる。
  */
-
-/** 見るファイル（`src/` からの道）。文を借りている先も入れる */
-const SCOPE =
-  /^(core\/(autoResendPlan|conflictFile|drive\w*|git[A-Z]\w*|git|github\w*|handoffPlan|syncAllPlan|syncEntryNames|syncPresave|syncTarget|ignoredCollisions|libraryMerge|massDeleteText|mergeGuard|mergePreview|unsentMark|editorFetchTrouble|postingLedgerMerge|workPickNotes|googleLogin|googleOAuth|googleClientConfig)|features\/(addWorkFromGithub|addWorkFromGithubWeb|driveSync|driveWorkImport|gitOnboarding|gitRestore|gitSync|githubRepoPicker|googleDriveAuth|handoffSync|joinAsEditor|mergeIntoLibrary|offerLibraryMerge|renamedApart|resolveConflicts|resolveDivergence|resolveSyncTarget|revokeEditorAccess|shareWithEditor|strandedDraftCompare|strandedDraftNotice|syncAllWorks|syncDigest|deleteEditingRepository|editingAutomation|autoResend|finishReview|leftMarkers|missingWorksNotice|postingPlace|largeFilesIgnore|editingSite))\.ts$/;
 
 /** まるごと見ないファイルと、その理由 */
 const SKIPPED: ReadonlyArray<readonly [file: string, reason: string]> = [
@@ -52,7 +49,7 @@ const ALLOWED: ReadonlyArray<readonly [file: string, snippet: string, reason: st
 
 describe("同期と受け渡しの文に、くだけた言い方が無い", () => {
   test("画面に出る文は、一般のアプリの言葉で書く", () => {
-    const checked = checkCasual({ scope: SCOPE, skipped: SKIPPED, names: NAMES, allowed: ALLOWED });
+    const checked = checkCasual({ scope: SYNC_SCOPE, skipped: SKIPPED, names: NAMES, allowed: ALLOWED });
     expect(checked.files).toBeGreaterThanOrEqual(60);
     expect(checked.left).toEqual([]);
     expect(checked.unused, "もう無い名前や文を、許したままにしない").toEqual([]);

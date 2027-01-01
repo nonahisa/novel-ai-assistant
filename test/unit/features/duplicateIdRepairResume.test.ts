@@ -216,7 +216,7 @@ describe("控えが当てにならないとき", () => {
     async (broken) => {
       await dieRightAfter(person("char_014_乙"));
       disk.set(NOTE, new TextEncoder().encode(broken));
-      await expectStopped("控えが読めない");
+      await expectStopped("作業の記録を読み込めない");
     }
   );
 
@@ -423,7 +423,7 @@ describe("初めからやり直す", () => {
     confirms = [];
     await repairDuplicateIds(work);
     await vi.waitFor(() => expect(notices.join()).toContain("もうありません"));
-    expect(confirms[0]).toContain("問いは出ません");
+    expect(confirms[0]).toContain("確認は表示されません");
     expect(disk.has(NOTE)).toBe(false);
   });
 });

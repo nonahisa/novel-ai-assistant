@@ -45,7 +45,7 @@ describe("編集者の提案一覧", () => {
     failure = new FileSystemError("つかまれています", "Unavailable");
     await showEditorProposals(work, notShared);
     expect(told.join("\n")).not.toContain("未決の提案はありません");
-    expect(told.join("\n")).toContain("編集者の提案を読めませんでした");
+    expect(told.join("\n")).toContain("編集者の提案を読み込めませんでした");
     expect(commands.executeCommand).not.toHaveBeenCalled();
   });
 

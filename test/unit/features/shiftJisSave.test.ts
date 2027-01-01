@@ -835,7 +835,7 @@ describe("〓にした字の知らせ（控え → 保存 → 校正・メモパ
     expect(h.recorded).toEqual([`${WORK}\\本文\\.novelai-recovery\\001.txt.bak`]);
     const [{ message, detail, buttons }] = h.warned;
     expect(message).toBe(
-      "Shift_JIS に無い字が2字あったので、「〓」にして保存しました（「♡」1行目 ほか）。校正・メモパネルに場所を残しました。" +
+      "Shift_JIS に無い字が2字あったため、「〓」にして保存しました（「♡」1行目 ほか）。校正・メモパネルに場所を残しました。" +
         "この原稿を UTF-8 に変換すれば、この字もそのまま書けます。"
     );
     expect(message).not.toContain("?");
@@ -850,7 +850,7 @@ describe("〓にした字の知らせ（控え → 保存 → 校正・メモパ
     await warner.report(report("♡", ["♡"]));
     h.save();
     await vi.waitFor(() => expect(h.warned).toHaveLength(1));
-    expect(h.warned[0].message).toContain("1字あったので、「〓」にして保存しました（「♡」1行目）。");
+    expect(h.warned[0].message).toContain("1字あったため、「〓」にして保存しました（「♡」1行目）。");
   });
 
   it("［校正・メモパネルを開く］を押すとその作品のパネルを、［控えを開く］を押すと控えを開く", async () => {
@@ -923,7 +923,7 @@ describe("〓にした字の知らせ（控え → 保存 → 校正・メモパ
     await createUnencodableWarner(h.deps).report({ ...report("♡", ["♡"]), workFolder: undefined });
     h.save();
     await vi.waitFor(() => expect(h.warned).toHaveLength(1));
-    expect(h.warned[0].message).toContain("作品一覧に登録していないので、校正・メモパネルには場所を残していません");
+    expect(h.warned[0].message).toContain("作品一覧に登録していないため、校正・メモパネルには場所を残していません");
     expect(h.warned[0].buttons).toEqual(["控えを開く", "UTF-8 に変換する"]);
   });
 });

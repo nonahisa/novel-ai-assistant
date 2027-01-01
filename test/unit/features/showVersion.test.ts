@@ -81,7 +81,7 @@ describe("バージョンの表示——窓と機械", () => {
       })
     );
     expect(report).toContain("窓: 書庫（作品: 教科書チート・灯台の子）");
-    expect(report).toContain("機械: DESKTOP-AB12CD");
+    expect(report).toContain("パソコン: DESKTOP-AB12CD");
     // 普段の窓では、開発ホストの行を出さない（読む行を増やさない）
     expect(report).not.toContain("開発ホスト");
   });
@@ -115,13 +115,13 @@ describe("バージョンの表示——窓と機械", () => {
     );
     expect(report).toContain("窓: （フォルダーを開いていない窓）");
     // 取れない名前を空で名乗らない
-    expect(report).not.toContain("機械:");
+    expect(report).not.toContain("パソコン:");
   });
 
   test("窓の情報を渡さなければ、これまでどおりの表示", () => {
     const report = buildVersionReport(info());
     expect(report).not.toContain("窓:");
-    expect(report).not.toContain("機械:");
+    expect(report).not.toContain("パソコン:");
   });
 });
 

@@ -188,7 +188,7 @@ export class ChapterProposalApplier {
         return {
           ok: false,
           reason:
-            "動かす元の区切りが章立てにありません（外で変わったか、既に動かしています）。" +
+            "動かす元の区切りが章立てにありません（ほかのアプリや端末で変更されたか、既に動かしています）。" +
             "作品一覧を更新してから、もう一度章立てを提案させてください。",
         };
       }
@@ -1177,7 +1177,7 @@ function buildPromptWithinBudget(input: {
       text: withoutSynopsis,
       describe:
         `${describeChunkSettings(chunkSettings)}／材料 ${withoutSynopsis.length - overheadChars}字` +
-        "（入りきらないため、あらすじを外した）",
+        "（送信量の上限を超えるため、あらすじを除外）",
     };
   }
   return undefined;
