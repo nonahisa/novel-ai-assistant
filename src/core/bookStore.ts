@@ -334,6 +334,38 @@ export class BookStore {
   }
 
   /**
+   * 控えの挿絵・ページ位置の指し先を、話の付け替えに合わせる（設計書6.67.3）。付け替えた数を返す。
+   *
+   * 設計図が変わらない付け替え（保存した挿絵が無い作品）では基準のハッシュも変わらず、復元すると
+   * 作者の挿絵が、差し込んだ別の話に付く。**いつの控えか（`baseHash`）は変えない。**
+   * 読めない控えはそのまま残す（開くときに知らせる）。
+   */
+  async followStashedDraft(move: (episodePath: string) => string | undefined): Promise<number> {
+    const target = await this.draftPath();
+    const bytes = await readBytesIfExists(target);
+    if (!bytes) return 0;
+    let raw: unknown;
+    try {
+      raw = JSON.parse(new TextDecoder().decode(bytes));
+    } catch {
+      return 0;
+    }
+    const draft = unwrapDraft(raw).draft as Record<string, unknown> | null;
+    if (typeof draft !== "object" || draft === null) return 0;
+    let changed = 0;
+    for (const entry of [draft.illustrations, draft.pageBreaks].flatMap((list) => (Array.isArray(list) ? list : [])) as unknown[]) {
+      const placed = entry as { episodePath?: unknown } | null;
+      if (typeof placed?.episodePath !== "string") continue;
+      const to = move(placed.episodePath);
+      if (to === undefined) continue;
+      placed.episodePath = to;
+      changed++;
+    }
+    if (changed > 0) await atomicWriteFile(target, new TextEncoder().encode(`${JSON.stringify(raw, null, 2)}\n`));
+    return changed;
+  }
+
+  /**
    * 控えの基準が、**いま読んだ設計図と同じか**（設計書6.65.7）。
    *
    * **基準が分からない控え（旧形式）は「違う」に倒す。** 分からないまま

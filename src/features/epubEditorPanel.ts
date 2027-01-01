@@ -144,6 +144,7 @@ import { openInDefaultEditor } from "../views/openDocument";
 import { atomicWriteFile } from "../core/atomicWrite";
 import { exportEpub } from "./exportEpub";
 import { logFailure, useLogFile } from "../core/logger";
+import type { OpenBookEditor } from "./episodeLedgers";
 import { createNonce } from "../core/webviewNonce";
 
 /**
@@ -422,17 +423,8 @@ export async function openEpubEditorPanel(
   if (existing) {
     // **開き直しは読み直しである。** 外で直された設計図と、書き足された
     // 本文をここで取り込む（画面の未保存の変更は捨てる）
-    existing.store = store;
-    existing.saved = saved;
-    existing.current = current;
-    existing.source = source;
-    existing.paragraphs = paragraphs;
-    existing.bakedLooks = initialBakedLooks(saved);
     existing.panel.reveal();
-    existing.panel.webview.postMessage({
-      type: "book",
-      data: await panelData(existing),
-    });
+    await showReloaded(existing, { store, saved, current, source, paragraphs });
     return;
   }
 
@@ -3581,6 +3573,40 @@ function characterPagePatch(
 function isDirty(state: PanelState): boolean {
   return JSON.stringify(state.current) !== JSON.stringify(state.saved);
 }
+
+/** 読み直した設計図と本文を、開いている画面へ出す */
+async function showReloaded(
+  state: PanelState,
+  next: Pick<PanelState, "store" | "saved" | "current" | "source" | "paragraphs">
+): Promise<void> {
+  Object.assign(state, next);
+  state.bakedLooks = initialBakedLooks(next.saved);
+  state.panel.webview.postMessage({ type: "book", data: await panelData(state) });
+}
+
+/** 話の付け替え（設計書6.67.3）から、開いている画面を見る口。起動のときに差し込む */
+export const openEpubEditors: OpenBookEditor = {
+  hasUnsaved(work) {
+    const state = openPanels.get(work.id);
+    return state !== undefined && isDirty(state);
+  },
+  async reload(work) {
+    const state = openPanels.get(work.id);
+    if (!state || isDirty(state)) return;
+    try {
+      const store = new BookStore(work);
+      const saved = await store.load();
+      const source = await collectSource(work);
+      const paragraphs = await countPlacedEpisodes(source, saved);
+      // 読んでいる間に作者が触った・閉じたなら、画面の変更を捨てない
+      if (openPanels.get(work.id) !== state || isDirty(state)) return;
+      await showReloaded(state, { store, saved, current: saved, source, paragraphs });
+    } catch (error) {
+      useLogFile(work.folderPath);
+      logFailure("話の付け替えのあとの、EPUBエディターの読み直し", { 詳細: String(error) });
+    }
+  },
+};
 
 async function reportLoadFailure(
   work: WorkEntry,

@@ -15,6 +15,7 @@ import { SynopsisStore } from "../core/synopsisStore";
 import { TypoDismissedHistory } from "../core/typoIssueHistory";
 import { TimelineStore } from "../core/timelineStore";
 import { PendingUpdateStore } from "../core/pendingUpdates";
+import { followPendingLedgerProposals } from "../core/ledgerProposalFollow";
 import type { RecordConflict } from "../models/jsonValidation";
 import {
   episodeNumberMoves,
@@ -61,6 +62,8 @@ import { moveVoiceCast, setAsideVoiceCast, voiceCastExists } from "../core/voice
  *     各話あらすじ（`SynopsisStore`）、保留中の人物更新案
  *     （`PendingUpdateStore`。作者の承認前の下書きだが、承認後に古い話数の
  *     まま反映されると人物の記録が狂うため対象に含めた）
+ *   - あとで採る物：外部AIの案（章・伏線。`ledgerProposalFollow.ts`）、保存せずに閉じた
+ *     EPUBエディターの控え（`BookStore.followStashedDraft`）。開いている画面は `setOpenBookEditor`
  *
  * **追従しないと判断したもの**（設計書6.67.3の「追従しないもの」に加えて
  * 確かめたもの）：
@@ -82,6 +85,8 @@ export interface LedgerFollowSummary {
   chapterDrops: string[];
   bookPositions: number;
   bookOrphaned: number;
+  /** 保存せずに閉じたEPUBエディターの控えの、挿絵・ページ位置 */
+  bookDraftPositions: number;
   characters: number;
   abilities: number;
   locations: number;
@@ -92,6 +97,8 @@ export interface LedgerFollowSummary {
   synopsesOrphaned: number;
   timeline: number;
   pendingCharacterUpdates: number;
+  /** 外部AIが置いた、まだ採っていない案（章・伏線） */
+  ledgerProposals: number;
   /** 指し先を付け替えた投稿の記録（設計書6.68.2） */
   posting: number;
   /** 消えた話を指していたので外した投稿の記録。**黙って外さない**ために数える */
@@ -127,6 +134,7 @@ export function emptyLedgerFollowSummary(): LedgerFollowSummary {
     chapterDrops: [],
     bookPositions: 0,
     bookOrphaned: 0,
+    bookDraftPositions: 0,
     characters: 0,
     abilities: 0,
     locations: 0,
@@ -137,6 +145,7 @@ export function emptyLedgerFollowSummary(): LedgerFollowSummary {
     synopsesOrphaned: 0,
     timeline: 0,
     pendingCharacterUpdates: 0,
+    ledgerProposals: 0,
     posting: 0,
     postingDropped: 0,
     episodePlots: 0,
@@ -215,11 +224,13 @@ export async function followEpisodeLedgers(
   await followSynopses(work, shift, renamedFileNamesByNumber(done), summary);
   await followTimeline(work, moves, summary);
   await followPendingCharacterUpdates(work, shift, summary);
+  await followLedgerProposals(work, moves, shift, removedPaths, summary);
   await followPosting(work, moves, removedPaths?.path, summary);
   await followPublishNotes(work, moves, removedPaths?.path, summary);
   await followRenumberedReadingDictionaries(work, done, removed, summary);
   await new TypoDismissedHistory(work).followRenames(done);
   await statsFollower?.(work, done, removed?.filePath);
+  await openBookEditor?.reload(work);
 
   return summary;
 }
@@ -304,6 +315,14 @@ async function followBook(
   summary: LedgerFollowSummary
 ): Promise<void> {
   try {
+    summary.bookDraftPositions = await new BookStore(work).followStashedDraft((episodePath) => {
+      const key = normalizeEpisodePath(episodePath);
+      return key === removedRelPath ? undefined : moves.get(key);
+    });
+  } catch (error) {
+    summary.failures.push(`保存していないEPUBの編集：${messageOf(error, "EPUBエディターの控えの追従")}`);
+  }
+  try {
     const store = new BookStore(work);
     const config = await store.load();
     const result = renumberBookPositions(
@@ -324,6 +343,41 @@ async function followBook(
   } catch (error) {
     summary.failures.push(`本の設計図：${messageOf(error, "本の設計図の追従")}`);
   }
+}
+
+/** 外部AIの案（章・伏線）。話数が動かない名前の変更では `shift` を渡さない */
+async function followLedgerProposals(
+  work: WorkEntry,
+  moves: ReadonlyMap<string, string>,
+  shift: EpisodeShift | undefined,
+  removed: { path: string; nextPath?: string } | undefined,
+  summary: LedgerFollowSummary
+): Promise<void> {
+  const result = await followPendingLedgerProposals(work, moves, shift, removed);
+  summary.ledgerProposals = result.changed;
+  for (const { file, error } of result.failures) {
+    summary.failures.push(`外部AIの案「${file}」：${messageOf(error, "外部AIの案の追従")}`);
+  }
+}
+
+/**
+ * 開いているEPUBエディターとの口（起動のときに差し込む。`setEpisodeRenameStatsFollower` と同じ形）。
+ * 画面は話の一覧を持っているので、付け替えたあとに読み直さないと、次に置く挿絵が別の話に付く
+ */
+export interface OpenBookEditor {
+  /** その作品の画面に、保存していない変更があるか */
+  hasUnsaved(work: WorkEntry): boolean;
+  /** 保存していない変更が無ければ読み直す。失敗は投げない */
+  reload(work: WorkEntry): Promise<void>;
+}
+let openBookEditor: OpenBookEditor | undefined;
+
+export function setOpenBookEditor(editor: OpenBookEditor | undefined): void {
+  openBookEditor = editor;
+}
+
+export function bookEditorHasUnsaved(work: WorkEntry): boolean {
+  return openBookEditor?.hasUnsaved(work) ?? false;
 }
 
 async function followCharacters(
@@ -634,6 +688,7 @@ export async function followEpisodeFileRenames(
   await followChapters(work, moves, undefined, undefined, summary);
   await followBook(work, moves, undefined, summary);
   await followTimeline(work, moves, summary);
+  await followLedgerProposals(work, moves, undefined, undefined, summary);
   await followPosting(work, moves, undefined, summary);
   await followPublishNotes(work, moves, undefined, summary);
   /*
@@ -645,6 +700,7 @@ export async function followEpisodeFileRenames(
   await followReadingDictionaries(work, renames, summary);
   await new TypoDismissedHistory(work).followRenames(renames);
   await statsFollower?.(work, renames);
+  await openBookEditor?.reload(work);
   return summary;
 }
 
@@ -808,6 +864,9 @@ export function describeLedgerFollowSummary(summary: LedgerFollowSummary): strin
   if (summary.timeline > 0) parts.push(`年表${summary.timeline}件`);
   if (summary.pendingCharacterUpdates > 0)
     parts.push(`保留中の人物更新案${summary.pendingCharacterUpdates}件`);
+  if (summary.ledgerProposals > 0) parts.push(`外部AIの案${summary.ledgerProposals}件`);
+  if (summary.bookDraftPositions > 0)
+    parts.push(`保存していないEPUBの編集の挿絵・ページ位置${summary.bookDraftPositions}件`);
   if (summary.posting > 0) parts.push(`投稿状態${summary.posting}件`);
   if (summary.episodePlots > 0) parts.push(`単話プロット${summary.episodePlots}件`);
   if (summary.readingDictionaries > 0) parts.push(`読みの辞書${summary.readingDictionaries}件`);

@@ -175,7 +175,7 @@ import { renameWork } from "./features/renameWork";
 import { exportImeDictionary } from "./features/exportImeDictionary";
 import { exportEpisodePdf, exportPdf } from "./features/exportPdf";
 import { exportEpub } from "./features/exportEpub";
-import { openEpubEditorPanel } from "./features/epubEditorPanel";
+import { openEpubEditorPanel, openEpubEditors } from "./features/epubEditorPanel";
 import { manageCustomFields } from "./features/manageCustomFields";
 import { TermHighlighter } from "./views/termHighlight";
 import { findAction } from "./core/actionTree";
@@ -729,7 +729,7 @@ import {
 } from "./features/postingKit";
 import { reviewPosted } from "./features/postedReview";
 import { onPostingSaved, onPostingUnknownValues } from "./core/postingStore";
-import { setEpisodeRenameStatsFollower, setEpisodeRenameWorkLookup } from "./features/episodeLedgers";
+import { setEpisodeRenameStatsFollower, setEpisodeRenameWorkLookup, setOpenBookEditor } from "./features/episodeLedgers";
 import {
   RenameDriftChecker,
   registerExplorerRenameFollow,
@@ -2089,6 +2089,8 @@ export async function activate(
     refreshAllManuscriptCounts();
   });
   context.subscriptions.push({ dispose: () => setEpisodeRenameStatsFollower(undefined) });
+  setOpenBookEditor(openEpubEditors);
+  context.subscriptions.push({ dispose: () => setOpenBookEditor(undefined) });
 
   // 目標の達成を祝う（設計書6.3.8）。判定は保存を記録し終えたときだけ。
   // 祝うのは執筆統計（風船・花火）と原稿エディタの字数（✓ と内訳の一言）の2か所
