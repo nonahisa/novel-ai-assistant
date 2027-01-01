@@ -101,7 +101,7 @@ export class ScheduleStore {
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
       throw new ScheduleStoreError(
-        `設定/${SCHEDULE_FILE} を読めませんでした。${detail}` +
+        `設定/${SCHEDULE_FILE} を読み込めませんでした。${detail}` +
           "　直してからもう一度開いてください（こちらでは書き換えません。" +
           "同期の競合なら「競合を解消する」で直せます）。",
         "invalid_json",

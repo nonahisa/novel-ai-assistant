@@ -188,24 +188,24 @@ describe("答えを指摘の下に出す1行（describeNotationAdvice）", () =>
   test("揃えるなら表記をかぎ括弧で囲む", () => {
     expect(
       describeNotationAdvice({ choice: "良い", noUnify: false, reason: "地の文に多い" })
-    ).toBe("AIの答え：「良い」に揃える——地の文に多い");
+    ).toBe("AIの答え：「良い」に統一する——地の文に多い");
   });
 
   test("揃えないは言い方を変える", () => {
     expect(
       describeNotationAdvice({ choice: NOTATION_ADVICE_NO_UNIFY, noUnify: true, reason: "使い分けている" })
-    ).toBe("AIの答え：揃えないほうがよい——使い分けている");
+    ).toBe("AIの答え：統一しないほうがよい——使い分けている");
   });
 
   test("幅の組はかぎ括弧で囲まない", () => {
     expect(
       describeNotationAdvice({ choice: NOTATION_ADVICE_FULL, noUnify: false, width: "full", reason: "縦書き" })
-    ).toBe(`AIの答え：${NOTATION_ADVICE_FULL}に揃える——縦書き`);
+    ).toBe(`AIの答え：${NOTATION_ADVICE_FULL}に統一する——縦書き`);
   });
 
   test("理由が無くても答えは出す", () => {
     expect(describeNotationAdvice({ choice: "良い", noUnify: false, reason: "" })).toBe(
-      "AIの答え：「良い」に揃える（理由は返りませんでした）"
+      "AIの答え：「良い」に統一する（理由は返りませんでした）"
     );
   });
 

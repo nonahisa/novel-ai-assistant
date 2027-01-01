@@ -90,7 +90,7 @@ export class TimelineStore {
       return parsed;
     } catch (error) {
       throw new TimelineStoreError(
-        `${TIMELINE_FILE} を読めませんでした: ${
+        `${TIMELINE_FILE} を読み込めませんでした: ${
           error instanceof Error ? error.message : String(error)
         }`,
         [target]

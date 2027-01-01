@@ -73,7 +73,7 @@ export function planCharacterSeparation(
   );
   if (duplicate) {
     throw new Error(
-      `「${duplicate.name}」が既にいます。分ける代わりに、そちらへまとめられないか確かめてください。`
+      `「${duplicate.name}」が既にいます。分ける代わりに、そちらへまとめられないか確認してください。`
     );
   }
 
@@ -154,7 +154,7 @@ export function distinctPairRefusal(a: Character, b: Character): string | null {
   if (a.id === b.id) return "同じ人物どうしは別人にできません。";
   if (normalizeName(a.name) === normalizeName(b.name)) {
     return (
-      `どちらも「${a.name}」という名前なので、別人として覚えると、` +
+      `どちらも「${a.name}」という名前のため、別人として記録すると、` +
       "次の抽出でどちらにも当たらなくなります。先に片方の名前を書き分けてください。"
     );
   }
@@ -336,6 +336,6 @@ export function describeRetractionDetail(
     "　中身：空（紹介・役割・性格・登場話は入っていません）",
     "",
     "ファイルは消さず、回復用の場所（設定/characters/.novelai-recovery）へ移します。あとから戻せます。",
-    `${from || "元の人物"}の「別人」の記録はそのまま残るので、次の抽出で「${record.name}」が元の人物の別名へ戻ることはありません。`,
+    `${from || "元の人物"}の「別人」の記録はそのまま残るため、次の抽出で「${record.name}」が元の人物の別名へ戻ることはありません。`,
   ].join("\n");
 }

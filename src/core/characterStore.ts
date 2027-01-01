@@ -408,7 +408,7 @@ export class CharacterStore {
       character = parseCharacter(JSON.parse(new TextDecoder().decode(bytes)));
     } catch (error) {
       throw new CharacterStoreError(
-        `回復用の場所のファイルを人物として読めません: ${messageOf(error)}`,
+        `回復用の場所のファイルを人物の資料として読み込めません: ${messageOf(error)}`,
         "io_error",
         { recoveryPaths: [recoveryPath] }
       );
@@ -470,7 +470,7 @@ export class CharacterStore {
       owner = parseCharacter(JSON.parse(new TextDecoder().decode(bytes))).id;
     } catch (error) {
       throw new CharacterStoreError(
-        `回復用の場所のファイルを人物として読めません: ${messageOf(error)}`,
+        `回復用の場所のファイルを人物の資料として読み込めません: ${messageOf(error)}`,
         "io_error",
         { recoveryPaths: [recoveryPath] }
       );

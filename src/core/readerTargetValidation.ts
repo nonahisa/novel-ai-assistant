@@ -83,12 +83,12 @@ export function parseReaderTargetReading(
       typeof axis !== "string" ||
       !(READER_AXIS_ORDER as readonly string[]).includes(axis)
     ) {
-      notes.push(`知らない軸「${String(axis)}」を捨てました。`);
+      notes.push(`知らない軸「${String(axis)}」を除外しました。`);
       continue;
     }
     const key = axis as ReaderAxis;
     if (measured.has(key)) {
-      notes.push(`${READER_AXIS_LABELS[key]}が2回返ったので、後のほうを捨てました。`);
+      notes.push(`${READER_AXIS_LABELS[key]}が2回返ったため、後のほうを除外しました。`);
       continue;
     }
 
@@ -128,13 +128,13 @@ export function parseReaderTargetReading(
     if (fabricated && kept.length === 0) {
       // 根拠が作り物なら、点数も作り物である
       notes.push(
-        `${READER_AXIS_LABELS[key]}の根拠が本文に見つからないので、点数ごと捨てました。`
+        `${READER_AXIS_LABELS[key]}の根拠が本文に見つからないため、点数ごと除外しました。`
       );
       continue;
     }
     if (fabricated) {
       notes.push(
-        `${READER_AXIS_LABELS[key]}の根拠のうち、本文に無いものを捨てました。`
+        `${READER_AXIS_LABELS[key]}の根拠のうち、本文に無いものを除外しました。`
       );
     }
 

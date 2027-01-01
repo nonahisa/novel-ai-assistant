@@ -490,7 +490,7 @@ export function pngSize(bytes: Uint8Array): { width: number; height: number } | 
 export type NoteCoverSkipReason = "format" | "tooLarge" | "totalTooLarge";
 
 const COVER_SKIP_TEXT: Record<NoteCoverSkipReason, string> = {
-  format: "PNG・JPEG・WebP として読めません",
+  format: "PNG・JPEG・WebP として読み込めません",
   tooLarge: "10MBを超えています",
   totalTooLarge: "本文の画像と合わせて25MBを超えます",
 };

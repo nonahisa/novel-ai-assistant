@@ -106,7 +106,7 @@ describe("作者の欄を、読めなかっただけで初期値に戻さない"
     holdSheet(Infinity);
     expect(await openTargetSheet(work, { deviceId: "d", profile })).toBe(false);
     expect(await text()).toBe(SHEET_TEXT);
-    expect(warnings.join("\n")).toContain("ターゲットシート（設定/ターゲットシート.md）を読めないので");
+    expect(warnings.join("\n")).toContain("ターゲットシート（設定/ターゲットシート.md）を読み込めないため");
   });
 
   test("「ターゲット読者」からも、選んでもらう前に止める", async () => {

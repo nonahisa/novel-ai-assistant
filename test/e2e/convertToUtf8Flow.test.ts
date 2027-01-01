@@ -370,7 +370,7 @@ test("設定 files.encoding が shiftjis の作品で変換すると、窓に BO
 
       await runCommand(page, "原稿 UTF-8 変換");
       const confirm = await waitConfirmDialog(page, "1話を Shift_JIS から UTF-8 に変換します");
-      expect(confirm).toContain("設定「files.encoding」が shiftjis なので、BOM を付けます");
+      expect(confirm).toContain("設定「files.encoding」が shiftjis のため、BOM を付けます");
       expect(confirm).toContain("BOM（先頭の印）を付けます。");
       await pressDialogButton(page, CONVERT_BUTTON);
 

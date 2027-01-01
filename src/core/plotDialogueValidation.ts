@@ -406,7 +406,7 @@ export function describeRetryNote(
 export function describePlotDialogueFailure(reason: PlotDialogueRejection): string {
   switch (reason) {
     case "repeat":
-      return "AIが、前に尋ねたことと同じ問いを繰り返したので止めました。";
+      return "AIが、前に尋ねたことと同じ問いを繰り返したため、中止しました。";
     case "questions":
       return "AIの問いが1つにまとまりませんでした。";
     case "candidates":
@@ -414,7 +414,7 @@ export function describePlotDialogueFailure(reason: PlotDialogueRejection): stri
     case "echo":
       return "AIの答えに、指示の言葉がそのまま入っていました。";
     case "clarify":
-      return "AIが、同じ答えの確かめ直しを繰り返したので止めました。";
+      return "AIが、同じ答えの確認を繰り返したため、中止しました。";
     case "question":
     case "json":
       return "AIの答えを読み取れませんでした。";
@@ -758,7 +758,7 @@ export function describeMovedNarrators(moved: readonly MovedNarrator[]): string 
       : `・「${item.answer}」→ 書き方の形（一人称・三人称など）が無いので【人称】には書かず、【あらすじ】の「${NARRATOR_TOPIC}」へ回します`
   );
   return [
-    "【人称】は書き方の形（一人称・三人称一元など）だけを書く項目なので、誰の目で語るかは別の項目へ回しました。",
+    "【人称】は書き方の形（一人称・三人称一元など）だけを書く項目のため、誰の目で語るかは別の項目へ移しました。",
     ...lines,
   ].join("\n");
 }

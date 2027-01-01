@@ -139,7 +139,7 @@ export function screenPlotNameCandidates(
       if (!reading) {
         dropped.push({
           name: candidate.name,
-          reason: "ひらがなの読みが返らなかったため、響きを確かめられません",
+          reason: "ひらがなの読みが返らなかったため、響きを確認できません",
         });
         continue;
       }

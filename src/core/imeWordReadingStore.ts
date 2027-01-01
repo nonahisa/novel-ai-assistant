@@ -66,7 +66,7 @@ interface JsonFile<T> {
 
 const WORDS: JsonFile<ImeWordReadingFile> = {
   name: WORDS_FILE,
-  label: "IMEの読みの提案の控え",
+  label: "IMEの読みの提案の記録",
   ignoreRule: IME_WORD_READINGS_IGNORE_RULE,
   parse: parseImeWordReadingFile,
   empty: () => ({ version: 1, entries: [] }),
@@ -93,7 +93,7 @@ async function load<T>(work: WorkEntry, kind: JsonFile<T>): Promise<Loaded<T>> {
     return { file: kind.parse(text), hash: hashText(text) };
   } catch (error) {
     throw new Error(
-      `${kind.label}（${kind.name}）が読めません。ファイルを直すか消してから、もう一度お試しください。` +
+      `${kind.label}（${kind.name}）を読み込めません。ファイルを直すか削除してから、もう一度お試しください。` +
         `（${error instanceof Error ? error.message : String(error)}）`
     );
   }

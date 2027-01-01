@@ -112,10 +112,10 @@ export function readPendingNarratorMoveFile(
     throw new Error("移す案の項目名か値がありません");
   }
   if (!Array.isArray(item.chapters) || !item.chapters.every(Number.isSafeInteger)) {
-    throw new Error("移す案の話数が読めません");
+    throw new Error("移す案の話数を読み込めません");
   }
   if (!isRecord(item.destination) || !Array.isArray(item.destination.candidates)) {
-    throw new Error("移す案の移し先が読めません");
+    throw new Error("移す案の移し先を読み込めません");
   }
   const move = item as unknown as NarratorMoveItem;
   return {

@@ -56,7 +56,7 @@ export async function appendToLedger(target: string, text: string): Promise<void
       const code = (error as { code?: unknown }).code;
       if ((code !== "EBUSY" && code !== "EPERM" && code !== "EACCES") || attempt >= BUSY_DELAYS_MS.length) {
         throw new Error(
-          `記録のファイル（${path.basename(target)}）に書けませんでした。前の記録は消えていません。` +
+          `記録のファイル（${path.basename(target)}）に保存できませんでした。前の記録は消えていません。` +
             `ほかのソフトで開いていれば閉じてから、もう一度お試しください（${error instanceof Error ? error.message : String(error)}）。`
         );
       }
@@ -87,13 +87,13 @@ export async function updateLedger(target: string, change: (current: Uint8Array)
     const stillSame = async (): Promise<boolean> => sha256Bytes(await readLedgerBytes(target)) === hash;
     const placed = await replaceFileIfStillSame(target, next, stillSame);
     if (placed === "replaced") return true;
-    if (placed === "not_staged") throw new Error(`記録のファイル（${path.basename(target)}）を書けませんでした（ディスクの空きが足りないなど）。前の記録は消えていません。`);
+    if (placed === "not_staged") throw new Error(`記録のファイル（${path.basename(target)}）を保存できませんでした（ディスクの空き容量の不足など）。前の記録は消えていません。`);
     if (placed === "unavailable" && (await stillSame())) {
       await vscode.workspace.fs.writeFile(path.toUri(target), next);
       return true;
     }
   }
-  throw new Error(`記録のファイル（${path.basename(target)}）が続けて書き換えられているので、書くのをやめました。少し待ってから、もう一度お試しください。`);
+  throw new Error(`記録のファイル（${path.basename(target)}）が続けて書き換えられているため、保存を中止しました。少し待ってから、もう一度お試しください。`);
 }
 
 function startsWith(bytes: Uint8Array, head: Uint8Array): boolean {

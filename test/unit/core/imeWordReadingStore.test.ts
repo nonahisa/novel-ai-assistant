@@ -100,7 +100,7 @@ describe("控えの同期外しは、使った作品にだけ足す（作者の�
   });
 });
 
-describe("IMEの読みの提案の控え", () => {
+describe("IMEの読みの提案の記録", () => {
   test("無ければ空", async () => {
     expect(await loadImeWordReadings(work)).toEqual({
       file: { version: 1, entries: [] },
@@ -110,10 +110,10 @@ describe("IMEの読みの提案の控え", () => {
 
   test("壊れていたら直さずに止め、ファイルにも触らない", async () => {
     files.set(WORDS, "{ 壊れた");
-    await expect(loadImeWordReadings(work)).rejects.toThrow(/読めません/);
+    await expect(loadImeWordReadings(work)).rejects.toThrow(/読み込めません/);
     await expect(
       updateImeWordReadings(work, (file) => ({ file, result: undefined }))
-    ).rejects.toThrow(/読めません/);
+    ).rejects.toThrow(/読み込めません/);
     expect(files.get(WORDS)).toBe("{ 壊れた");
   });
 
@@ -148,7 +148,7 @@ describe("見送りの印", () => {
     files.set(DISMISSALS, "[]");
     await expect(
       updateImeReadingDismissals(work, (file) => file)
-    ).rejects.toThrow(/読めません/);
+    ).rejects.toThrow(/読み込めません/);
     expect(files.get(DISMISSALS)).toBe("[]");
   });
 });

@@ -488,7 +488,7 @@ function bigrams(text: string): string[] {
 export function describePlotAdviceDrop(reason: PlotAdviceDropReason): string {
   switch (reason) {
     case "broken_json":
-      return "書き込み案の形が読めませんでした";
+      return "書き込み案の形式を読み取れませんでした";
     case "unknown_field":
       return "書き込み案の項目が、書ける項目に当たりませんでした";
     case "placeholder_value":

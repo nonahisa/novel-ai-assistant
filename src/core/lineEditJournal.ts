@@ -112,7 +112,7 @@ export function unsureAimReason(
 
 /** 位置の欄のある指摘の行が書き換わったときに、行に添える文 */
 export const LINE_CHANGED_NOTE =
-  "この行は、指摘が出たあとに書き換えられています。どの語の指摘か決められないので、もう一度検知してください。";
+  "この行は、指摘が出たあとに書き換えられています。どの語の指摘か特定できないため、もう一度検知してください。";
 
 interface Entry {
   key: string;

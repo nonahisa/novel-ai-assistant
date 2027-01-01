@@ -443,7 +443,7 @@ function parseEnvelope(envelope: Record<string, unknown>): ContestsClipboardResu
   }
   const source = envelope.source;
   if (typeof source !== "string" || !HELPER_SOURCES.includes(source as ContestSource)) {
-    return { ok: false, kind: "invalid", reason: "公募の一覧の出どころが読めませんでした。" };
+    return { ok: false, kind: "invalid", reason: "公募の一覧の取得元を読み取れませんでした。" };
   }
   const items = envelope.items;
   if (!Array.isArray(items)) {

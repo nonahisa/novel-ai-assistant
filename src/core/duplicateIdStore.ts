@@ -272,7 +272,7 @@ export async function applyDuplicateIdPlan(
       if (change.kind !== "rewrite") continue;
       const copy = await createManagedRecoveryPath(at(change.path));
       await vscode.workspace.fs.writeFile(path.toUri(copy), original(change.path));
-      await assertContent(copy, original(change.path), "回復先の写し");
+      await assertContent(copy, original(change.path), "回復先のコピー");
       recoveryPaths.push(copy);
     }
 
@@ -348,7 +348,7 @@ export async function applyDuplicateIdPlan(
       if (change.kind === "retire") {
         // 前の直しで置いた写しが、いまも在ることを確かめてから移す
         // 写しの中の番号も、すぐ上で付け替えていることがある
-        await assertContent(at(change.copy), expected(change.copy), "新しい番号の写し");
+        await assertContent(at(change.copy), expected(change.copy), "新しい番号のコピー");
       }
       if (!(await readIfExists(source))) {
         // 同期が先に消した。新しいほうが在るなら、移し終えたのと同じ
@@ -465,7 +465,7 @@ async function assertUnchanged(
 async function assertContent(file: string, expected: Uint8Array, what: string): Promise<void> {
   const current = await readIfExists(file);
   if (current && hashBytes(current) === hashBytes(expected)) return;
-  throw new Error(`${what}（${path.basename(file)}）の中身が、思っていたものと違います。`);
+  throw new Error(`${what}（${path.basename(file)}）の内容が、想定と違います。`);
 }
 
 /* ── 元に戻す ─────────────────────────────────────── */

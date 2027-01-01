@@ -1,10 +1,10 @@
 /**
  * ［入力］→「テキストファイルから」で［上書きする］を選んだあと、タイムラインの欄に
- * 「書き換える前の控え」の行が出て、押すと前の本文の写しが開くか
+ * 「書き換える前のバックアップ」の行が出て、押すと前の本文の写しが開くか
  * （画面の自動テスト、設計書6.25.13・6.119・6.113。実機確認リスト 0.147.0 の「［上書きする］…戻せるか」の残り）。
  *
  * 見張ること：
- * 1. 上書きしたあと、欄（Timeline）に「書き換える前の控え」の行が出る
+ * 1. 上書きしたあと、欄（Timeline）に「書き換える前のバックアップ」の行が出る
  * 2. その行を押すと、控え（`.novelai-recovery`）の写しが開き、**書き換える前の本文**が読める
  * 3. 話の本文は、写しを開いただけでは触れない（取り込んだ文のまま）
  *
@@ -30,7 +30,7 @@ const IMPORTED = "　置き換えた本文。\n";
 
 const TIMELINE_KEY = "ctrl+alt+shift+t";
 const TIMELINE_PRESS = "Control+Alt+Shift+KeyT";
-const RECOVERY_ROW = "書き換える前の控え";
+const RECOVERY_ROW = "書き換える前のバックアップ";
 
 function versionAtLeast(actual: string, wanted: readonly number[]): boolean {
   const parts = actual.split(".").map((part) => Number.parseInt(part, 10));
@@ -58,7 +58,7 @@ async function monacoText(page: Page): Promise<string> {
 }
 
 test.skipIf(!versionAtLeast(E2E_VSCODE_VERSION, [1, 145]))(
-  "［上書きする］のあと、タイムラインの欄に「書き換える前の控え」が出て、押すと書き換える前の本文の写しが開く（話の本文は取り込んだ文のまま）",
+  "［上書きする］のあと、タイムラインの欄に「書き換える前のバックアップ」が出て、押すと書き換える前の本文の写しが開く（話の本文は取り込んだ文のまま）",
   async () => {
     await withVsCode(
       "上書き後のタイムラインの控え",

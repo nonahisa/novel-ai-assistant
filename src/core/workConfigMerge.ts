@@ -44,8 +44,8 @@ const MACHINE_FIELDS: ReadonlyMap<string, (ours: unknown, theirs: unknown) => un
 /** 作者に見せる欄の呼び名。無い欄は、欄の名前のまま言う */
 const FIELD_LABELS: Readonly<Record<string, string>> = {
   workTitle: "作品名",
-  manuscriptDir: "本文の置き場",
-  settingsDir: "設定の置き場",
+  manuscriptDir: "本文の保存先",
+  settingsDir: "設定の保存先",
   announce: "告知の設定",
   series: "シリーズのつながり",
   kind: "作品の種類",
@@ -72,10 +72,10 @@ export function decideWorkConfig(input: {
   const ours = parseRecord(input.ours);
   const theirs = parseRecord(input.theirs);
   if (!ours || !theirs) {
-    return { side: "conflict", reason: "作品の設定をJSONとして読めないため、合わせられません" };
+    return { side: "conflict", reason: "作品の設定をJSONとして読み込めないため、合わせられません" };
   }
   if (sameValue(ours, theirs)) {
-    return { side: "ours", reason: "作品の設定は、両方とも同じ中身です" };
+    return { side: "ours", reason: "作品の設定は、両方とも同じ内容です" };
   }
   if (!sameValue(ours.schemaVersion, theirs.schemaVersion)) {
     // 新しい形で書かれた側の欄を、古い形へ混ぜない
@@ -85,7 +85,7 @@ export function decideWorkConfig(input: {
   if (input.baseUnreadable === true || (input.base !== undefined && !base)) {
     return {
       side: "conflict",
-      reason: "分かれる前の作品の設定を読めないため、どちらが変えた欄かを決められません",
+      reason: "分かれる前の作品の設定を読み込めないため、どちらが変えた欄かを決められません",
     };
   }
 

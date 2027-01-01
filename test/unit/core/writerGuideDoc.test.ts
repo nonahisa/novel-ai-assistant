@@ -233,7 +233,7 @@ describe("はじめの案内の紙", () => {
       advicePolicy: policyOf([1, 1, 1, 1, 1, 1, 1, 1, 1]),
     });
 
-    expect(guide).toContain("同じ帯にそろっている");
+    expect(guide).toContain("同じ帯に並んでいる");
     expect(guide).not.toContain("（主）");
   });
 

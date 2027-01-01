@@ -90,7 +90,7 @@ export function noteAssociationPattern(
 ): { pattern: string } | { reason: string } {
   if (path.isSamePath(place.manuscriptFolder, place.workFolder)) {
     // 作品フォルダーの直下が本文だと、プロットや設定資料の .md まで当たる
-    return { reason: "本文のフォルダーが作品フォルダーそのものなので、本文だけを指せません" };
+    return { reason: "本文のフォルダーが作品フォルダーと同じため、本文だけを指定できません" };
   }
   const relative = path
     .relative(place.workspaceFolder, place.manuscriptFolder)
@@ -119,7 +119,7 @@ export function planNoteAssociation(
   wanted: boolean
 ): NoteAssociationPlan {
   if (current !== undefined && (typeof current !== "object" || current === null || Array.isArray(current))) {
-    return { kind: "none", reason: "いまの割り当ての形を読めません" };
+    return { kind: "none", reason: "現在の割り当ての形式を読み取れません" };
   }
   const now = { ...(current as Record<string, unknown> | undefined) };
   const assigned = now[pattern];

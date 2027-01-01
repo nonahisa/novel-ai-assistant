@@ -243,7 +243,7 @@ test("［別人］を押した直後の帯の［戻す］で、別人の記録�
       await undo.click();
       await waitUntil(async () => (await candidatePairs(frame)).length === 3, "戻すと候補がまた3組になる", 15_000);
       const band = await bandText(frame);
-      expect(band).toContain("別人として覚えたのを取り消しました");
+      expect(band).toContain("別人としての記録を取り消しました");
       // ファイルを手で直す案内は出ない（自動で戻せた）
       for (const word of ["distinctFrom", "ファイル", "消してください"]) {
         expect(band, `帯に「${word}」が出ています`).not.toContain(word);

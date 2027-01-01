@@ -79,7 +79,7 @@ export async function loadVoiceCast(
     return { file: parseCastFile(text), hash: hashText(text) };
   } catch (error) {
     throw new Error(
-      `台詞の話者と感情のファイル（${path.basename(file)}）が読めません。ファイルを直すか消してから、もう一度お試しください。` +
+      `台詞の話者と感情のファイル（${path.basename(file)}）を読み込めません。ファイルを直すか削除してから、もう一度お試しください。` +
         `（${error instanceof Error ? error.message : String(error)}）`
     );
   }
@@ -114,7 +114,7 @@ export async function moveVoiceCast(
   await loadVoiceCast(work, fromEpisodePath);
   if ((await readTextOrUndefined(to)) !== undefined) {
     throw new Error(
-      `「${path.basename(toEpisodePath)}」にはもう台詞の話者と感情の記録があるので、` +
+      `「${path.basename(toEpisodePath)}」にはすでに台詞の話者と感情の記録があるため、` +
         `「${path.basename(fromEpisodePath)}」の記録を付け替えませんでした（どちらも残しています）。`
     );
   }
@@ -179,7 +179,7 @@ export async function loadVoiceAssignment(
     return { file: parseVoiceAssignment(text), hash: hashText(text) };
   } catch (error) {
     throw new Error(
-      `声の割り当てのファイル（${ASSIGNMENT_FILE}）が読めません。ファイルを直すか消してから、もう一度お試しください。` +
+      `声の割り当てのファイル（${ASSIGNMENT_FILE}）を読み込めません。ファイルを直すか削除してから、もう一度お試しください。` +
         `（${error instanceof Error ? error.message : String(error)}）`
     );
   }

@@ -93,7 +93,7 @@ export function planNoteTitleRename(input: {
   if (!retitledFileName(fileName, title)) return { kind: "none" };
   // 記号だけの題は、ファイル名から題として読み戻せず、保存のたびに後ろへ積み重なる
   if (!/[\p{L}\p{N}]/u.test(title)) {
-    return { kind: "refused", title: head, reason: "題が記号だけなので、ファイル名にできません。" };
+    return { kind: "refused", title: head, reason: "題が記号だけのため、ファイル名にできません。" };
   }
   const check = checkSubtitleRetitle(fileName, title);
   if (!check.ok) return { kind: "refused", title: head, reason: check.reason };
@@ -214,7 +214,7 @@ export type NoteTitleSwapResult =
 export const SAVE_REFUSED_REASON = "保存できなかったため";
 export const SAVE_STUCK_REASON = "保存が終わらないため";
 export const FILE_MOVED_REASON = "ファイルの場所が変わったため";
-export const FILE_UNSEEN_REASON = "ファイルを確かめられないため";
+export const FILE_UNSEEN_REASON = "ファイルを確認できないため";
 
 /** 同じ名前のファイルがあるときの理由 */
 export function sameNameReason(fileName: string): string {
@@ -283,7 +283,7 @@ export async function runNoteTitleSwap(
 /** 古い名前の画面にだけ、保存していない字が残っているとき */
 export function oldNameNotice(input: { oldName: string; newName: string }): string {
   return (
-    `古い名前「${input.oldName}」の画面に、保存していない字が残っています。保存せずに、その字を「${input.newName}」へ写してください。` +
+    `古い名前「${input.oldName}」の画面に、未保存の文章が残っています。保存せずに、その文章を「${input.newName}」へコピーしてください。` +
     "古い名前のファイルができていたら、中を見比べて、残すほうを決めてください。"
   );
 }
@@ -309,7 +309,7 @@ export function twoFilesNotice(input: {
     // 知らせは畳まれて先頭しか見えないことがある。2つあることを先に、更新の時刻は最後に言う
     "同じ話が2つのファイルにあります。" +
     (input.savedToOld ? `いま保存した内容は、前の名前の「${input.oldName}」に入りました。` : "") +
-    (input.unsaved ? `「${input.oldName}」の画面には、保存していない字も残っています。` : "") +
+    (input.unsaved ? `「${input.oldName}」の画面には、未保存の文章も残っています。` : "") +
     `［${COMPARE_TWO_FILES}］で中を見比べて、残すほうを決めてください。` +
     `「${input.newName}」は更新 ${input.newTime}、「${input.oldName}」は更新 ${input.oldTime}です。`
   );

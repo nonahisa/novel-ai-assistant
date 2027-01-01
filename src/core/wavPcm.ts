@@ -36,7 +36,7 @@ export function parseWav(bytes: Uint8Array): PcmClip {
   const tag = (offset: number): string =>
     String.fromCharCode(bytes[offset], bytes[offset + 1], bytes[offset + 2], bytes[offset + 3]);
   if (bytes.length < 12 || tag(0) !== "RIFF" || tag(8) !== "WAVE") {
-    throw new WavError("合成の答えが WAV の形ではありません");
+    throw new WavError("音声合成が返したデータが WAV の形式ではありません");
   }
   let format: (PcmFormat & { bits: number; code: number }) | undefined;
   let data: { start: number; length: number } | undefined;
@@ -60,7 +60,7 @@ export function parseWav(bytes: Uint8Array): PcmClip {
     offset = body + size + (size % 2);
   }
   if (!format || !data) {
-    throw new WavError("合成の答えの WAV に、音の形（fmt）か音（data）がありません");
+    throw new WavError("音声合成が返した WAV に、音の形式（fmt）か音（data）がありません");
   }
   // 1 は PCM。0xFFFE（拡張の形）でも中身が PCM のことはあるが、確かめずに受けない
   if (format.code !== 1 || format.bits !== 16) {
@@ -70,7 +70,7 @@ export function parseWav(bytes: Uint8Array): PcmClip {
   }
   if (format.channels < 1 || format.channels > 2 || format.sampleRate <= 0) {
     throw new WavError(
-      `合成の答えの WAV の形が読めません（声 ${format.channels}・${format.sampleRate}Hz）`
+      `音声合成が返した WAV の形式を読み取れません（声 ${format.channels}・${format.sampleRate}Hz）`
     );
   }
   const count = Math.floor(data.length / 2);
@@ -94,7 +94,7 @@ export function joinClips(parts: ReadonlyArray<{ clip: PcmClip; gapMs: number }>
   parts.forEach(({ clip, gapMs }, i) => {
     if (clip.format.sampleRate !== first.sampleRate || clip.format.channels !== first.channels) {
       throw new WavError(
-        `声によって音の形が揃いません（${first.sampleRate}Hz・${first.channels}声と ` +
+        `声によって音の形式が違います（${first.sampleRate}Hz・${first.channels}声と ` +
           `${clip.format.sampleRate}Hz・${clip.format.channels}声）。同じエンジンの声だけで書き出してください`
       );
     }

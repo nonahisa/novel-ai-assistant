@@ -83,7 +83,7 @@ describe("人物ごとの候補を絞る", () => {
     ]);
     const reasons = result.people[0].dropped.map((entry) => entry.reason).join("／");
     expect(reasons).toContain("読みが返らなかった");
-    expect(reasons).toContain("系統が揃っていません");
+    expect(reasons).toContain("系統が合っていません");
   });
 
   it("カタカナの名前は、読みが無くても表記から読みを作って残す", () => {
@@ -109,7 +109,7 @@ describe("人物ごとの候補を絞る", () => {
     );
     expect(result.origin).toBe("和風");
     expect(result.people[1].kept).toEqual([]);
-    expect(result.people[1].dropped[0].reason).toContain("系統が揃っていません");
+    expect(result.people[1].dropped[0].reason).toContain("系統が合っていません");
   });
 });
 

@@ -54,7 +54,7 @@ export function parseVerifyOutcome(text: string): VerifyOutcome {
     return { keep: true, explanation, confidence, undecided: false };
   }
   if (verdict !== "却下") {
-    return undecidedOutcome(explanation || `判定が読めません（${verdict}）`);
+    return undecidedOutcome(explanation || `判定を読み取れません（${verdict}）`);
   }
 
   const reason = normalizeReason(asString(raw.reason));
@@ -136,7 +136,7 @@ export function keepWithdrawnSpeechAsLow(
 
   const why = outcome.explanation.trim();
   const added =
-    "確かめの段は発言者の誤りとして取り下げましたが、" +
+    "確認の段階では発言者の誤りとして取り下げましたが、" +
     "嘘や思い違いの可能性として残します" +
     (why ? `（検証: ${why}）` : "");
   const base = issue.note.trim();

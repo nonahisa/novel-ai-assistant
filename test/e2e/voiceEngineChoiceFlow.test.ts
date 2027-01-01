@@ -12,7 +12,7 @@
  *    声の一覧の題に「VOICEVOX」が入り、選んだ声が `.aiwriter/voices.json` に VOICEVOX の印つきで残り、次に読むと
  *    その声の番号で頼む
  * 3. VOICEVOX で選んだ声の人物がいる作品を、VOICEVOX を閉じたまま AivisSpeech で読むと、その人物の台詞は代わりの声の
- *    番号で AivisSpeech へ頼まれ、右下の一言「VOICEVOX に繋がらないので、灯 の声は代わりの声…」が**1回だけ**出る
+ *    番号で AivisSpeech へ頼まれ、右下の一言「VOICEVOX に接続できないため、灯 の声は代わりの声…」が**1回だけ**出る
  *    （読んでいる途中に打っても出し直さない）。［声の割り当て］の一覧で、その人物に「（VOICEVOX）」が添えてある
  *    （0.151.0 から人物ごとにエンジンを混ぜて読む。VOICEVOX が動いていれば、その台詞は VOICEVOX で読む）
  * 4. VOICEVOX が閉じていて AivisSpeech が動いているとき、［▶ 読む］で真ん中の窓に「…（VOICEVOX）に繋がりませんでした。」
@@ -299,7 +299,7 @@ test("VOICEVOX で選んだ声の人物がいる作品を、VOICEVOX を閉じ�
   // 灯の声は VOICEVOX の声。VOICEVOX が閉じているので、その声だけ代わりの声で読む（2段目。0.151.0）
   const notice = voicePlanNotice({ missing: [], down: [{ engine: "voicevox", slots: ["灯"] }] }, new Map([["voicevox", "unreachable"]]));
   if (!notice) throw new Error("一言の文が作れません");
-  const needle = `${VOICE_ENGINE_LABEL.voicevox} に繋がらないので、灯 の声は代わりの声`;
+  const needle = `${VOICE_ENGINE_LABEL.voicevox} に接続できないため、灯 の声は代わりの声`;
   try {
     await withVsCode(
       "エンジンを戻したときの代わりの声",
@@ -310,7 +310,7 @@ test("VOICEVOX で選んだ声の人物がいる作品を、VOICEVOX を閉じ�
         await chooseEngine(frame, "aivisspeech");
         const since = Date.now();
         await frame.locator("#aloudPlay").click();
-        await waitNoticeRecorded(session, needle, since, "右下に「VOICEVOX に繋がらないので、灯 の声は代わりの声…」が出る");
+        await waitNoticeRecorded(session, needle, since, "右下に「VOICEVOX に接続できないため、灯 の声は代わりの声…」が出る");
         const recorded = (await recordedNotices(session)).filter((entry) => entry.message.includes(needle));
         expect(recorded[0]?.message, "一言の文").toBe(notice);
         // 灯の台詞は、割り当てた VOICEVOX の声（1325133121）でなく、代わりの声（エンジンの最初の声 888753760）で AivisSpeech へ
@@ -389,7 +389,7 @@ test("VOICEVOX が閉じていて AivisSpeech が動いていれば、真ん中�
         await chooseEngine(frame, "voicevox");
         await frame.locator("#aloudPlay").click();
         const prompt = voiceEngineDownPrompt("read", "voicevox", { engine: "aivisspeech", host: aivis.host });
-        const shown = await waitDialog(session, frame, prompt.message, "真ん中の窓に「音声合成のエンジン（VOICEVOX）に繋がりませんでした。」が出る");
+        const shown = await waitDialog(session, frame, prompt.message, "真ん中の窓に「音声合成のエンジン（VOICEVOX）に接続できませんでした。」が出る");
         const flat = shown.replace(/\s+/g, "");
         expect(flat, `窓：${shown}`).toContain(`AivisSpeech（${aivis.host}）が動いています。こちらで読みますか。`.replace(/\s+/g, ""));
         expect([...(await dialogButtons(session.page))].sort(), `窓：${shown}`).toEqual(["AivisSpeech で読む", "OSの声で読む"].sort());
@@ -415,7 +415,7 @@ test("VOICEVOX が閉じていて AivisSpeech が動いていれば、真ん中�
         await chooseEngine(frame, "aivisspeech");
         await frame.locator("#aloudPlay").click();
         const prompt = voiceEngineDownPrompt("read", "aivisspeech");
-        const shown = await waitDialog(session, frame, prompt.message, "真ん中の窓に「音声合成のエンジン（AivisSpeech）に繋がりませんでした。」が出る");
+        const shown = await waitDialog(session, frame, prompt.message, "真ん中の窓に「音声合成のエンジン（AivisSpeech）に接続できませんでした。」が出る");
         expect(shown.replace(/\s+/g, ""), `窓：${shown}`).toContain("AivisSpeechを起動してから、もう一度［▶読む］を押してください。".replace(/\s+/g, ""));
         expect(await dialogButtons(session.page), `窓：${shown}`).toEqual(["OSの声で読む"]);
         await pressDialogButton(session.page, "OSの声で読む");

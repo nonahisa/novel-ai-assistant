@@ -318,7 +318,7 @@ function objectOf(text: string, label: string): Record<string, unknown> {
 
 /** 控えを読む。**壊れていたら直さずに投げる**（CLAUDE.md 実装ルール2） */
 export function parseImeWordReadingFile(text: string): ImeWordReadingFile {
-  const record = objectOf(text, "IMEの読みの提案の控え");
+  const record = objectOf(text, "IMEの読みの提案の記録");
   const entries: ImeWordReadingEntry[] = [];
   for (const raw of record.entries as unknown[]) {
     const item = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
@@ -332,7 +332,7 @@ export function parseImeWordReadingFile(text: string): ImeWordReadingFile {
       typeof item.count !== "number" ||
       typeof item.lastSeen !== "string"
     ) {
-      throw new Error("IMEの読みの提案の控えの項目の形が違います");
+      throw new Error("IMEの読みの提案の記録の項目の形式が違います");
     }
     entries.push({
       episode: item.episode,

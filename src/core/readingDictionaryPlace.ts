@@ -62,7 +62,7 @@ export function readingDictionaryMoveConflictMessage(
   toEpisodePath: string
 ): string {
   return (
-    `「${path.basename(toEpisodePath)}」にはもう読みの辞書があるので、` +
+    `「${path.basename(toEpisodePath)}」にはすでに読みの辞書があるため、` +
     `「${path.basename(fromEpisodePath)}」の辞書を付け替えませんでした（どちらも残しています）。`
   );
 }

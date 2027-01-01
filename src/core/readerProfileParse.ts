@@ -92,7 +92,7 @@ function parseEvidence(raw: unknown): ReaderEvidence[] {
 
 function parseTime(raw: unknown, what: string): string {
   if (typeof raw !== "string" || Number.isNaN(Date.parse(raw))) {
-    throw new Error(`${what}の日時が読めません。`);
+    throw new Error(`${what}の日時を読み取れません。`);
   }
   return raw;
 }

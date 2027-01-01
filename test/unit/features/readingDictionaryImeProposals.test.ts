@@ -33,7 +33,7 @@ vi.mock("../../../src/core/readingDictionaryStore", () => ({
 
 vi.mock("../../../src/core/imeWordReadingStore", () => ({
   loadImeWordReadings: async () => {
-    if (wordsBroken) throw new Error("IMEの読みの提案の控え（imeWordReadings.json）が読めません。");
+    if (wordsBroken) throw new Error("IMEの読みの提案の記録（imeWordReadings.json）を読み込めません。");
     return { file: wordFile, hash: undefined };
   },
   loadImeReadingDismissals: async () => ({ file: dismissals, hash: undefined }),

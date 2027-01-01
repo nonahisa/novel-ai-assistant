@@ -52,7 +52,7 @@ export const STEP_DEFS: readonly StepDef[] = [
     label: "1. 作品登録",
     icon: "folder-opened",
     detail:
-      "書く作品を、この拡張機能に覚えさせる段階\n\n" +
+      "書く作品を、この拡張機能に登録する段階\n\n" +
       "・これから書く作品\n\n" +
       "・すでに原稿があるフォルダー\n\n" +
       "・別のPCで書いている作品",
@@ -257,7 +257,7 @@ export const STEP_DEFS: readonly StepDef[] = [
     detail:
       "書き上げた作品を、紙や電子書籍の形にして出す段階\n\n" +
       "・PDF（印刷用）とEPUB（電子書籍）\n\n" +
-      "・本の見た目はEPUBエディターで確かめながら決める",
+      "・本の見た目はEPUBエディターで確認しながら決める",
     // **「EPUB出力（予定）」の枠は外した**（作者の指定、2026-09-03）。
     // 設計書6.65が実装できたので、枠ではなく実物を載せる
     // **「EPUBへ書き出す」はここに置かない**（作者の指定、2026-09-04）。
@@ -346,9 +346,9 @@ export const EDITOR_STEP_DEFS: readonly EditorStepDef[] = [
     label: "1. 最新原稿の受け取り",
     icon: "cloud-download",
     detail:
-      "作者が直した原稿を、GitHubから受け取る手順\n\n" +
+      "作者が直した原稿を、GitHubから受信する手順\n\n" +
       "・校閲を始める前に押す\n\n" +
-      "・受け取るだけで、こちらから作者へは何も送らない\n\n" +
+      "・受信だけで、こちらから作者へは何も送らない\n\n" +
       "・作者へ送るのは「6. 校閲終了・作者へ返却」",
     // 編集者モードの「保存・同期」は受け取るだけ（作者の判断 2026-11-01）
     entries: ["novelai.saveAndSync"],
@@ -368,8 +368,8 @@ export const EDITOR_STEP_DEFS: readonly EditorStepDef[] = [
     label: "3. 機械による検出",
     icon: "search-fuzzy",
     detail:
-      "直したほうがよさそうな所を、機械に探させる手順\n\n" +
-      "・表記ゆれ検知は AI を使わないので、AI の設定が無くても使える\n\n" +
+      "直したほうがよさそうな箇所を、自動で探す手順\n\n" +
+      "・表記ゆれ検知は AI を使わないため、AI の設定が無くても使える\n\n" +
       "・誤字脱字検知と推敲は AI を使う\n\n" +
       "・見つかったものは提案パネルの［適用］で提案として置く。本文は書き換わらない",
     entries: [
@@ -442,7 +442,7 @@ export const EDITOR_STEP_DEFS: readonly EditorStepDef[] = [
     detail:
       "選んだ話の「校閲中」を外し、置いた提案を作者へ届ける手順\n\n" +
       "・送るのは提案・校閲中の印・編集履歴だけ\n\n" +
-      "・本文に保存していない変更があれば、送らずに止まる",
+      "・本文に未保存の変更があれば、送信せずに中止する",
     entries: ["novelai.finishReviewAndReturn"],
   },
   {

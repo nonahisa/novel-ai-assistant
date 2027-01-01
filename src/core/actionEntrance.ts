@@ -140,7 +140,7 @@ const SPECIAL_ENTRANCES: Readonly<Record<string, ActionEntrance>> = {
   },
   "novelai.diagnoseWeb": {
     place: "コマンドパレット",
-    text: "コマンドパレットから。ブラウザ版の確かめ用",
+    text: "コマンドパレットから。ブラウザ版の確認用",
   },
 };
 

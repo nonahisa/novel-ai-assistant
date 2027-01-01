@@ -36,6 +36,6 @@ describe("staleCharacterUpdates：移したあとの人物の更新案を選ぶ�
 
   test("知らせは片づけが無ければ null", () => {
     expect(describeDiscardedUpdatesNotice([])).toBeNull();
-    expect(describeDiscardedUpdatesNotice(["マイナ"])).toContain("「マイナ」の承認待ちの更新案を片づけました");
+    expect(describeDiscardedUpdatesNotice(["マイナ"])).toContain("「マイナ」の承認待ちの更新案を取り除きました");
   });
 });

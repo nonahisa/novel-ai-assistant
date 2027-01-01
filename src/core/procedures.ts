@@ -127,7 +127,7 @@ export const PROCEDURES: readonly Procedure[] = [
       },
       {
         command: "novelai.setPlotBasics",
-        why: "形式で使える操作が変わるので、先に決めておく",
+        why: "形式で使える操作が変わるため、先に決めておく",
         check: "メニューの並びがその作品に合う",
       },
       {
@@ -171,7 +171,7 @@ export const PROCEDURES: readonly Procedure[] = [
     steps: [
       {
         command: "novelai.addWork",
-        why: "すでにある原稿のフォルダーを、そのまま覚えさせる",
+        why: "すでにある原稿のフォルダーを、そのまま登録する",
         check: "作品一覧に話数が並ぶ。並ばなければファイル名の形を見る",
       },
       {
@@ -219,7 +219,7 @@ export const PROCEDURES: readonly Procedure[] = [
       },
       {
         command: "novelai.checkOpening",
-        why: "読者が離れるのは冒頭なので、最後にもう一度そこだけ見る",
+        why: "読者が離れるのは冒頭だから、最後にもう一度そこだけ見る",
         check: "診断の紙が開く。直すかどうかは作者が決める",
       },
     ],
@@ -236,8 +236,8 @@ export const PROCEDURES: readonly Procedure[] = [
     steps: [
       {
         command: "novelai.extractSettings",
-        why: "照らし合わせる相手が無いと、AIは本文だけを見て矛盾を作り出す",
-        check: "人物・場所・世界観が揃う。すでに揃っているなら飛ばす",
+        why: "照合する相手が無いと、AIは本文だけを見て矛盾を作り出す",
+        check: "人物・場所・世界観の資料ができる。すでにあるなら飛ばす",
       },
       {
         command: "novelai.checkContradictions",
@@ -251,7 +251,7 @@ export const PROCEDURES: readonly Procedure[] = [
       },
       {
         command: "novelai.checkForeshadowResolution",
-        why: "置いた伏線を回収し忘れていないかを、最後に確かめる",
+        why: "置いた伏線を回収し忘れていないかを、最後に確認する",
         check: "未回収の伏線が出る。次の話で回収するなら、そのままでよい",
       },
     ],
@@ -268,12 +268,12 @@ export const PROCEDURES: readonly Procedure[] = [
     steps: [
       {
         command: "novelai.generateSynopses",
-        why: "あらすじは紹介文の材料にもなるので、先に作る",
+        why: "あらすじは紹介文の材料にもなるため、先に作る",
         check: "話ごとのあらすじが並ぶ。本文を変えていない話は作り直さない",
       },
       {
         command: "novelai.generateWorkBlurb",
-        why: "作品全体の紹介文は、あらすじが揃ってからのほうが正確になる",
+        why: "作品全体の紹介文は、あらすじが全部できてからのほうが正確になる",
         check: "字数は投稿サイトごとの上限に収まっているか",
       },
       {
@@ -339,7 +339,7 @@ export const PROCEDURES: readonly Procedure[] = [
       {
         command: "novelai.openTargetReader",
         why: "狙い・書き方の判断・本文の実像の3段で、この作品の読者が決まる",
-        check: "1枚のシートが開き、11通りの区分との一致度が出る。作品ごとに覚える",
+        check: "1枚のシートが開き、11通りの区分との一致度が出る。作品ごとに記録する",
       },
     ],
   },
@@ -392,12 +392,12 @@ export const PROCEDURES: readonly Procedure[] = [
     steps: [
       {
         command: "novelai.shareWithEditor",
-        why: "この作品だけの非公開リポジトリを作り、編集者を招く",
+        why: "この作品だけの非公開リポジトリを作り、編集者を招待する",
         check: "初回は編集者の GitHub 名を訊かれる。編集者は本文を書き換えられない",
       },
       {
         command: "novelai.viewEditorProposals",
-        why: "届いた提案を受け取り、まだ決めていないものを並べる",
+        why: "届いた提案を受信し、まだ決めていないものを並べる",
         // 並べる先は校正・メモパネル（作者の指示 2026-11-08）
         check: "校正・メモパネルで1件ずつ［採る］か［見送る］を選ぶ",
       },
@@ -427,7 +427,7 @@ export const PROCEDURES: readonly Procedure[] = [
       },
       {
         command: "novelai.saveAndSync",
-        why: "校閲を始める前に、GitHub から受け取る",
+        why: "校閲を始める前に、GitHub から受信する",
         check: "こちらからは何も送らない",
       },
       {
@@ -437,7 +437,7 @@ export const PROCEDURES: readonly Procedure[] = [
       },
       {
         command: "novelai.checkNotation",
-        why: "AIを使わずに直す候補を探す。誤字脱字と推敲も同じ所にある",
+        why: "AIを使わずに直す候補を探す。誤字脱字と推敲も同じ場所にある",
         check: "提案パネルの［適用］で提案として置く",
       },
       {

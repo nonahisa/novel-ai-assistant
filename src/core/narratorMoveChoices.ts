@@ -58,11 +58,11 @@ export function describeMoveOutcome(
     parts.push(`${outcome.moved} 件を${names}の資料へ移しました。`);
   }
   if (outcome.removedOnly > 0) {
-    parts.push(`${outcome.removedOnly} 件は移し先を選ばなかったので、外すだけにしました。`);
+    parts.push(`${outcome.removedOnly} 件は移し先を選ばなかったため、外すだけにしました。`);
   }
   if (outcome.missing > 0) {
     parts.push(
-      `${outcome.missing} 件はいまの資料に見つからなかったので、何もしていません（別の窓で直されたのかもしれません）。`
+      `${outcome.missing} 件は現在の資料に見つからなかったため、何もしていません（別のウィンドウで変更された可能性があります）。`
     );
   }
   if (outcome.moved + outcome.removedOnly > 0) {
@@ -117,7 +117,7 @@ export function staleCharacterUpdates(
 /** 片づけられずに残った更新案の知らせ。**反映すると、いま直した値が戻る**ので、そうならない操作を言う */
 export function describeLeftUpdatesNotice(names: readonly string[]): string {
   return (
-    `${names.map((name) => `「${name}」`).join("")}の古い更新案を片づけられませんでした。` +
+    `${names.map((name) => `「${name}」`).join("")}の古い更新案を整理できませんでした。` +
     "提案パネルに並んでいたら、反映せずに見送ってください（反映すると、いま直した値が前へ戻ります）。"
   );
 }
@@ -129,8 +129,8 @@ export function describeLeftUpdatesNotice(names: readonly string[]): string {
 export function describeDiscardedUpdatesNotice(names: readonly string[]): string | null {
   if (names.length === 0) return null;
   return (
-    `${names.map((name) => `「${name}」`).join("")}の承認待ちの更新案を片づけました` +
-    "（移す前の写しなので、承認すると移した値が戻るため）。" +
+    `${names.map((name) => `「${name}」`).join("")}の承認待ちの更新案を取り除きました` +
+    "（移す前の内容のままで、承認すると移した値が元に戻るため）。" +
     "もう一度「設定資料を抽出」すると作り直されます。"
   );
 }

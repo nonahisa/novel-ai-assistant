@@ -76,7 +76,7 @@ export async function loadReadingDictionary(
     return { file: parseReadingDictionary(text), hash: hashText(text) };
   } catch (error) {
     throw new Error(
-      `読みの辞書（${path.basename(file)}）が読めません。ファイルを直すか消してから、もう一度お試しください。` +
+      `読みの辞書（${path.basename(file)}）を読み込めません。ファイルを直すか削除してから、もう一度お試しください。` +
         `（${error instanceof Error ? error.message : String(error)}）`
     );
   }
@@ -176,7 +176,7 @@ export async function setAsideEpisodeRecord(from: string, what: string): Promise
     await vscode.workspace.fs.rename(path.toUri(from), path.toUri(aside), { overwrite: false });
     return path.basename(aside);
   }
-  throw new Error(`${what}の控えの名前が空いていません。`);
+  throw new Error(`${what}のバックアップに使える名前がありません。`);
 }
 
 /**

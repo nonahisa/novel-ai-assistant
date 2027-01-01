@@ -80,7 +80,7 @@ export class KeepWordStore {
       return parsed;
     } catch (error) {
       throw new KeepWordStoreError(
-        `${KEEP_WORDS_FILE} を読めませんでした: ${
+        `${KEEP_WORDS_FILE} を読み込めませんでした: ${
           error instanceof Error ? error.message : String(error)
         }`,
         [target]

@@ -65,7 +65,7 @@ export async function readMarkdownToWrite(
       詳細: error instanceof Error ? error.message : String(error),
     });
     throw new Error(
-      `${label}を読めないので、書くのを止めました（元のままです）。` +
+      `${label}を読み込めないため、保存を中止しました（元のままです）。` +
         "ほかのアプリで開いていれば閉じてから、もう一度やり直してください。"
     );
   }

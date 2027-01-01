@@ -123,7 +123,7 @@ export function buildScheduleBoard(
         workId: work.workId,
         title: work.title,
         plans: [],
-        error: work.error ?? "スケジュールを読めませんでした",
+        error: work.error ?? "スケジュールを読み込めませんでした",
         active: true,
         perDay: work.context.perDay,
       };
@@ -181,7 +181,7 @@ export function buildScheduleBoard(
   }
   const notes = [...(options.notes ?? [])];
   if (!settled.converged) {
-    notes.push("作業の重なりが決まりきらないので、途中の見込みで並べています（目安）");
+    notes.push("作業の重なりが確定しないため、途中の見込みで並べています（目安）");
   }
 
   return {
@@ -262,12 +262,12 @@ function alertsFor(
     }
     if (step.step.status === "done") continue;
     if (step.daysSource === "noPace") {
-      alerts.push(`「${step.step.label}」は直近30日の執筆の記録が無いので、仮の${step.days}日です`);
+      alerts.push(`「${step.step.label}」は直近30日の執筆の記録が無いため、仮の${step.days}日です`);
     } else if (step.daysSource === "noTarget") {
       alerts.push(
         plan.schedule.kind === "webSerial"
-          ? `「${step.step.label}」は1話の字数が決まっていないので、仮の${step.days}日です`
-          : `「${step.step.label}」は予定の字数が決まっていないので、仮の${step.days}日です`
+          ? `「${step.step.label}」は1話の字数が決まっていないため、仮の${step.days}日です`
+          : `「${step.step.label}」は予定の字数が決まっていないため、仮の${step.days}日です`
       );
     } else if (step.daysSource === "tooSlow") {
       alerts.push(`「${step.step.label}」はいまの速さでは10年を超えます`);
@@ -282,7 +282,7 @@ function alertsFor(
     alerts.push(`書き溜めの残り ${serial.stock}話`);
     if (serial.firstMiss) {
       alerts.push(
-        `書き溜めが尽きる見込み：第${serial.firstMiss.episode}話（${monthDay(serial.firstMiss.date)}の投稿）までに書けません`
+        `書き溜めが尽きる見込み：第${serial.firstMiss.episode}話（${monthDay(serial.firstMiss.date)}の投稿）までに執筆が間に合いません`
       );
     }
     if (serial.writingNote) alerts.push(serial.writingNote);

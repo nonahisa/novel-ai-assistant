@@ -292,7 +292,7 @@ function whyThisName(scores: AdviceScores): string[] {
   const { main, sub } = adviceAxesOf(scores);
   if (!main) {
     return [
-      "3つの軸が**同じ帯にそろっている**ので、どれか一つを主とは呼びません。この名前は、そのそろい方から来ています。",
+      "3つの軸が**同じ帯に並んでいる**ため、どれか一つを主とは呼びません。この名前は、その並び方から来ています。",
     ];
   }
   const mainLabel = ADVICE_AXIS_LABELS[main];

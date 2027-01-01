@@ -96,7 +96,7 @@ export const FINDING_PANEL_STATE_LABELS: Readonly<
   dismissed: "却下（作者が退けた）",
   expired: "期限切れ（決めないまま日数を過ぎ、並ばない）",
   stale: "陳腐化（原文が本文から消え、並ばない）",
-  unchecked: "未確認（本文を読めず、位置を確かめられない）",
+  unchecked: "未確認（本文を読み込めず、位置を確認できない）",
   unrestorable: "対象外（提案パネルへ戻す道の無い種類）",
 };
 

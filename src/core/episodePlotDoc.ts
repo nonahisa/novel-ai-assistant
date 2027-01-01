@@ -295,7 +295,7 @@ export function episodePlotCompletionParts(result: {
     parts.push(`まだ書かれていない節：${result.blanks.join("・")}`);
   }
   if (result.droppedChars && result.droppedChars > 0) {
-    parts.push(`長さの上限で ${result.droppedChars}字を送っていません`);
+    parts.push(`長さの上限を超えた ${result.droppedChars}字は、AIに送信していません`);
   }
   return parts;
 }

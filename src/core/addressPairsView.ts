@@ -311,7 +311,7 @@ function needsCheckLine(pair: AddressPair): AddressLine {
 const NEEDS_CHECK_HINT =
   "抽出が呼び方と呼ばれ方を取り違えたものです。" +
   "「自分あて」は但し書きに「だれそれから呼ばれた際」と入っていることが多く、" +
-  "向きが逆なだけで中身は読めます。";
+  "向きが逆なだけで、内容は読み取れます。";
 
 /**
  * 作品ぜんたいの呼び合い（作品情報タブ）。
@@ -360,7 +360,7 @@ function emptyNoteOf(scoped: ScopedPairs): string {
   if (scoped.filtered && before > 0) {
     return (
       "この話に出る人どうしの呼び合いはありません。" +
-      "「全部を見る」でほかの話の分が見られます。"
+      "「全部を見る」でほかの話の分も表示できます。"
     );
   }
   if (scoped.rangeText && before > 0) {

@@ -180,7 +180,7 @@ describe("決まらない位置を、決めたふりで描かない", () => {
       "砦は名もなき峠から徒歩1時間",
     ]);
     expect(sketch.unused[0].reason).toContain("方角");
-    expect(sketch.unused[1].reason).toContain("台帳");
+    expect(sketch.unused[1].reason).toContain("設定資料に無い");
   });
 
   it("隣接は短い線「隣接」で寄せるだけ（位置は決まらない）", () => {

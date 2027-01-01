@@ -55,7 +55,7 @@ export class ParenRubyKeptStore {
       this.snapshot = snapshotOf(bytes);
       return parsed;
     } catch (error) {
-      throw new ParenRubyKeptStoreError(`設定/${PAREN_RUBY_KEPT_FILE} を読めませんでした: ${error instanceof Error ? error.message : String(error)}`, [target]);
+      throw new ParenRubyKeptStoreError(`設定/${PAREN_RUBY_KEPT_FILE} を読み込めませんでした: ${error instanceof Error ? error.message : String(error)}`, [target]);
     }
   }
 

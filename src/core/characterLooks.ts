@@ -71,7 +71,7 @@ export function parseLooksEdit(text: string): CharacterPhysical | null {
     const found = match && LOOK_FIELDS.find((one) => one.label === match[1].trim());
     if (!match || !found) {
       throw new LooksEditError(
-        `容姿の細目の${index + 1}行目「${line.slice(0, 20)}」を読めません。保存していません。` +
+        `容姿の細目の${index + 1}行目「${line.slice(0, 20)}」を読み取れません。保存していません。` +
           `「髪：黒髪」の形で、${LOOK_FIELDS.map((one) => one.label).join("・")}のどれかで始めてください。`
       );
     }

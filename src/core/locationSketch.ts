@@ -265,7 +265,7 @@ export function buildLocationSketch(
         unused.push({
           locationId: location.id,
           text,
-          reason: "相手の場所が台帳に無いか、名前が2か所に当たるので置けません",
+          reason: "相手の場所が設定資料に無いか、名前に当てはまる場所が2か所あるため、配置できません",
         });
         continue;
       }
@@ -276,7 +276,7 @@ export function buildLocationSketch(
           unused.push({
             locationId: location.id,
             text,
-            reason: "片方が建物の中か敷地の場所なので、外の図には線を引いていません",
+            reason: "片方が建物の中か敷地の場所のため、外の図には線を引いていません",
           });
         }
         continue;
@@ -297,7 +297,7 @@ export function buildLocationSketch(
             unused.push({
               locationId: location.id,
               text,
-              reason: "方角が8方位で読めないので、向きを決められません",
+              reason: "方角を8方位で読み取れないため、向きを決められません",
             });
             break;
           }
@@ -313,7 +313,7 @@ export function buildLocationSketch(
             unused.push({
               locationId: location.id,
               text,
-              reason: "距離を数にできないので、長さを決められません",
+              reason: "距離を数値にできないため、長さを決められません",
             });
             break;
           }
@@ -414,7 +414,7 @@ export function buildLocationSketch(
         unused.push({
           locationId: fact.statement.locationId,
           text: fact.statement.text,
-          reason: "乗り物が書いていないので、乗り物の混ざる島では長さに直せません",
+          reason: "乗り物が書かれていないため、乗り物の混ざる島では長さに換算できません",
         });
       }
     }

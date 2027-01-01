@@ -80,7 +80,7 @@ describe("字数の記録を、空で書き直さない", () => {
 
   test.each(writers)("%s：一時的に読めないときは書かずに失敗を返す", async (_name, run) => {
     readError = new FileSystemError("busy", "Unavailable");
-    await expect(run()).rejects.toThrow("字数の記録を読めませんでした");
+    await expect(run()).rejects.toThrow("字数の記録を読み込めませんでした");
     expect(written).toEqual([]);
     expect(content).toBe(stored());
   });

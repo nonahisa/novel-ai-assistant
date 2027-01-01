@@ -42,7 +42,7 @@ export function reviewRangeStartedMessage(range: string): ReviewRangeStartedMess
 /** 範囲を作者へすぐ知らせられなかったとき（送るのに失敗した。校閲は始められている） */
 export function reviewRangeNotifyFailedMessage(): string {
   return (
-    "校閲中の範囲を、作者へ知らせられませんでした（ネットにつながっていないなど）。" +
+    "校閲中の範囲を、作者へ知らせられませんでした（インターネットに接続していないなど）。" +
     `範囲は、${returnStepPlace()}を押したときに、提案と一緒に作者へ届きます。`
   );
 }

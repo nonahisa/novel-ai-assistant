@@ -602,7 +602,7 @@ describe("エンジンに届かないときは、画面の真ん中の窓（2026
     expect(state.warnings).toEqual([]);
     expect(shown).toHaveLength(1);
     // どちらのエンジンかを窓に入れる（0.146.0）
-    expect(shown[0].message).toContain("音声合成のエンジン（AivisSpeech）に繋がりませんでした");
+    expect(shown[0].message).toContain("音声合成のエンジン（AivisSpeech）に接続できませんでした");
     expect(shown[0].options).toMatchObject({
       modal: true,
       detail: expect.stringContaining("AivisSpeech を起動してから、もう一度［音声に書き出す］"),
@@ -788,7 +788,7 @@ describe("人物ごとにエンジンを混ぜて書き出す（0.151.0）", () 
     // 読み上げ：VOICEVOX が閉じていたので、灯は代わりの声（覚えは次の読み始めまで）
     const read = await service.plan(work, EPISODE, TEXT, sentences, "aivisspeech", { start: true });
     if (!("units" in read)) throw new Error(read.problem);
-    expect(read.notice).toContain("VOICEVOX に繋がらないので");
+    expect(read.notice).toContain("VOICEVOX に接続できないため");
     // 作者が VOICEVOX を起動した（接続先へ繋がるようになった）
     voicevoxUrl = voicevox.url;
     const outcome = await exportVoiceAudio(
@@ -797,7 +797,7 @@ describe("人物ごとにエンジンを混ぜて書き出す（0.151.0）", () 
       lame
     );
     expect(outcome.kind).toBe("written");
-    expect(state.confirms[0].message).not.toContain("繋がらない");
+    expect(state.confirms[0].message).not.toContain("接続できない");
     expect(voicevox.requests.filter((r) => r.path === "/audio_query").map((r) => r.query.text)).toEqual(["「やった！」"]);
   });
 

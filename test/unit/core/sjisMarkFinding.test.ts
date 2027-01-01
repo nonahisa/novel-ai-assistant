@@ -38,7 +38,7 @@ describe("〓にした字の説明の行", () => {
     expect(finding.file).toBe("本文/001.txt");
     expect(finding.hintLine).toBe(2);
     expect(finding.message).toBe(
-      "「♡」は Shift_JIS に無い字なので「〓」にしました。元の字は控え（本文/.novelai-recovery/001.txt.20261109.bak）にあります。" +
+      "「♡」は Shift_JIS に無い字なので「〓」にしました。元の字はバックアップ（本文/.novelai-recovery/001.txt.20261109.bak）にあります。" +
         // 原稿の文字コード変換を案内する（作者の指示 2026-11-09）。行から命令は呼べないので、呼ぶ場所を書く
         "この原稿を UTF-8 に変換すれば、この字もそのまま書けます。" +
         "（作品一覧のこの話のメニュー →「原稿 UTF-8 変換」）"
@@ -84,7 +84,7 @@ describe("〓にした字の説明の行", () => {
   it("控えを残せなかったときは、そう書く", () => {
     const plan = planShiftJisSave("♡");
     const [finding] = buildSjisMarkFindings(WORK, EPISODE, plan.text, plan.marks, undefined, TIME);
-    expect(finding.message).toContain("控えは残せませんでした");
+    expect(finding.message).toContain("バックアップは残せませんでした");
   });
 });
 

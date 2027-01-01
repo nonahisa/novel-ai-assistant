@@ -659,9 +659,9 @@ export function planSerial(
   let writingNote: string | null = null;
   if (toWrite.length > 0) {
     if (charsPerEpisode === null) {
-      writingNote = "1話の字数が決まっていないので、執筆の見込みを出せません";
+      writingNote = "1話の字数が決まっていないため、執筆の見込みを出せません";
     } else if (!(context.perDay > 0)) {
-      writingNote = "直近30日の執筆の記録が無いので、執筆の見込みを出せません";
+      writingNote = "直近30日の執筆の記録が無いため、執筆の見込みを出せません";
     } else {
       const simStart = started ? today : startDate;
       const need = charsPerEpisode / context.perDay;

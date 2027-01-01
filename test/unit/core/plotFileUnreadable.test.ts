@@ -72,7 +72,7 @@ describe("plot.md の節を書く口", () => {
     hold("plot.md", Infinity);
 
     await expect(writePlotSections(work, { logline: "新しい案" })).rejects.toThrow(
-      /プロット（plot\.md）を読めないので、書くのを止めました（元のままです）/
+      /プロット（plot\.md）を読み込めないため、保存を中止しました（元のままです）/
     );
     expect(await readFile(plotFile, "utf8")).toBe(PLOT);
   });
@@ -100,7 +100,7 @@ describe("synopsis.md を書く口", () => {
 
     await expect(
       rewriteMarkdownFile(synopsisFile, () => "ひな形だけ", "作品紹介文（synopsis.md）")
-    ).rejects.toThrow(/作品紹介文（synopsis\.md）を読めないので/);
+    ).rejects.toThrow(/作品紹介文（synopsis\.md）を読み込めないため/);
     expect(await readFile(synopsisFile, "utf8")).toBe(SYNOPSIS);
   });
 });
@@ -115,7 +115,7 @@ describe("相談の書き込みの、書く前の控え", () => {
     hold("plot.md", Infinity);
 
     await expect(readChatEditTarget(work, { kind: "plot", section: "theme" })).rejects.toThrow(
-      /読めないので/
+      /読み込めないため/
     );
   });
 

@@ -108,7 +108,7 @@ export const DEFAULT_MEMO_MARKERS: MemoMarkers = memoMarkersOf(DEFAULT_MEMO_MARK
 export class MemoMarkersConfigError extends Error {
   constructor(detail: string) {
     super(
-      `作品の設定（.aiwriter/config.json）の memoMarkers が読めません：${detail}` +
+      `作品の設定（.aiwriter/config.json）の memoMarkers を読み込めません：${detail}` +
         "（直さずに止めました。メニューの「作品管理 → 作品別設定 → メモの印」で選び直すか、手で直してください）"
     );
     this.name = "MemoMarkersConfigError";
@@ -167,7 +167,7 @@ export function memoMarkersOfConfigText(text: string | undefined): MemoMarkers {
     raw = JSON.parse(text.replace(/^﻿/, ""));
   } catch (error) {
     throw new MemoMarkersConfigError(
-      `JSON として読めません（${error instanceof Error ? error.message : String(error)}）`
+      `JSON として読み込めません（${error instanceof Error ? error.message : String(error)}）`
     );
   }
   const value = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>).memoMarkers : undefined;

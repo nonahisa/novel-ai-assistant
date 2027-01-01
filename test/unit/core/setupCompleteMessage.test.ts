@@ -31,14 +31,14 @@ describe("揃ったときの知らせ", () => {
     const plan = buildSetupPlan(
       states({ ollama: true, chatModel: true, embeddingModel: true, git: true, gh: true })
     );
-    expect(setupCompleteMessage(plan)).toBe("必要なものはすべて揃っています。");
+    expect(setupCompleteMessage(plan)).toBe("必要なものはすべて準備できています。");
   });
 
   test("任意が残っていれば、必須だけ揃ったことと残りの件数・名前を言う", () => {
     const plan = buildSetupPlan(states({ ollama: true, chatModel: true, git: true, gh: true }));
     const message = setupCompleteMessage(plan);
-    expect(message).not.toContain("すべて揃っています");
-    expect(message).toContain("必須のものはすべて揃いました");
+    expect(message).not.toContain("すべて準備できています");
+    expect(message).toContain("必須のものはすべて準備できました");
     expect(message).toContain("1件");
     const embedding = REQUIREMENTS.find((r) => r.id === "embeddingModel")!;
     expect(message).toContain(embedding.label);
@@ -62,7 +62,7 @@ describe("GitHub CLI が入っているが、ログインがまだ", () => {
 
   test("知らせでは、ログインがまだと言う", () => {
     const message = setupCompleteMessage(plan);
-    expect(message).toContain("必須のものはすべて揃いました");
+    expect(message).toContain("必須のものはすべて準備できました");
     expect(message).toContain("GitHub CLI（ログインがまだ）");
   });
 

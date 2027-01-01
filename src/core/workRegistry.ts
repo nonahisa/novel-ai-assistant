@@ -717,7 +717,7 @@ export async function offerToUnregisterMissingWorks(
 
   const choice = await vscode.window.showWarningMessage(
     `作品フォルダーが見つかりません: ${missing.map((w) => w.title).join("、")}。` +
-      `移動・改名されたか、ドライブが繋がっていない可能性があります。` +
+      `移動・改名されたか、ドライブが接続されていない可能性があります。` +
       `登録はそのまま残してあります（フォルダーを作り直してはいません）。` +
       `もう使わない作品なら「${UNREGISTER_LABEL}」で一覧から外せます（フォルダーとファイルは消しません）。`,
     UNREGISTER_LABEL
@@ -737,7 +737,7 @@ export async function offerToUnregisterMissingWorks(
 
   if (returned.length > 0) {
     void vscode.window.showInformationMessage(
-      `作品フォルダーが見つかるようになっていたので、登録はそのままにしました: ` +
+      `作品フォルダーが見つかるようになったため、登録はそのままにしました: ` +
         returned.map((w) => w.title).join("、")
     );
   }
@@ -1403,7 +1403,7 @@ export async function updateWorkConfig(
     if (written.kind === "placed") return "written";
     if (attempt > 0) {
       throw new Error(
-        `${label}は保存していません。ほかの操作（同期・別の窓など）が同時に書き換えているためです。` +
+        `${label}は保存していません。ほかの操作（同期・別のウィンドウなど）が同時に書き換えているためです。` +
           "少し待ってから、もう一度お試しください。"
       );
     }

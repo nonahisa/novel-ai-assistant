@@ -391,7 +391,7 @@ export function fitNameCandidates(
     let name = candidate.name.trim();
     if (LATIN.test(name)) {
       if (script === "kanji") {
-        result.dropped.push({ candidate, reason: "英字の名前は、漢字の名前の並びと揃いません" });
+        result.dropped.push({ candidate, reason: "英字の名前は、漢字の名前の並びと合いません" });
         continue;
       }
       const reading = candidate.reading.trim();
@@ -410,21 +410,21 @@ export function fitNameCandidates(
     if (origin && candidate.origin && candidate.origin !== origin) {
       result.dropped.push({
         candidate,
-        reason: `系統が揃っていません（${candidate.origin}。この作品は${origin}で揃えます）`,
+        reason: `系統が合っていません（${candidate.origin}。この作品は${origin}に統一します）`,
       });
       continue;
     }
     if (script === "katakana" && !KATAKANA_ONLY.test(name)) {
       result.dropped.push({
         candidate,
-        reason: "漢字・ひらがなを含む名前は、カタカナの名前の並びと揃いません",
+        reason: "漢字・ひらがなを含む名前は、カタカナの名前の並びと合いません",
       });
       continue;
     }
     if (script === "kanji" && hasKatakanaOutsideJoints(name)) {
       result.dropped.push({
         candidate,
-        reason: "カタカナを含む名前は、漢字の名前の並びと揃いません",
+        reason: "カタカナを含む名前は、漢字の名前の並びと合いません",
       });
       continue;
     }

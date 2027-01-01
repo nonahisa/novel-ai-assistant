@@ -320,7 +320,7 @@ export const ADVICE_TYPES: Record<AdviceTypeId, AdviceTypeInfo> = {
   reader_message: {
     label: "発信表現型",
     summary:
-      "伝えたいことがあり、それを読者へ届けたい書き手。伝えたい内容を確かめてから、届け方の技術論に入ります。意図の言語化を手伝います。",
+      "伝えたいことがあり、それを読者へ届けたい書き手。伝えたい内容を確認してから、届け方の技術論に入ります。意図の言語化を手伝います。",
   },
   reader_craft: {
     label: "題材職人型",

@@ -258,7 +258,7 @@ const EDITOR_JOIN_ITEM: ActionItem = {
   icon: "add",
   requiresWork: false,
   detail:
-    "作者から届いたリンクを貼って、作品を受け取る\n\n・招待の受諾・取り寄せ・登録まで1回で済む",
+    "作者から届いたリンクを貼って、作品を受け取る\n\n・招待の受諾・ダウンロード・登録まで1回で済む",
 };
 const EDITOR_END_ITEM: ActionItem = {
   kind: "action",
@@ -267,7 +267,7 @@ const EDITOR_END_ITEM: ActionItem = {
   icon: "close",
   requiresWork: true,
   detail:
-    "選んでいる作品の登録を解除する\n\n・取り寄せたフォルダーはそのまま残る\n\n" +
+    "選んでいる作品の登録を解除する\n\n・ダウンロードしたフォルダーはそのまま残る\n\n" +
     "・提案を返していなければ、先に「6. 校閲終了・作者へ返却」",
 };
 
@@ -643,15 +643,15 @@ export function shownMenuButtons(shown: MenuShown): MenuButton[] {
 /** 作品が替わっていたので動かさなかった */
 export const REFUSED_BY_WORK: MenuRefusal = {
   reason: "work",
-  title: "作品が替わったので、動かしていません",
-  nextStep: "上の作品を確かめて、もう一度押してください。",
+  title: "作品が切り替わったため、実行していません",
+  nextStep: "上の作品を確認してから、もう一度お試しください。",
 };
 
 /** 並びから外れた物を押した */
 export const REFUSED_BY_LIST: MenuRefusal = {
   reason: "unknown",
-  title: "メニューの中身が替わったので、動かしていません",
-  nextStep: "いまのメニューから、もう一度押してください。",
+  title: "メニューの内容が変わったため、実行していません",
+  nextStep: "現在のメニューから、もう一度お試しください。",
 };
 
 /** 並びを読み集められなかった（理由はログに残る） */

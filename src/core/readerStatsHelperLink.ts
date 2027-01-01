@@ -584,7 +584,7 @@ export function readerStatsBundleNotice(outcome: ReaderStatsBundleOutcome): {
   }
   if ((outcome.ranksHeld ?? 0) > 0) {
     parts.push(
-      `作品一覧の「未登録の自分の作品」の順位（${outcome.ranksHeld}件）は控えました（作品を登録したら取り込みます）。`
+      `作品一覧の「未登録の自分の作品」の順位（${outcome.ranksHeld}件）は保存しました（作品を登録したら取り込みます）。`
     );
   }
   if ((outcome.ranksUnrouted ?? 0) > 0) {
@@ -593,7 +593,7 @@ export function readerStatsBundleNotice(outcome: ReaderStatsBundleOutcome): {
     );
   }
   if (added > 0 || ranksAdded > 0) {
-    parts.push(`${READER_SITE_TABS_HINT}で履歴を見られます。`);
+    parts.push(`${READER_SITE_TABS_HINT}で履歴を確認できます。`);
   }
   return {
     level: outcome.failures.length > 0 ? "warning" : "info",
@@ -613,9 +613,9 @@ export function ownWorkFramedNotice(labels: readonly string[]): string {
     `${shown}${rest > 0 ? `ほか${rest}作品` : ""}を作品一覧の「未登録の自分の作品」に載せました。` +
     // ブラウザ版では［バックアップ作成］を隠している（ダウンロードのフォルダーを見られない）
     (canRunProcesses()
-      ? keysForHost("右クリックの［バックアップ作成］でバックアップを落とすと、自動で登録します")
-      : keysForHost("サイトから落としたバックアップを、右クリックの［ファイル取込］で選ぶと登録します")) +
-    "（読者の反応も控えてあり、登録したら取り込みます）。"
+      ? keysForHost("右クリックの［バックアップ作成］でバックアップをダウンロードすると、自動で登録します")
+      : keysForHost("サイトからダウンロードしたバックアップを、右クリックの［ファイル取込］で選ぶと登録します")) +
+    "（読者の反応も保存してあり、登録したら取り込みます）。"
   );
 }
 

@@ -777,7 +777,7 @@ function parseAliasReadingsEdit(
     const reading = at < 0 ? "" : line.slice(at + 1).trim();
     if (!alias) {
       throw new SettingsEditError(
-        `別名の読みの${index + 1}行目「${line}」が読めません。` +
+        `別名の読みの${index + 1}行目「${line}」を読み取れません。` +
           "1行に1つ「別名=読み」の形で書いてください（例：姫君=ひめぎみ）。"
       );
     }
@@ -884,7 +884,7 @@ export function editedRelations(
     const relation = at < 0 ? "" : line.slice(at + 1).trim();
     if (!name || !relation) {
       throw new SettingsEditError(
-        `関係の${index + 1}行目「${line}」が読めません。` +
+        `関係の${index + 1}行目「${line}」を読み取れません。` +
           "1行に1つ「相手=関係」の形で書いてください（例：ターナ=母）。"
       );
     }
@@ -1002,7 +1002,7 @@ export function editedLocationRelations(
       : parseLocationRelationLine(line);
     if (!parsed) {
       throw new SettingsEditError(
-        `位置関係の${index + 1}行目「${line}」が読めません。` +
+        `位置関係の${index + 1}行目「${line}」を読み取れません。` +
           "1行に1つ、「港町の中」「港の北」「港から徒歩10分」「防波堤に隣接」の形で書いてください。"
       );
     }

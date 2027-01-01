@@ -65,17 +65,17 @@ export async function keepPreviousVersion(input: {
       ) {
         continue;
       }
-      return { ok: false, detail: `「${PREVIOUS_VERSIONS_DIR}」フォルダーへ書けませんでした（${messageOf(error)}）` };
+      return { ok: false, detail: `「${PREVIOUS_VERSIONS_DIR}」フォルダーへ保存できませんでした（${messageOf(error)}）` };
     }
     try {
       const written = await vscode.workspace.fs.readFile(path.toUri(target));
       if (hashBytes(written) === hashBytes(input.bytes)) return { ok: true, filePath: target };
     } catch (error) {
-      return { ok: false, detail: `写しを読み直せませんでした（${messageOf(error)}）` };
+      return { ok: false, detail: `コピーを読み直せませんでした（${messageOf(error)}）` };
     }
-    return { ok: false, detail: `写した「${name}」の中身が、元の原稿と同じになりませんでした` };
+    return { ok: false, detail: `コピーした「${name}」の内容が、元の原稿と同じになりませんでした` };
   }
-  return { ok: false, detail: `「${PREVIOUS_VERSIONS_DIR}」フォルダーに同じ名前の写しが多すぎます` };
+  return { ok: false, detail: `「${PREVIOUS_VERSIONS_DIR}」フォルダーに同じ名前のコピーが多すぎます` };
 }
 
 function messageOf(error: unknown): string {

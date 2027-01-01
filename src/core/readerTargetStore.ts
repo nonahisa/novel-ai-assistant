@@ -115,7 +115,7 @@ export class ReaderTargetStore {
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
       throw new ReaderTargetStoreError(
-        `設定/${READER_PROFILE_FILE} を読めませんでした。${detail}` +
+        `設定/${READER_PROFILE_FILE} を読み込めませんでした。${detail}` +
           "　直してからもう一度お試しください（こちらでは書き換えません）。",
         "invalid_json",
         target

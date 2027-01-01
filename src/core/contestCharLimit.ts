@@ -151,7 +151,7 @@ export function readCharLimit(text: string | null | undefined): CharLimitReading
     return unreadable(
       loose
         ? "目安の字数だけで、下限・上限が書かれていません。"
-        : "字数の書き方を読めませんでした。"
+        : "字数の書き方を読み取れませんでした。"
     );
   }
   if (readings.some((entry) => entry.reading === "noPageSize")) {
@@ -171,9 +171,9 @@ export function readCharLimit(text: string | null | undefined): CharLimitReading
     }
     merged = next;
   }
-  if (!merged) return unreadable("字数の書き方を読めませんでした。");
+  if (!merged) return unreadable("字数の書き方を読み取れませんでした。");
   if (merged.min !== null && merged.max !== null && merged.min > merged.max) {
-    return unreadable("下限が上限を超えて読めてしまいました。");
+    return unreadable("読み取った下限が、上限を超えています。");
   }
   return { kind: "range", min: merged.min, max: merged.max, converted: merged.converted };
 }

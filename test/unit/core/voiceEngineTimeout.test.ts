@@ -104,7 +104,7 @@ describe("時間切れ・作者の中止・届かないを別の種別にする"
     const step = voiceEngineNextStep(
       new VoiceEngineError("timeout", "待てる時間を過ぎました", undefined, "aivisspeech")
     );
-    expect(step).not.toContain("繋がりませんでした");
+    expect(step).not.toContain("接続できませんでした");
     expect(step).not.toContain("起動して");
     expect(step).toContain("AivisSpeech");
     expect(step).toContain("［音声に書き出す］");

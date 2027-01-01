@@ -646,7 +646,7 @@ export function placeLocationInconsistencies(
       category: "場所",
       settingSays: others.map((entry) => describeStatement(entry.statement)).join("／"),
       textSays: describeStatement(anchor.statement),
-      note: `${inconsistency.summary}。AIを使わず、設定資料の位置関係を照らしました。`,
+      note: `${inconsistency.summary}。AIを使わず、設定資料の位置関係を照合しました。`,
       confidence: "high",
     });
   }

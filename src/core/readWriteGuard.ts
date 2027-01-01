@@ -109,9 +109,9 @@ export interface ExternalChangeNotice {
 export function externalChangeMessage(notice: ExternalChangeNotice): string {
   const reason =
     notice.change === "changed"
-      ? "読み込んだあとに、ほかの操作（同期・手での編集・別の窓など）で書き換えられていた"
+      ? "読み込んだあとに、ほかの操作（同期・手での編集・別のウィンドウなど）で書き換えられていた"
       : notice.change === "deleted"
-        ? "読み込んだあとに、ほかの操作（同期・手での編集・別の窓など）で消されていた"
+        ? "読み込んだあとに、ほかの操作（同期・手での編集・別のウィンドウなど）で削除されていた"
         : "読み込んだあとに作られていた（または読み込めなかった）";
   const kept = notice.unsavedCopy
     ? `保存しようとした内容は「${notice.unsavedCopy}」に控えました。`

@@ -490,7 +490,7 @@ export function settleVerifyOutcome(
   if (!byTime) return outcome;
   return {
     keep: true,
-    explanation: "確かめの段は時間の経過として取り下げたが、年齢の差が経った年数と合わないので残した",
+    explanation: "確認の段階では時間の経過として取り下げたが、年齢の差が経った年数と合わないため残した",
     confidence: outcome.confidence,
     undecided: false,
   };
