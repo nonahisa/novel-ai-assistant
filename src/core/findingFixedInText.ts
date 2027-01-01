@@ -1,6 +1,7 @@
 import { findingOriginalLine, type FindingReplacement } from "./findingApply";
 import { isElsewhere, locateFinding, type FindingLocationStatus } from "./findingLocation";
 import { normalizeForComparison } from "./groundedEvidence";
+import { isRepetitionGone } from "./repetitionFinding";
 import { hasConflictMarkers } from "./textDecode";
 
 /**
@@ -24,7 +25,7 @@ import { hasConflictMarkers } from "./textDecode";
  */
 export function isFixedInText(
   text: string,
-  row: FindingReplacement & { beside?: RowNeighbors },
+  row: FindingReplacement & { beside?: RowNeighbors; message?: string },
   lines: readonly string[] = text.split("\n")
 ): boolean {
   return rowStateInText(text, row, lines) === "lost";
@@ -51,7 +52,7 @@ export function rowHoldsOtherPlace(
  */
 export function rowStateInText(
   text: string,
-  row: FindingReplacement & { beside?: RowNeighbors },
+  row: FindingReplacement & { beside?: RowNeighbors; message?: string },
   /**
    * `text.split("\n")` を済ませた行（動作の高速化、2026-11-27）。同じ本文で
    * 何件も照らす呼び手（提案パネル）が、ファイルごとに1回だけ区切って渡す。
@@ -63,7 +64,9 @@ export function rowStateInText(
   // 除いて比べるので、除いて空になる原文も同じ（探し直しが「無い」を返してしまう）
   if (normalizeForComparison(row.original) === "") return "found";
   // ［当てる］と同じ照らし（`applyFindingToText` が `originalMissing` を返すかと同じ判定）
-  if (findingOriginalLine(lines, row) !== undefined && !rowHoldsOtherPlace(text, row, lines)) return "found";
+  if (findingOriginalLine(lines, row) !== undefined && !rowHoldsOtherPlace(text, row, lines)) {
+    return isRepetitionGone(lines, row.line, row.original, row.message) ? "lost" : "found";
+  }
   return locateFinding(
     {
       hintLine: row.line,
@@ -73,6 +76,7 @@ export function rowStateInText(
       lineAtDetection: row.lineAtDetection,
       before: row.beside?.before ?? "",
       after: row.beside?.after ?? "",
+      message: row.message,
     },
     text
   ).status;

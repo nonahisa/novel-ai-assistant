@@ -689,6 +689,32 @@ export function supersededFindingIds(findings: readonly Finding[]): Set<string> 
 }
 
 /**
+ * 前に退けた指摘と、引いた文の両端の句読点だけが違う、未処理の推敲の指摘（作者の知らせ 2027-01-01）。
+ *
+ * 番号は引いた文の字から作るので、AIが「。」まで写したかどうかで別の番号になり、退けた記録が効かない。
+ * 番号の作り方を変えると前の記録が全部外れるので、読むときに照らす。作者が未処理へ戻したものは外さない
+ */
+export function dismissedTwinIds(findings: readonly FindingView[]): Set<string> {
+  const bare = (text: string): string => text.replace(/^[\s、。，．]+|[\s、。，．]+$/gu, "");
+  const keyOf = (finding: Finding): string | undefined => {
+    const original = bare(finding.original);
+    const suggestion = bare(finding.suggestion);
+    // 句読点そのものを直す案は、両端を落とすと見分けが付かない
+    if (finding.category !== "proofread" || original === "" || original === suggestion) return undefined;
+    const name = finding.file.split(/[\\/]/).pop();
+    // 同じ行の同じ語を位置で見分けている指摘は、片方を退けても、もう片方は残す
+    return JSON.stringify([name, finding.label, original, bare(finding.target), suggestion, finding.targetOffset ?? -1]);
+  };
+  const dismissed = new Set(findings.filter((one) => one.status === "dismissed").map(keyOf));
+  dismissed.delete(undefined);
+  return new Set(
+    findings
+      .filter((one) => one.status === "pending" && !one.decision && dismissed.has(keyOf(one)))
+      .map((one) => one.id)
+  );
+}
+
+/**
  * その指摘が期限切れか（設計書6.96.4）。
  *
  * **隠すためだけの判定である。** ここが `true` を返しても、ファイルからは

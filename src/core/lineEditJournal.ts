@@ -1,5 +1,5 @@
 import { applyFindingToText, carriedAimOf, walkOverEdit, type CarriedAim, type LineEdit, type LineWalk } from "./findingApply";
-import { locateFindings, type FindingLocationStatus } from "./findingLocation";
+import { isSettledRepetition, locateFindings, type FindingLocationStatus } from "./findingLocation";
 // 鍵は百分率符号を解いてから比べる（ブラウザ版の日本語の名前で、書く側と引く側が食い違わないように）
 import { pathKeyForComparison } from "./pathText";
 import type { Finding, FindingView } from "../models/finding";
@@ -360,7 +360,7 @@ export function locateFindingsCarrying<T extends Finding>(
     if (kept.has(finding.id)) continue;
     const text = texts.get(finding.file);
     const journalFile = journalFileOf(finding.file);
-    if (text === undefined || journalFile === undefined) continue;
+    if (text === undefined || journalFile === undefined || isSettledRepetition(finding, text)) continue;
     const carried = carryStoredFinding(journal, journalFile, finding, text);
     if (carried.kind === "carried") {
       located.push({

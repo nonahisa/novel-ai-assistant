@@ -1,4 +1,4 @@
-import { isFindingExpired, supersededFindingIds, type FindingView } from "../models/finding";
+import { dismissedTwinIds, isFindingExpired, supersededFindingIds, type FindingView } from "../models/finding";
 import { locateFinding } from "./findingLocation";
 import { findingRestoreOf } from "./findingSource";
 import { isSjisMarkFinding, placeSjisMarkFindings } from "./sjisMarkFinding";
@@ -50,8 +50,9 @@ export function visibleFindings(
   now: Date = new Date()
 ): FindingView[] {
   const superseded = supersededFindingIds(findings);
+  const twins = dismissedTwinIds(findings);
   return findings.filter(
-    (finding) => !superseded.has(finding.id) && isVisibleFinding(finding, retentionDays, now)
+    (finding) => !superseded.has(finding.id) && !twins.has(finding.id) && isVisibleFinding(finding, retentionDays, now)
   );
 }
 
@@ -165,9 +166,11 @@ export function findingPanelStatesOf<T extends FindingView>(
     placeSjisMarkFindings(findings.filter(isSjisMarkFinding), texts).map((row) => [row.id, row.line])
   );
   const superseded = supersededFindingIds(findings);
+  const twins = dismissedTwinIds(findings);
   return findings.map((finding) => {
     if (!isSjisMarkFinding(finding)) {
       const state = findingPanelStateOf(finding, texts.get(finding.file), retentionDays, now);
+      if (state.state === "pending" && twins.has(finding.id)) return { finding, state: "dismissed", line: finding.hintLine };
       // 新しい検知に置き換わったものは、パネルにも並ばない（`visibleFindings` と同じ）
       return state.state === "pending" && superseded.has(finding.id)
         ? { finding, state: "stale", line: finding.hintLine }

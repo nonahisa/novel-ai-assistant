@@ -1,5 +1,6 @@
 import { relocateQuote } from "./relocateQuote";
 import { normalizeForComparison } from "./groundedEvidence";
+import { isRepetitionGone } from "./repetitionFinding";
 import type { Finding, FindingView } from "../models/finding";
 import { comparesWholeLine, originalStartIn, wordRemains } from "../models/targetOffset";
 
@@ -34,18 +35,34 @@ export type FindingLocation =
   | { status: "found" | "moved" | "changed"; line: number }
   | { status: "lost" };
 
+/** 位置を決めるのに見る欄 */
+type PlacedFinding = Pick<Finding, "hintLine" | "original" | "before" | "after"> &
+  Partial<Pick<Finding, "target" | "targetOffset" | "lineAtDetection">> &
+  Pick<FindingView, "carriedLine" | "gone" | "twinPlace">;
+
 /**
- * 指摘の現在位置。
+ * 指摘の現在位置。同語反復は、引いた文が残っていても、挙げた語の重なりが無くなれば「消えた」にする。
  *
  * @param finding 残してあった指摘
  * @param text いまの本文（そのファイルの全文）
  */
 export function locateFinding(
-  finding: Pick<Finding, "hintLine" | "original" | "before" | "after"> &
-    Partial<Pick<Finding, "target" | "targetOffset" | "lineAtDetection">> &
-    Pick<FindingView, "carriedLine" | "gone" | "twinPlace">,
+  finding: PlacedFinding & Partial<Pick<Finding, "message">>,
   text: string
 ): FindingLocation {
+  const place = placeFinding(finding, text);
+  return place.status !== "lost" &&
+    isRepetitionGone(text.split(/\r\n|\r|\n/u), place.line, finding.original, finding.message)
+    ? { status: "lost" }
+    : place;
+}
+
+/** 引いた文は在るが、挙げた語の重なりが無くなったので外す指摘か（控えから並べ直さない） */
+export function isSettledRepetition(finding: Finding, text: string): boolean {
+  return placeFinding(finding, text).status !== "lost" && locateFinding(finding, text).status === "lost";
+}
+
+function placeFinding(finding: PlacedFinding, text: string): FindingLocation {
   if (finding.gone) return { status: "lost" };
   // 行を持つ指摘は、行ごと探す（短い窓で探すと、上に足された別の行の同じ語へ移る）
   const whole = comparesWholeLine(finding);

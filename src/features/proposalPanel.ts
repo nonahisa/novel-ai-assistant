@@ -2062,7 +2062,8 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       for (const row of rows) {
         // 読み込みを待つあいだに、作者が［適用］や［見送る］を押していることがある
         if (!isFixCheckTarget(row)) continue;
-        const state = rowStateInText(text, row, lines);
+        const message = [row.reason, row.detail].filter(Boolean).join("：");
+        const state = rowStateInText(text, { ...row, message }, lines);
         let fixed = state === "lost";
         // 行ぜんたいで照らす行：行は書き換わったが、直す語は残っている（「直した」ではない）
         let lineChanged = state === "changed";
