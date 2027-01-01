@@ -110,7 +110,7 @@ test("打つ面の縦書き：行の端・話の端へ動き、Shift と一緒�
 }, 60_000);
 
 test("Mac でなければ動かさない", async () => {
-  const h = (await open(TEXT, { vertical: true })) as unknown as Opened;
+  const h = (await open(TEXT, { vertical: true, mac: false })) as unknown as Opened;
   await h.caret("二行目", true);
   await h.page.waitForTimeout(80);
   await command(h, "ArrowDown");
