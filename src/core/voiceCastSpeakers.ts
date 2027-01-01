@@ -1,4 +1,5 @@
 import { castEntryKey, castLookup, type CastDialogue, type CastEntry } from "./voiceCast";
+import { fromSiteNotation, stripRuby } from "./ruby";
 
 /**
  * 台詞の話者を、朗読と別に全部の話へ付ける——混ぜ方と数え方（設計書6.42.6）。
@@ -112,8 +113,19 @@ export function absentFromEpisode(
   person: { name: string; aliases: readonly string[]; narrates?: unknown }
 ): boolean {
   if (person.narrates) return false;
-  return ![person.name, ...person.aliases].some((name) => name !== "" && text.includes(name));
+  // 「山田 太郎」とだけ登録した人物が、本文では「山田太郎」「山田」、ルビ付きの `{山田|やまだ}` で出る。
+  // 居る人物を消すより、居ない人物の答えが残るほうがよいので、広めに「出ている」とみる
+  const plain = fromSiteNotation(text);
+  const body = stripRuby(plain).replace(NAME_GAP, "");
+  return ![person.name, ...person.aliases].some((name) =>
+    [name.replace(NAME_GAP, ""), ...name.split(NAME_GAP).filter((part) => Array.from(part).length >= 2)].some(
+      (one) => one !== "" && body.includes(one)
+    )
+  );
 }
+
+/** 姓と名の間の空白・中黒 */
+const NAME_GAP = /[\s・･＝=]+/gu;
 
 export interface SpeakerTally {
   dialogues: number;

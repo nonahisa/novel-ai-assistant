@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { AIRegistry } from "../../../src/ai/registry";
 import { AIError } from "../../../src/ai/types";
 import type { CastEntry, CastFile } from "../../../src/core/voiceCast";
+import { absentFromEpisode } from "../../../src/core/voiceCastSpeakers";
 import type { WorkEntry } from "../../../src/models/types";
 
 /**
@@ -223,6 +224,25 @@ describe("台詞の話者を全部の話へ付ける", () => {
     state.people[0].aliases = ["あかりちゃん"];
     await run();
     expect(speakers("/w/1.txt")).toEqual(["灯"]);
+  });
+
+  test.each([["空白なし", "山田太郎が言った。"], ["姓だけ", "山田は言った。"], ["ルビ付き", "{山田|やまだ}{太郎|たろう}が言った。"], ["縦線のルビ", "｜山田《やまだ》は言った。"]])(
+    "「山田 太郎」とだけ登録した人物は、本文の書き方が違っても出ているとみる：%s",
+    (_name, text) => {
+      expect(absentFromEpisode(text, { name: "山田 太郎", aliases: [] })).toBe(false);
+      expect(absentFromEpisode("誰もいない。", { name: "山田 太郎", aliases: [] })).toBe(true);
+    }
+  );
+
+  test("推定している間に話が差し込まれ、同じ名前のファイルが別の話になったら、書かない", async () => {
+    state.generate.mockImplementationOnce(async () => {
+      state.texts.set("/w/2.txt", "「差し込んだ話の台詞」\n灯と蓮がいた。\n");
+      return reply("灯");
+    });
+    expect((await run())?.failedEpisodes).toEqual(["/w/2.txt"]);
+    expect(state.cast.has("/w/2.txt")).toBe(false);
+    expect(speakers("/w/3.txt")).toEqual(["灯"]);
+    expect(state.warnings.join()).toContain("もう一度始める");
   });
 
   test("競合の印がある話・記録の壊れた話は訊く前に外し、外したことを先に言う", async () => {

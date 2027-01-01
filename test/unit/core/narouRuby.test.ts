@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { longNarouRubyNotice } from "../../../src/core/narouRuby";
+import { longNarouRubyNotice, unescapedKeptNotice } from "../../../src/core/narouRuby";
 import { parenRubyLineMark } from "../../../src/core/parenRuby";
 import { convertForPosting } from "../../../src/core/postingConvert";
 import { postingCopyTargetFor } from "../../../src/core/postingCopyTargets";
@@ -74,6 +74,9 @@ describe("ルビを避ける縦線（｜(かな)）", () => {
     expect(to("alphapolis", text)).toBe("山田太郎(やまだたろう)と港《みなと》へ。次郎（じろう）も。");
     expect(to("note", text)).toBe("山田太郎(やまだたろう)と港（みなと）へ。次郎（じろう）も。");
   });
+  test("読みに括弧を入れたルビの縦線は外さない（波括弧が読者に見えない）", () => {
+    for (const site of ["kakuyomu", "alphapolis", "note"] as const) expect(to(site, "{漢字|（かな）}だ"), site).not.toMatch(/[{}]/);
+  });
   test("表の区切りの縦線と、ルビの縦線は外さない", () => {
     expect(to("note", "| 名 | 読 |\n|---|---|\n|太郎|(たろう)|")).toContain("|太郎|(たろう)|");
     expect(to("kakuyomu", "｜思い出《おもいで》と太郎｜（1980年）")).toBe("｜思い出《おもいで》と太郎｜（1980年）");
@@ -91,6 +94,23 @@ describe("「そのまま」と決めた丸括弧は、なろうでルビにし�
   });
   test("足した縦線を、うしろのルビの始まりと読ませない", () => {
     expect(to("narou", "お酒(アルコール)を港《みなと》と｜灯《ひ》で。", [kept("酒（アルコール）")])).toBe("お酒｜(アルコール)を｜港《みなと》と｜灯《ひ》で。");
+  });
+  // 縦線のあと10文字以内に《が来ると、そこまでを語とするルビになる（見直しで見つけた。2027-01-01）
+  test.each([
+    ["かなのあとの《》", "彼は酒(アルコール)を《鑑定》した。"],
+    ["漢字のあとの、かなでない《》", "酒(アルコール)と鬼《悪魔》"],
+    ["かなの語の《》", "酒(アルコール)とベル《りん》"],
+  ])("すぐうしろに、ふつうの括弧の《》があれば縦線を置かず、数を言う：%s", (_name, text) => {
+    expect(to("narou", text, [kept("酒（アルコール）")])).toBe(text);
+    expect(unescapedKeptNotice(text, [kept("酒（アルコール）")])).toContain("1か所");
+  });
+  test("《》が遠い・間に縦線がある・傍点になる《《》》なら、縦線を置く", () => {
+    const sake = [kept("酒（アルコール）")];
+    expect(to("narou", "酒(アルコール)を飲んでから、彼は《鑑定》した。", sake)).toBe("酒｜(アルコール)を飲んでから、彼は《鑑定》した。");
+    expect(to("narou", "酒(アルコール)を《《大事》》に", sake)).toBe("酒｜(アルコール)を｜大事《・・》に");
+    expect(to("narou", "酒(アルコール)と{港|みなと}", sake)).toBe("酒｜(アルコール)と｜港《みなと》");
+    expect(to("narou", "酒(アルコール)と酒(アルコール)を《鑑定》", sake)).toBe("酒｜(アルコール)と酒(アルコール)を《鑑定》".replace("と酒(", "と酒("));
+    expect(unescapedKeptNotice("酒(アルコール)だ。", sake)).toBe("");
   });
   test("ほかのサイトと、作者が縦線を付けたルビは変えない", () => {
     expect(to("kakuyomu", "お酒(アルコール)だ。", [kept("酒（アルコール）")])).toBe("お酒(アルコール)だ。");

@@ -1,4 +1,6 @@
 import { confirmAiOf } from "../core/confirmMemory";
+import { planPersonalitySummaries } from "../core/personalitySummary";
+import { PERSONALITY_SUMMARY_VERSION } from "../prompts/personalitySummary";
 import { reportStepStopped } from "../core/suiteAiSignals";
 import { readMemoMarkers } from "../core/memoMarkerStore";
 import * as vscode from "vscode";
@@ -814,7 +816,8 @@ export async function extractCharacters(
         ? "\n地の文の語り手が見つからなければ、その人の設定を読むために、もう1回AIを呼びます。"
         : "") +
       (saveKinds.has("characters")
-        ? "\n性格の記録が増えた人物は、短い要約も作ります（1人につき1回、AIを呼びます）。"
+        ? "\n性格の記録が3つ以上ある人物は、短い要約も作ります（1人につき1回、AIを呼びます）。" +
+          summaryCountNote(target ? 0 : planPersonalitySummaries(loaded.characters, PERSONALITY_SUMMARY_VERSION).length)
         : "");
     if (options.presaved) {
       // 保存つきの確認でもう［実行］が選ばれた読み直し（2回目）。同じことを訊かない
@@ -2762,4 +2765,9 @@ async function sourcesIfNarratorMissing(
     });
     return [];
   }
+}
+
+/** 要約のまだ無い人物の数。初めて作る回は、登場人物の数だけAIを呼ぶことがある */
+function summaryCountNote(count: number): string {
+  return count === 0 ? "" : `いまの資料では${count}人です。今回の抽出で記録が増えた人物も加わります。`;
 }

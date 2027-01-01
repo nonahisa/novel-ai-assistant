@@ -115,7 +115,7 @@ export async function assignSpeakersToEpisodes(
     return undefined;
   }
 
-  const { episodes, skipped } = await planEpisodes(work, characters, options.filePaths);
+  const { episodes, skipped, markers } = await planEpisodes(work, characters, options.filePaths);
   if (episodes.length === 0) {
     if (skipped.length > 0) void warnWithLog(skippedNote(skipped));
     else notifyDone("話者を推定する台詞（「」）がありません。");
@@ -204,6 +204,11 @@ export async function assignSpeakersToEpisodes(
       }
     }
     try {
+      // 待つ間に話を差し込む・消すと、同じ名前のファイルが別の話になる（`021.txt`）。台詞が変わっていたら書かない
+      const now = castDialogues((await readTextFile(episode.filePath)).text.replace(/\r\n?/g, "\n"), markers);
+      if (now.length !== episode.dialogues.length || now.some((one, i) => one.quote !== episode.dialogues[i].quote)) {
+        throw new Error("推定している間に本文が変わったため、話者を書いていません");
+      }
       const loaded = await loadVoiceCast(work, episode.filePath);
       const entries = mergeSpeakerAnswers(loaded.file.entries, episode.dialogues, answers);
       if (JSON.stringify(entries) !== JSON.stringify(loaded.file.entries)) {
@@ -324,7 +329,7 @@ async function planEpisodes(
   work: WorkEntry,
   characters: readonly Character[],
   filePaths: readonly string[] | undefined
-): Promise<{ episodes: PlannedEpisode[]; skipped: string[] }> {
+): Promise<{ episodes: PlannedEpisode[]; skipped: string[]; markers: Awaited<ReturnType<typeof readMemoMarkers>> }> {
   const people = characters.map(toCastPerson);
   const markers = await readMemoMarkers(work);
   const scan = await scanWork(work, { announce: true });
@@ -365,7 +370,7 @@ async function planEpisodes(
       skipped.push(file.filePath);
     }
   }
-  return { episodes, skipped };
+  return { episodes, skipped, markers };
 }
 
 function skippedNote(skipped: readonly string[]): string {

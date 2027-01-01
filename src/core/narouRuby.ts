@@ -55,9 +55,32 @@ export function splitLongNarouEmphasis(text: string): string {
   );
 }
 
+/** うしろのルビに縦線を付ける。足した縦線から `港《みなと》` までを1つの語と読ませない */
+const barRubies = (text: string): string =>
+  text.replace(TOKEN, (whole: string, _b, _r, bare: string | undefined) => (bare === undefined ? whole : `｜${whole}`));
+
+/**
+ * ここに縦線を置くと、うしろの `《鑑定》` がルビになるか。ふつうの括弧として書いた《》には、ルビを
+ * 避ける書き方が公式ヘルプに無い。`《《` と `{` は、あとで縦線つきのルビに直る
+ */
+function startsRuby(rest: string): boolean {
+  const base = /^([^|｜{《》]+)《(?!《)/.exec(rest)?.[1];
+  return base !== undefined && lengthOf(base) <= MAX;
+}
+
 /** 「そのまま」と決めた丸括弧の直前に、ルビを避ける縦線を置く。決めていない所は変えない */
 export function escapeKeptParens(source: string, kept: readonly ParenRubyKept[]): string {
-  if (kept.length === 0) return source;
+  return placeBars(source, kept).text;
+}
+
+/** 「そのまま」なのに縦線を置けず、なろうではルビになる丸括弧があるときの一言。無ければ空 */
+export function unescapedKeptNotice(source: string, kept: readonly ParenRubyKept[]): string {
+  const { left } = placeBars(source, kept);
+  return left === 0 ? "" : `「そのまま」と決めた丸括弧のうち${left}か所は、すぐうしろに《》があるため縦線を付けられず、ルビになります。`;
+}
+
+function placeBars(source: string, kept: readonly ParenRubyKept[]): { text: string; left: number } {
+  if (kept.length === 0) return { text: source, left: 0 };
   const keys = new Set(kept.map((one) => parenRubyKeptKey(one.word, one.line)));
   const columns = new Map<number, number[]>();
   for (const one of findParenRubies(toLf(source))) {
@@ -67,18 +90,30 @@ export function escapeKeptParens(source: string, kept: readonly ParenRubyKept[])
     if (!keys.has(parenRubyKeptKey(word, "")) && !keys.has(parenRubyKeptKey(word, parenRubyLineMark(word, one.lineText)))) continue;
     columns.set(one.line, [...(columns.get(one.line) ?? []), one.column + one.base.length]);
   }
-  if (columns.size === 0) return source;
+  if (columns.size === 0) return { text: source, left: 0 };
+  let left = 0;
   const lines = source.split("\n");
   for (const [line, at] of columns) {
-    let text = lines[line];
-    for (const column of [...at].reverse()) text = `${text.slice(0, column)}｜${text.slice(column)}`;
-    // 足した縦線から、うしろの `港《みなと》` までを1つの語と読ませない
-    lines[line] = text.replace(TOKEN, (whole: string, _b, _r, bare: string | undefined) => (bare === undefined ? whole : `｜${whole}`));
+    const text = lines[line];
+    let [end, done, added] = [text.length, "", false];
+    // うしろから置く。うしろに縦線があれば、そこで語が切れる
+    for (const column of [...at].sort((a, b) => b - a)) {
+      const rest = text.slice(column, end) + done;
+      const barred = barRubies(rest);
+      const unsafe = startsRuby(barred);
+      if (unsafe) left++;
+      else added = true;
+      done = unsafe ? rest : `｜${barred}`;
+      end = column;
+    }
+    const whole = text.slice(0, end) + done;
+    lines[line] = added ? barRubies(whole) : whole;
   }
-  return lines.join("\n");
+  return { text: lines.join("\n"), left };
 }
 
-const AVOIDING_BAR = new RegExp(`(?<=[^\\s|｜])[|｜](?=${KANA_PAREN})`, "g");
+/** 読みに括弧を入れたルビ `{漢字|（かな）}` の縦線は外さない（外すと波括弧が読者に見える） */
+const AVOIDING_BAR = new RegExp(`(?<=[^\\s|｜])[|｜](?=${KANA_PAREN})(?!(?<=\\{[^{}|｜]*[|｜])[^{}|｜]*\\})`, "g");
 
 /** ルビを避ける縦線を外す。丸括弧をルビにしないサイトでは、縦線がそのまま読者に見える */
 export function dropRubyAvoidingBars(text: string): string {

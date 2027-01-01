@@ -1,4 +1,5 @@
 import { logFailure, useLogFile } from "../core/logger";
+import { unescapedKeptNotice } from "../core/narouRuby";
 import { undecidedParenRubies } from "../core/parenRuby";
 import { ParenRubyKeptStore } from "../core/parenRubyKeptStore";
 import { postingSiteInfo, type PostingSiteId } from "../models/posting";
@@ -27,6 +28,8 @@ async function loadKept(work: WorkEntry): Promise<ParenRubyKept[]> {
  */
 export async function parenRubyCopyNotice(work: WorkEntry | undefined, source: string, site: PostingSiteId | undefined): Promise<string | undefined> {
   if (!work || site === undefined || undecidedParenRubies(source, site, []) === 0) return undefined;
-  const count = undecidedParenRubies(source, site, await loadKept(work));
-  return count === 0 ? undefined : `漢字のあとの丸括弧が${count}か所あり、${postingSiteInfo(site).label}ではルビに${site === "narou" ? "なります" : "なりません"}。`;
+  const kept = await loadKept(work);
+  const count = undecidedParenRubies(source, site, kept);
+  const leftNote = site === "narou" ? unescapedKeptNotice(source, kept) : "";
+  return count === 0 ? leftNote || undefined : `漢字のあとの丸括弧が${count}か所あり、${postingSiteInfo(site).label}ではルビに${site === "narou" ? "なります" : "なりません"}。${leftNote}`;
 }

@@ -556,13 +556,18 @@ export function keepProtagonistMark(
  * 別名の読み（設計書6.42.2）も同じに扱う。作者のデータで、しかも案のあとで原稿の
  * IMEが裏で埋めることがある——案の写しをそのまま書くと、埋めた読みが承認で消える。
  * いまの記録の読みを、**案の別名で刈り込んで**載せる（案で消えた別名の読みは消える）
+ *
+ * 容姿の細目（`physical`）も同じ。抽出も外部のAIの提案もこの欄の案を作らないので、案の側の値は
+ * 積んだ時点の写しでしかない（「読み・容姿の補完」や編集の画面で入れた分が、承認で消えていた。2027-01-01）。
+ * 読みは、案が空のときだけ、いまの記録のものを残す。名前を直す案では残さない（前の名前の読みになる）
  */
 export function keepAuthorOnlyMarks(
   next: Character,
   current: Pick<
     Character,
     "isProtagonist" | "dwellings" | "aliasReadings" | "narrates" | "introductionUse" | "personalitySummaryUse"
-  >
+  > &
+    Partial<Pick<Character, "physical" | "reading" | "name">>
 ): Character {
   const {
     dwellings: _ignored,
@@ -576,6 +581,8 @@ export function keepAuthorOnlyMarks(
     ...unmarked,
     ...(current.introductionUse ? { introductionUse: current.introductionUse } : {}),
     ...(current.personalitySummaryUse ? { personalitySummaryUse: current.personalitySummaryUse } : {}),
+    ...(current.physical !== undefined ? { physical: current.physical && { ...current.physical } } : {}),
+    ...(!next.reading && current.reading && current.name === next.name ? { reading: current.reading } : {}),
   };
   const withDwellings: Character =
     current.dwellings && current.dwellings.length > 0

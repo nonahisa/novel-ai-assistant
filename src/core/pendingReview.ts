@@ -1,5 +1,6 @@
 import {
   emptyCharacter,
+  keepAuthorOnlyMarks,
   parseCharacter,
   type Character,
 } from "../models/character";
@@ -228,7 +229,9 @@ export function assembleCharacterReview(
     // **積んだあとに作者が誤りとして落とした値**も同じ形で外す（2026-09-26）。
     // 外部AIの提案は置くときに取り下げるが、落とす前に置かれた案は写しの
     // まま並び、承認すると誤りの値が本体へ戻る
-    const values = settlePendingRejectedValues(current, settled.character);
+    const settledValues = settlePendingRejectedValues(current, settled.character);
+    // 書くときに、いまの記録から残す物（読み・容姿など）を、差分にも出さない
+    const values = { ...settledValues, character: keepAuthorOnlyMarks(settledValues.character, current) };
     const diff = diffCharacter(current, values.character, customFields);
     if (diff.changes.length === 0) {
       // 落とした値だけの案だったなら、そう名乗る（「何も変わらない」だけでは、
