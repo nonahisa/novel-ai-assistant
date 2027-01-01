@@ -23,7 +23,7 @@ export async function renameEpisodeFile(
    */
   hooks?: {
     beforeRename?: (from: string, to: string) => void;
-    afterRename?: (from: string) => void;
+    afterRename?: (from: string, to: string) => void;
   }
 ): Promise<string> {
   const cleaned = sanitizeFileName(subtitle).trim();
@@ -53,7 +53,7 @@ export async function renameEpisodeFile(
     { overwrite: false }
   );
   // 改名が通ってから閉じる（失敗したときに面だけが消えないように）
-  hooks?.afterRename?.(file.filePath);
+  hooks?.afterRename?.(file.filePath, target);
   return target;
 }
 

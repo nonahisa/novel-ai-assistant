@@ -7,12 +7,13 @@
  * （`closeRenamedManuscript` を通らない）ので、VS Code がタブを移すことに頼っている。単体テストでは写せない。
  *
  * 原稿エディターと、VS Code の標準の文字の画面の両方で見る。標準の文字の画面は、名前が変わると VS Code が
- * その種類の既定の画面（原稿エディター）で開き直すことがある。字の入る先が正しければよいので、どちらの画面でも打つ。
+ * ファイルの種類の割り当ての画面（原稿エディター）で開き直すので、そちらの試験では割り当てを外して起こす。
  * 題の無い名前（`002.txt`）は、別の話が空けた名前へ移るので、別に見る。話の名前を変える道（標準の文字の画面）と、付け替えの
  * 途中で一覧の古い行を押した場合も見る。AI・GitHub は呼ばない。
  */
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { expect, test } from "vitest";
 import { composeText, frameLayer, manuscriptFrames, openEpisode, placeCaretAfter } from "./support/manuscriptFrame";
 import { answerInput, waitForQuickInput } from "./support/quickInput";
@@ -26,9 +27,11 @@ import {
   dialogText,
   editorGroupTabs,
   focusTextEditor,
+  notificationTexts,
   pressDialogButton,
   pickQuickPickRow,
   pressWorkbenchKey,
+  quickOpen,
   quickPickRows,
   readTabState,
   tabIsDirty,
@@ -46,12 +49,14 @@ const NEW_NAME = "第3話_つづき.txt";
 const MARKER = "二話の本文。";
 const TYPED = "あとから足した字";
 
-const AS_TEXT_PRESS = "Control+Alt+Shift+F6";
 const REOPEN_PRESS = "Control+Alt+Shift+F7";
 const LAUNCH = {
   ...SIDEBAR_LAUNCH,
-  keybindings: [...SIDEBAR_LAUNCH.keybindings, { key: "ctrl+alt+shift+f6", command: "workbench.action.reopenTextEditor" }, { key: "ctrl+alt+shift+f7", command: "workbench.action.reopenWithEditor" }],
+  keybindings: [...SIDEBAR_LAUNCH.keybindings, { key: "ctrl+alt+shift+f7", command: "workbench.action.reopenWithEditor" }],
 };
+
+/** ファイルの種類の割り当てを外す。VS Code は名前の変わったタブを割り当ての画面で開き直すので、外さないと文字の画面のまま見られない */
+const AS_TEXT_LAUNCH = { ...LAUNCH, settings: { ...SIDEBAR_LAUNCH.settings, "workbench.editorAssociations": {} } };
 
 const names = async (session: E2ESession): Promise<string[]> =>
   (await readdir(session.manuscriptFolder)).filter((name) => name.endsWith(".txt")).sort();
@@ -142,15 +147,14 @@ test("標準の文字の画面で開いている話の前に挿入しても、�
     EPISODES,
     async (session) => {
       const { page } = session;
-      await openEpisode(page, OLD_NAME, MARKER);
-      await pressWorkbenchKey(page, AS_TEXT_PRESS);
+      await quickOpen(page, OLD_NAME);
       await waitUntil(async () => (await textEditorVisibleText(page)).includes(MARKER), "文字の画面に替わる", 15_000);
       await insertBeforeSecond(session);
       await waitInsertedInFront(session);
       await typeIn(session, NEW_NAME, MARKER, TYPED);
       await expectOnlyMoved(session);
     },
-    LAUNCH
+    AS_TEXT_LAUNCH
   );
 }, 180_000);
 
@@ -162,8 +166,7 @@ test("標準の文字の画面で開いている話の名前を変えても、�
     [{ name: from, text: "【タイトル】\nはじまり\n\n【本文】\n　朝の駅は静かだった。\n" }],
     async (session) => {
       const { page } = session;
-      await openEpisode(page, from, "朝の駅は静かだった");
-      await pressWorkbenchKey(page, AS_TEXT_PRESS);
+      await quickOpen(page, from);
       await waitUntil(async () => (await textEditorVisibleText(page)).includes("朝の駅"), "文字の画面に替わる", 15_000);
       await showSidebar(page, E2E_WORK_TITLE);
       await collapseSidebarPane(page, "AIに相談");
@@ -179,7 +182,7 @@ test("標準の文字の画面で開いている話の名前を変えても、�
       await waitUntil(async () => (await textOf(session, to)).includes(TYPED), "打った字が、新しい名前のファイルに入る", 15_000);
       await holdsFor(async () => (await names(session)).join() === to, "前の名前のファイルができないまま", 3_000);
     },
-    LAUNCH
+    AS_TEXT_LAUNCH
   );
 }, 180_000);
 
@@ -198,20 +201,38 @@ test("話数を付け替えている途中に一覧の古い行を押しても�
           await page.waitForTimeout(30);
         }
       });
+      /*
+        一覧を押すのは間に合わないことがある（ノートPCで 0/15）。一覧の行が持つのと同じ命令を、古い名前で必ず1回走らせる。
+        フォルダーの場所は起動するまで決まらないので、キーの割り当てをここで足す（VS Code は書き換えを読み直す）
+      */
+      const keys = path.join(session.root, "user-data", "User", "keybindings.json");
+      const bound = JSON.parse(await readFile(keys, "utf8")) as unknown[];
+      const old = { $mid: 1, scheme: "file", path: decodeURIComponent(pathToFileURL(path.join(session.manuscriptFolder, OLD_NAME)).pathname) };
+      await writeFile(keys, JSON.stringify([...bound, { key: "ctrl+alt+shift+f5", command: "novelai.openEpisode", args: old }]), "utf8");
       await page.waitForTimeout(2_000);
+      await pressWorkbenchKey(page, "Control+Alt+Shift+F5");
+      await page.waitForTimeout(4_000);
+      const front = await page.evaluate(() => document.querySelector(".editor-group-container.active .editor-container")?.textContent?.slice(0, 200) ?? "");
+      console.log(`T0107：古い名前で開いた画面：${front || "（本文の画面か、字の無い画面）"}／知らせ：${JSON.stringify(await notificationTexts(page))}`);
       const tabs = (await editorGroupTabs(page)).flat();
+      // ここでタブが出なければ、この試験は害の有無を見ていない
+      console.log(`T0107：古い名前のタブ：${tabNamesInclude(tabs, OLD_NAME) ? "開いた" : "開かなかった"}（${tabs.join(" / ")}）`);
       console.log(`T0107：古い名前のタブが見えた回数 ${seen}/15、終わりに残ったか ${tabNamesInclude(tabs, OLD_NAME)}`);
       if (tabNamesInclude(tabs, OLD_NAME)) {
         // 「開けませんでした」の画面なら、書けないので害は無い。本文が出ていて書けるときだけ、打って保存してみる
         await activateTab(page, OLD_NAME);
         await page.waitForTimeout(1_500);
+        let typed = 0;
         for (const frame of await manuscriptFrames(page)) {
-          if (!(await composeText(frame).catch(() => "")).includes(MARKER)) continue;
-          await placeCaretAfter(frame, MARKER).catch(() => undefined);
+          if (!(await frameLayer(page, frame).catch(() => undefined))?.inFront) continue;
+          if ((await frame.locator("#compose").count()) === 0) continue;
+          await frame.locator("#compose").click({ timeout: 5_000 }).catch(() => undefined);
           await page.keyboard.insertText(TYPED);
           await page.waitForTimeout(500);
           await page.keyboard.press("ControlOrMeta+KeyS");
+          typed++;
         }
+        console.log(`T0107：古い名前の画面で打って保存した回数 ${typed}`);
       }
       await holdsFor(async () => !(await names(session)).includes(OLD_NAME), `前の名前のファイルができないまま（タブ：${tabs.join(" / ")}）`, 4_000);
       expect(await names(session)).toHaveLength(4);

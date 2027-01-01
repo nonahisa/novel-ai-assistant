@@ -108,7 +108,7 @@ export async function convertOne(
     const already = decision.refusal === "target_exists" ? convertedNameIn(filePath, names) : undefined;
     if (already) {
       // 元の名前の面が残っていると、そこへ打って保存したときに .txt が復活する（未保存の面は閉じない）
-      closeRenamedManuscript(filePath);
+      closeRenamedManuscript(filePath, path.join(path.dirname(filePath), already));
       return path.join(path.dirname(filePath), already);
     }
     void vscode.window.showErrorMessage(
@@ -250,7 +250,7 @@ export async function renamePreservingContent(
     失敗したときに面だけが消える。**閉じるのは新しい `.md` を開く前**でよい
     （促しもその順で、あとにすると開いた面が `dispose` に巻き込まれる）。
   */
-  closeRenamedManuscript(plan.from);
+  closeRenamedManuscript(plan.from, plan.to);
 }
 
 /**

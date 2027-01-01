@@ -4237,7 +4237,9 @@ ${EDITOR_RESCUE_RULES_SOURCE}
       showSaveFail(
         "failed",
         "保存できませんでした：" + reason + "。本文をコピーで控えてから、" +
-          "もう一度" + saveButtonName() + "を押すか、Ctrl+S を試してください。"
+          (message.moved === true
+            ? "作品一覧で新しい名前の話を開いてください。"
+            : "もう一度" + saveButtonName() + "を押すか、Ctrl+S を試してください。")
       );
       return;
     }

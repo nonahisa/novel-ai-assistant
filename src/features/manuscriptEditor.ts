@@ -154,6 +154,7 @@ import {
 } from "../core/editQueue";
 import { createPageSeq, type PageSeq } from "../core/pageSeq";
 import { RenameLateEdits } from "../core/renameLateEdits";
+import { movedSaveProblem, noteManuscriptMoved } from "./movedManuscripts";
 import { stopOldNameWatch } from "./oldNameWatch";
 import {
   createScreenEditLedger,
@@ -1111,8 +1112,11 @@ export function carryAppearanceToRenamed(from: string, to: string): void {
  *
  * **未保存なら閉じない。** 打ちかけを巻き添えにするほうが重い
  * （変換の前に保存を通しているので、ここへ来るのは保存できなかった場合だけ）。
+ *
+ * @param to 新しい名前。残った面からの保存を止めるために控える（`movedManuscripts.ts`）
  */
-export function closeRenamedManuscript(from: string): void {
+export function closeRenamedManuscript(from: string, to?: string): void {
+  if (to !== undefined) noteManuscriptMoved(from, to);
   // 前の改名の見張りは、名前がまた変わったら的外れになる（話数の付け替えはここを通らない。stopOldNameWatch）
   stopOldNameWatch(from);
   // **同じ原稿の面が2枚あれば、両方閉じる**（6.25.11）。1枚でも残すと、
@@ -5813,6 +5817,7 @@ export class ManuscriptEditorProvider
     }
     const result = await runSaveRequest(target, {
       waitApplied: () => tracker.waitFor(lastEdit, SAVE_APPLY_WAIT_MS),
+      blocked: () => movedSaveProblem(fromUri(document.uri)),
       isDirty: () => document.isDirty,
       save: () => Promise.resolve(document.save()),
       // 内訳の「このファイル」と同じ数え方（画面に出す数と食い違わせない）

@@ -34,6 +34,8 @@ export interface SaveResult {
    * 印が本体と食い違って下りていることがある（`runSaveRequest`）ので、あとから見分けられるようにする
    */
   cleanBefore?: true;
+  /** ファイルの名前が変わっていた。もう一度押しても保存できないので、画面は新しい名前を開くよう案内する */
+  moved?: true;
   /** このあと続けて同期を始める（［保存・同期］。設計書6.124.4） */
   syncing?: true;
 }
@@ -114,6 +116,8 @@ export function createAppliedTracker(): AppliedTracker {
 
 /** 保存の手順で、呼び出し側（VS Code の文書）に頼むこと */
 export interface SaveSteps {
+  /** 保存してはいけない訳（画面にそのまま出す）。無ければ保存する。便を当て終わってから訊く */
+  blocked?: () => Promise<string | undefined>;
   /** 頼まれた番号までの便が当たるのを待つ */
   waitApplied(seq: number): Promise<AppliedWait>;
   /** 文書が未保存か */
@@ -199,6 +203,8 @@ export async function runSaveRequest(seq: number, steps: SaveSteps): Promise<Sav
   if (waited === "timeout") {
     return fail("打った字を原稿へ入れ終わる前に時間切れになりました（保存はしていません）");
   }
+  const problem = await steps.blocked?.();
+  if (problem !== undefined) return { ...fail(problem), moved: true };
   const dirtyBefore = steps.isDirty();
   // 待っている間に作者が続きを打つことがある。確かめるのは「頼まれたときの本文」
   const wanted = steps.text();

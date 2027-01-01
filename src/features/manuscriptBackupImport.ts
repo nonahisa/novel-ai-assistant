@@ -99,7 +99,7 @@ export async function importBackupIntoWork(input: {
   readonly document?: vscode.TextDocument;
   readonly renameHooks?: {
     beforeRename?: (from: string, to: string) => void;
-    afterRename?: (from: string) => void;
+    afterRename?: (from: string, to: string) => void;
   };
 }): Promise<ManuscriptImportResult> {
   const { work, filePath, scan } = input;

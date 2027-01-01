@@ -20,6 +20,7 @@ import type {
 } from "../core/episodeRenumber";
 import { describeLedgerFollowSummary, type LedgerFollowSummary } from "./episodeLedgers";
 import { markOwnOpening } from "./manuscriptTab";
+import { noteManuscriptMoved } from "./movedManuscripts";
 
 /**
  * 挿入・削除で共通に使う部品（設計書6.67）。
@@ -42,6 +43,7 @@ const LOCAL_TIMEOUT_MS = 15_000;
 export async function renumberEpisodeFile(from: string, to: string): Promise<void> {
   markOwnOpening(to);
   await vscode.workspace.fs.rename(path.toUri(from), path.toUri(to), { overwrite: false });
+  noteManuscriptMoved(from, to);
 }
 
 /** 付け替えの範囲に競合マーカーの残る話が含まれていないか（設計書6.67の実装指示） */

@@ -271,7 +271,7 @@ export async function applyEpisodeRename(
       { overwrite: false }
     );
     // 古い名前の面を閉じる（残すと保存で消えたはずのファイルが復活する。6.12.1）
-    if (!caseOnly) closeRenamedManuscript(episode.filePath);
+    if (!caseOnly) closeRenamedManuscript(episode.filePath, target);
   } catch (error) {
     void vscode.window.showErrorMessage(
       `名前を変えられませんでした: ${

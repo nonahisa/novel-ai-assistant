@@ -713,6 +713,7 @@ import {
   renameWithSubtitle,
 } from "./features/episodeCopy";
 import { NoteTitleRenamer } from "./features/noteTitleRename";
+import { noteManuscriptMoved, watchMovedManuscriptSaves } from "./features/movedManuscripts";
 import { stopOldNameWatch } from "./features/oldNameWatch";
 import {
   removeChapter,
@@ -2711,8 +2712,13 @@ export async function activate(
     vscode.workspace.onDidCloseTextDocument((document) => noteTitleRenamer.documentClosed(document)),
     // エクスプローラーでの改名（F2 などは、古い名前の面を閉じる所で伝える）
     vscode.workspace.onDidRenameFiles((event) => {
-      for (const file of event.files) stopOldNameWatch(fromUri(file.oldUri));
-    })
+      for (const file of event.files) {
+        stopOldNameWatch(fromUri(file.oldUri));
+        noteManuscriptMoved(fromUri(file.oldUri), fromUri(file.newUri));
+      }
+    }),
+    // 前の名前の画面が残っていて、保存で前の名前のファイルがまたできたら知らせる（受付 T0107）
+    watchMovedManuscriptSaves((filePath) => workOfPath(registry, filePath))
   );
   // 作者が「エディターを再度開く」で画面を選んだかを見分ける（設計書6.25.5）。画面がつながりに来る前から見張る
   context.subscriptions.push(watchReplacedFaces());

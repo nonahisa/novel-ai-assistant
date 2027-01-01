@@ -20,7 +20,7 @@ describe("サブタイトルの改名でも見た目を引き継ぐ", () => {
     const body = src.slice(src.indexOf("export async function renameWithSubtitle("));
     const carry = body.indexOf("carryAppearanceToRenamed(episode.filePath, target)");
     const rename = body.indexOf("vscode.workspace.fs.rename(");
-    const close = body.indexOf("closeRenamedManuscript(episode.filePath)");
+    const close = body.indexOf("closeRenamedManuscript(episode.filePath, target)");
     expect(carry).toBeGreaterThan(0);
     expect(rename).toBeGreaterThan(carry);
     expect(close).toBeGreaterThan(rename);
@@ -30,7 +30,7 @@ describe("サブタイトルの改名でも見た目を引き継ぐ", () => {
     const src = read("src/core/episodeRename.ts");
     const carry = src.indexOf("hooks?.beforeRename?.(file.filePath, target)");
     const rename = src.indexOf("vscode.workspace.fs.rename(");
-    const close = src.indexOf("hooks?.afterRename?.(file.filePath)");
+    const close = src.indexOf("hooks?.afterRename?.(file.filePath, target)");
     expect(carry).toBeGreaterThan(0);
     expect(rename).toBeGreaterThan(carry);
     expect(close).toBeGreaterThan(rename);

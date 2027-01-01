@@ -142,7 +142,7 @@ export async function importIntoEpisode(input: {
    */
   readonly renameHooks?: {
     beforeRename?: (from: string, to: string) => void;
-    afterRename?: (from: string) => void;
+    afterRename?: (from: string, to: string) => void;
   };
 }): Promise<ManuscriptImportResult> {
   const { work, filePath, source, scan } = input;
@@ -605,7 +605,7 @@ export async function writeIntoCurrent(input: {
   readonly emphasis: EmphasisSite;
   readonly renameHooks?: {
     beforeRename?: (from: string, to: string) => void;
-    afterRename?: (from: string) => void;
+    afterRename?: (from: string, to: string) => void;
   };
   readonly sourceName: string;
   readonly overwrite: boolean;

@@ -55,7 +55,7 @@ describe("記事の題をファイル名へ：原稿エディターの繋ぎ", (
   test("名前がまた変わったら、前の改名の見張りをやめる（製品の中の改名と、エクスプローラーの改名）", () => {
     const close = source.slice(source.indexOf("export function closeRenamedManuscript("));
     expect(close.slice(0, 300)).toContain("stopOldNameWatch(from);");
-    expect(srcSource("extension.ts")).toMatch(/onDidRenameFiles\(\(event\) => \{\s*for \(const file of event\.files\) stopOldNameWatch\(fromUri\(file\.oldUri\)\);/);
+    expect(srcSource("extension.ts")).toMatch(/onDidRenameFiles\(\(event\) => \{\s*for \(const file of event\.files\) \{\s*stopOldNameWatch\(fromUri\(file\.oldUri\)\);/);
   });
 
   test("回せなかった字は捨てずに控える", () => {

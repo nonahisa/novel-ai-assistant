@@ -11,6 +11,7 @@ import {
   type RenumberPlan,
 } from "../core/episodeRenumber";
 import { followEpisodeLedgers } from "./episodeLedgers";
+import { forgetMovedManuscript } from "./movedManuscripts";
 import { renumberBlockedByLedgers } from "./renumberPrecheck";
 import { renumberSyncCheck } from "./renumberSync";
 import {
@@ -390,6 +391,8 @@ async function createEpisodeFile(filePath: string, bytes: Uint8Array): Promise<b
     await atomicWriteFile(filePath, bytes, {
       mode: "create",
     });
+    // 付け替えで空いた名前に作った。ここへの保存は、もう止めない
+    forgetMovedManuscript(filePath);
     return true;
   } catch (error) {
     const detail = (await pathExists(filePath))

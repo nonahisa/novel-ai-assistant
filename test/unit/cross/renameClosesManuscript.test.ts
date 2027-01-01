@@ -35,7 +35,7 @@ const convert = readFileSync(
 describe("名前が変わったら、元の名前の面を閉じる", () => {
   test("閉じる口があり、未保存なら閉じない", () => {
     expect(editor).toContain(
-      "export function closeRenamedManuscript(from: string): void {"
+      "export function closeRenamedManuscript(from: string, to?: string): void {"
     );
     const body = editor.slice(
       editor.indexOf("export function closeRenamedManuscript("),
@@ -54,18 +54,18 @@ describe("名前が変わったら、元の名前の面を閉じる", () => {
       convert.indexOf("export async function renamePreservingContent("),
       convert.indexOf("export async function importNotation(")
     );
-    expect(body).toContain("closeRenamedManuscript(plan.from)");
+    expect(body).toContain("closeRenamedManuscript(plan.from, plan.to)");
 
     // **名前を変えたあとに閉じる。** 前に閉じると、`fs.rename` が失敗した
     // ときに面だけが消える
     const rename = body.indexOf("vscode.workspace.fs.rename(");
-    const close = body.indexOf("closeRenamedManuscript(plan.from)");
+    const close = body.indexOf("closeRenamedManuscript(plan.from, plan.to)");
     expect(rename).toBeGreaterThan(0);
     expect(close).toBeGreaterThan(rename);
 
     // 呼び出し側それぞれに書かない（片方だけ直る日が来る）。もう1か所は、ほかで .md に替わっていて
     // 名前を替えない道（`convertOne` の早い帰り）。替える道は上の1か所のまま
-    expect(convert.split("closeRenamedManuscript(plan.from)").length - 1).toBe(1);
+    expect(convert.split("closeRenamedManuscript(plan.from, plan.to)").length - 1).toBe(1);
     expect(convert.split("closeRenamedManuscript(").length - 1).toBe(2);
   });
 
