@@ -4,6 +4,7 @@ import * as path from "../core/paths";
 import type { EpisodeFile, WorkEntry } from "../models/types";
 import { extractEpisodeParts } from "../core/episodeCopy";
 import { convertForPosting } from "../core/postingConvert";
+import { keptParensFor } from "./parenRubyNotice";
 import { showPostingCopyNotice } from "./postingCopyNotice";
 import { readTextFile } from "../core/textFile";
 import { checkSubtitleRetitle, currentFileTitle } from "../core/episodeRenameName";
@@ -109,6 +110,7 @@ export async function copyBodyForPosting(
     trimEdges: true,
     // 作品のメモの印（設計書6.40.8）。壊れた設定では投げる——黙って既定にすると選んだ印の行が出る
     memoMarkers: await readMemoMarkers(work),
+    keptParens: await keptParensFor(work, target.site),
   });
   if (!conversion.text) {
     void vscode.window.showWarningMessage(

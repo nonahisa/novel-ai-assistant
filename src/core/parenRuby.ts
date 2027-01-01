@@ -97,11 +97,11 @@ export const parenRubyLineMark = (word: string, lineText: string): string => has
 /**
  * 投稿用にコピーした話に残る、まだ決めていない丸括弧の数。
  *
- * 小説家になろうは `漢字(かな)` もルビにする。note はルビをどれも括弧で書く。どちらも数えない
+ * 小説家になろうでは、言い添えの丸括弧までルビになるので数える。note はルビをどれも括弧で書くので数えない
  * @param source 変換する前の本文
  */
 export function undecidedParenRubies(source: string, site: PostingSiteId | undefined, kept: readonly ParenRubyKept[]): number {
-  if (site === undefined || site === "narou" || site === "note") return 0;
+  if (site === undefined || site === "note") return 0;
   const keys = new Set(kept.map((one) => parenRubyKeptKey(one.word, one.line)));
   return findParenRubies(toLf(source)).filter((one) => {
     const word = parenRubyWord(one);

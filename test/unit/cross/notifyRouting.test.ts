@@ -99,14 +99,15 @@ describe("その場限りの完了の行き先", () => {
     expect(
       doneCalls(notice).some((call) => call.trim() === "input.summary")
     ).toBe(true);
-    // 通知で出すのは、ボタンを添えるときと、以前から通知だった入口だけ
-    const shown = notice.match(/showInformationMessage\(input\.summary[^)]*\)/g);
+    // 通知で出すのは、ボタンを添えるとき・以前から通知だった入口・ルビにならない所を言うときだけ
+    const shown = notice.match(/showInformationMessage\(summary[^)]*\)/g);
     expect(shown?.sort()).toEqual([
-      "showInformationMessage(input.summary + (parens ?? \"\")",
-      "showInformationMessage(input.summary)",
+      "showInformationMessage(summary + (parens ?? \"\")",
+      "showInformationMessage(summary)",
     ]);
+    expect(notice).toContain('const popup = input.withoutButtons === "popup" || summary !== input.summary;');
     expect(notice).toMatch(
-      /if \(input\.withoutButtons === "popup"\) \{\s*void vscode\.window\.showInformationMessage\(input\.summary\);/
+      /if \(popup\) \{\s*void vscode\.window\.showInformationMessage\(summary\);/
     );
   });
 });

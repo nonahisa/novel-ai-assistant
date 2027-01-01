@@ -189,6 +189,7 @@ import { postingCopySource } from "../core/episodeCopy";
 import { collectedEpisodeLabel } from "./pickCollectedEpisode";
 // 貼り付け先ごとの分岐は、入口ではなく変換の側に置く（設計書6.84）
 import { convertForPosting } from "../core/postingConvert";
+import { keptParensFor } from "./parenRubyNotice";
 import { showPostingCopyNotice } from "./postingCopyNotice";
 // 開く列の決め方は素のエディタと1本にする（`editorColumn.ts`）
 import { columnForLocation } from "./editorColumn";
@@ -6869,6 +6870,7 @@ export class ManuscriptEditorProvider
     // 作品のメモの印（設計書6.40.8）。作品の外の原稿なら既定。壊れた設定では投げる
     const conversion = convertForPosting(source, target, {
       memoMarkers: work ? await readMemoMarkers(work) : DEFAULT_MEMO_MARKERS,
+      keptParens: await keptParensFor(work, target.site),
     });
 
     await vscode.env.clipboard.writeText(conversion.text);

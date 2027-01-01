@@ -4,7 +4,8 @@ import * as vscode from "vscode";
 import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import type { EpisodeFile, WorkEntry } from "../models/types";
 import { openSiteLink } from "./openSiteLink";
-import { parenRubyCopyNotice } from "./parenRubyNotice";
+import { longNarouRubyNotice } from "../core/narouRuby";
+import { keptParensFor, parenRubyCopyNotice } from "./parenRubyNotice";
 import { isLineChecked, rememberLineChecked } from "./postingLineCheck";
 import {
   firstUnpostedEpisodePath,
@@ -836,6 +837,7 @@ async function walkSite(input: {
   const converted = convertForPosting(input.body, postingCopyTargetFor(input.site), {
     trimEdges: true,
     memoMarkers: input.memoMarkers,
+    keptParens: await keptParensFor(input.work, input.site),
   });
   const body = converted.text;
 
@@ -1115,7 +1117,9 @@ async function walkSite(input: {
     hint += `／${info.label}には傍点の記法が無いため、傍点の印は外しました`;
   }
   const parens = await parenRubyCopyNotice(input.work, input.body, input.site);
-  if (parens) hint += `／${parens}「丸括弧ルビ一覧」で直せます`;
+  if (parens) hint += `／${parens}「丸括弧ルビ一覧」で${input.site === "narou" ? "決められます" : "直せます"}`;
+  const long = longNarouRubyNotice(body, input.site);
+  if (long) hint += `／${long}`;
 
   for (;;) {
     // 覚えは選ぶたびに変わりうるので、並べるたびに読む

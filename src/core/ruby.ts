@@ -594,8 +594,8 @@ export function toPostingNotation(
       return ONLY_DOTS.test(hashReading) ? emphasisIn(hashBase, style, site) : rubyIn(hashBase, hashReading, style);
     }
     if (bareBase === undefined || bareReading === undefined) return whole;
-    // 中黒だけなら、縦線があるときと同じ扱い（カクヨムでは `漢字《・・》` が傍点にならない）
-    if (ONLY_DOTS.test(bareReading)) return same && site === "narou" ? whole : emphasisIn(bareBase, style, site);
+    // カクヨムでは傍点にならず、なろうで縦線を省けるのは読みがかなのときだけ（公式ヘルプ）
+    if (ONLY_DOTS.test(bareReading)) return emphasisIn(bareBase, style, site);
     return same || !KANA_READING.test(bareReading) ? whole : rubyIn(bareBase, bareReading, style);
   });
 }

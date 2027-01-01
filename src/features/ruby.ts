@@ -37,6 +37,7 @@ import type { WorkFormatKey } from "../core/workFormat";
 import type { WorkEntry } from "../models/types";
 // 貼り付け先ごとの分岐は、入口ではなく変換の側に置く（設計書6.84）
 import { convertForPosting } from "../core/postingConvert";
+import { keptParensFor } from "./parenRubyNotice";
 import { showPostingCopyNotice } from "./postingCopyNotice";
 import { askText, cancelItem, isCancelItem } from "../views/dialogs";
 // 「本文が見つからない」ときの文言は1か所に置く（`extension.ts` と共用）
@@ -452,6 +453,7 @@ export async function copyForPosting(
     memoMarkers: work
       ? await readMemoMarkers(work)
       : cachedMemoMarkersForPath(fromUri(editor.document.uri)) ?? DEFAULT_MEMO_MARKERS,
+    keptParens: await keptParensFor(work, target.site),
   });
 
   await vscode.env.clipboard.writeText(conversion.text);

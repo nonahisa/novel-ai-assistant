@@ -570,6 +570,19 @@ describe("novel.read——投稿サイト用（posting）", () => {
     expect(result.notices.join("\n")).toContain("画像1枚");
   });
 
+  test("なろうの決まり：「そのまま」の丸括弧は縦線で避け、長いルビは知らせる。読めない控えでは止める", () => {
+    const folder = makeWork("決まり", { allow: ["novel.read"] });
+    const file = "本文/005_酒.txt";
+    write(folder, file, "　お酒(アルコール)と｜漢字《あいうえおかきくけこさ》。\n");
+    write(folder, "設定/paren_ruby_kept.json", { schemaVersion: 1, kept: [{ word: "酒（アルコール）", line: "" }] });
+    const result = postingOf({ folder, site: "narou", file });
+    expect(result.text).toContain("お酒｜(アルコール)と");
+    expect(result.notices.join("")).toContain("1か所");
+    expect(postingOf({ folder, site: "kakuyomu", file }).text).toContain("お酒(アルコール)と");
+    write(folder, "設定/paren_ruby_kept.json", "{ こわれ");
+    expect(() => postingOf({ folder, site: "narou", file })).toThrow();
+  });
+
   test("site・file が無ければ名前を挙げて断る", () => {
     const folder = makeWork("引数なし");
     expect(() => postingOf({ folder, file: "本文/001_灯.txt" })).toThrow(/site/);
