@@ -292,6 +292,8 @@ button.action {
   color: var(--vscode-button-foreground);
 }
 button.action:hover:not(:disabled) { background: var(--vscode-button-hoverBackground); }
+/* 上の「重ねたとき」は button.secondary より強い。背景だけが替わると、明るい配色で字が読めない */
+button.action.secondary:hover:not(:disabled) { background: var(--vscode-button-secondaryHoverBackground); }
 button.action:disabled { opacity: 0.5; cursor: default; }
 button.secondary {
   background: var(--vscode-button-secondaryBackground);
