@@ -461,6 +461,10 @@ export interface Character {
    * まとめた文と別の欄にするのは、もう1台でまとめ直したときに、作者の決めたことが消えないように
    */
   introductionUse?: "used" | "declined";
+  /** 積んだ性格の面をAIが1つの短い文にした物（`core/personalitySummary.ts`）。形は `introduction` と同じ */
+  personalitySummary?: CharacterIntroduction;
+  /** 作者が要約を「使わない」と決めた印。無ければ使う */
+  personalitySummaryUse?: "declined";
   /**
    * 作中での変化。作者が食い違いを「これは変化だ」と確定させたものが入る。
    * 話数と、分かれば作中の時期（`設定/timeline.json`）を持つ（設計書6.18）。
@@ -552,12 +556,34 @@ export function keepProtagonistMark(
  * 別名の読み（設計書6.42.2）も同じに扱う。作者のデータで、しかも案のあとで原稿の
  * IMEが裏で埋めることがある——案の写しをそのまま書くと、埋めた読みが承認で消える。
  * いまの記録の読みを、**案の別名で刈り込んで**載せる（案で消えた別名の読みは消える）
+ *
+ * 容姿の細目（`physical`）も同じ。抽出も外部のAIの提案もこの欄の案を作らないので、案の側の値は
+ * 積んだ時点の写しでしかない（「読み・容姿の補完」や編集の画面で入れた分が、承認で消えていた。2027-01-01）。
+ * 読みは、案が空のときだけ、いまの記録のものを残す。名前を直す案では残さない（前の名前の読みになる）
  */
 export function keepAuthorOnlyMarks(
   next: Character,
-  current: Pick<Character, "isProtagonist" | "dwellings" | "aliasReadings" | "narrates">
+  current: Pick<
+    Character,
+    "isProtagonist" | "dwellings" | "aliasReadings" | "narrates" | "introductionUse" | "personalitySummaryUse"
+  > &
+    Partial<Pick<Character, "physical" | "reading" | "name">>
 ): Character {
-  const { dwellings: _ignored, narrates: _ignoredNarrates, ...rest } = keepProtagonistMark(next, current);
+  const {
+    dwellings: _ignored,
+    narrates: _ignoredNarrates,
+    introductionUse: _ignoredIntroductionUse,
+    personalitySummaryUse: _ignoredSummaryUse,
+    ...unmarked
+  } = keepProtagonistMark(next, current);
+  // まとめた紹介・性格の要約を使うかも、作者だけが決める
+  const rest: Character = {
+    ...unmarked,
+    ...(current.introductionUse ? { introductionUse: current.introductionUse } : {}),
+    ...(current.personalitySummaryUse ? { personalitySummaryUse: current.personalitySummaryUse } : {}),
+    ...(current.physical !== undefined ? { physical: current.physical && { ...current.physical } } : {}),
+    ...(!next.reading && current.reading && current.name === next.name ? { reading: current.reading } : {}),
+  };
   const withDwellings: Character =
     current.dwellings && current.dwellings.length > 0
       ? { ...rest, dwellings: current.dwellings.map((entry) => ({ ...entry })) }
@@ -887,6 +913,10 @@ export function parseCharacter(raw: unknown): Character {
   if (introduction) character.introduction = introduction;
   else delete character.introduction;
   if (value.introductionUse !== "used" && value.introductionUse !== "declined") delete character.introductionUse;
+  const personalitySummary = parseIntroduction(value.personalitySummary);
+  if (personalitySummary) character.personalitySummary = personalitySummary;
+  else delete character.personalitySummary;
+  if (value.personalitySummaryUse !== "declined") delete character.personalitySummaryUse;
   // 別名の読み（設計書6.42.2）。**壊れた形は止める**。いまの別名に無い鍵は持たない
   // ——保存もこの関数を通るので、別名を消した道（パネル・まとめ・分け・差分の取り下げ）
   // のどれでも、対応する読みが一緒に消える

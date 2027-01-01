@@ -16,7 +16,7 @@ import { emptyWorldItem, worldItemFileName, type WorldItem } from "../../src/mod
 import { DEFAULT_SETTINGS_DIR } from "../../src/models/types";
 import { describeFakeRequests, fakeOllamaLaunch, passLocalAiGate, startFakeOllama, type FakeOllama } from "./support/fakeOllama";
 import { runCommand } from "./support/quickInput";
-import { settingsListRows, settingsPanelFrame } from "./support/settingsFixture";
+import { settingsListRows, settingsReaderFrame } from "./support/settingsFixture";
 import { withVsCode, type E2ESession } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
 import { activeTabNames, pickQuickPickRow, pressNoticeButton, pressWorkbenchKey, quickPickRows } from "./support/workbenchDom";
@@ -55,7 +55,16 @@ async function groupsOf(session: E2ESession): Promise<Record<string, unknown>> {
 
 async function panel(session: E2ESession): Promise<Frame> {
   let frame: Frame | undefined;
-  await waitUntil(async () => (frame = await settingsPanelFrame(session)) !== undefined, "設定資料パネルが開く", 30_000);
+  // ［案を見る］は製品が編集の画面へ移す。部品（settingsPanelFrame）に［編集］を押させると、読んでいた最初の項目が
+  // 選ばれ、その見出しだけ畳まれない（押せる間合いかどうかは機械の速さしだい。2027-01-01）
+  await waitUntil(
+    async () => {
+      frame = await settingsReaderFrame(session);
+      return frame !== undefined && !(await frame.evaluate(() => document.body.classList.contains("reading")).catch(() => true));
+    },
+    "まとまりの案を見せる編集の画面になる",
+    30_000
+  );
   return frame!;
 }
 
@@ -120,7 +129,7 @@ test("世界観まとめ：案を見て選んだ項目にだけ見出しが付�
       // 案は、パネルを閉じて開き直しても残る
       await waitUntil(async () => (await activeTabNames(page)).some((name) => name.includes("設定資料")), "設定資料のタブが前にある", 10_000);
       await pressWorkbenchKey(page, "ControlOrMeta+KeyW");
-      await waitUntil(async () => (await settingsPanelFrame(session)) === undefined, "パネルが閉じる", 15_000);
+      await waitUntil(async () => (await settingsReaderFrame(session)) === undefined, "パネルが閉じる", 15_000);
       const asked = fake!.requests.length;
       await runCommand(page, "世界観まとめ");
       frame = await panel(session);

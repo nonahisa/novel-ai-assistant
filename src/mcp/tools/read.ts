@@ -1,4 +1,6 @@
 import type { MemoMarkers } from "../../core/memoMarkers";
+import { longNarouRubyNotice, unescapedKeptNotice } from "../../core/narouRuby";
+import { keptParensOfSettings } from "./keptParensOfSettings";
 import { memoMarkersOfFolder } from "./memoMarkersOfFolder";
 import * as fs from "node:fs";
 import * as nodePath from "node:path";
@@ -1395,11 +1397,20 @@ function readPosting(folder: string, input: NovelReadInput): PostingReadResult {
     throw new McpToolError(`${shown} に本文が見つかりませんでした。`);
   }
 
-  const converted = convertForPosting(body, postingCopyTargetFor(site), { trimEdges: true, memoMarkers: memoMarkersOfFolder(folder) });
+  const keptParens = site === "narou" ? keptParensOfSettings(settingsDirOf(folder)) : [];
+  const converted = convertForPosting(body, postingCopyTargetFor(site), {
+    trimEdges: true,
+    memoMarkers: memoMarkersOfFolder(folder),
+    keptParens,
+  });
   const lines = converted.text.split("\n");
   const offset = input.offset ?? 0;
   // note は貼り付けでは入らないものがある。製品の知らせ（`noteCopyMessage`）と同じことを言う
   const noteNotices: string[] = [];
+  const longRuby = longNarouRubyNotice(converted.text, site);
+  if (longRuby) noteNotices.push(longRuby);
+  const unescaped = unescapedKeptNotice(body, keptParens);
+  if (unescaped) noteNotices.push(unescaped);
   if (converted.note) {
     if (converted.note.images.length > 0) {
       noteNotices.push(

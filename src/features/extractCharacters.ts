@@ -1,4 +1,6 @@
 import { confirmAiOf } from "../core/confirmMemory";
+import { planPersonalitySummaries } from "../core/personalitySummary";
+import { PERSONALITY_SUMMARY_VERSION } from "../prompts/personalitySummary";
 import { reportStepStopped } from "../core/suiteAiSignals";
 import { readMemoMarkers } from "../core/memoMarkerStore";
 import * as vscode from "vscode";
@@ -74,6 +76,7 @@ import {
   buildCharacterExtractPrompt,
 } from "../prompts/characterExtract";
 import { withAiTurnProgress } from "./aiTurn";
+import { summarizePersonalities } from "./personalitySummaries";
 import {
   logFailure,
   logStep,
@@ -811,6 +814,10 @@ export async function extractCharacters(
       costNotice +
       (narratorSources.length > 0
         ? "\n地の文の語り手が見つからなければ、その人の設定を読むために、もう1回AIを呼びます。"
+        : "") +
+      (saveKinds.has("characters")
+        ? "\n性格の記録が3つ以上ある人物は、短い要約も作ります（1人につき1回、AIを呼びます）。" +
+          summaryCountNote(target ? 0 : planPersonalitySummaries(loaded.characters, PERSONALITY_SUMMARY_VERSION).length)
         : "");
     if (options.presaved) {
       // 保存つきの確認でもう［実行］が選ばれた読み直し（2回目）。同じことを訊かない
@@ -1402,6 +1409,44 @@ export async function extractCharacters(
   // 作者が内容を見て承認したときにだけ反映する。
   const newCharacters = characterPlan?.created ?? [];
   const updatedCharacters = characterPlan?.updated ?? [];
+
+  /*
+    **性格の要約を作る**（作者の答え D0271「抽出するたびに作ります」。設計書6.5.10）。
+    既存の人物への変更は承認待ちに入るので、要約も同じ更新案に載せる（別に書くと、承認するまで
+    前の性格の要約が出る）。変更の無い人物の分だけ、その場で書く。AI を使うと確認していない回
+    （控えの答えだけで済む回）では呼ばない
+  */
+  if (characterPlan && aiConfirmed && !connectivityLost && !rateLimit.gaveUp) {
+    const planned = [...newCharacters, ...updatedCharacters];
+    const plannedIds = new Set(planned.map((character) => character.id));
+    let untouched: Character[] = [];
+    try {
+      // 前からの更新案がある人物は書かない。案は人物を丸ごと持つので、いま書いても承認で消える
+      const waiting = new Set((await new PendingUpdateStore(work).loadAll()).updates.map((update) => update.character.id));
+      // 1話だけの抽出で、関わりのない人物ぶんまで AI を呼ばない
+      untouched = target
+        ? []
+        : loaded.characters.filter((character) => !plannedIds.has(character.id) && !waiting.has(character.id));
+    } catch (error) {
+      // 更新案を読めなくても、抽出の結果は捨てない。変更の無い人物の要約を、次の回に回すだけ
+      log.step(`性格の要約：更新案を読めないため、今回の変更がある人物だけにします: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    const made = await summarizePersonalities(work, resolved.provider, resolved.model, [...planned, ...untouched]);
+    for (const character of planned) {
+      const summary = made.get(character.id);
+      if (summary) character.personalitySummary = summary;
+    }
+    for (const character of untouched) {
+      const personalitySummary = made.get(character.id);
+      if (!personalitySummary) continue;
+      try {
+        // 待つ間に作者が直していれば、控えのハッシュと合わずに投げる。その人物は次の回に任せる
+        await store.update({ ...character, personalitySummary });
+      } catch (error) {
+        log.step(`性格の要約を書けませんでした（${character.name}）: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+  }
 
   if (updatedCharacters.length > 0) {
     try {
@@ -2720,4 +2765,9 @@ async function sourcesIfNarratorMissing(
     });
     return [];
   }
+}
+
+/** 要約のまだ無い人物の数。初めて作る回は、登場人物の数だけAIを呼ぶことがある */
+function summaryCountNote(count: number): string {
+  return count === 0 ? "" : `いまの資料では${count}人です。今回の抽出で記録が増えた人物も加わります。`;
 }

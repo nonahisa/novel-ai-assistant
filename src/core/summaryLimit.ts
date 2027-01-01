@@ -25,6 +25,13 @@
  */
 export const SUMMARY_MAX_CHARS = 80;
 
+/**
+ * 性格の要約の上限。頼みには `SUMMARY_MAX_CHARS` を書き、受け取るのはここまで許す。
+ * 80字で切ると「…平民には横柄で。」と文が途中で終わった（2027-01-01、26b の実測で4人中1人）。
+ * 一覧の1行でなく、何百字にもなる列挙の代わりに読む所なので、長めでよい
+ */
+export const PERSONALITY_SUMMARY_MAX_CHARS = 120;
+
 export function clampSummary(
   value: string | null | undefined,
   maxChars = SUMMARY_MAX_CHARS

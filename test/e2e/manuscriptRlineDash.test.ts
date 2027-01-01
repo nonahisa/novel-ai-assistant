@@ -12,8 +12,8 @@ type Win = { HARNESS_UPDATE(text: string, more?: Record<string, unknown>): Promi
 const TEXT = "　踏み込んで――\n　次の行。\n";
 
 /** 2本の境目のあたりで、線の濃さが半分より薄い列の数 */
-async function gapOf(font: string, size: number): Promise<number> {
-  const h = (await open(TEXT, { vertical: true })) as unknown as Harness;
+async function gapOf(font: string, size: number, surface: Record<string, boolean> = {}): Promise<number> {
+  const h = (await open(TEXT, { vertical: true, ...surface })) as unknown as Harness;
   try {
     await h.view.evaluate(() => (window as unknown as Win).composeOff());
     const mark = markFontFor(font);
@@ -50,4 +50,8 @@ async function gapOf(font: string, size: number): Promise<number> {
 // 書体の無い機械では、後ろの書体で描かれて切れない（通る）
 test.each(['"Noto Sans JP", sans-serif', '"Noto Serif JP", serif', '"BIZ UDGothic", sans-serif'])("%s で切れ目が無い", async (font) => {
   for (const size of [16, 20, 24]) expect(await gapOf(font, size), `${size}px`).toBe(0);
+});
+
+test.each([["note", { note: true }], ["脚本", { script: true }]] as [string, Record<string, boolean>][])("%s の画面でも切れ目が無い", async (_, surface) => {
+  for (const font of ['"Noto Sans JP", sans-serif', '"Noto Serif JP", serif']) expect(await gapOf(font, 20, surface), font).toBe(0);
 });

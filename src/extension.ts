@@ -139,6 +139,7 @@ import {
 } from "./features/sceneMemoPanel";
 import { editTimeline } from "./features/chronicleEdit";
 import { unifyCharacterRecords } from "./features/unifyCharacters";
+import { fillCharacterDetails } from "./features/fillCharacterDetails";
 import { offerIntroductionReview, summarizeIntroductions } from "./features/summarizeIntroductions";
 import { groupWorldItems } from "./features/groupWorldItems";
 import { findDuplicateGroups } from "./core/characterDuplicateGroups";
@@ -174,7 +175,7 @@ import { renameWork } from "./features/renameWork";
 import { exportImeDictionary } from "./features/exportImeDictionary";
 import { exportEpisodePdf, exportPdf } from "./features/exportPdf";
 import { exportEpub } from "./features/exportEpub";
-import { openEpubEditorPanel } from "./features/epubEditorPanel";
+import { openEpubEditorPanel, openEpubEditors } from "./features/epubEditorPanel";
 import { manageCustomFields } from "./features/manageCustomFields";
 import { TermHighlighter } from "./views/termHighlight";
 import { findAction } from "./core/actionTree";
@@ -507,6 +508,7 @@ import {
 } from "./features/allWorksWritingStatsPanel";
 import { openSchedulePanel, refreshSchedulePanel, watchWorkloadSettings } from "./features/schedulePanel";
 import { openParenRubyPanel } from "./features/parenRubyPanel";
+import { openSpeakerListPanel } from "./features/speakerListPanel";
 import { openWorksInfoFromHelper, openWorksInfoPanel, type WorksInfoPanelDeps } from "./features/worksInfoPanel";
 import { isWebRuntime } from "./core/runtime";
 import { importHolidays } from "./features/holidayImport";
@@ -728,7 +730,7 @@ import {
 } from "./features/postingKit";
 import { reviewPosted } from "./features/postedReview";
 import { onPostingSaved, onPostingUnknownValues } from "./core/postingStore";
-import { setEpisodeRenameStatsFollower, setEpisodeRenameWorkLookup } from "./features/episodeLedgers";
+import { setEpisodeRenameStatsFollower, setEpisodeRenameWorkLookup, setOpenBookEditor } from "./features/episodeLedgers";
 import {
   RenameDriftChecker,
   registerExplorerRenameFollow,
@@ -2088,6 +2090,8 @@ export async function activate(
     refreshAllManuscriptCounts();
   });
   context.subscriptions.push({ dispose: () => setEpisodeRenameStatsFollower(undefined) });
+  setOpenBookEditor(openEpubEditors);
+  context.subscriptions.push({ dispose: () => setOpenBookEditor(undefined) });
 
   // 目標の達成を祝う（設計書6.3.8）。判定は保存を記録し終えたときだけ。
   // 祝うのは執筆統計（風船・花火）と原稿エディタの字数（✓ と内訳の一言）の2か所
@@ -7167,6 +7171,30 @@ export async function activate(
     })
   );
 
+  // 空いている読みと容姿の細目を、本文から埋める案を作る（設計書6.126。作者の答え 2026-12-06）
+  context.subscriptions.push(
+    registerCommand("novelai.fillCharacterDetails", async (node?: WorkNode) => {
+      const work = await resolveWork(node, registry, { title: "読み・容姿を補う作品を選択" });
+      if (!work) return CHECK_CANCELLED;
+      const result = await fillCharacterDetails(work, aiRegistry, async () => {
+        highlighter.invalidate();
+        await findOpenSettingsPanel(work.id)?.refreshFromDisk();
+      });
+      if (!result) return CHECK_CANCELLED;
+      if (result.failed > 0 || result.proposals === 0) {
+        const parts = [`案 ${result.proposals}件`];
+        if (result.failed > 0) parts.push(`できなかった ${result.failed}回（ログ参照）`);
+        notifyRunCompletion({
+          headline: result.cancelled ? "読み・容姿の補完（途中で中止）" : "読み・容姿の補完",
+          parts,
+          failedCount: result.failed,
+          aiFailures: result.aiFailures,
+        });
+      }
+      return result.cancelled ? CHECK_CANCELLED : CHECK_COMPLETED;
+    })
+  );
+
   // 世界観の項目を、題材ごとのまとまりに分ける案を作る（設計書6.5.14。作者の答え 2026-12-29、D0176②）
   context.subscriptions.push(
     registerCommand("novelai.groupWorldItems", async (node?: WorkNode) => {
@@ -10362,6 +10390,15 @@ export async function activate(
       const work = await resolveWork(node, registry);
       if (!work) return;
       await openParenRubyPanel(context, work, {
+        revealInManuscript: (filePath, line) => manuscriptProvider.revealLine(filePath, line),
+      });
+    }),
+    // 台詞の話者（設計書6.42.6）
+    registerCommand("novelai.openSpeakers", async (node?: WorkNode) => {
+      const work = await resolveWork(node, registry);
+      if (!work) return;
+      await openSpeakerListPanel(context, work, {
+        registry: aiRegistry,
         revealInManuscript: (filePath, line) => manuscriptProvider.revealLine(filePath, line),
       });
     }),

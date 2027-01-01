@@ -1,6 +1,8 @@
 import * as path from "path";
 import { beforeEach, describe, expect, test } from "vitest";
-import { openEpubEditorPanel } from "../../../src/features/epubEditorPanel";
+import { openEpubEditorPanel, openEpubEditors } from "../../../src/features/epubEditorPanel";
+import { setOpenBookEditor } from "../../../src/features/episodeLedgers";
+import { renumberBlockedByLedgers } from "../../../src/features/renumberPrecheck";
 import type { WorkEntry } from "../../../src/models/types";
 import { commands, FileSystemError, Uri, window, workspace } from "../support/vscodeStub";
 import { memoryFs } from "../support/memoryDisk";
@@ -184,6 +186,39 @@ function formOf(config: Record<string, unknown>): Record<string, unknown> {
     pageBreaks: config.pageBreaks,
   };
 }
+
+describe("話の付け替えと、開いている画面（設計書6.67.3）", () => {
+  beforeEach(() => {
+    setOpenBookEditor(openEpubEditors);
+    return () => setOpenBookEditor(undefined);
+  });
+  const placed = [{ episodePath: "本文/第1話.txt", afterParagraph: 1, imagePath: "a.png", caption: "" }];
+
+  test("未保存の変更があれば、付け替えを始めない。無ければ止めない", async () => {
+    expect(await renumberBlockedByLedgers(work, "話を挿入していません")).toBeUndefined();
+    await open();
+    expect(await renumberBlockedByLedgers(work, "話を挿入していません")).toBeUndefined();
+    await send({ type: "change", config: { ...formOf(shownConfig()), illustrations: placed } });
+    expect(await renumberBlockedByLedgers(work, "話を挿入していません")).toContain("EPUBエディターで保存してから");
+  });
+
+  test("未保存の変更が無ければ、付け替えのあとに読み直す", async () => {
+    await open();
+    put("設定/書籍/book.json", JSON.stringify({ title: "氷の街", illustrations: placed }));
+    await openEpubEditors.reload(work);
+    expect(shownConfig().illustrations).toMatchObject(placed);
+    expect(latest().dirty).toBe(false);
+  });
+
+  test("未保存の変更があれば、読み直して捨てない", async () => {
+    await open();
+    await send({ type: "change", config: { ...formOf(shownConfig()), illustrations: placed } });
+    const before = posted.length;
+    await openEpubEditors.reload(work);
+    expect(posted.length).toBe(before);
+    expect(openEpubEditors.hasUnsaved(work)).toBe(true);
+  });
+});
 
 describe("未保存の印は、中身が変わったときだけ", () => {
   test("欄を触らずに送り返しても、未保存にはならない", async () => {

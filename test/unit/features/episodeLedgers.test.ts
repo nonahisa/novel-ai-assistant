@@ -14,7 +14,9 @@ import { createAbilityStore } from "../../../src/core/abilityStore";
 import { createForeshadowStore } from "../../../src/core/foreshadowStore";
 import { SynopsisStore } from "../../../src/core/synopsisStore";
 import { PostingStore } from "../../../src/core/postingStore";
+import { readNarouNotes, usePostingPublishMemory, writeNarouNotes } from "../../../src/features/postingPublishMemory";
 import { emptyCharacter } from "../../../src/models/character";
+import { applyLedgerProposal } from "../../../src/features/ledgerProposals";
 import { emptyAbility } from "../../../src/models/ability";
 import { emptyForeshadow } from "../../../src/models/foreshadow";
 import { emptySynopsisSet } from "../../../src/models/synopsis";
@@ -133,6 +135,14 @@ describe("話数を指している台帳の追従", () => {
     const after = await new ChapterStore(work).load();
     expect(after.chapters[0].startEpisodePath).toBe("本文/001.txt");
     expect(after.chapters[1].startEpisodePath).toBe("本文/004.txt");
+  });
+
+  test("なろうの前書きの下書きが付いてくる（パスで指すもの）", async () => {
+    usePostingPublishMemory();
+    await writeNarouNotes(work.id, { episodePath: "本文/003.txt" }, { preface: "三話の前書き", postscript: "" });
+    expect((await followEpisodeLedgers(work, [rename("003.txt", "004.txt")])).failures).toEqual([]);
+    expect(readNarouNotes(work.id, { episodePath: "本文/003.txt" }).preface).toBe("");
+    expect(readNarouNotes(work.id, { episodePath: "本文/004.txt" }).preface).toBe("三話の前書き");
   });
 
   test("book.json の挿絵・ページ位置が付いてくる（パスで指すもの）", async () => {
@@ -353,6 +363,73 @@ describe("話数を指している台帳の追従", () => {
       new TextDecoder().decode(disk.get(diskPath("設定", "章立て.json"))!)
     ) as { chapters: Array<{ name: string }> };
     expect(chapterAfter.chapters[0].name).toBe("作者が手で書いた章");
+  });
+
+  /** 外部AIが置いた、まだ採っていない案 */
+  function placeProposal(id: string, proposal: Record<string, unknown>): string {
+    const file = diskPath(".aiwriter", "pending-ledger", `${id}.json`);
+    const body = { schemaVersion: "1", id, createdAt: "", source: "external", client: "試し", reason: "理由", 先の版の欄: 1, proposal };
+    disk.set(file, new TextEncoder().encode(JSON.stringify(body)));
+    return file;
+  }
+  const jsonAt = (file: string) => JSON.parse(new TextDecoder().decode(disk.get(file)));
+
+  test("置いてある章の案は、差し込んだあとに採っても、元の話から始まる", async () => {
+    const id = "chapter-0123456789abcdef";
+    const file = placeProposal(id, { type: "chapter", startEpisodePath: "本文/003.txt", name: "第二章", currentName: null });
+    const summary = await followEpisodeLedgers(work, [rename("003.txt", "004.txt")]);
+    expect(summary.failures).toEqual([]);
+    expect(describeLedgerFollowSummary(summary)).toContain("外部AIの案1件");
+    expect(jsonAt(file).先の版の欄, "知らない欄は残す").toBe(1);
+    expect(await applyLedgerProposal(work, id)).toEqual({ ok: true });
+    expect((await new ChapterStore(work).load()).chapters.map((one) => one.startEpisodePath)).toEqual(["本文/004.txt"]);
+  });
+
+  test("置いてある伏線の案の話数が付いてくる。話を消したら、その話数だけ空にする", async () => {
+    const add = placeProposal("foreshadowAdd-0123456789abcdef", {
+      type: "foreshadowAdd", label: "鍵", note: "", plantedChapter: 3, plantedQuote: "",
+    });
+    const status = placeProposal("foreshadowStatus-0123456789abcdef", {
+      type: "foreshadowStatus", foreshadowId: "f1", label: "指輪", fromStatus: "open", status: "resolved", resolvedChapter: 4, resolvedQuote: "",
+    });
+    await followEpisodeLedgers(work, [rename("004.txt", "003.txt")], { filePath: episodePath("003.txt"), number: 3 });
+    expect(jsonAt(add).proposal.plantedChapter).toBeNull();
+    expect(jsonAt(status).proposal.resolvedChapter).toBe(3);
+  });
+
+  test("始まりの話を消した章の案は、次の話から始まる", async () => {
+    const file = placeProposal("chapter-0123456789abcdef", { type: "chapter", startEpisodePath: "本文/003.txt", name: "第二章", currentName: null });
+    await followEpisodeLedgers(work, [rename("004.txt", "003.txt"), rename("005.txt", "004.txt")], {
+      filePath: episodePath("003.txt"), number: 3, next: { filePath: episodePath("003.txt"), number: 3 },
+    });
+    expect(jsonAt(file).proposal.startEpisodePath).toBe("本文/003.txt");
+  });
+
+  test("読めない案は、直さず、ほかの案の付け替えを止めない", async () => {
+    const broken = diskPath(".aiwriter", "pending-ledger", "chapter-ffffffffffffffff.json");
+    disk.set(broken, new TextEncoder().encode("{こわれた"));
+    const file = placeProposal("chapter-0123456789abcdef", { type: "chapter", startEpisodePath: "本文/003.txt", name: "第二章", currentName: null });
+    await followEpisodeLedgers(work, [rename("003.txt", "004.txt")]);
+    expect(new TextDecoder().decode(disk.get(broken))).toBe("{こわれた");
+    expect(jsonAt(file).proposal.startEpisodePath).toBe("本文/004.txt");
+  });
+
+  test("保存せずに閉じたEPUBエディターの控えも、挿絵の話が付いてくる（設計図は変わらなくても）", async () => {
+    const store = new BookStore(work);
+    const config = await store.load();
+    await store.stashDraft({
+      ...config,
+      illustrations: [{ episodePath: "本文/003.txt", afterParagraph: 1, imagePath: "a.png", caption: "" }],
+    });
+    const summary = await followEpisodeLedgers(work, [rename("003.txt", "004.txt")]);
+    expect(summary.failures).toEqual([]);
+    expect(describeLedgerFollowSummary(summary)).toContain("保存していないEPUBの編集の挿絵・ページ位置1件");
+    const again = new BookStore(work);
+    await again.load();
+    const stashed = await again.readStashedDraft();
+    if (stashed === null || typeof stashed !== "object" || !("config" in stashed)) throw new Error("控えが読めない");
+    expect(stashed.config.illustrations.map((one) => one.episodePath)).toEqual(["本文/004.txt"]);
+    expect(again.draftBaseMatchesLoaded(stashed.base), "いつの控えかは変えない").toBe(true);
   });
 
   test("何も動かないときは、報告の文章が空になる", async () => {

@@ -71,6 +71,8 @@ const OVERWRITE_ALLOWED: Record<string, string> = {
     "最終編集環境の記録（5.5.2）。端末ごとに分けてあり、次に開いたときに書き直される",
   "coverBake.ts": "焼いた表紙。素材から作り直せる",
   "pendingUpdates.ts": "承認待ち。まだ資料になっていない（5.5.18）",
+  "ledgerProposalFollow.ts":
+    "外部AIの案の待ち（章・伏線）。まだ台帳になっていない。話の付け替えで、話を指す欄だけを直す（6.67.3）",
   "pendingSettingsUpdates.ts":
     "人物以外の承認待ち（0.78.4）。まだ資料になっていない（5.5.18）",
   "pendingNarratorMoveStore.ts":

@@ -173,6 +173,20 @@ describe("語ごとの移動・削除（左の面と同じ所で止まる）", (
     expect(["wordBack", "wordForward", "prevParagraph", "nextParagraph"].every(api.rlIsMoveKind)).toBe(true);
     expect(["wordBackspace", "wordDelete"].some(api.rlIsMoveKind)).toBe(false);
   });
+
+  it("Mac の ⌘＋矢印は、縦書きでも横書きでも、↑↓ が話の端、←→ が行の端（左の面と同じ）", () => {
+    const keys = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
+    for (const vertical of [true, false]) {
+      const kinds = (mods: Record<string, unknown>, mac: boolean) =>
+        keys.map((key) => api.rlKeyKind({ key, ...mods }, vertical, () => false, mac));
+      expect(kinds({ metaKey: true }, true)).toEqual(["textStart", "textEnd", "lineStart", "lineEnd"]);
+      expect(kinds({ metaKey: true, shiftKey: true }, true)).toEqual(["textStart", "textEnd", "lineStart", "lineEnd"]);
+      // ほかの修飾が混ざるもの・Windows キーは受けない
+      expect(kinds({ metaKey: true, altKey: true }, true)).toEqual([null, null, null, null]);
+      expect(kinds({ metaKey: true, ctrlKey: true }, true)).toEqual([null, null, null, null]);
+      expect(kinds({ metaKey: true }, false)).toEqual([null, null, null, null]);
+    }
+  });
 });
 
 describe("字の描き方", () => {

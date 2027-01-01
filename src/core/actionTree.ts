@@ -2521,6 +2521,18 @@ export const ACTION_TREE: readonly ActionGroup[] = [
           },
           {
             kind: "action",
+            command: "novelai.fillCharacterDetails",
+            label: "読み・容姿の補完",
+            icon: "symbol-color",
+            requiresWork: true,
+            usesAI: true,
+            detail:
+              "空いている読みと、髪・目・服装などの細目の案を本文から作る\n\n" +
+              "・AIへ送るのは、外見が書いてありそうな所だけ\n\n" +
+              "・根拠の文を見て、入れる物を選ぶ",
+          },
+          {
+            kind: "action",
             command: "novelai.groupWorldItems",
             label: "世界観まとめ",
             icon: "list-tree",
@@ -2591,6 +2603,19 @@ export const ACTION_TREE: readonly ActionGroup[] = [
               "・人物詳細の「相関図」からは、その人を中心に開く\n\n" +
               "・材料は抽出済みの関係・呼称・所属だけ\n\n" +
               "AIは呼ばない。",
+          },
+          // 台詞の話者（設計書6.42.6。作者の答え 2027-01-01、D0270）。人物を見る物の並び
+          {
+            kind: "action",
+            command: "novelai.openSpeakers",
+            label: "台詞の話者",
+            icon: "comment-discussion",
+            requiresWork: true,
+            detail:
+              "全話の台詞と、話した人の一覧\n\n" +
+              "・［話者の推定］でAIが話者を付ける。分からない台詞は「不明」のまま残る\n\n" +
+              "・名前を押すと直せる。直した話者は、推定し直しても変わらない\n\n" +
+              "・原稿は変わらない",
           },
           // 場所の略図（設計書6.93.10。作者の裁定 2026-10-09 夜）。相関図の隣に置く
           {

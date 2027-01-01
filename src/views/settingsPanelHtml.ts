@@ -669,7 +669,7 @@ ${settingsEditBarMarkup}
   </div>
   <div id="detail">
     <button id="reopen" class="action secondary" type="button" title="一覧を出す">▶ 一覧を出す</button>
-    <div class="empty">左の一覧から選んでください。</div>
+    <div id="detail-empty" class="empty">左の一覧から選んでください。</div>
   </div>
 </div>
 ${settingsReaderMarkup}
@@ -1043,6 +1043,9 @@ ${settingsReaderMarkup}
 
   function renderList() {
     describeTidy();
+    // 一覧が届いた・増えたあとも、右側の案内を合わせる
+    const note = document.getElementById("detail-empty");
+    if (note) note.textContent = emptyDetailText();
     if (tidying) {
       renderTidy();
       return;
@@ -1737,7 +1740,9 @@ ${settingsReaderMarkup}
     if (!(line > 0)) line = (parseFloat(style.fontSize) || 13) * 1.5;
     const pad =
       (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
-    return Math.round(line * GROW_MAX_LINES + pad);
+    // 容姿の細目は項目が8つ並ぶ。隠れると、書ける項目が在ることに気づけない
+    const lines = area.dataset.field === "looks" ? 9 : GROW_MAX_LINES;
+    return Math.round(line * lines + pad);
   }
   function fitHeight(area) {
     area.style.height = "auto";
@@ -2023,12 +2028,21 @@ ${settingsReaderMarkup}
   }
 
   /** まだ無いときは、どこで作れるかまで書く */
+  function missingText(action) {
+    return "まだありません。メニューの「" + action + "」で作れます。";
+  }
+
   function missingNote(action) {
     const note = document.createElement("div");
     note.className = "empty";
-    note.textContent =
-      "まだありません。メニューの「" + action + "」で作れます。";
+    note.textContent = missingText(action);
     return note;
+  }
+
+  /** 資料を1件も開いていないときの右側。選ぶ物が無い作品では、作る場所を案内する */
+  function emptyDetailText() {
+    const any = KINDS.some(function (kind) { return (groups[kind] || []).length > 0; });
+    return any ? "左の一覧から選んでください。" : missingText("資料管理 → 資料抽出");
   }
 
   el.detail.addEventListener("compositionstart", function () { composing = true; });
@@ -2422,8 +2436,9 @@ ${settingsReaderMarkup}
     el.detail.replaceChildren(el.reopen);
     if (!detail) {
       const empty = document.createElement("div");
+      empty.id = "detail-empty";
       empty.className = "empty";
-      empty.textContent = "左の一覧から選んでください。";
+      empty.textContent = emptyDetailText();
       el.detail.appendChild(empty);
       return;
     }
@@ -2444,6 +2459,7 @@ ${settingsReaderMarkup}
   /** ふだん直さない欄。畳んでおき、いまの中身は見出しに出す */
   const FIELD_FOLDS = [
     { key: "name", title: "名前と読み", fields: ["name", "reading", "aliases", "aliasReadings"] },
+    { key: "looks", title: "容姿の細目", fields: ["looks"] },
     { key: "marks", title: "人物の印", fields: ["isProtagonist", "isMob", "narrates", "narratesChapters", "dwellings"] },
     { key: "memo", title: "メモ", fields: ["authorNotes", "exportNote"] },
   ];
@@ -2547,6 +2563,12 @@ ${settingsReaderMarkup}
         if (drawing.detail.fields.some(function (field) {
           return field.imeReading || (field.imeAliasReadings && field.imeAliasReadings.length > 0);
         })) words.push("IMEの読みあり");
+      } else if (fold.key === "looks") {
+        // 欄には項目の名前がいつも並ぶ。値のある行の名前だけを出す
+        words = (inputs.looks ? textNow(inputs.looks) : "").split("\\n").map(function (line) {
+          const at = line.search(/[：:=＝]/);
+          return at > 0 && line.slice(at + 1).trim() ? line.slice(0, at).trim() : "";
+        });
       } else if (fold.key === "marks") {
         words = [has("isProtagonist") ? "主人公" : "", has("isMob") ? "モブ・集団" : "",
           has("narrates") ? "地の文の語り手" : "", has("dwellings") ? "心と体が別の人物" : ""];

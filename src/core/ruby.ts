@@ -593,16 +593,20 @@ export function toPostingNotation(
       if (style === "alphapolis-hash" || !hashReading) return whole;
       return ONLY_DOTS.test(hashReading) ? emphasisIn(hashBase, style, site) : rubyIn(hashBase, hashReading, style);
     }
-    if (bareBase === undefined || same || !KANA_READING.test(bareReading ?? "")) return whole;
-    return ONLY_DOTS.test(bareReading ?? "")
-      ? emphasisIn(bareBase, style, site)
-      : rubyIn(bareBase, bareReading ?? "", style);
+    if (bareBase === undefined || bareReading === undefined) return whole;
+    // カクヨムでは傍点にならず、なろうで縦線を省けるのは読みがかなのときだけ（公式ヘルプ）
+    if (ONLY_DOTS.test(bareReading)) return emphasisIn(bareBase, style, site);
+    return same || !KANA_READING.test(bareReading) ? whole : rubyIn(bareBase, bareReading, style);
   });
 }
 
 /** 傍点があるか（投稿サイトの書き方も数える。コピーの断りのため） */
 export function hasPostingEmphasis(text: string): boolean {
-  return [EMPHASIS_INTERNAL, EMPHASIS_KAKUYOMU, EMPHASIS_AS_RUBY].some((one) => text.search(one) >= 0);
+  const isDots = (one: RegExpMatchArray) => ONLY_DOTS.test(one[2]);
+  return (
+    [EMPHASIS_INTERNAL, EMPHASIS_KAKUYOMU, EMPHASIS_AS_RUBY].some((one) => text.search(one) >= 0) ||
+    [SITE_HASH, SITE_BARE].some((one) => [...text.matchAll(one)].some(isDots))
+  );
 }
 
 /** 拡張機能のルビか、縦線ありのサイトの記法。どちらに当たったかは1つ目の捕獲で見分ける */
@@ -638,9 +642,11 @@ export function fromSiteNotation(text: string): string {
     INTERNAL_OR_DOTS,
     (base) => `{{${base}}}`
   );
+  const inner = (_: string, base: string, reading: string) =>
+    ONLY_DOTS.test(reading) ? `{{${base}}}` : `{${base}|${reading}}`;
   return replaceBar(dotted, INTERNAL_OR_BAR, (base, reading) => `{${base}|${reading}}`)
-    .replace(SITE_HASH, (_, base, reading) => `{${base}|${reading}}`)
-    .replace(SITE_BARE, (_, base, reading) => `{${base}|${reading}}`);
+    .replace(SITE_HASH, inner)
+    .replace(SITE_BARE, inner);
 }
 
 /**
@@ -680,12 +686,14 @@ export function countSiteNotation(text: string): {
     emphasis++;
     return "";
   });
-  let ruby = [...withoutEmphasis.matchAll(SITE_HASH)].length;
+  let ruby = 0;
+  const add = (found: RegExpMatchArray) => void (ONLY_DOTS.test(found[2]) ? emphasis++ : ruby++);
+  [...withoutEmphasis.matchAll(SITE_HASH)].forEach(add);
   const withoutBar = replaceBar(withoutEmphasis, INTERNAL_OR_BAR, () => {
     ruby++;
     return "";
   });
-  ruby += [...withoutBar.matchAll(SITE_BARE)].length;
+  [...withoutBar.matchAll(SITE_BARE)].forEach(add);
   return { ruby, emphasis };
 }
 

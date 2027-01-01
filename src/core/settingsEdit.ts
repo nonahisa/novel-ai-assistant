@@ -31,6 +31,7 @@ import { clampSummary } from "./summaryLimit";
 import { KANJI } from "./readingDictionary";
 import { recordRemovedRelations } from "./rejectedRelations";
 import { summarizeRelations, type RelationResolver } from "./relationHistory";
+import { LooksEditError, parseLooksEdit } from "./characterLooks";
 import { DwellingEditError, parseDwellingsEdit } from "./characterDwelling";
 import {
   formatNarratorChaptersForEdit,
@@ -81,6 +82,8 @@ export interface RecordEdits {
   /** 口調（2026-09-25） */
   speechStyle?: string;
   appearance?: string;
+  /** 容姿の細目。1行に1つ「髪：黒髪」（`core/characterLooks.ts`）。**作者が画面で直したときだけ効く** */
+  looks?: string;
   category?: string;
   description?: string;
   cost?: string;
@@ -226,6 +229,14 @@ export function applyCharacterEdits(
       editedAliases(character.aliases, edits.aliases)
     ),
   };
+  if (edits.looks !== undefined && options?.authorConfirmed !== false) {
+    try {
+      edited.physical = parseLooksEdit(edits.looks);
+    } catch (error) {
+      if (error instanceof LooksEditError) throw new SettingsEditError(error.message);
+      throw error;
+    }
+  }
   // 主人公の印（2026-10-17）は**作者の操作でしか付け外ししない**（CLAUDE.md 規則2）。
   // AIの提案を採る経路（再読込・抽出のまとめ）は `authorConfirmed: false` で来るので、
   // 鍵が混じっていても無視する。印の無い人物には欄を置かない

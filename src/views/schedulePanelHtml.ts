@@ -355,7 +355,8 @@ header h1 { font-size: 14px; margin: 0 8px 0 0; }
     }
   }
 
-  function render() {
+  /** answered は、ここから頼んだ書き換えの返事で描き直すとき */
+  function render(answered) {
     markScale();
     if (!board) return;
     renderHeaderInfo();
@@ -395,7 +396,7 @@ header h1 { font-size: 14px; margin: 0 8px 0 0; }
     board.columns.forEach(function (column) { grid.appendChild(renderColumn(column, height)); });
 
     if (firstRender) { firstRender = false; scrollToToday(); } else { scroller.scrollTop = keepTop; }
-    if (selection) showDetail();
+    if (selection) showDetail(answered === true);
   }
 
   function renderColumn(column, height) {
@@ -562,8 +563,55 @@ header h1 { font-size: 14px; margin: 0 8px 0 0; }
     return null;
   }
 
+  /*
+    **右の詳細は描き直すたびに欄を作り直すので、書きかけを段ごとに控えて戻す**（設計書6.111.7）。
+    描き直しは、保存のほかに、段の移動・段の追加・拡大・祝日の取り込み・作品目標の変更でも起きる。
+    控えるのは、作ったときの値と違う欄だけ。［閉じる］で閉じた段の分は捨てる
+  */
+  var typed = {};
+  var shownKey = null;
+  var shownFields = [];
+  /* ［保存］［足す］で送った値。返事で描き直すとき、同じ値のままの欄は控えない（保存した値を出す） */
+  var sent = null;
+  var fieldGroup = "main";
+
+  function valueOf(node) { return node.type === "checkbox" ? String(node.checked) : node.value; }
+  function setValue(node, value) {
+    if (node.type === "checkbox") { node.checked = value === "true"; return; }
+    var before = node.value;
+    node.value = value;
+    // 選べる物から消えていれば、今の値のまま
+    if (node.tagName === "SELECT" && node.value !== value) node.value = before;
+  }
+  /** 欄を1つ覚え、控えがあれば戻す。名前は、中で変わる括弧の添え書きを外して使う */
+  function watch(labelText, node) {
+    var name = fieldGroup + ":" + labelText.split("（")[0];
+    var same = shownFields.filter(function (one) { return one.name === name; }).length;
+    var one = { id: name + "#" + same, name: name, group: fieldGroup, node: node, from: valueOf(node) };
+    shownFields.push(one);
+    var held = typed[shownKey];
+    if (held && held[one.id] !== undefined) setValue(node, held[one.id]);
+  }
+  function rememberSent(choose) {
+    sent = { key: shownKey, values: {} };
+    shownFields.forEach(function (one) { if (choose(one)) sent.values[one.id] = valueOf(one.node); });
+  }
+  function keepTyped(answered) {
+    if (shownKey === null) return;
+    var held = {};
+    shownFields.forEach(function (one) {
+      var value = valueOf(one.node);
+      if (value === one.from) return;
+      if (answered && sent && sent.key === shownKey && sent.values[one.id] === value) return;
+      held[one.id] = value;
+    });
+    if (Object.keys(held).length > 0) typed[shownKey] = held; else delete typed[shownKey];
+    if (answered) sent = null;
+  }
+
   function closeDetail() {
     selection = null;
+    shownKey = null; shownFields = [];
     var detail = document.getElementById("detail");
     detail.classList.remove("open"); detail.textContent = "";
   }
@@ -572,6 +620,7 @@ header h1 { font-size: 14px; margin: 0 8px 0 0; }
     var row = el("div", "row");
     var label = el("label", "", labelText);
     row.appendChild(label); row.appendChild(input); parent.appendChild(row);
+    watch(labelText, input);
     return input;
   }
   function input(type, value) {
@@ -592,17 +641,29 @@ header h1 { font-size: 14px; margin: 0 8px 0 0; }
     return Number.isFinite(n) ? Math.round(n) : NaN;
   }
 
-  function showDetail() {
+  function showDetail(answered) {
+    keepTyped(answered);
     var found = findSelected();
     var detail = document.getElementById("detail");
     if (!found) { closeDetail(); return; }
+    var key = [selection.workId, selection.scheduleId, selection.stepId || ""].join("|");
+    // 打っていた欄へ、焦点とカーソルも戻す
+    var active = document.activeElement;
+    var at = key === shownKey ? shownFields.filter(function (one) { return one.node === active; })[0] : null;
+    var range = at && typeof active.selectionStart === "number" ? [active.selectionStart, active.selectionEnd] : null;
+    shownKey = key; shownFields = []; fieldGroup = "main";
     detail.textContent = "";
     detail.classList.add("open");
     var top = el("div", "buttons");
-    top.appendChild(button("閉じる", "", function () { closeDetail(); render(); }));
+    top.appendChild(button("閉じる", "", function () { delete typed[shownKey]; closeDetail(); render(); }));
     detail.appendChild(top);
     if (found.planned) stepDetail(detail, found.column, found.plan, found.planned);
     else scheduleDetail(detail, found.column, found.plan);
+    var again = at && shownFields.filter(function (one) { return one.id === at.id; })[0];
+    if (again) {
+      again.node.focus();
+      if (range) again.node.setSelectionRange(range[0], range[1]);
+    }
   }
 
   function ids(column, plan) { return { workId: column.workId, scheduleId: plan.schedule.id }; }
@@ -646,9 +707,11 @@ header h1 { font-size: 14px; margin: 0 8px 0 0; }
     buttons.appendChild(button("保存", "primary", function () {
       var patch = { label: label.value, status: status.value, due: due.value || null, note: note.value, days: numberOrNull(days.value), parallelWith: parallel.value || null, actor: actor.value };
       if (patch.days === null) delete patch.days;
+      rememberSent(function (one) { return one.group === "main"; });
       post(Object.assign({ type: "updateStep", stepId: step.id, patch: patch }, ids(column, plan)));
     }));
     if (step.due) buttons.appendChild(button("期日を外す（逆算に戻す）", "", function () {
+      rememberSent(function (one) { return one.node === due; });
       post(Object.assign({ type: "updateStep", stepId: step.id, patch: { due: null } }, ids(column, plan)));
     }));
     buttons.appendChild(button("↑ 前へ", "", function () { post(Object.assign({ type: "moveStep", stepId: step.id, direction: -1 }, ids(column, plan))); }));
@@ -660,10 +723,12 @@ header h1 { font-size: 14px; margin: 0 8px 0 0; }
 
   function addStepForm(detail, column, plan, afterStepId, title) {
     detail.appendChild(el("h2", "", title));
+    fieldGroup = "add";
     var name = field(detail, "段の名前", input("text", ""));
     var days = field(detail, "日数", input("number", 7)); days.min = "1"; days.max = "3650";
     var buttons = el("div", "buttons");
     buttons.appendChild(button("足す", "", function () {
+      rememberSent(function (one) { return one.group === "add"; });
       post(Object.assign({ type: "addStep", afterStepId: afterStepId, label: name.value, days: numberOrNull(days.value) }, ids(column, plan)));
     }));
     detail.appendChild(buttons);
@@ -708,6 +773,7 @@ header h1 { font-size: 14px; margin: 0 8px 0 0; }
       if (target) patch.targetChars = numberOrNull(target.value);
       patch.note = note.value;
       if (serialInputs) patch.serial = serialInputs();
+      rememberSent(function (one) { return one.group === "main"; });
       post(Object.assign({ type: "updateSchedule", patch: patch }, ids(column, plan)));
     }));
     buttons.appendChild(button("スケジュールを消す", "", function () { post(Object.assign({ type: "removeSchedule" }, ids(column, plan))); }));
@@ -728,6 +794,7 @@ header h1 { font-size: 14px; margin: 0 8px 0 0; }
       var check = input("checkbox", ""); check.checked = rule.weekdays.indexOf(day) >= 0; check.value = String(day);
       wrap.appendChild(check); wrap.appendChild(document.createTextNode(KIND_DAYS[day]));
       box.appendChild(wrap); checks.push(check);
+      watch("曜日", check);
     }
     detail.appendChild(box);
     var time = field(detail, "更新の時刻（任意）", input("time", rule.time));
@@ -759,10 +826,27 @@ header h1 { font-size: 14px; margin: 0 8px 0 0; }
     var message = event.data;
     if (!message || typeof message !== "object") return;
     if (message.type === "board") {
-      board = message.board;
-      if (message.select) selection = message.select;
-      render();
+      if (composing) { waiting = { board: message.board, select: message.select || (waiting && waiting.select) }; return; }
+      takeBoard(message);
     }
+  });
+  // 変換中に欄を作り直すと変換が切れる。終わるまで待たせる
+  var composing = false;
+  var waiting = null;
+  function takeBoard(message) {
+    board = message.board;
+    if (message.select) selection = message.select;
+    render(Boolean(message.select));
+  }
+  document.addEventListener("compositionstart", function () { composing = true; });
+  document.addEventListener("compositionend", function () {
+    composing = false;
+    // 確定の字が欄に入ってから描き直す
+    setTimeout(function () {
+      if (composing || !waiting) return;
+      var message = waiting; waiting = null;
+      takeBoard(message);
+    }, 0);
   });
   markScale();
   // 用意ができたことを、覚えている「済んだ作品も見る」と一緒に知らせる（1度で描く）

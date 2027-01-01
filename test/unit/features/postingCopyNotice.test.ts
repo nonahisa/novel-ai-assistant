@@ -577,20 +577,25 @@ describe("投稿ページを開くボタン", () => {
 
 describe("まだ決めていない丸括弧の知らせ（設計書6.12.9）", () => {
   const work: WorkEntry = { id: "p", title: "港の話", folderPath: absPath("works", "p"), registeredAt: "2026-12-31T00:00:00.000Z" };
-  const show = async (site: "kakuyomu" | "narou", source: string | undefined, files: Record<string, string> = {}) => {
+  const show = async (site: "kakuyomu" | "narou", source: string | undefined, files: Record<string, string> = {}, text = "x") => {
     const disk = new Map(Object.entries(files).map(([name, text]) => [Uri.file(nodePath.join(work.folderPath, name)).fsPath, new TextEncoder().encode(text)]));
     workspace.fs = memoryFs(disk);
     const said: string[][] = [];
     window.showInformationMessage = async (message: string, ...items: unknown[]) => (said.push([message, ...items.map(String)]), undefined);
-    await showPostingCopyNotice({ conversion: { text: "x" }, summary: "コピーしました。", withoutButtons: "popup", source, site, work });
+    await showPostingCopyNotice({ conversion: { text }, summary: "コピーしました。", withoutButtons: text === "x" ? "popup" : undefined, source, site, work });
     return said[0];
   };
 
-  it("カクヨムでは数と一覧へのボタンを出し、なろう・選んだ所だけのコピー・「そのまま」と決めた物では出さない", async () => {
+  it("数と一覧へのボタンを出し、選んだ所だけのコピー・「そのまま」と決めた物では出さない", async () => {
     expect(await show("kakuyomu", "港（みなと）と灯（ひ）")).toEqual(["コピーしました。漢字のあとの丸括弧が2か所あり、カクヨムではルビになりません。", "丸括弧ルビ一覧"]);
-    expect(await show("narou", "港（みなと）")).toEqual(["コピーしました。"]);
+    expect(await show("narou", "港（みなと）")).toEqual(["コピーしました。漢字のあとの丸括弧が1か所あり、小説家になろうではルビになります。", "丸括弧ルビ一覧"]);
     expect(await show("kakuyomu", undefined)).toEqual(["コピーしました。"]);
     const kept = JSON.stringify({ schemaVersion: 1, kept: [{ word: "港（みなと）", line: "" }] });
     expect(await show("kakuyomu", "港（みなと）", { "設定/paren_ruby_kept.json": kept })).toEqual(["コピーしました。"]);
+  });
+
+  it("なろうでルビにならない長いルビは、ボタンが無くても消えない知らせに出す", async () => {
+    expect((await show("narou", undefined, {}, "｜漢字《あいうえおかきくけこさ》"))?.[0]).toContain("ルビにならない見込みのルビが1か所あります（「漢字」");
+    expect(await show("narou", undefined, {}, "｜漢字《かんじ》")).toBeUndefined();
   });
 });

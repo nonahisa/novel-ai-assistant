@@ -1,3 +1,5 @@
+import type { ParenRubyKept } from "../models/parenRubyKept";
+import { dropRubyAvoidingBars, escapeKeptParens, splitLongNarouEmphasis } from "./narouRuby";
 import { escapeNeopageParenRuby } from "./neopageParenRuby";
 import { toNoteMarkdown, type NoteMarkdownResult } from "./noteMarkdown";
 import type { PostingCopyTarget } from "./postingCopyTargets";
@@ -38,6 +40,8 @@ export interface PostingConversionOptions {
   trimEdges?: boolean;
   /** その作品のメモの印（設計書6.40.8）。省くと既定（`//` と `／／`） */
   memoMarkers?: MemoMarkers;
+  /** 丸括弧ルビ一覧で「そのまま」と決めた所（設計書6.12.10）。なろう宛てだけで使う */
+  keptParens?: readonly ParenRubyKept[];
 }
 
 export interface PostingConversion {
@@ -70,16 +74,24 @@ export function convertForPosting(
     // **メモを先に落とさない。** コードの中の `//` は付箋ではないので、
     // コードを読み分けられる `toNoteMarkdown` に任せる
     // （`toNoteMarkdown` は本文欄へ貼る形なので、前後の空行は元から無い）
-    const note = toNoteMarkdown(source, { memoMarkers: options.memoMarkers });
+    const note = toNoteMarkdown(dropRubyAvoidingBars(source), { memoMarkers: options.memoMarkers });
     return { text: note.body, note };
   }
 
+  // 丸括弧の見分けは行の文で照らすので、ほかの書き換えより先
+  const parens =
+    target.site === "narou"
+      ? escapeKeptParens(source, options.keptParens ?? [])
+      : target.site === "neopage"
+        ? source // ネオページも、縦線でルビを避ける
+        : dropRubyAvoidingBars(source);
   const notated = toPostingNotation(
-    stripMemoLines(source, options.memoMarkers),
+    stripMemoLines(parens, options.memoMarkers),
     target.style,
     target.emphasis
   );
-  const text = target.site === "neopage" ? escapeNeopageParenRuby(notated) : notated;
+  const text =
+    target.site === "neopage" ? escapeNeopageParenRuby(notated) : target.site === "narou" ? splitLongNarouEmphasis(notated) : notated;
   return {
     text: options.trimEdges
       ? text.replace(/^\n+/, "").replace(/\n+$/, "")

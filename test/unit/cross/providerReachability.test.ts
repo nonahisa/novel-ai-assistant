@@ -33,6 +33,10 @@ const ALLOWED_WITHOUT_REACHABILITY = new Map<string, string>([
     "解決済みのプロバイダを引数で受け取る部品。AIを選ぶ入口は呼び出し側（提案パネル）が持つ",
   ],
   [
+    "personalitySummaries.ts",
+    "解決済みのプロバイダを引数で受け取る部品。AIを選ぶ入口と起こす導線は呼び出し側（extractCharacters.ts）が持つ",
+  ],
+  [
     "narratorReread.ts",
     "解決済みのプロバイダを引数で受け取る部品。AIを選ぶ入口と起こす導線は呼び出し側（extractCharacters.ts）が持つ",
   ],

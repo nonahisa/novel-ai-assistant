@@ -30,6 +30,7 @@ import { withVsCode, type E2ESession } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
 import {
   acceptQuickPick,
+  activeTabNames,
   clearNotifications,
   dialogText,
   notificationTexts,
@@ -69,15 +70,33 @@ async function expectText(page: Page, panel: Frame | undefined, session: E2ESess
   );
 }
 
+/** 提案パネルのタブはあるのに、前に出ているのが別のタブか */
+async function proposalsBehind(page: Page): Promise<boolean> {
+  return !(await activeTabNames(page)).some((name) => name.includes("提案"));
+}
+
 /** 提案パネルを開き、［適用］が `count` 個並ぶまで待って面を返す */
 async function openProposals(page: Page, session: E2ESession, episode: string, count: number): Promise<Frame> {
   await clearNotifications(page);
   await pressWorkbenchKey(page, OPEN_PROPOSALS_PRESS);
   let found: Frame | undefined;
+  /*
+    検知のあとに開く校正・メモパネルが、こちらより遅れて前へ出ることがある（遅いノートPC。2027-01-01）。
+    裏に回った画面は押せないので、作者と同じくもう一度開き、1秒のあいだ前に居続けるのを見てから進む
+  */
+  let frontSince: number | undefined;
   await waitUntil(
     async () => {
       found = await proposalPanelFrame(page);
-      return found !== undefined && (await found.locator('#list button[data-action="apply"]').count()) === count;
+      const apply = found?.locator('#list button[data-action="apply"]');
+      if (!apply || (await apply.count()) !== count) return false;
+      if (!(await apply.first().isVisible())) {
+        if (frontSince !== undefined || (await proposalsBehind(page))) await pressWorkbenchKey(page, OPEN_PROPOSALS_PRESS);
+        frontSince = undefined;
+        return false;
+      }
+      frontSince ??= Date.now();
+      return Date.now() - frontSince >= 1_000;
     },
     `提案パネルに［適用］が ${count} 個並ぶ`,
     20_000

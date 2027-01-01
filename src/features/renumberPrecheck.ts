@@ -16,6 +16,7 @@ import { PendingUpdateStore } from "../core/pendingUpdates";
 import { PostingStore } from "../core/postingStore";
 import { SynopsisStore } from "../core/synopsisStore";
 import { TimelineStore } from "../core/timelineStore";
+import { bookEditorHasUnsaved } from "./episodeLedgers";
 import { episodePlotsDirOf, listEpisodePlotChapters } from "./episodePlotNav";
 
 /**
@@ -32,6 +33,10 @@ export async function renumberBlockedByLedgers(
   notDone: string
 ): Promise<string | undefined> {
   useLogFile(work.folderPath);
+  // 画面の中の挿絵・ページ位置は古い話を指したままになり、あとから保存すると別の話に付く（未保存の本文と同じ扱い）
+  if (bookEditorHasUnsaved(work)) {
+    return `${notDone}。EPUBエディターに保存していない変更があるためです。EPUBエディターで保存してから、もう一度お試しください。`;
+  }
   const unreadable: string[] = [];
   const check = async (
     label: string,

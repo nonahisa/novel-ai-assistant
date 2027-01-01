@@ -1,5 +1,6 @@
 import type { Character, NarratorMark } from "../models/character";
 import { pruneAliasReadings } from "../models/aliasReading";
+import { unifyPhysical } from "./characterLooks";
 import { mergeChangeLists, mergeConflicts } from "../models/jsonValidation";
 import { dwellingBlockedNames, unifyDwellings } from "./characterDwelling";
 import {
@@ -112,7 +113,7 @@ export function unifyCharacters(
         absorb.speechStyleFacets ?? []
       ),
       appearance: keep.appearance ?? absorb.appearance,
-      physical: keep.physical ?? absorb.physical,
+      physical: unifyPhysical(keep.physical, absorb.physical),
       firstPerson: {
         default: keep.firstPerson.default ?? absorb.firstPerson.default,
         variants: [

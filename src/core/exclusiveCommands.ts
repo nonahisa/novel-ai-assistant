@@ -89,6 +89,7 @@ export const EXCLUSIVE_COMMANDS: readonly ExclusiveCommand[] = [
   { id: "novelai.runProofreadingSuite", label: "校正一括実行" },
   { id: "novelai.generateSynopses", label: "各話あらすじ" },
   { id: "novelai.summarizeIntroductions", label: "人物紹介まとめ" },
+  { id: "novelai.fillCharacterDetails", label: "読み・容姿の補完" },
   { id: "novelai.groupWorldItems", label: "世界観まとめ" },
   { id: "novelai.proposeChapters", label: "章立て提案" },
   { id: "novelai.measureContext", label: "AIチューニング" },

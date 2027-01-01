@@ -14,6 +14,9 @@
  *                                                          scrollbars: true で、スクロールバーの帯を出す（ふだんは出ない）
  *                                                          clipboard: true で、写す（execCommand の copy）を作り物に替える（HARNESS.clip に入る。HARNESS.clipFails = true で
  *                                                          写せないふり）。**写す試験では必ず付ける**——付けないと、作者のクリップボードを書き換える
+ *                                                          mac: true で Mac、mac: false で Windows のふり（navigator.platform。⌘ のキーの受け方を見る）
+ *                                                          rebase: true で、打った字を製品と同じ「差の当て直し」で文書へ入れる（外の変更と混ざる試験で付ける。
+ *                                                          付けないと、画面の本文でそのまま上書きし、外の変更が消えて見える）
  *   await p.page.evaluate(() => window.composeSelect(3, 5)); // 本文の中の位置で選ぶ
  *   await p.ime("書く");                                     // 模した変換
  *   console.log(await p.doc());                              // 文書へ送られた本文
@@ -24,7 +27,7 @@
  * **画面の流れ（飛び）は、1行だけ試すと見逃す。** 同じ行でも飛ぶ回と飛ばない回があるので、多くの行で数える
  */
 import { createRequire } from "node:module";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -42,6 +45,8 @@ async function bundle(contents, platform, format, out, globalName) {
 }
 await bundle(`export { buildManuscriptEditorHtml } from "./src/views/manuscriptEditorHtml";`, "node", "cjs", HERE + "/html.cjs");
 await bundle(`export { answerNoteFormat } from "./src/features/noteSurfaceHost"; export { NoteImagesLeft } from "./src/features/noteImageHost";`, "node", "cjs", HERE + "/host.cjs");
+await bundle(`export { createScreenEditLedger } from "./src/core/screenEditRebase";`, "browser", "iife", HERE + "/rebase.js", "REBASE");
+const REBASE = readFileSync(HERE + "/rebase.js", "utf8").replace(/<\/script/g, "<\\/script");
 const { buildManuscriptEditorHtml } = require(HERE + "/html.cjs");
 const { answerNoteFormat, NoteImagesLeft } = require(HERE + "/host.cjs");
 /** 画面と合わせて試す、拡張機能の側の部品（保存したが本文に入ったと分からない画像の控え） */
@@ -66,10 +71,21 @@ export async function open(text, opts = {}) {
   await page.exposeFunction("HARNESS_ASK", (m) => { const out = []; answerNoteFormat(m, (r) => out.push(r), (t) => out.push({ type: "x", t })); return out; });
   let html = buildManuscriptEditorHtml("N", "'self'", undefined, { ...(opts.note ? { noteSurface: true } : {}), ...(opts.script ? { scriptSurface: true } : {}) });
   const boot = `<script nonce="N">
+  ${opts.mac === undefined ? "" : `Object.defineProperty(navigator, "platform", { get: () => "${opts.mac ? "MacIntel" : "Win32"}" });`}
   window.HARNESS = { doc: ${JSON.stringify(text)}, logs: [], count: 0, windowKeys: [], sent: [], images: {}, editDelay: ${opts.editDelay ?? 0} };
-  function say(m) { return new Promise((done) => setTimeout(() => { window.dispatchEvent(new MessageEvent("message", { data: m })); done(); }, 5)); }
-  function update(seq) { say({ type: "update", text: HARNESS.doc, handledSeq: seq, noteLike: ${opts.note === true}, notation: "curly", marks: "", terms: [], hasTerms: false, colors: {}, noteImages: HARNESS.images, noteCover: "", noteTitle: { from: ${opts.titleFrom ?? 0}, hint: "" }, editorMode: false, initialAppearance: HARNESS.count++ === 0 ? { vertical: ${opts.vertical === true}, size: 16, compose: ${opts.compose !== false} } : undefined }); }
+  function say(m) { return new Promise((done) => setTimeout(() => { window.dispatchEvent(new MessageEvent("message", { data: m, source: ${opts.webviewFrames === true} ? window.parent : null })); done(); }, 5)); }
+  function update(seq) { say({ type: "update", ...(${JSON.stringify(opts.compositionLine ?? "")} ? { compositionLine: ${JSON.stringify(opts.compositionLine ?? "")} } : {}), text: HARNESS.doc, handledSeq: seq, noteLike: ${opts.note === true}, notation: "curly", marks: "", terms: [], hasTerms: false, colors: {}, noteImages: HARNESS.images, noteCover: "", noteTitle: { from: ${opts.titleFrom ?? 0}, hint: "" }, editorMode: false, initialAppearance: HARNESS.count++ === 0 ? { vertical: ${opts.vertical === true}, size: 16, compose: ${opts.compose !== false} } : undefined }); }
   window.HARNESS_SAY = say;
+  const ledger = ${opts.rebase === true} ? (() => { ${opts.rebase === true ? REBASE : ""}; return REBASE.createScreenEditLedger(); })() : null;
+  ledger?.rememberSent(HARNESS.doc);
+  function take(m) {
+    if (!ledger) { HARNESS.doc = m.text; return; }
+    const decided = ledger.decide(m, HARNESS.doc);
+    if (decided.kind !== "apply") { HARNESS.logs.push("当てられない便：" + decided.reason); return; }
+    HARNESS.doc = decided.text;
+    ledger.rememberApplied(m.text);
+    ledger.rememberSent(decided.text);
+  }
   if (${opts.clipboard === true}) {
     const nativeExec = document.execCommand.bind(document);
     document.execCommand = (command, ui, value) => {
@@ -82,10 +98,10 @@ export async function open(text, opts = {}) {
   }
   // 返事の本文を止めて（HARNESS.hold = true）、あとで1つにまとめて返す。本体は120ミリ秒ぶんをまとめて送る。
   // 画面が受けるまで待てる（裏の画面のタイマーは遅れることがあり、決め打ちで待つと先に次の字を打つ）
-  window.HARNESS_UPDATE = (text, more) => { HARNESS.doc = text; return say({ type: "update", text, handledSeq: HARNESS.seq || 0, noteLike: false, notation: "curly", marks: "", terms: [], hasTerms: false, colors: {}, noteImages: {}, editorMode: false, ...more }); };
+  window.HARNESS_UPDATE = (text, more) => { HARNESS.doc = text; ledger?.rememberSent(text); return say({ type: "update", text, handledSeq: HARNESS.seq || 0, noteLike: false, notation: "curly", marks: "", terms: [], hasTerms: false, colors: {}, noteImages: {}, editorMode: false, ...more }); };
   window.acquireVsCodeApi = () => ({ getState: () => null, setState: () => {}, postMessage: (m) => {
     if (m.type === "ready") update(0);
-    else if (m.type === "edit") setTimeout(() => { HARNESS.doc = m.text; say({ type: "editApplied", seq: m.seq, ok: true }); HARNESS.seq = m.seq; if (!HARNESS.hold) update(m.seq); }, HARNESS.editDelay);
+    else if (m.type === "edit") setTimeout(() => { take(m); say({ type: "editApplied", seq: m.seq, ok: true }); HARNESS.seq = m.seq; if (!HARNESS.hold) update(m.seq); }, HARNESS.editDelay);
     else if (m.type === "noteFormat" || m.type === "noteTitle") HARNESS_ASK(m).then((rs) => rs.forEach(say));
     else if (m.type === "log") HARNESS.logs.push(m.text);
     // 答えを台本の側が決める用件（画像の保存など）。HARNESS_SAY(返事) で返す
@@ -101,6 +117,9 @@ export async function open(text, opts = {}) {
     await page.setContent("<input id=outside><iframe id=outer style='width:890px;height:840px'></iframe>");
     const outer = await (await page.$("#outer")).contentFrame();
     await outer.setContent("<iframe id=inside style='width:880px;height:800px'></iframe>");
+    // 読み込み中に作者がパレットを開いた形（openWhile: "outside"）と、外枠に焦点がある形（"outer"）
+    if (opts.openWhile === "outside") await page.focus("#outside");
+    if (opts.openWhile === "outer") await page.evaluate(() => document.getElementById("outer").contentWindow.focus());
     await outer.evaluate((srcdoc) => { document.getElementById("inside").srcdoc = srcdoc; }, html);
     view = await (await outer.$("#inside")).contentFrame();
   } else if (opts.inFrame) {
@@ -110,7 +129,7 @@ export async function open(text, opts = {}) {
   } else {
     await page.setContent(html);
   }
-  await view.waitForFunction(() => document.querySelectorAll("#compose p.line").length > 0, null, { timeout: 8000 }).catch((e) => { throw new Error(e + " " + errors.join("/")); });
+  await view.waitForFunction(() => document.querySelectorAll("#compose p.line").length > 0 || document.body.classList.contains("rline"), null, { timeout: 8000 }).catch((e) => { throw new Error(e + " " + errors.join("/")); });
   const cdp = await page.context().newCDPSession(page);
   const api = {
     browser, page, view, errors, cdp,

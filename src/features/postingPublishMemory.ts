@@ -48,6 +48,15 @@ function episodeKey(target: PostingEpisodeTarget): string {
   return JSON.stringify([target.episodePath, part]);
 }
 
+function isEpisodeKey(key: string): boolean {
+  try {
+    const value: unknown = JSON.parse(key);
+    return Array.isArray(value) && typeof value[0] === "string";
+  } catch {
+    return false;
+  }
+}
+
 /** 作品1つの覚え。`handed` はサイトごとに「話 → 渡した日時」 */
 interface WorkRecord {
   time?: string;
@@ -62,11 +71,16 @@ function readWork(workId: string): WorkRecord {
   const raw = asRecord(asRecord(memory.get<unknown>(PUBLISH_AT_KEY, {}))[workId]);
   const handed: WorkRecord["handed"] = {};
   for (const [site, episodes] of Object.entries(asRecord(raw.handed))) {
-    const kept = Object.entries(asRecord(episodes)).filter(([, value]) => parsePublishAt(value) !== null);
+    const kept = Object.entries(asRecord(episodes)).filter(([key, value]) => isEpisodeKey(key) && parsePublishAt(value) !== null);
     if (kept.length > 0) handed[site] = Object.fromEntries(kept) as Record<string, string>;
   }
   const time = typeof raw.time === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(raw.time) ? raw.time : undefined;
   return { ...(time ? { time } : {}), handed };
+}
+
+/** 書く所はここ1つ（`mementoWrites.test.ts` が数える） */
+async function writeWork(workId: string, record: WorkRecord): Promise<void> {
+  await memory.update(PUBLISH_AT_KEY, { ...asRecord(memory.get<unknown>(PUBLISH_AT_KEY, {})), [workId]: record });
 }
 
 /** その作品で前に入れた時刻（`HH:MM`） */
@@ -108,7 +122,7 @@ export async function rememberHandedPublishAt(
     handed: { ...record.handed, [site]: episodes },
   };
   try {
-    await memory.update(PUBLISH_AT_KEY, { ...asRecord(memory.get<unknown>(PUBLISH_AT_KEY, {})), [workId]: next });
+    await writeWork(workId, next);
   } catch (error) {
     logFailure("渡した公開日時の覚え", { サイト: site, 内容: error instanceof Error ? error.message : String(error) });
   }
@@ -131,4 +145,42 @@ export function readNarouNotes(workId: string, target: PostingEpisodeTarget): Na
 export async function writeNarouNotes(workId: string, target: PostingEpisodeTarget, notes: NarouNotes): Promise<void> {
   const empty = notes.preface === "" && notes.postscript === "";
   await memory.update(notesKey(workId, target), empty ? undefined : { ...notes });
+}
+
+/**
+ * 話の名前が変わったとき、渡した公開日時と下書きを付け替える（設計書6.79.10）。前に1話差し込むと名前は別の話の
+ * 物になり、そのままでは、別の話の前書きがなろうへ渡る。
+ *
+ * 合本の1話ずつの下書きは、ファイルの名前が変わっても追わない（保管庫は鍵を並べて見られず、どの話に在るか分からない）
+ *
+ * @param moves 前の道 → 新しい道（作品の中の道）
+ * @param removed 消えた話の道
+ */
+export async function followPublishMemory(workId: string, moves: ReadonlyMap<string, string>, removed?: string): Promise<void> {
+  const whole = (episodePath: string): PostingEpisodeTarget => ({ episodePath });
+  // 先に全部読む。1つずつ動かすと、行き先の下書きを読む前に上書きする
+  const next = new Map<string, NarouNotes>();
+  for (const from of [...moves.keys(), ...(removed === undefined ? [] : [removed])]) next.set(from, NO_NAROU_NOTES);
+  for (const [from, to] of moves) next.set(to, readNarouNotes(workId, whole(from)));
+  for (const [episodePath, notes] of next) {
+    const now = readNarouNotes(workId, whole(episodePath));
+    if (now.preface !== notes.preface || now.postscript !== notes.postscript) await writeNarouNotes(workId, whole(episodePath), notes);
+  }
+
+  const record = readWork(workId);
+  const handed = Object.fromEntries(
+    Object.entries(record.handed).map(([site, episodes]) => [
+      site,
+      Object.fromEntries(
+        Object.entries(episodes).flatMap(([key, value]) => {
+          const [episodePath, part] = JSON.parse(key) as [string, unknown];
+          const to = moves.get(episodePath);
+          if (to === undefined && episodePath === removed) return [];
+          return [[to === undefined ? key : JSON.stringify([to, part]), value]];
+        })
+      ),
+    ])
+  );
+  if (JSON.stringify(handed) === JSON.stringify(record.handed)) return;
+  await writeWork(workId, { ...record, handed });
 }

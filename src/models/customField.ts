@@ -121,6 +121,9 @@ const RESERVED_KEYS = new Set([
   // まとめた紹介（2026-12-30。人物の `introduction`）
   "introduction",
   "introductionUse",
+  // 性格の要約（2027-01-01）
+  "personalitySummary",
+  "personalitySummaryUse",
   // 世界観のまとまり（2026-12-30）
   "group",
 ]);

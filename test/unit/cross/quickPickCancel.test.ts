@@ -187,11 +187,14 @@ describe("選択画面には閉じる道を出す", () => {
     // 行をあとから差し替えるために要る。「取りやめる」はこの部品が必ず末尾に足す
     // もう1つ、新規作品の名前と種類の窓（`features/newWorkDialog.ts`。設計書6.97.9）。
     // 欄に打った字を作品名として読むために要る。「取りやめる」は種類の行の末尾に置く
+    // もう1つ、いくつも選ぶ窓に全員の印の付け外しを置く部品（`views/pickerFocus.ts`。D0272）。
+    // 複数選択なので「取りやめる」の行は足さない（チェックできる項目に見える。下の試験）
     expect(created.map((site) => site.file)).toEqual([
       "src/features/newWorkDialog.ts",
       "src/features/writerDiagnosis.ts",
       "src/views/loadingPicker.ts",
       "src/views/notify.ts",
+      "src/views/pickerFocus.ts",
     ]);
     expect(memoryPicks.length).toBeGreaterThan(0);
   });

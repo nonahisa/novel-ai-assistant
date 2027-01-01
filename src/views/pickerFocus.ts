@@ -78,6 +78,47 @@ export const showQuickPickKeepingFocus: typeof vscode.window.showQuickPick = ((i
     (vscode.window.showQuickPick as (...args: unknown[]) => Thenable<unknown>)(items, { ignoreFocusOut: true, ...options }, ...rest)
   )) as typeof vscode.window.showQuickPick;
 
+/**
+ * いくつも選ぶ窓に、「全員に印を付ける」「全員の印を外す」を足した物（作者の答え 2027-01-01、D0272）。
+ * 閉じたら undefined。`showQuickPick` は窓の上にボタンを置けないので、`createQuickPick` で組む。
+ *
+ * 本体の入力欄の左にも全部の印の入り切りがあるが、名前が出ず、気づかれない。打って絞り込んでいる間も、
+ * ここのボタンは見えていない人まで全員に効く
+ */
+export function pickManyWithAllButtons<T extends vscode.QuickPickItem>(
+  items: readonly T[],
+  options: { title: string; placeHolder: string }
+): Promise<readonly T[] | undefined> {
+  return whilePickerOpen(
+    () =>
+      new Promise<readonly T[] | undefined>((resolve) => {
+        const quickPick = vscode.window.createQuickPick<T>();
+        const all = { iconPath: new vscode.ThemeIcon("check-all"), tooltip: "全員に印を付ける" };
+        const none = { iconPath: new vscode.ThemeIcon("clear-all"), tooltip: "全員の印を外す" };
+        quickPick.title = options.title;
+        quickPick.placeholder = options.placeHolder;
+        quickPick.canSelectMany = true;
+        quickPick.ignoreFocusOut = true;
+        quickPick.matchOnDescription = true;
+        quickPick.buttons = [all, none];
+        quickPick.items = items;
+        quickPick.selectedItems = items.filter((item) => item.picked);
+        quickPick.onDidTriggerButton((button) => {
+          quickPick.selectedItems = button === all ? items : [];
+        });
+        quickPick.onDidAccept(() => {
+          resolve([...quickPick.selectedItems]);
+          quickPick.hide();
+        });
+        quickPick.onDidHide(() => {
+          resolve(undefined);
+          quickPick.dispose();
+        });
+        quickPick.show();
+      })
+  ) as Promise<readonly T[] | undefined>;
+}
+
 /** パネル（WebView）の受け口の最小の形。試験で作り物を渡せるように、ここで使う所だけ */
 interface MessageSource {
   onDidReceiveMessage(listener: (message: unknown) => void): vscode.Disposable;

@@ -29,6 +29,7 @@ import {
   willStreamChatWith,
   type OllamaChatResponse,
 } from "../core/ollamaChat";
+import { keepLoadedContext } from "../core/contextSize";
 import { decideOllamaNumBatch, needsResidencyCheck } from "../core/ollamaBatch";
 import { isSplitAcrossCpu, parseOllamaPs } from "../core/gpuLoad";
 import { describeFetchFailure, isFetchTimeout } from "./httpClient";
@@ -143,6 +144,8 @@ export class OllamaProvider implements AIProvider {
   private modelCache = new Map<string, ModelInfo>();
   /** この窓で最後に `/api/ps` で見た、モデルごとの載り方（分けて載っていたか） */
   private splitSeen = new Map<string, boolean>();
+  /** モデルごとに、最後に答えが返った回の `num_ctx`（`keepLoadedContext`） */
+  private loadedContext = new Map<string, { numCtx: number; at: number }>();
 
   private get endpoint(): string {
     const raw = vscode.workspace
@@ -435,7 +438,7 @@ export class OllamaProvider implements AIProvider {
       num_ctx が倍近く育ち、非力な機械のメモリを食う。
       実測が無ければ `resolveTokensPerChar` が従来の 0.7 を返す
     */
-    const numCtx = decideNumCtx({
+    const needed = decideNumCtx({
       promptChars: params.systemPrompt.length + params.userPrompt.length,
       callerNumCtx: params.numCtx,
       configuredNumCtx: configured,
@@ -448,6 +451,10 @@ export class OllamaProvider implements AIProvider {
       outputReserve: OUTPUT_RESERVE_TOKENS,
       measured: fixed === undefined ? modelTuning(this.id, params.model) : undefined,
     });
+    const numCtx =
+      fixed === undefined
+        ? keepLoadedContext(needed, this.loadedContext.get(params.model), Date.now())
+        : needed;
 
     // **どの長さで確保したかを残す。** これが記録に無かったせいで、
     // 「抽出中にコンソールが一瞬ずつ何度も出る」という報告（2026-08-30）の
@@ -531,6 +538,7 @@ export class OllamaProvider implements AIProvider {
     // 道具だけが返ったときの受け（1往復まで）。受け口が無ければ undefined
     const second = await this.answerToolCalls(first, body, params, streaming);
     const res = second ?? first;
+    this.loadedContext.set(params.model, { numCtx, at: Date.now() });
 
     /*
       **後始末（繰り返しの救い・バイト表記の復元・切れた見分け）は

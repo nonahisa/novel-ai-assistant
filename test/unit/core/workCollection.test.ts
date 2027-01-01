@@ -44,8 +44,8 @@ workspace.fs = {
   },
   readDirectory: async (uri: { fsPath: string }) => {
     try {
-      const names = await nodeReaddir(uri.fsPath);
-      return names.map((name) => [name, 1]);
+      const entries = await nodeReaddir(uri.fsPath, { withFileTypes: true });
+      return entries.map((entry) => [entry.name, entry.isDirectory() ? FileType.Directory : FileType.File]);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") {
         throw new FileSystemError("見つかりません", "FileNotFound");
@@ -354,6 +354,54 @@ describe("scanCollection", () => {
       if (scan.kind !== "work_with_children") return;
       // 本文フォルダーは並べない
       expect(scan.works.map((w) => w.title)).toEqual(["外伝"]);
+    });
+
+    /** 番号つきのファイルだけの子（`プロット/01_あらすじ.md`）を足す */
+    async function addNumbered(parent: string, name: string): Promise<void> {
+      await mkdir(path.join(parent, name), { recursive: true });
+      await writeFile(path.join(parent, name, "01_あらすじ.md"), "あ", "utf-8");
+    }
+
+    it("本文のある作品の中の、番号つきのファイルだけのフォルダーは、別の作品にしない", async () => {
+      for (const [name, config, body] of [
+        ["番号プロット_設定あり", true, "本文/001.txt"],
+        ["番号プロット_設定なし", false, "本文/001.txt"],
+        ["番号プロット_章分け", false, "本文/第一章/001.txt"],
+        ["番号プロット_直下", false, "001.txt"],
+      ] as const) {
+        const work = path.join(root, name);
+        await mkdir(path.join(work, path.dirname(body)), { recursive: true });
+        if (config) await writeConfig(work);
+        await writeFile(path.join(work, body), "本文", "utf-8");
+        await addNumbered(work, "プロット");
+        expect((await scanCollection(work, none)).kind, name).toBe("single_work");
+      }
+      const renamed = path.join(root, "番号プロット_原稿");
+      await mkdir(path.join(renamed, "原稿"), { recursive: true });
+      await writeConfig(renamed, { manuscriptDir: "原稿" });
+      await writeFile(path.join(renamed, "原稿", "001.txt"), "本文", "utf-8");
+      await addNumbered(renamed, "プロット");
+      expect((await scanCollection(renamed, none)).kind).toBe("single_work");
+    });
+
+    it("直下に番号つきのメモがある書庫で、話を直に並べた作品が2つ以上あれば、決めずに訊く", async () => {
+      // Windows版からの指摘。書庫まるごとを1作品として登録してしまう形（2026-08-22）に戻さない
+      const shelf = path.join(root, "メモのある書庫");
+      await addNumbered(shelf, "甲");
+      await addNumbered(shelf, "乙");
+      await writeFile(path.join(shelf, "00_覚え書き.md"), "メモ", "utf-8");
+      const scan = await scanCollection(shelf, none);
+      expect(scan.kind === "work_with_children" && scan.works.map((w) => w.title).sort()).toEqual(["乙", "甲"].sort());
+    });
+
+    it("設定ファイルと空の「本文」だけが残った書庫では、話を直に並べた作品を見落とさない", async () => {
+      const shelf = path.join(root, "名残の書庫");
+      await mkdir(path.join(shelf, "本文"), { recursive: true });
+      await writeConfig(shelf);
+      await addNumbered(shelf, "作品い");
+      await addNumbered(shelf, "作品ろ");
+      const scan = await scanCollection(shelf, none);
+      expect(scan.kind === "work_with_children" && scan.works.map((w) => w.title)).toEqual(["作品い", "作品ろ"]);
     });
   });
 

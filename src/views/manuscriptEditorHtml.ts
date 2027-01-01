@@ -215,6 +215,8 @@ body {
   border-bottom: 1px solid var(--vscode-panel-border);
   flex: 0 0 auto;
   flex-wrap: wrap;
+  /* 字数のボタンの幅を、帯の幅で決めるため（#countsButton） */
+  container: novelai-bar / inline-size;
 }
 button {
   font-family: inherit;
@@ -264,10 +266,16 @@ button:disabled:hover { background: var(--vscode-button-secondaryBackground); }
   line-height: 1;
   padding: 2px 9px 4px;
 }
-/* 数が届く前と、桁が増えたときに、左の［最新話］などが動かない幅 */
+/* 数が届く前と、桁が増えたときに、左の［最新話］などが動かない幅。足りないと、狭い窓で桁が増えた瞬間に
+   帯が1段増え、本文の組みが変わる。「99,999字・今日 +9,999 ✓」まで入る幅を先に取る */
 #countsButton {
-  min-width: 11em;
+  min-width: 14.5em;
   font-variant-numeric: tabular-nums;
+}
+/* 帯の中がその幅（14.5em＝174px）より狭い列では、先に取る幅を減らす。取ったままだと、まとまりごと
+   窓の外へ出て、［›］・字数・保存の右端が切れる（窓の端で切れた列は 161px しか無い） */
+@container novelai-bar (max-width: 174px) {
+  #countsButton { min-width: 11em; }
 }
 #countsToday.reached { color: var(--vscode-testing-iconPassed, inherit); }
 /* **幅は、いちばん長い「保存できていません」に合わせて固定する。** 字が替わるたびに
@@ -5406,10 +5414,19 @@ ${SAVE_STATE_SOURCE}
   /* counts:end */
 
   /*
+    書く欄へ焦点を入れる所は、外に焦点が無くても入れる。開いた話の焦点が VS Code の側でどこにも入らないことがあり
+    （本体の BODY。2027-01-01）、作者がパレットへ移ったのと見分けられない。控えると、打った字がどこにも入らない
+  */
+  /*
+    **打鍵がこの画面に入る間だけ「持っている」と知らせる。** 持っている画面を拡張機能が前に出し直すと、
+    焦点がいったん外枠へ移り、その間の打鍵が消える（features/manuscriptEditor.ts の bringManuscriptForward）
+  */
+  /*
     **焦点が画面の外枠に残っているか。** この画面の知らせは、VS Code の外枠（同じ出どころの親の枠）から届く。
     外枠にも無ければ、作者がコマンドパレットなどへ移っている。そこから取り返すと、パレットが閉じ、
     パレットへ打った字が原稿に入る。確かめられないときも取らない（押し直せば打てる。原稿は汚さない）
   */
+  let outerFrame = null;
   const outerHoldsFocus = function (outer) {
     try {
       return Boolean(outer && outer !== window && outer.document.hasFocus());
@@ -5417,10 +5434,6 @@ ${SAVE_STATE_SOURCE}
       return false;
     }
   };
-  /*
-    **打鍵がこの画面に入る間だけ「持っている」と知らせる。** 持っている画面を拡張機能が前に出し直すと、
-    焦点がいったん外枠へ移り、その間の打鍵が消える（features/manuscriptEditor.ts の bringManuscriptForward）
-  */
   const reportPaneFocus = function (on) {
     vscode.postMessage({ type: "paneFocus", on: on });
   };
@@ -5779,8 +5792,10 @@ ${SAVE_STATE_SOURCE}
         /* 範囲外なら諦める（本文は壊れない） */
       }
       // 焦点を入れ直して、カーソルのところまで転がしてもらう
-      write.blur();
-      write.focus();
+      if (document.activeElement === write) {
+        write.blur();
+        write.focus();
+      }
       // 読み上げ・探すが層を使っているあいだは借りない（その色を消してしまう）
       if (!aloudOn && !findIsOpen) revealFlashWrite(start, end);
     }
@@ -6822,6 +6837,7 @@ ${RESUME_WRITING_LABEL ? `
   /* ── 拡張機能からの知らせ ──────────── */
   window.addEventListener("message", function (event) {
     const message = event.data;
+    if (event.source) outerFrame = event.source;
     // 何か届けば、拡張機能はつながっている（2段目の案内の出し分け。hostSilent）
     hearFromHost();
     // 右クリックの AI の項目の状態（設計書6.120）。次に品書きを開いたときに効く
@@ -6879,7 +6895,7 @@ ${RESUME_WRITING_LABEL ? `
         const changedMarkers = JSON.stringify(message.memoMarkers) !== JSON.stringify(MEMO_MARKERS);
         MEMO_MARKERS = message.memoMarkers;
         if (changedMarkers && composeOn) composeRepaintMemos();
-        if (changedMarkers && rlOn) rlRender();
+        if (changedMarkers && rlOn) rlRender(true);
       }
       /*
         **記法は、組み立てるより先に受け取る**（設計書6.12）。
@@ -9446,6 +9462,55 @@ ${EDITOR_COMPOSE_RULES_SOURCE}${noteComposeSource}
   });
   /* lineBoundary:end */
 
+  /* macCommandArrow:start */
+  /*
+    ── Mac の ⌘＋矢印（2027-01-01 に本物の打鍵で確かめた。設計書6.25.9） ──
+    **縦書きの編集欄では、ブラウザが4つとも動かさない**（打鍵は届くが、編集の命令が起きない。横書きでは動く）。
+    縦書きは自前で動かす。行き先は右の線の欄（rlKeyKind）と同じで、↑↓ が話の端、←→ が行の端。
+    組んで書く面の ←→ は横書きでも自前で受ける。ブラウザに任せると、End と同じくルビの直後で止まる
+  */
+  function macCommandArrow(event) {
+    if (!RL_MAC || composing || event.isComposing || event.keyCode === 229) return false;
+    if (!event.metaKey || event.ctrlKey || event.altKey) return false;
+    return COMPOSE_ARROW_KEYS[event.key] === true;
+  }
+
+  compose.addEventListener("keydown", function (event) {
+    if (!macCommandArrow(event)) return;
+    const toEnd = event.key === "ArrowDown" || event.key === "ArrowRight";
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      if (composeMoveToLineBoundary(toEnd, event.shiftKey === true)) event.preventDefault();
+      return;
+    }
+    if (vertical === false) return;
+    const selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0 || !compose.contains(selection.focusNode)) return;
+    const at = toEnd ? composeTextNow().length : 0;
+    const point = composeOffsetToPoint(composeCurrentAtoms(), at);
+    if (!point) return;
+    event.preventDefault();
+    if (event.shiftKey) selection.extend(point.node, point.offset);
+    else selection.collapse(point.node, point.offset);
+    composeNudgeIntoView(at);
+  });
+
+  write.addEventListener("keydown", function (event) {
+    if (vertical === false || !macCommandArrow(event)) return;
+    const selection = window.getSelection();
+    if (!selection) return;
+    event.preventDefault();
+    const toEnd = event.key === "ArrowDown" || event.key === "ArrowRight";
+    const ofText = event.key === "ArrowUp" || event.key === "ArrowDown";
+    selection.modify(
+      event.shiftKey ? "extend" : "move",
+      toEnd ? "forward" : "backward",
+      ofText ? "documentboundary" : "lineboundary"
+    );
+    // 自前で動かしたので、ブラウザは送ってくれない（縦書きは左へ進むので、終わりは負の向き）
+    if (ofText) write.scrollLeft = toEnd ? -write.scrollWidth : 0;
+  });
+  /* macCommandArrow:end */
+
   /* lastLineNewline:start */
   /*
     ── 最後の行で「次の行へ進むキー」を押したら、改行を1つ足す（作者の依頼、2026-11-15。設計書6.25） ──
@@ -11201,23 +11266,39 @@ ${RIGHT_IME_LINE_SOURCE}
     if (caret) rlContext.updateSelectionBounds(caret.getBoundingClientRect());
   }
 
-  /** カーソルを見える所へ（この欄は字を自分で描くので、ブラウザは送ってくれない） */
-  function rlRevealCaret() {
+  /**
+   * カーソルを見える所へ（この欄は字を自分で描くので、ブラウザは送ってくれない）。**見えていれば動かさない。**
+   * partly なら、列の端が少し隠れているだけでも動かさない
+   */
+  function rlRevealCaret(partly) {
     const caret = rline.querySelector(".rl-caret");
     if (!caret) return;
-    const delta = rlRevealDelta(caret.getBoundingClientRect(), rline.getBoundingClientRect(), 24);
+    const delta = rlRevealDelta(caret.getBoundingClientRect(), rline.getBoundingClientRect(), 24, partly === true);
     if (delta.x !== 0) rline.scrollLeft += delta.x;
     if (delta.y !== 0) rline.scrollTop += delta.y;
   }
 
-  function rlRender() {
+  /** カーソルの箱が、少しでも読める幅で見えているか */
+  function rlCaretSeen() {
+    const caret = rline.querySelector(".rl-caret");
+    if (!caret) return false;
+    const off = rlRevealDelta(caret.getBoundingClientRect(), rline.getBoundingClientRect(), 0, true);
+    return off.x === 0 && off.y === 0;
+  }
+
+  /** 前に描いたときの、カーソルの列の場所（流した量によらない） */
+  let rlCaretColumn = null;
+
+  /** outside は、打ったのでなく外から届いた中身で描き直すとき */
+  function rlRender(outside) {
     if (!rlSession) return;
+    // 読み返している間に外で変わっても、カーソルの所へ飛ばさない（ほかの2面と同じ）。見えていたときだけ追う
+    const follow = outside !== true || rlCaretSeen();
     const state = rlSession.state();
     rline.innerHTML = rlRenderHtml(state, rlTcyRuns(state.text), rlMemoRanges(state.text), rlChunks(state.text));
     const picked = rlRangeOf(state);
     rline.classList.toggle("rl-ranged", picked.start !== picked.end);
     rlRepaintMark();
-    rlReportBounds();
     rlSyncWriteCaret();
     /*
       **カーソルの行を校正・メモパネルへ知らせる**（設計書6.40.4）。ほかの2面は、選択の知らせ
@@ -11225,9 +11306,22 @@ ${RIGHT_IME_LINE_SOURCE}
       選択は動かないので、描き直したここから頼む（200ミリ秒まとめ、同じ行なら送らない）
     */
     if (!rlSession.isComposing()) notifyCaret();
-    // 変換中は転がさない（確定の描き直しで送る）。押して引いている間も転がさない——指の下の字がずれて、
-    // 選んでいない所まで伸びる（欄の端の外まで引いたときだけ、rlDragScroll が送る）
-    if (document.activeElement === rline && !rlSession.isComposing() && rlDrag === null) rlRevealCaret();
+    /*
+      **同じ列にいる間は、列の端が少し隠れていても寄せない**（受付 T0094。押した・打ち直した所が動く）。
+      別の列へ移ったときは、まるごと見える所へ寄せる。**変換中も同じ**——確定まで待つと、次の列へ出た字が
+      見えないまま打つことになり、確定でまとめて動く。
+      押して引いている間は寄せない——指の下の字がずれて、選んでいない所まで伸びる
+      （欄の端の外まで引いたときだけ、rlDragScroll が送る）
+    */
+    const caret = rline.querySelector(".rl-caret");
+    const column = caret
+      ? caret.getBoundingClientRect().right - rline.getBoundingClientRect().right + rline.scrollLeft
+      : null;
+    const stayed = column !== null && rlCaretColumn !== null && Math.abs(column - rlCaretColumn) < 2;
+    rlCaretColumn = column;
+    if (follow && document.activeElement === rline && rlDrag === null) rlRevealCaret(stayed);
+    // 候補の窓は、寄せたあとの場所に出す
+    rlReportBounds();
     // 描き直すと字の span が作り直され、色のクラスも消える。次のフレーム（描く前）で付け直す
     rlScheduleHighlight();
   }
@@ -11398,7 +11492,8 @@ ${RIGHT_IME_LINE_SOURCE}
       note.textContent =
         notDone || "変換の途中なので、その場所へ移っていません。変換を確定してから、もう一度お試しください";
       const focused = document.activeElement;
-      if (rlOn && (!focused || focused === document.body)) rlFocus();
+      // 待つ間に作者がパレットなどへ移っていたら、取り返さない
+      if (rlOn && document.hasFocus() && (!focused || focused === document.body)) rlFocus();
     }, RL_MOVE_WAIT_MS);
   }
 

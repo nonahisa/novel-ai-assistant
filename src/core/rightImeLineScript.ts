@@ -404,6 +404,13 @@ function rlKeyKind(event, vertical, isImeEnter, mac) {
     if (event.key === (vertical ? 'ArrowLeft' : 'ArrowDown')) return 'nextParagraph';
     if (event.key === (vertical ? 'ArrowRight' : 'ArrowUp')) return 'prevParagraph';
   }
+  /* Mac の ⌘＋矢印。縦書きでも、↑↓ が話の端、←→ が行の端（左の面で Chromium が動く先と同じ） */
+  if (mac && event.metaKey && !event.ctrlKey && !event.altKey) {
+    if (event.key === 'ArrowUp') return 'textStart';
+    if (event.key === 'ArrowDown') return 'textEnd';
+    if (event.key === 'ArrowLeft') return 'lineStart';
+    if (event.key === 'ArrowRight') return 'lineEnd';
+  }
   /*
     行と話の端・1画面ぶんの移動（2026-12-24）。字をこの欄が描くので、ブラウザは動かしてくれない。
     Ctrl・Command と一緒の Home・End は話の端
@@ -644,12 +651,15 @@ function rlCaretFromPoint(chars, x, y, vertical) {
 
 /**
  * カーソルの印が欄の見える所に入るよう、欄を転がす量（x：横、y：縦。正なら右・下へ）。
- * モバイル版は窓ごと送るが、ここは欄そのものが転がる（縦書きは横へ転がる）ので、量の計算だけを借りた
+ * モバイル版は窓ごと送るが、ここは欄そのものが転がる（縦書きは横へ転がる）ので、量の計算だけを借りた。
+ * **外へ出ていなければ 0。** margin は、外へ出た印を内側へ入れるときの余裕で、端に近いだけなら動かさない
+ * （画面の offRect と同じ）。partly なら、印の3分の1が見えていれば外とみなさない
  */
-function rlRevealDelta(caret, pane, margin) {
+function rlRevealDelta(caret, pane, margin, partly) {
   const axis = function (lo, hi, min, max) {
-    if (hi > max - margin) return hi - (max - margin);
-    if (lo < min + margin) return lo - (min + margin);
+    if (partly && Math.min(hi, max) - Math.max(lo, min) >= (hi - lo) / 3) return 0;
+    if (hi > max) return hi - (max - margin);
+    if (lo < min) return lo - (min + margin);
     return 0;
   };
   return {
@@ -666,7 +676,7 @@ function rlRevealDelta(caret, pane, margin) {
  * - tellContext(start, end, text, selection)：ページが受け持った書き換えを EditContext へ伝える
  * - tellSelection(start, end)：選んだ範囲を EditContext へ伝える（範囲のあるときだけ呼ぶ）。伝えると、
  *   次に打った字・変換はその範囲と替わって届く（textupdate の updateRange）
- * - render()：描き直す
+ * - render(outside)：描き直す。outside は、打ったのでなく外から届いた本文のとき
  * - tcyRuns(text)：縦中横にする字の並び（縦書きのときだけ。規則は core/tateChuYoko.ts の1つ）
  *
  * **縦中横は描き方とカーソルの移動（moveCaret）だけの話**で、本文（text）・書き換えの位置・
@@ -770,7 +780,7 @@ function rlCreateSession(initialText, hooks) {
     synced = text;
     hooks.tellContext(0, before.length, text, at);
     tellRange();
-    hooks.render();
+    hooks.render(true);
     hooks.setEditBase(text);
     return 'applied';
   }

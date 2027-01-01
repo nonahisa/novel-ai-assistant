@@ -1263,6 +1263,17 @@ describe("台詞の話者と感情の推定（P-54）", () => {
     ]);
   });
 
+  test("前にあった同じ台詞が消えて番目がずれても、作者が直した行にAIの行を並べない", async () => {
+    const author = castEntry("「静かにしろ」", { nth: 1, speakerId: "c-akari", speakerName: "灯", source: "author" });
+    state.cast = { version: 1, episode: "01.txt", entries: [author] };
+    staged([{ number: 1, speaker: "灯" }, { number: 2, speaker: "蓮" }], [
+      { number: 1, emotion: "喜び", intensity: "中" },
+      { number: 2, emotion: "ささやき", intensity: "中" },
+    ]);
+    await runVoiceCast({ work, episodePath: "/w/01.txt", text: CAST_TEXT }, registry);
+    expect(state.savedCast[0].file.entries.filter((entry) => entry.quote === "「静かにしろ」")).toEqual([author]);
+  });
+
   test("区切りが失敗したら書き換えない", async () => {
     state.generate.mockResolvedValue({ text: "ごめんなさい" });
     await runVoiceCast({ work, episodePath: "/w/01.txt", text: CAST_TEXT }, registry);

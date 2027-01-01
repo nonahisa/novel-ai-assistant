@@ -80,6 +80,7 @@ export const REMEMBERABLE_CONFIRMS: readonly RememberableConfirm[] = [
     label: "キャッチコピーを作る：処理量の確認",
   },
   { id: "ai.run.summarizeIntroductions", label: "人物の紹介をまとめる：処理量の確認" },
+  { id: "ai.run.fillCharacterDetails", label: "人物の読み・容姿を補う：処理量の確認" },
   { id: "ai.run.groupWorldItems", label: "世界観をまとめる案：処理量の確認" },
   { id: "ai.run.generateSynopses", label: "各話あらすじを作る：処理量の確認" },
   { id: "ai.run.proposeChapters", label: "章立てを提案する：処理量の確認" },

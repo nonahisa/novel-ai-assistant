@@ -219,7 +219,7 @@ export function sampleEvenly<T>(items: T[], limit: number): T[] {
  * 後ろから削ると終盤が落ちるので、収まる件数まで減らして
  * もう一度均等に間引く。
  */
-function trimToBudget(
+export function trimToBudget(
   excerpts: MentionExcerpt[],
   maxTotalChars: number
 ): MentionExcerpt[] {

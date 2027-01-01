@@ -1,11 +1,18 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { window } from "../support/vscodeStub";
+import { lastQuickPick, resetLastQuickPick, window } from "../support/vscodeStub";
 import { memoryCharacterStore } from "../support/memoryCharacterStore";
 import type { AIRegistry } from "../../../src/ai/registry";
 import { emptyCharacter, type Character } from "../../../src/models/character";
 import type { WorkEntry } from "../../../src/models/types";
 
 /** 人物の紹介のまとめの流れ（設計書6.18）。AI は作り物 */
+
+/** 選ぶ窓が出るのを待って、押す */
+async function onPicker(press: (picker: NonNullable<typeof lastQuickPick>) => void): Promise<void> {
+  await vi.waitFor(() => expect(lastQuickPick?.shown).toBe(true));
+  press(lastQuickPick!);
+  resetLastQuickPick();
+}
 
 const state = vi.hoisted(() => ({
   store: undefined as unknown,
@@ -145,22 +152,52 @@ describe("人物紹介まとめ", () => {
     await run();
     state.sent = [];
     // もう一度押すと、AI は呼ばずに選ぶ窓が開く
-    const picker = vi.fn(async () => undefined);
-    window.showQuickPick = picker as never;
-    expect(await run()).toBeUndefined();
+    resetLastQuickPick();
+    const again = run();
+    await onPicker((picker) => picker.hide());
+    expect(await again).toBeUndefined();
     expect(state.sent).toEqual([]);
-    expect(picker).toHaveBeenCalledTimes(1);
   });
 
   test("前後を見て選んだ人だけ、まとめた紹介になる。閉じたら何も変えない", async () => {
     state.replies = [reply("魔術学院の教師である女性。"), reply("魔術学院の教師。")];
     await run();
-    window.showQuickPick = vi.fn(async (items: Array<{ label: string }>) => items.slice(1)) as never;
-    expect(await reviewIntroductions(work)).toBe(true);
+    resetLastQuickPick();
+    const review = reviewIntroductions(work);
+    await onPicker((picker) => {
+      expect(picker.selectedItems, "はじめは全員に印").toHaveLength(2);
+      picker.selectedItems = picker.items.slice(1);
+      picker.acceptSelected();
+    });
+    expect(await review).toBe(true);
     expect(introductionOf(store.read("char_001")!)).toBe("馬車から降りてきた女性。");
     expect(introductionOf(store.read("char_003")!)).toBe("魔術学院の教師。");
-    window.showQuickPick = vi.fn(async () => undefined) as never;
-    expect(await reviewIntroductions(work)).toBe(false);
+    const closed = reviewIntroductions(work);
+    await onPicker((picker) => picker.hide());
+    expect(await closed).toBe(false);
+    expect(introductionOf(store.read("char_003")!)).toBe("魔術学院の教師。");
+  });
+
+  test("右上のボタンで、全員の印を外す・付ける（D0272）", async () => {
+    state.replies = [reply("魔術学院の教師である女性。"), reply("魔術学院の教師。")];
+    await run();
+    resetLastQuickPick();
+    const off = reviewIntroductions(work);
+    await onPicker((picker) => {
+      expect(picker.buttons.map((one) => (one as { tooltip: string }).tooltip)).toEqual(["全員に印を付ける", "全員の印を外す"]);
+      picker.triggerButton(1);
+      picker.acceptSelected();
+    });
+    expect(await off).toBe(true);
+    expect(introductionOf(store.read("char_003")!)).not.toBe("魔術学院の教師。");
+    const on = reviewIntroductions(work);
+    await onPicker((picker) => {
+      expect(picker.selectedItems).toEqual([]);
+      picker.triggerButton(0);
+      picker.acceptSelected();
+    });
+    expect(await on).toBe(true);
+    expect(introductionOf(store.read("char_001")!)).toBe("魔術学院の教師である女性。");
     expect(introductionOf(store.read("char_003")!)).toBe("魔術学院の教師。");
   });
 });

@@ -26,7 +26,7 @@ import {
   CHARACTER_INTRODUCTION_VERSION,
 } from "../prompts/characterIntroduction";
 import { confirmRun, whenNoticePicked } from "../views/notify";
-import { showQuickPickKeepingFocus } from "../views/pickerFocus";
+import { pickManyWithAllButtons } from "../views/pickerFocus";
 import { confirmProviderReachable } from "./aiConnectivity";
 import { withAiTurnProgress } from "./aiTurn";
 import { showLoadErrorNotice } from "./duplicateIdRepair";
@@ -259,7 +259,7 @@ export async function reviewIntroductions(work: WorkEntry): Promise<boolean> {
   const store = new CharacterStore(work);
   const choices = introductionChoices((await store.loadAll()).characters);
   if (choices.length === 0) return false;
-  const picked = await showQuickPickKeepingFocus(
+  const picked = await pickManyWithAllButtons(
     choices.map((choice) => ({
       label: choice.character.name,
       description: `後：${choice.after}`,
@@ -268,11 +268,8 @@ export async function reviewIntroductions(work: WorkEntry): Promise<boolean> {
       choice,
     })),
     {
-      canPickMany: true,
       title: "まとめた紹介を使う人物",
-      placeHolder: "前の紹介のままにする人のチェックを外して、OKを押してください",
-      matchOnDescription: true,
-      ignoreFocusOut: true,
+      placeHolder: "前の紹介のままにする人の印を外して、OKを押してください。全員の付け外しは右上のボタンでできます",
     }
   );
   if (!picked) return false;

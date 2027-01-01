@@ -140,8 +140,10 @@ describe("投稿用のコピーに残る丸括弧", () => {
     expect(undecidedParenRubies(body, "kakuyomu", [])).toBe(3);
     expect(undecidedParenRubies(body, "alphapolis", [{ word: "港（みなと）", line: "", decidedAt: "" }])).toBe(1);
     expect(undecidedParenRubies(body, "kakuyomu", [{ word: "港（みなと）", line: parenRubyLineMark("港（みなと）", "　港（みなと）の灯。"), decidedAt: "" }])).toBe(2);
-    // なろうは丸括弧もルビにし、note はどのルビも括弧で書く
-    for (const site of ["narou", "note", undefined] as const) expect(undecidedParenRubies(body, site, [])).toBe(0);
+    // なろうでは、言い添えの丸括弧までルビになる
+    expect(undecidedParenRubies(body, "narou", [])).toBe(3);
+    // note はどのルビも括弧で書く
+    for (const site of ["note", undefined] as const) expect(undecidedParenRubies(body, site, [])).toBe(0);
   });
 });
 

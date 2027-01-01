@@ -129,7 +129,7 @@ function thinned(sources: IntroductionSource[]): IntroductionSource[] {
 }
 
 /** どの人物にも使う、中身を足さない語 */
-const PLAIN_WORDS = new Set([
+export const PLAIN_WORDS: ReadonlySet<string> = new Set([
   "人物", "登場人物", "主人公", "存在", "作中", "立場", "女性", "男性", "少年", "少女", "現在", "所属", "一員", "一人", "一面", "人", "者",
   // 立場をつなぐ動詞の頭（持つ・務める・仕える・属する・行う・担う・率いる・住む・暮らす・営む）
   "持", "務", "仕", "属", "行", "担", "率", "住", "暮", "営",
@@ -141,7 +141,12 @@ const PLAIN_WORDS = new Set([
  */
 export function wordsOutsideMaterial(text: string, material: IntroductionMaterial): string[] {
   const known = [material.name, material.gender ?? "", ...material.sources.map((source) => source.value)].join("\n");
-  const has = (word: string): boolean => known.includes(word) || PLAIN_WORDS.has(word);
+  return wordsNotIn(text, known, PLAIN_WORDS);
+}
+
+/** 文の漢字・カタカナ・数字の語のうち、known に無いもの（`plain` は在るとみなす語） */
+export function wordsNotIn(text: string, known: string, plain: ReadonlySet<string> = new Set()): string[] {
+  const has = (word: string): boolean => known.includes(word) || plain.has(word);
   const words = text.match(/[\p{Script=Han}々]+|[ァ-ヶー]+|[0-9０-９]+/gu) ?? [];
   return words.filter((word) => !has(word) && !(/^[\p{Script=Han}々]{3,}$/u.test(word) && isJoined(word, has)));
 }

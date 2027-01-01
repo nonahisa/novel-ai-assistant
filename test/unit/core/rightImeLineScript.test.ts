@@ -70,7 +70,8 @@ interface Api {
   rlRevealDelta(
     caret: { left: number; top: number; right: number; bottom: number },
     pane: { left: number; top: number; right: number; bottom: number },
-    margin: number
+    margin: number,
+    partly?: boolean
   ): { x: number; y: number };
   rlChoosePane(setting: unknown, vertical: boolean, hasEditContext: boolean): string;
   rlCaretAcross(
@@ -580,6 +581,21 @@ describe("押した点からカーソル・見える所へ送る（モバイル�
     expect(api.rlRevealDelta({ left: -50, right: -30, top: 30, bottom: 32 }, pane, 24)).toEqual({ x: -74, y: 0 });
     // 下の端の外
     expect(api.rlRevealDelta({ left: 100, right: 120, top: 390, bottom: 410 }, pane, 24)).toEqual({ x: 0, y: 34 });
+  });
+
+  it("端に近いだけで見えているなら、動かさない（確定した瞬間にずれる。受付 T0094）", () => {
+    const pane = { left: 0, top: 0, right: 300, bottom: 400 };
+    for (const left of [0, 3, 23, 257, 276]) {
+      expect(api.rlRevealDelta({ left, right: left + 24, top: 30, bottom: 32 }, pane, 24), String(left)).toEqual({ x: 0, y: 0 });
+    }
+  });
+
+  it("partly なら、列の3分の1が見えていれば動かさず、それより隠れたら寄せる", () => {
+    const pane = { left: 0, top: 0, right: 300, bottom: 400 };
+    const at = (left: number, partly: boolean) => api.rlRevealDelta({ left, right: left + 24, top: 30, bottom: 30 }, pane, 24, partly).x;
+    expect([at(-7, false), at(-7, true), at(-16, true), at(-17, true)]).toEqual([-31, 0, 0, -41]);
+    expect([at(285, false), at(285, true), at(292, true), at(293, true)]).toEqual([33, 0, 0, 41]);
+    expect(at(-500, true)).toBe(-524);
   });
 });
 

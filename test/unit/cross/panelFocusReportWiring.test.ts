@@ -24,6 +24,7 @@ import { buildMainMenuHtml } from "../../../src/views/mainMenuHtml";
 import { buildNameCheckPanelHtml } from "../../../src/views/nameCheckPanelHtml";
 import { buildNarouNotesPanelHtml } from "../../../src/views/narouNotesPanelHtml";
 import { buildParenRubyPanelHtml } from "../../../src/views/parenRubyPanelHtml";
+import { buildSpeakerListPanelHtml } from "../../../src/views/speakerListPanelHtml";
 import { buildPhotoTranscribeHtml } from "../../../src/views/photoTranscribePanelHtml";
 import { buildPlotModePanelHtml } from "../../../src/views/plotModePanelHtml";
 import { buildProposalPanelHtml } from "../../../src/views/proposalPanelHtml";
@@ -101,6 +102,7 @@ describe("パネルの台本が構文として通る（部品を埋めたあと�
     ["提案パネル", () => buildProposalPanelHtml(NONCE, "vscode-resource:")],
     ["人物相関図", () => buildRelationGraphPanelHtml(NONCE, "vscode-resource:")],
     ["スケジュール", () => buildSchedulePanelHtml(NONCE, "vscode-resource:")],
+    ["台詞の話者", () => buildSpeakerListPanelHtml(NONCE, "vscode-resource:")],
     ["丸括弧ルビ一覧", () => buildParenRubyPanelHtml(NONCE, "vscode-resource:")],
     ["作品情報一覧", () => buildWorksInfoPanelHtml(NONCE, "vscode-resource:")],
     ["設定資料", () => buildSettingsPanelHtml(NONCE, "vscode-resource:")],

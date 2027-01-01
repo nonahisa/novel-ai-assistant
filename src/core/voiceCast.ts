@@ -884,6 +884,11 @@ export interface CastEntry {
   intensity: VoiceIntensity;
   /** 作者が直した行は `author`。**再推定で上書きしない**（実装ルール2の考え方） */
   source: "ai" | "author";
+  /**
+   * 気持ちはまだ訊いていない（話者だけを全部の話へ付けた行。設計書6.42.6）。`emotion` は仮の「平静」。
+   * 欄を空にしないのは、この印を知らない前のバージョンでもファイルを読めるようにするため
+   */
+  emotionPending?: true;
 }
 
 export interface CastFile {
@@ -937,6 +942,7 @@ export function parseCastFile(text: string): CastFile {
       emotion: e.emotion,
       intensity: e.intensity,
       source: e.source,
+      ...(e.emotionPending === true ? { emotionPending: true as const } : {}),
     };
   });
   return {
@@ -956,12 +962,22 @@ export function castEntryKey(entry: { quote: string; nth: number }): string {
 /**
  * 推定し直した答えを混ぜる。**作者が直した行は残し、AIの行だけを入れ替える**
  * （作者の行と同じ台詞の答えは入れない）。
+ *
+ * 作者が話者だけを直した行（`emotionPending`）は、気持ちだけを新しい答えで埋める。
  */
 export function mergeCastEntries(
   existing: readonly CastEntry[],
   fresh: readonly CastEntry[]
 ): CastEntry[] {
-  const author = existing.filter((entry) => entry.source === "author");
+  const byKey = new Map(fresh.map((entry) => [castEntryKey(entry), entry]));
+  const author = existing
+    .filter((entry) => entry.source === "author")
+    .map((entry) => {
+      const answer = entry.emotionPending ? byKey.get(castEntryKey(entry)) : undefined;
+      if (!answer) return entry;
+      const { emotionPending: _asked, ...rest } = entry;
+      return { ...rest, emotion: answer.emotion, intensity: answer.intensity };
+    });
   const held = new Set(author.map(castEntryKey));
   return [...author, ...fresh.filter((entry) => !held.has(castEntryKey(entry)))];
 }

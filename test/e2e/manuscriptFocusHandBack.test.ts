@@ -25,6 +25,8 @@ const openFrames = async (): Promise<{ h: Harness; outer: Frame; view: Frame }> 
 const tell = (outer: Frame, message: unknown): Promise<void> =>
   outer.evaluate((m) => (document.getElementById("inside") as HTMLIFrameElement).contentWindow!.postMessage(m, "*"), message);
 const jump = async (outer: Frame, view: Frame): Promise<void> => {
+  // 前に出すと、VS Code は外枠へ焦点を移す
+  await outer.evaluate(() => window.focus());
   await tell(outer, { type: "revealLine", line: 2, caret: "head" });
   await view.waitForFunction(() => document.hasFocus() && document.activeElement?.id === "compose");
 };
@@ -40,6 +42,30 @@ test("飛んだあとに作者が開いた窓からは取り返さず、そこ�
   await h.page.keyboard.insertText("ルビ");
   expect(await h.page.inputValue("#outside")).toBe("ルビ");
   expect(await h.doc()).toBe(TEXT);
+  await h.page.close();
+});
+
+const openWhile = async (where: "outer"): Promise<{ h: Harness; outer: Frame; view: Frame }> => {
+  const h = (await open(TEXT, { webviewFrames: true, openWhile: where })) as unknown as Harness;
+  const view = h.view as Frame;
+  return { h, view, outer: view.parentFrame()! };
+};
+
+/**
+ * クイックオープンで話を開くと、VS Code の側の焦点がどこにも入らない（本体の BODY）ことがある（Mac、2027-01-01）。
+ * 本文の画面からは「作者がパレットへ移った」と見分けられない。入れないと、打った字がどこにも入らない
+ */
+test.each([[false, TEXT], [true, TEXT], [false, ""], [true, ""]] as const)("読み込みが終わったとき焦点がどこにも無ければ、本文へ入り、そのまま打てる（右傍線：%s、本文：%j）", async (right, text) => {
+  const h = (await open(text, { webviewFrames: true, compose: !right, vertical: right, compositionLine: right ? "right" : undefined })) as unknown as Harness;
+  await (h.view as Frame).waitForFunction((id) => document.hasFocus() && document.activeElement?.id === id, right ? "rline" : "compose", { timeout: 5_000 });
+  await h.page.keyboard.insertText("印");
+  expect(await h.doc()).toContain("印");
+  await h.page.close();
+});
+
+test("読み込み中に外枠が焦点を持っていれば、いままでどおり本文へ入る", async () => {
+  const { h, view } = await openWhile("outer");
+  await backInText(view);
   await h.page.close();
 });
 

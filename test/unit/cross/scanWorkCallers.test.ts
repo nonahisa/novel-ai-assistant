@@ -60,6 +60,7 @@ const ANNOUNCES = [
   "src/features/generateBlurb.ts",
   "src/features/generatePlot.ts",
   "src/features/parenRubyPanel.ts",
+  "src/features/speakerListPanel.ts",
   "src/features/generateSynopses.ts",
   "src/features/manuscriptChunks.ts",
   "src/features/nameCheck.ts",
@@ -70,6 +71,7 @@ const ANNOUNCES = [
   "src/features/runRequestRunners.ts",
   "src/features/runRequestSettings.ts",
   "src/features/titleFit.ts",
+  "src/features/voiceCastSpeakers.ts",
 ];
 const QUIET = [
   "src/core/manuscriptSources.ts",

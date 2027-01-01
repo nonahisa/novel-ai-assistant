@@ -19,6 +19,7 @@ import {
   type PostingPage,
 } from "./postingCopyRegistered";
 import { openSiteLink } from "./openSiteLink";
+import { longNarouRubyNotice } from "../core/narouRuby";
 import { parenRubyCopyNotice } from "./parenRubyNotice";
 
 /**
@@ -81,11 +82,14 @@ export async function showPostingCopyNotice(input: {
   const note = input.conversion.note;
   if (!note) {
     const parens = input.source === undefined ? undefined : await parenRubyCopyNotice(work, input.source, site);
+    const summary = input.summary + (longNarouRubyNotice(input.conversion.text, site) ?? "");
+    // 直す所のある知らせは、すぐ消える帯に出さない
+    const popup = input.withoutButtons === "popup" || summary !== input.summary;
     const openParens = "丸括弧ルビ一覧";
     const buttons = [...(openPage ? [openPage] : []), ...(parens ? [openParens] : [])];
     if (buttons.length === 0) {
-      if (input.withoutButtons === "popup") {
-        void vscode.window.showInformationMessage(input.summary);
+      if (popup) {
+        void vscode.window.showInformationMessage(summary);
       } else {
         notifyDone(input.summary);
       }
@@ -93,7 +97,7 @@ export async function showPostingCopyNotice(input: {
     }
     whenPicked(
       input.work,
-      vscode.window.showInformationMessage(input.summary + (parens ?? ""), ...buttons),
+      vscode.window.showInformationMessage(summary + (parens ?? ""), ...buttons),
       async (picked) => {
         if (picked === undefined) return;
         if (picked === openPage) await openPicked();

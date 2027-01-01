@@ -11,6 +11,7 @@ import { buildSettingsPanelHtml } from "../../../src/views/settingsPanelHtml";
 const HTML = buildSettingsPanelHtml("test-nonce", "vscode-resource:");
 
 interface StubElement {
+  id?: string;
   hidden: boolean;
   textContent: string;
   value: string;
@@ -211,7 +212,7 @@ describe("直したあとの、提案と下書きの行き先", () => {
     panel.deliver(detail("甲"));
     panel.deliver(proposal("甲"));
     panel.deliver(renumbered("甲", "甲"));
-    expect(panel.created.some((element) => element.textContent === "左の一覧から選んでください。")).toBe(false);
+    expect(panel.created.some((element) => element.id === "detail-empty")).toBe(false);
     panel.posted.length = 0;
     press(panel, "選んだ項目を反映");
     expect(panel.posted).toEqual([]);
@@ -309,7 +310,7 @@ describe("直したあとの［保存］の行き先", () => {
     created.find((element) => element.value === "元の字")!.value = "打ちかけ";
     const save = saveButton();
     deliver(renumbered("甲", "甲"));
-    expect(created.some((element) => element.textContent === "左の一覧から選んでください。")).toBe(false);
+    expect(created.some((element) => element.id === "detail-empty")).toBe(false);
     expect(created.some((element) => element.textContent.includes("書きかけは消していません"))).toBe(true);
     posted.length = 0;
     click(save);
@@ -321,6 +322,6 @@ describe("直したあとの［保存］の行き先", () => {
     const { created, deliver } = runPanel();
     deliver(detail("甲"));
     deliver(renumbered("甲", "甲"));
-    expect(created[created.length - 1].textContent).toBe("左の一覧から選んでください。");
+    expect(created[created.length - 1].id).toBe("detail-empty");
   });
 });

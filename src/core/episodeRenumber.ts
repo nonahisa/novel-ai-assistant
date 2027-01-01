@@ -863,6 +863,25 @@ function shiftOne(
 interface ChapteredRecord {
   appearedChapters: number[];
   conflicts: RecordConflict[];
+  relations?: ReadonlyArray<{ chapters: number[] }>;
+}
+
+/**
+ * 「第N話から第M話まで」の範囲。**端の話が消えたら、範囲を内側へ縮める**——端を空にすると
+ * 「最初から」「最後まで」の意味になり、作者が決めた範囲が広がる。消えた話だけの範囲なら null
+ */
+function shiftedRange<T extends { fromChapter?: number; untilChapter?: number }>(range: T, shift: EpisodeShift): T | null {
+  const { removed } = shift;
+  const { fromChapter: from, untilChapter: until } = range;
+  // 消えた話の番号には、次の話が繰り上がってくる。だから始まりは番号のまま、終わりは1つ前になる
+  const start = from === undefined || from === removed ? from : (shift.moved.get(from) ?? from);
+  if (until !== undefined && until === removed && until - 1 < (from ?? 1)) return null;
+  const end = until === undefined ? until : until === removed ? until - 1 : (shift.moved.get(until) ?? until);
+  return {
+    ...range,
+    ...(start === undefined ? {} : { fromChapter: start }),
+    ...(end === undefined ? {} : { untilChapter: end }),
+  };
 }
 
 /** 話数をずらす作業の途中経過。件数を数えながら畳んでいく */
@@ -874,6 +893,19 @@ class ShiftCounter {
     const result = shiftChapters(chapters, this.shift);
     this.changed += result.changed;
     return result.chapters;
+  }
+
+  /** 範囲1つ。消えた話だけの範囲なら null */
+  range<T extends { fromChapter?: number; untilChapter?: number }>(range: T): T | null {
+    const next = shiftedRange(range, this.shift);
+    if (!next || next.fromChapter !== range.fromChapter || next.untilChapter !== range.untilChapter) this.changed++;
+    return next;
+  }
+
+  /** まとめた文が見た、いちばん後ろの話。作者に見せる数には入れない（記録の側の話数と一緒に動く） */
+  through<T extends { throughChapter: number }>(made: T): T {
+    const at = made.throughChapter;
+    return { ...made, throughChapter: at === this.shift.removed ? Math.max(0, at - 1) : (this.shift.moved.get(at) ?? at) };
   }
 
   one(chapter: number | null): number | null {
@@ -917,6 +949,10 @@ export function renumberSettingsRecord<T extends ChapteredRecord>(
       ...record,
       appearedChapters: counter.list(record.appearedChapters),
       conflicts: counter.conflicts(record.conflicts),
+      // 場所どうしの関係も、分かった話を持つ
+      ...(record.relations
+        ? { relations: record.relations.map((relation) => ({ ...relation, chapters: counter.list(relation.chapters) })) }
+        : {}),
     },
     changed: counter.changed,
   };
@@ -925,7 +961,8 @@ export function renumberSettingsRecord<T extends ChapteredRecord>(
 /**
  * 登場人物の話数を付け替える（6.67.3）。
  *
- * 話数を持つ場所は7か所ある——登場話数・一人称の使い分け・作中での変化・
+ * 話数を持つ場所は12か所ある——地の文の語り手の印・宿り・関係の始まった話・まとめた紹介と性格の要約が
+ * 見た話（2027-01-01 に足した5つ）・登場話数・一人称の使い分け・作中での変化・
  * 食い違い（値ごとの観測を含む）・呼び名の初出と最後・能力の初出と登場話数・
  * 性格の面（2026-09-24 夜）。
  * **どれか1つでも取りこぼすと、そこだけが別の話を指す。**
@@ -935,10 +972,22 @@ export function renumberCharacter(
   shift: EpisodeShift
 ): { character: Character; changed: number } {
   const counter = new ShiftCounter(shift);
+  // 欄ごと無くなることがある物（作者の付けた範囲が、消えた話だけだったとき）
+  const { narrates, dwellings, introduction, personalitySummary, ...rest } = character;
+  const narrating = narrates ? counter.range(narrates) : null;
+  const dwelling = (dwellings ?? []).flatMap((entry) => counter.range(entry) ?? []);
 
   return {
     character: {
-      ...character,
+      ...rest,
+      ...(narrating ? { narrates: narrating } : {}),
+      ...(dwelling.length > 0 ? { dwellings: dwelling } : {}),
+      ...(introduction ? { introduction: counter.through(introduction) } : {}),
+      ...(personalitySummary ? { personalitySummary: counter.through(personalitySummary) } : {}),
+      relations: character.relations.map(({ firstChapter, ...relation }) => {
+        const at = counter.one(firstChapter ?? null);
+        return { ...relation, ...(at === null ? {} : { firstChapter: at }) };
+      }),
       appearedChapters: counter.list(character.appearedChapters),
       firstPerson: {
         ...character.firstPerson,

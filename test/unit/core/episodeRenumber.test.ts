@@ -8,6 +8,7 @@ import {
   planInsertion,
   planRemoval,
   renumberCharacter,
+  renumberSettingsRecord,
   renumberChapterSet,
   renumberBookPositions,
   renameWithNumber,
@@ -546,6 +547,41 @@ describe("話数の数字で指している台帳の追従", () => {
     // 1・3・5 のうち2つ、2・4 のうち1つ、1・4 のうち1つ、2・5 のうち1つ、
     // 観測の 5 が1つ = 6件
     expect(result.changed).toBe(6);
+  });
+
+  test("作者の付けた範囲・関係の始まり・まとめた文が見た話も動く。消えた端は内側へ縮める", () => {
+    const made = { text: "文", materialKey: "", sourceKeys: [], model: "", promptVersion: "" };
+    const person = {
+      ...personWithChapters(),
+      narrates: { fromChapter: 3, untilChapter: 5 },
+      dwellings: [{ body: "太志", fromChapter: 4 }, { body: "文佳", fromChapter: 3, untilChapter: 3 }],
+      relations: [{ name: "律平", relation: "弟", firstChapter: 3 }, { name: "澄江", relation: "母" }],
+      introduction: { ...made, throughChapter: 5 },
+      personalitySummary: { ...made, throughChapter: 3 },
+    };
+    const after = renumberCharacter(person, { moved: inserted }).character;
+    expect(after.narrates).toEqual({ fromChapter: 4, untilChapter: 6 });
+    expect(after.dwellings).toEqual([{ body: "太志", fromChapter: 5 }, { body: "文佳", fromChapter: 4, untilChapter: 4 }]);
+    expect(after.relations).toEqual([{ name: "律平", relation: "弟", firstChapter: 4 }, { name: "澄江", relation: "母" }]);
+    expect([after.introduction?.throughChapter, after.personalitySummary?.throughChapter]).toEqual([6, 4]);
+
+    // 第3話を消して詰めた
+    const cut = renumberCharacter(person, { moved: new Map([[4, 3], [5, 4]]), removed: 3 }).character;
+    expect(cut.narrates).toEqual({ fromChapter: 3, untilChapter: 4 });
+    expect(cut.dwellings, "消えた話だけの範囲は、すべての話に広げず外す").toEqual([{ body: "太志", fromChapter: 3 }]);
+    expect(cut.relations[0]).toEqual({ name: "律平", relation: "弟" });
+    const end = renumberCharacter({ ...person, narrates: { untilChapter: 3 } }, { moved: new Map([[4, 3]]), removed: 3 }).character;
+    expect(end.narrates).toEqual({ untilChapter: 2 });
+    const only = renumberCharacter({ ...person, narrates: { fromChapter: 3, untilChapter: 3 } }, { moved: new Map(), removed: 3 }).character;
+    expect("narrates" in only).toBe(false);
+    const first = renumberCharacter({ ...person, narrates: { untilChapter: 1 } }, { moved: new Map([[2, 1]]), removed: 1 }).character;
+    expect("narrates" in first).toBe(false);
+  });
+
+  test("場所どうしの関係の、分かった話も動く", () => {
+    const relation = { kind: "within" as const, target: "港", targetId: null, value: null, chapters: [2, 3], evidence: null, authorLocked: false };
+    const place = { appearedChapters: [3], conflicts: [], relations: [relation] };
+    expect(renumberSettingsRecord(place, { moved: inserted }).record.relations[0].chapters).toEqual([2, 4]);
   });
 
   test("対応表が空なら、1つも動かない", () => {
