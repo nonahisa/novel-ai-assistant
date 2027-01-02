@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as nodePath from "node:path";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { dropFromIndex, forwardWithoutNames } from "../../../src/core/caseTwins";
+import { dropFromIndex, forwardWithoutArrivals, forwardWithoutNames, markDropped } from "../../../src/core/caseTwins";
 import { runGit } from "../../../src/core/git";
 import { commitAll, countTrackableFiles } from "../../../src/core/gitSetup";
 import { listCommits, planRestore, restoreToCommit } from "../../../src/core/gitHistory";
@@ -557,6 +557,53 @@ describe.skipIf(!foldsCase).each(PLACE_SHAPES)("大小だけ違う名前の片�
         for (const name of names) expect(textAt("origin/main", name)).toBe(NEW);
       });
     }
+
+    /*
+      前のバージョンの Mac は、濁点を2字で書いた名前の話を、1字の名前でも足して送る（受付 T0119）。こちらには
+      「もう片方の名前が、同じ文で新しく届く」形になる
+    */
+    for (const local of ["元のまま", "その話を直した", "2台で分かれた"]) {
+      test.each([
+        ["同じ文で", { [other]: WAS }, WAS],
+        ["両方が同じ新しい文で", { [one]: NEW, [other]: NEW }, NEW],
+      ])(`もう片方の名前が、%s新しく届いたら、止めずに両方へそろえる（${label}・手元は${local}）`, async (how, arrived, text) => {
+        for (const [name, value] of Object.entries(config)) two.here.git("config", name, value);
+        send({ [one]: WAS });
+        await sync();
+        send(arrived as Record<string, string>);
+        if (local === "その話を直した") two.here.write(one, MINE);
+        if (local === "2台で分かれた") {
+          two.here.write(OTHER_EPISODE, "手元で直した別の話。\n");
+          two.here.git("add", "--", two.inRepo(OTHER_EPISODE));
+          two.here.git("commit", "-qm", "手元の記録");
+        }
+        const first = await sync();
+        if (local === "その話を直した" && how !== "同じ文で") {
+          // 両方で直しているので、止まるか訊くか。手元の文は捨てない
+          expect(two.here.read(one)).toBe(MINE);
+          return;
+        }
+        expect(first).not.toMatch(FAILED);
+        expect(await sync()).not.toMatch(FAILED);
+        expect(screen.quickPicks).toEqual([]);
+        expectBoth(local === "その話を直した" ? MINE : (text as string));
+      });
+    }
+
+    test(`新しく届いた名前へ文を割り当てる前に切れても、次の同期で「消した」と記録しない（${label}）`, async () => {
+      for (const [name, value] of Object.entries(config)) two.here.git("config", name, value);
+      send({ [one]: WAS });
+      await sync();
+      send({ [other]: WAS });
+      two.here.git("fetch", "-q");
+      await markDropped(two.here.root, runGit);
+      expect((await forwardWithoutArrivals(two.here.root, [two.inRepo(other)], "origin/main", runGit, 30_000)).code).toBe(0);
+      expect(await sync()).not.toMatch(FAILED);
+      expect(screen.quickPicks).toEqual([]);
+      two.here.git("fetch", "-q");
+      for (const name of [one, other]) expect(textAt("origin/main", name)).toBe(WAS);
+      expect(two.here.read(one)).toBe(WAS);
+    });
 
     test.each(["1つ目", "2つ目"])(`手元でもその話を直しているときに、%sだけが直って届いたら、どちらの文も捨てない（${label}）`, async (which) => {
       const name = which === "1つ目" ? one : other;

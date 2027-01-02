@@ -41,6 +41,8 @@ export interface TwinPlan {
   root: string;
   /** 取り込む前に索引から外す名前。消えて届くが、同じファイルを指すほかの名前が残る */
   drop: string[];
+  /** もう手元にある話の、別の書き方で新しく届く名前。ファイルは書かせず、`share` で文を割り当てる */
+  arrive: string[];
   /** 取り込んだあと、同じ文をもう片方の名前にも割り当てる行（`shareText`） */
   share: string[];
   /** 取り込むと、このパソコンの文が別の名前の文で置き換わる。**取り込まずに止める** */
@@ -137,7 +139,7 @@ export async function readTwinPlan(
     groups.set(key, (groups.get(key) ?? new Set()).add(name));
   }
   const alike = [...groups.values()].filter((names) => names.size > 1);
-  const plan: TwinPlan = { root: cwd, drop: [], share: [] };
+  const plan: TwinPlan = { root: cwd, drop: [], arrive: [], share: [] };
   // ふつうの作品はここで終わる
   if (alike.length === 0) return plan;
 
@@ -185,7 +187,14 @@ export async function readTwinPlan(
       left.every((name) => mine.has(name) && base.has(name) && !after.asked.has(name)) &&
       before.includes(mine.get(left[0])) &&
       arrived.size === 1;
-    return settled ? [...arrived][0] : undefined;
+    if (settled) return [...arrived][0];
+    // 分かれる前の文が1つで、そこから変わった文も1つまで。前の文のままの名前には、変わった文を入れてよい
+    const old = new Set(before.filter((text): text is string => text !== undefined));
+    const fresh = new Set(left.map((name) => after.tree.get(name)).filter((text) => text !== undefined && !old.has(text)));
+    if (old.size !== 1 || fresh.size > 1 || left.some((name) => after.asked.has(name))) return undefined;
+    // 新しく届いた名前だけが違う文なら、よく似た名前の別の話かもしれない
+    const another = left.some((name) => !mine.has(name) && !old.has(after.tree.get(name) ?? "") && left.some((one) => after.tree.get(one) !== after.tree.get(name)));
+    return another ? undefined : [...fresh, ...old][0];
   };
 
   for (const names of alike) {
@@ -205,7 +214,13 @@ export async function readTwinPlan(
       if (left.length === 2 && (await isOneStory(here, other))) continue;
       const text = left.length === one.length ? takesOneText(left) : undefined;
       if (text !== undefined) {
-        plan.share.push(...left.filter((name) => after.tree.get(name) !== text).map((name) => `${text}\t${name}`));
+        const fresh = left.filter((name) => !mine.has(name));
+        plan.share.push(...left.filter((name) => fresh.includes(name) || after.tree.get(name) !== text).map((name) => `${text}\t${name}`));
+        if (fresh.length > 0) {
+          plan.arrive.push(...fresh);
+          plan.after = after;
+          plan.dropped ??= { here, other: fresh[0], arriving: true };
+        }
         continue;
       }
       plan.clash ??= { here, other, arriving: arrives(here, other) };
@@ -419,6 +434,29 @@ export async function forwardWithoutNames(
   if (settled.code <= 0) return settled;
   // ファイルだけが進み、先頭の記録が進まなかった。元へ戻す。戻せなければ、途中で切れたのと同じに扱う
   const back = await run(["read-tree", "-m", "-u", target, before], root, timeoutMs);
+  return back.code === 0 ? settled : { ...settled, code: -1 };
+}
+
+/**
+ * もう手元にある話の別の書き方（`names`）が新しく届く回の早送り。**その名前のファイルは書かせない**——git は
+ * 「知らないファイルが上書きされる」と断るか、手元の文の上に書く。文は、あとで `shareText` が割り当てる
+ */
+export async function forwardWithoutArrivals(
+  root: string,
+  names: readonly string[],
+  target: string,
+  run: GitCommandRunner,
+  timeoutMs: number
+): Promise<GitCommandResult> {
+  const head = await run(["rev-parse", "HEAD"], root, TIMEOUT_MS);
+  const after = head.code === 0 ? await treeWithout(root, target, names, run) : undefined;
+  if (!after) return { code: 1, stdout: "", stderr: TWINS_NOT_SETTLED };
+  await run(["update-index", "-q", "--refresh"], root, timeoutMs);
+  const moved = await run(["read-tree", "-m", "-u", "HEAD", after], root, timeoutMs);
+  if (moved.code !== 0) return moved;
+  const settled = await run(["update-ref", "-m", "merge: Fast-forward", "HEAD", target, head.stdout.trim()], root, TIMEOUT_MS);
+  if (settled.code <= 0) return settled;
+  const back = await run(["read-tree", "-m", "-u", after, "HEAD"], root, timeoutMs);
   return back.code === 0 ? settled : { ...settled, code: -1 };
 }
 

@@ -764,7 +764,7 @@ async function foldChecked(
     await dropUnusedBackup(root, backup, run);
     return { ok: false, reason: `${TWINS_NOT_SETTLED}。`, nothingToChoose: true };
   }
-  if (plan.drop.length > 0) return await mergeAsPlanned(deps, { root, label, upstream, incoming: incomingCommit, backup }, plan, options);
+  if (plan.drop.length > 0 || plan.arrive.length > 0) return await mergeAsPlanned(deps, { root, label, upstream, incoming: incomingCommit, backup }, plan, options);
 
   report("そろえています…");
   // **確定させずに畳む。** 検査に落ちたときに戻せるようにするため
@@ -1095,7 +1095,7 @@ async function mergeAsPlanned(
     if (marked.code !== 0 || marked.stdout.trim() !== "") return await stop(describeNotStarted("競合の印が残った話が届いている"));
   }
 
-  const moved = await fastForwardToMerge(root, merge, run);
+  const moved = await fastForwardToMerge(root, merge, run, plan);
   if (moved.code !== 0) {
     logFailure("先に計算した合流へ進められなかった", { 置き場: label, 詳細: (moved.stderr || moved.stdout).trim() });
     if (moved.code < 0) return { ok: false, reason: describeMergeCut(), notRestored: true };
