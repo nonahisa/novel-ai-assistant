@@ -161,7 +161,7 @@ describe.each(PLACE_SHAPES)("同期の案内（%s・本物の git）", { timeout
     const head = two.here.git("rev-parse", "HEAD");
     const { commitAll } = await import("../../../src/core/gitSetup");
     const stopped = await commitAll(two.here.work, "記録", async (args, ...rest) =>
-      args[0] === "rm" ? { code: 128, stdout: "", stderr: "fatal: だめ" } : runGit(args, ...rest)
+      args[0] === "update-index" ? { code: 128, stdout: "", stderr: "fatal: だめ" } : runGit(args, ...rest)
     );
     expect(stopped).toMatchObject({ ok: false, stopped: true });
     expect(stopped.detail).not.toMatch(GIT_WORDS);
