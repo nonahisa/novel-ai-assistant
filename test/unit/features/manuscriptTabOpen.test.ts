@@ -172,7 +172,7 @@ describe("タブが無ければ、これまでどおり", () => {
 
     expect(executed).toHaveLength(1);
     expect(executed[0].args[1]).toBe(MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE);
-    expect(executed[0].args[2]).toBeUndefined();
+    expect(executed[0].args[2]).toEqual({ viewColumn: undefined, preserveFocus: true });
   });
 
   test("素のエディタで開いている同じファイルは、数えない", async () => {
@@ -183,6 +183,23 @@ describe("タブが無ければ、これまでどおり", () => {
     await openManuscriptFile(episodePath, MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE, 1);
 
     expect(executed[0].args[1]).toBe(MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE);
+    expect(executed[0].args[2]).toEqual({ viewColumn: 1, preserveFocus: true });
+  });
+
+  // VS Code の「焦点を入れて」は画面の用意まで溜まり、別の話へ移ったあとに届く。いまの列へ開くときは頼まない
+  test("いまの列へ新しく開くときは、VS Code に焦点を入れさせない", async () => {
+    layout.groups = [{ viewColumn: 2, isActive: true, tabs: [] }];
+    await openManuscriptFile(episodePath, MANUSCRIPT_EDITOR_VIEW_TYPE, 2);
+    expect(executed[0].args[2]).toEqual({ viewColumn: 2, preserveFocus: true });
+  });
+
+  // 付けると、その列が前にならず、開いた画面は「裏にいる」と答えられて焦点を受けられない
+  test("ほかの列へ新しく開くときは、これまでどおり VS Code に任せる", async () => {
+    layout.groups = [
+      { viewColumn: 1, isActive: false, tabs: [] },
+      { viewColumn: 2, isActive: true, tabs: [] },
+    ];
+    await openManuscriptFile(episodePath, MANUSCRIPT_EDITOR_VIEW_TYPE, 1);
     expect(executed[0].args[2]).toBe(1);
   });
 

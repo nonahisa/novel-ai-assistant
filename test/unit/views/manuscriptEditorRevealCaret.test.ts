@@ -70,7 +70,7 @@ function harness(options: { composeOn?: boolean; text?: string } = {}) {
     "env",
     `
     const vscode = { postMessage: () => {} };
-    const enterSurface = (surface) => surface.focus();
+    const enterSurface = () => compose.focus();
     function listen(owner) {
       return (type, fn) => {
         const key = owner + ":" + type;

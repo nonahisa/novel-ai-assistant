@@ -45,7 +45,7 @@ test("飛んだあとに作者が開いた窓からは取り返さず、そこ�
   await h.page.close();
 });
 
-const openWhile = async (where: "outer" | "behind" | "behind-late", right = false): Promise<{ h: Harness; outer: Frame; view: Frame }> => {
+const openWhile = async (where: "outer" | "behind" | "behind-late" | "behind-stolen", right = false): Promise<{ h: Harness; outer: Frame; view: Frame }> => {
   const h = (await open(TEXT, { webviewFrames: true, openWhile: where, compose: !right, vertical: right, compositionLine: right ? "right" : undefined })) as unknown as Harness;
   const view = h.view as Frame;
   return { h, view, outer: view.parentFrame()! };
@@ -69,6 +69,8 @@ test("読み込み中に外枠が焦点を持っていれば、いままでど�
   await h.page.close();
 });
 
+/** 拡張機能から見ても前に出た（`panel.active`） */
+const nowInFront = (view: Frame): Promise<void> => view.evaluate(() => { (window as unknown as { HARNESS: { front: boolean } }).HARNESS.front = true; });
 const FACES = [["組んで書く", false], ["右傍線", true]] as const;
 const settle = (h: Harness): Promise<void> => h.page.waitForTimeout(400);
 
@@ -76,7 +78,7 @@ const settle = (h: Harness): Promise<void> => h.page.waitForTimeout(400);
  * 読み込みの遅い話を開いたまま別のタブへ移ると、あとから読み込み終えた裏の画面が焦点を取り、前の画面で打った字が
  * 裏の話に入った（ノートPC、2027-01-02）
  */
-test.each(FACES.flatMap(([name, right]) => [["behind", name, right], ["behind-late", name, right]] as const))(
+test.each(FACES.flatMap(([name, right]) => [["behind", name, right], ["behind-late", name, right], ["behind-stolen", name, right]] as const))(
   "裏で読み込みが終わった画面は焦点を取らず、前で打った字はそのまま入る（%s、%s）。前に戻れば本文へ打てる",
   async (where, _name, right) => {
     const { h, outer, view } = await openWhile(where, right);
@@ -85,6 +87,9 @@ test.each(FACES.flatMap(([name, right]) => [["behind", name, right], ["behind-la
     expect(await h.page.inputValue("#outside")).toBe("前の字");
     expect(await h.doc()).toBe(TEXT);
 
+    // VS Code の「焦点を入れて」が、読み込みのあとに届いた形（pre/index.html の focus の受け口）
+    await outer.evaluate(() => (document.getElementById("inside") as HTMLIFrameElement).contentWindow!.focus());
+    await settle(h);
     // 裏にいる間に届いた本文・飛ぶ知らせ・見た目でも取らない
     await tell(outer, { type: "revealLine", line: 2, caret: "head" });
     await view.evaluate(() => (window as unknown as { HARNESS_UPDATE(t: string, more: unknown): Promise<void> }).HARNESS_UPDATE("一行目\n二行目\n三行目\n四行目\n", { front: false }));
@@ -95,6 +100,7 @@ test.each(FACES.flatMap(([name, right]) => [["behind", name, right], ["behind-la
     expect(await h.doc()).not.toContain("続き");
 
     // タブを押して戻る：VS Code は入れ物を見せて、前に出たと知らせる
+    await nowInFront(view);
     await h.page.evaluate(() => {
       document.getElementById("outer")!.style.visibility = "visible";
       (document.activeElement as HTMLElement).blur();
@@ -113,11 +119,13 @@ test.each(FACES.flatMap(([name, right]) => [["外枠へ移ってから", name, r
   async (when, _name, right) => {
     const { h, outer, view } = await openWhile("behind", right);
     await settle(h);
-    const toOuter = (): Promise<void> =>
-      h.page.evaluate(() => {
+    const toOuter = async (): Promise<void> => {
+      await nowInFront(view);
+      await h.page.evaluate(() => {
         document.getElementById("outer")!.style.visibility = "visible";
         (document.getElementById("outer") as HTMLIFrameElement).contentWindow!.focus();
       });
+    };
     if (when === "外枠へ移ってから") await toOuter();
     await tell(outer, { type: "revealLine", line: 2, caret: "head" });
     await h.page.waitForTimeout(50);

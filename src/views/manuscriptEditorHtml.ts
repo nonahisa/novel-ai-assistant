@@ -66,6 +66,7 @@ import {
 } from "./noteSurfaceScript";
 import { LAST_LINE_NEWLINE_SOURCE } from "./lastLineNewlineScript";
 import { KEEP_PRESS_FOCUS_SOURCE } from "./pressFocusScript";
+import { frontFocusScript } from "./frontFocusScript";
 import { KEY_LABEL_SCRIPT } from "../core/keyLabels";
 import { RIGHT_IME_LINE_SOURCE } from "../core/rightImeLineScript";
 import { FINDING_LINE_LAYER_SCRIPT, findingLineLayerCss } from "./findingLineLayerScript";
@@ -5452,61 +5453,24 @@ ${SAVE_STATE_SOURCE}
     }
   };
   /*
-    **裏に回っている間は、書く欄へ焦点を入れない。** 裏の画面も焦点を取れてしまい、作者が前の画面で打った字が
-    この話に入る（2027-01-02）。別のタブ・別の列へ移ったことは画面の中からは分からないので、拡張機能から
-    もらう（front）。欄の focus を1か所で包む——入れる所は多く、どれか1つの見張り忘れで字が別の話に入る
+    **裏に回っている間は、書く欄へ焦点を入れない**（views/frontFocusScript.ts）。欄の focus を1か所で包む
+    ——入れる所は多く、どれか1つの見張り忘れで、前の画面で打った字がこの話に入る
   */
-  let behind = false;
-  let focusWanted = false;
-  const holdFocusWhileBehind = function (surface) {
-    const native = surface.focus;
-    surface.focus = function (options) {
-      // 外枠に焦点があれば、VS Code がもうこの画面へ移している（飛ぶ知らせは「前に出た」より先に届くことがある）
-      if (behind && !document.hasFocus() && !outerHoldsFocus(outerFrame)) {
-        focusWanted = true;
-        return;
-      }
-      focusWanted = false;
-      native.call(surface, options);
-    };
-  };
-  holdFocusWhileBehind(write);
-  holdFocusWhileBehind(compose);
-  holdFocusWhileBehind(document.getElementById("rline"));
-  /** 控えていた焦点を、いま出している面へ入れる。作者がほかの欄にいれば触らない */
-  const giveWantedFocus = function () {
-    if (!focusWanted) return;
-    focusWanted = false;
+${frontFocusScript("vscode")}
+  /** 控えていた焦点を、いま出している面へ入れる。ほかの欄（探す など）にいたなら、そこへ戻す */
+  const focusShownSurface = function () {
     const surface = rlOn ? rline : composeOn ? compose : write;
     const now = document.activeElement;
-    if (now && now !== document.body && now !== surface) return;
-    if (rlOn) rlFocus();
+    if (now && now !== document.body && now !== surface && now.isConnected) {
+      if (!document.hasFocus()) now.focus();
+    } else if (rlOn) rlFocus();
     else surface.focus();
   };
-  const takeFront = function (on) {
-    behind = !on;
-    if (on) giveWantedFocus();
+  for (const surface of [write, compose, document.getElementById("rline")]) frontFocus.guard(surface, focusShownSurface);
+  /** 読み込みの終わりに、面へ焦点を入れる。焦点がどこにも無い形でも、前にいれば入れる（控えると打った字が消える） */
+  const enterSurface = function () {
+    frontFocus.enter(focusShownSurface);
   };
-  /**
-   * 読み込みの終わりに、面へ焦点を入れる。この画面にも外枠にも焦点が無ければ、**まだ前にいるかを訊いてから**入れる
-   * ——読み込んでいる間に作者が別のタブへ移っていることがある。前にいれば入れる（焦点がどこにも無い形。控えると
-   * 打った字が消える。2027-01-01）
-   */
-  const enterSurface = function (surface) {
-    if (document.hasFocus() || outerHoldsFocus(outerFrame)) {
-      if (surface === rline) rlFocus();
-      else surface.focus();
-      return;
-    }
-    focusWanted = true;
-    vscode.postMessage({ type: "askFront" });
-  };
-  window.addEventListener("focus", function (event) {
-    if (event.target !== window) return;
-    // 画面のどこかを押して入ったのなら、押した所のまま
-    if (pointerPressing) focusWanted = false;
-    else giveWantedFocus();
-  });
   const reportPaneFocus = function (on) {
     vscode.postMessage({ type: "paneFocus", on: on });
   };
@@ -6936,12 +6900,9 @@ ${RESUME_WRITING_LABEL ? `
       });
       return;
     }
-    if (message.type === "front") {
-      takeFront(message.on);
-      return;
-    }
+    if (frontFocus.take(message)) return;
     if (message.type === "update") {
-      if (typeof message.front === "boolean") takeFront(message.front);
+      if (typeof message.front === "boolean") frontFocus.know(message.front);
       updateTaken = true;
       incomingHasAllEdits = holdsAllEdits(message.handledSeq, editSeq);
       keepRefusedText(message.text);
@@ -8859,7 +8820,7 @@ ${EDITOR_COMPOSE_RULES_SOURCE}${noteComposeSource}
     composeInvalidate();
     paint();
     remember();
-    enterSurface(compose);
+    enterSurface();
     composeRestoreCaret({ start: at, end: at });
     composeScheduleHighlight();
   }
@@ -11894,7 +11855,7 @@ ${RIGHT_IME_LINE_SOURCE}
     rlOn = true;
     document.body.classList.add("rline");
     rlMount(write.value, Math.max(0, Math.min(write.value.length, at)));
-    enterSurface(rline);
+    enterSurface();
     rlRevealCaret();
     vscode.postMessage({
       type: "log",

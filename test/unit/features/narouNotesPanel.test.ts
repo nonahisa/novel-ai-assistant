@@ -155,7 +155,8 @@ test("欄へ書くのは初めの1回だけ。打つたびに送り、字数は�
   );
   const receive = (data: object): void => onWindow.message.forEach((listener) => listener({ data }));
 
-  expect(sent).toEqual([{ type: "ready" }]);
+  // 焦点を持って始まった画面は、前にいるかも訊く（frontFocusScript.ts）
+  expect(sent.filter((message) => message.type !== "askFront")).toEqual([{ type: "ready" }]);
   receive({ type: "fill", preface: "𠮷野", postscript: "" });
   expect(element("prefaceCount").textContent).toBe("2 / 20字");
   expect(writes).toEqual(["preface", "postscript"]);

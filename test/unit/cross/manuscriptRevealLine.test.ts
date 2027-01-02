@@ -406,14 +406,14 @@ describe("開いていないときの受け皿", () => {
 
     await makeProvider().revealLine(episodePath, 40);
 
-    expect(executed[0].args[2]).toBeUndefined();
+    expect(executed[0].args[2]).toEqual({ viewColumn: undefined, preserveFocus: true });
   });
 
   test("タブを読めない環境でも、これまでどおり開ける", async () => {
     await makeProvider().revealLine(episodePath, 40);
 
     expect(executed).toHaveLength(1);
-    expect(executed[0].args[2]).toBeUndefined();
+    expect(executed[0].args[2]).toEqual({ viewColumn: undefined, preserveFocus: true });
   });
 
   test("諦める前に、しばらく待つ", async () => {

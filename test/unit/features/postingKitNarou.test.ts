@@ -121,7 +121,9 @@ beforeEach(() => {
             return { dispose: () => undefined };
           },
         },
+        active: true,
         reveal: () => undefined,
+        onDidChangeViewState: () => ({ dispose: () => undefined }),
         onDidDispose: (listener: () => void) => {
           closed = listener;
           return { dispose: () => undefined };

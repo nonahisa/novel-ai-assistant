@@ -69,6 +69,8 @@ export async function open(text, opts = {}) {
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.exposeFunction("HARNESS_ASK", (m) => { const out = []; answerNoteFormat(m, (r) => out.push(r), (t) => out.push({ type: "x", t })); return out; });
+  // 拡張機能が前の画面へ焦点を返す命令（focusActiveEditorGroup）の代わり
+  await page.exposeFunction("HARNESS_BACK", () => page.evaluate(() => document.getElementById("outside")?.focus()));
   let html = buildManuscriptEditorHtml("N", "'self'", undefined, { ...(opts.note ? { noteSurface: true } : {}), ...(opts.script ? { scriptSurface: true } : {}) });
   const boot = `<script nonce="N">
   ${opts.mac === undefined ? "" : `Object.defineProperty(navigator, "platform", { get: () => "${opts.mac ? "MacIntel" : "Win32"}" });`}
@@ -104,7 +106,7 @@ export async function open(text, opts = {}) {
     else if (m.type === "edit") setTimeout(() => { take(m); say({ type: "editApplied", seq: m.seq, ok: true }); HARNESS.seq = m.seq; if (!HARNESS.hold) update(m.seq); }, HARNESS.editDelay);
     else if (m.type === "noteFormat" || m.type === "noteTitle") HARNESS_ASK(m).then((rs) => rs.forEach(say));
     else if (m.type === "log") HARNESS.logs.push(m.text);
-    else if (m.type === "askFront") { HARNESS.asked = (HARNESS.asked || 0) + 1; say({ type: "front", on: HARNESS.front }); }
+    else if (m.type === "askFront") { HARNESS.asked = (HARNESS.asked || 0) + 1; say({ type: "front", on: HARNESS.front, answer: true }); if (m.holds && !HARNESS.front) { HARNESS.returned = (HARNESS.returned || 0) + 1; HARNESS_BACK(); } }
     // 答えを台本の側が決める用件（画像の保存など）。HARNESS_SAY(返事) で返す
     else HARNESS.sent.push(m);
   } });
@@ -123,6 +125,8 @@ export async function open(text, opts = {}) {
     if (String(opts.openWhile).startsWith("behind")) await page.evaluate(() => { document.getElementById("outer").style.visibility = "hidden"; });
     if (opts.openWhile === "outside" || String(opts.openWhile).startsWith("behind")) await page.focus("#outside");
     if (opts.openWhile === "outer") await page.evaluate(() => document.getElementById("outer").contentWindow.focus());
+    // VS Code が溜めていた「焦点を入れて」が、中身の読み込みの前に届いた形。裏の外枠が焦点を取る
+    if (opts.openWhile === "behind-stolen") await page.evaluate(() => document.getElementById("outer").contentWindow.focus());
     await outer.evaluate((srcdoc) => { document.getElementById("inside").srcdoc = srcdoc; }, html);
     view = await (await outer.$("#inside")).contentFrame();
   } else if (opts.inFrame) {

@@ -331,8 +331,32 @@ export async function openManuscriptFile(
     `原稿エディタ：${fromUri(uri)} のタブが無いので、新しく開きます（入口: ${viewType}／列: ${describeColumn(column)}）。`
   );
   markOwnOpening(uri, viewType);
-  await vscode.commands.executeCommand("vscode.openWith", uri, viewType, column);
+  await vscode.commands.executeCommand("vscode.openWith", uri, viewType, withoutEarlyFocus(column));
   return { viewType, reused: false };
+}
+
+/**
+ * 新しく開く画面へ、VS Code に焦点を入れさせない（`preserveFocus`）。**画面が読み終わってから自分で入れる**
+ * （`views/frontFocusScript.ts` の enter。前にいるかを訊いてから）。
+ *
+ * VS Code に任せると「焦点を入れて」の便が画面の用意まで溜まり、作者が別の話へ移ったあとに届いて、裏の画面が
+ * 焦点を取る。そこから本文の欄へ移るまでの0.2〜0.3秒に打った字は、どこにも入らない（Mac、2027-01-02）。
+ *
+ * **ほかの列へ開くときは付けない**——付けるとその列が前にならず、画面は裏にいると答えられて焦点を受けない
+ */
+function withoutEarlyFocus(
+  column: vscode.ViewColumn | vscode.TextDocumentShowOptions | undefined
+): vscode.ViewColumn | vscode.TextDocumentShowOptions | undefined {
+  const options = typeof column === "object" ? column : { viewColumn: column };
+  const target = options.viewColumn;
+  if (target !== undefined && target !== vscode.ViewColumn.Active) {
+    try {
+      if (target !== vscode.window.tabGroups.activeTabGroup.viewColumn) return column;
+    } catch {
+      return column; // タブを読めない環境では、これまでどおり
+    }
+  }
+  return { ...options, preserveFocus: true };
 }
 
 /**

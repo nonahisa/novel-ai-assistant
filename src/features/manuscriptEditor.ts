@@ -249,6 +249,7 @@ import { auditEol, describeEolMismatch } from "../core/eolAudit";
 import { countSiteNotation } from "../core/ruby";
 import { notifyDone, suggestAction } from "../views/notify";
 import { reclaimPickerFocus, showQuickPickKeepingFocus } from "../views/pickerFocus";
+import { answerFront, isInFront } from "../views/frontFocus";
 import { PRESS_FOCUS_BACK_MS } from "../views/pressFocusScript";
 import { noteAuthorFocus } from "../views/stolenFocus";
 import {
@@ -335,15 +336,6 @@ export {
   同じ口を通すため）。鍵はこれまでどおりの名前で再輸出する。
 */
 export { manuscriptLedgerKey };
-
-/** その画面が、いま打っている列の前のタブか（並べた列で隣に打っている間は false）。読めなければ前にいるとみなす */
-function isInFront(panel: Pick<vscode.WebviewPanel, "active">): boolean {
-  try {
-    return panel.active !== false;
-  } catch {
-    return false; // 閉じた画面
-  }
-}
 
 /**
  * いま開いている原稿エディタ（原稿の場所 → その画面）。
@@ -2439,7 +2431,7 @@ type Incoming =
    */
   | { type: "focusWithoutPointer" }
   /** 読み込みの終わりに、まだ前にいるかを訊く（別のタブへ移っていたら、本文へ焦点を入れない） */
-  | { type: "askFront" }
+  | { type: "askFront"; holds?: unknown }
   /** 画面が焦点を受けた・失った。いま書いている画面を前に出し直さないため（`bringManuscriptForward`） */
   | { type: "paneFocus"; on: boolean }
   /** 脚本の面（入口「原稿（脚本）」）だけが送る用件（設計書6.70.3。features/scriptSurfaceHost.ts） */
@@ -5183,7 +5175,7 @@ export class ManuscriptEditorProvider
           break;
 
         case "askFront":
-          postFront();
+          answerFront(panel, message, (reply) => void panel.webview.postMessage(reply), "原稿エディター");
           break;
 
         case "paneFocus":

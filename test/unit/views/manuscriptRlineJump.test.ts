@@ -225,7 +225,7 @@ function screen(options: { blurEndsComposition?: boolean; text?: string } = {}):
     const paintSaveState = noop, saveStateTyped = noop;
     // 作者の手の数（この台では見ない。test/e2e/manuscriptUndoHand.test.ts が見る）
     let handActs = 0;
-    const enterSurface = (surface) => surface.focus();
+    const enterSurface = () => (rlOn ? rline : compose).focus();
     const MEMO_TAG_CLASSES = { TODO: "memo-todo" }, MEMO_TAG_MAX = 12;
     const RENAME_HOLD_MAX_MS = 1000, reviewLockBand = byId("reviewLock"), MEMO_MARKERS = { prefixes: ["//"], comment: true };
     write.setRangeText = function (t, s, e) { this.value = this.value.slice(0, s) + t + this.value.slice(e); this.selectionStart = this.selectionEnd = s + t.length; };

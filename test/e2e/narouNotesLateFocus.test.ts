@@ -14,23 +14,28 @@ beforeAll(async () => {
 afterAll(() => browser.close());
 
 /** 前書きの画面を枠の中に開く。`front` は、拡張機能から見て前にいるか */
-async function openNotes(front: boolean): Promise<{ page: Page; view: Frame }> {
+async function openNotes(front: boolean, stolen = false): Promise<{ page: Page; view: Frame }> {
   const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
   await page.setContent("<textarea id=manuscript></textarea><iframe id=notes style='width:800px;height:500px'></iframe>");
+  await page.exposeFunction("BACK", () => page.focus("#manuscript"));
+  const outer = (await (await page.$("#notes"))!.contentFrame())!;
+  await outer.setContent("<iframe id=inside style='width:780px;height:480px'></iframe>");
   const boot = `<script nonce="N">
     window.POSTED = []; window.FRONT = ${front};
     window.SAY = function (m) { setTimeout(function () { window.postMessage(m, "*"); }, 30); };
     window.acquireVsCodeApi = function () { return { postMessage: function (m) {
       window.POSTED.push(m);
       if (m.type === "ready") window.SAY({ type: "fill", preface: "前からの字", postscript: "" });
-      if (m.type === "askFront") window.SAY({ type: "front", on: window.FRONT });
+      if (m.type === "askFront") { window.SAY({ type: "front", on: window.FRONT, answer: true }); if (m.holds && !window.FRONT) window.BACK(); }
     } }; };
   </script>`;
   const html = buildNarouNotesPanelHtml("N", "'self'", 20_000).replace('<script nonce="N">', () => boot + '<script nonce="N">');
   if (!front) await page.evaluate(() => { document.getElementById("notes")!.style.visibility = "hidden"; });
   if (!front) await page.focus("#manuscript");
-  await page.evaluate((srcdoc) => { (document.getElementById("notes") as HTMLIFrameElement).srcdoc = srcdoc; }, html);
-  const view = (await (await page.$("#notes"))!.contentFrame())!;
+  // VS Code が溜めていた「焦点を入れて」が届いた形
+  if (stolen) await page.evaluate(() => (document.getElementById("notes") as HTMLIFrameElement).contentWindow!.focus());
+  await outer.evaluate((srcdoc) => { (document.getElementById("inside") as HTMLIFrameElement).srcdoc = srcdoc; }, html);
+  const view = (await (await outer.$("#inside"))!.contentFrame())!;
   await view.waitForFunction(() => (document.getElementById("preface") as HTMLTextAreaElement | null)?.value === "前からの字");
   await page.waitForTimeout(200);
   return { page, view };
@@ -38,13 +43,14 @@ async function openNotes(front: boolean): Promise<{ page: Page; view: Frame }> {
 const inPreface = (view: Frame): Promise<unknown> =>
   view.waitForFunction(() => document.hasFocus() && document.activeElement?.id === "preface", null, { timeout: 5_000 });
 
-test("裏で読み込みが終わっても、打った字は前の画面に入る。前に戻れば前書きへ打てる", async () => {
-  const { page, view } = await openNotes(false);
+test.each([["画面が自分で取る形", false], ["VS Code が先に外枠へ入れた形", true]] as const)("裏で読み込みが終わっても、打った字は前の画面に入る。前に戻れば前書きへ打てる（%s）", async (_name, stolen) => {
+  const { page, view } = await openNotes(false, stolen);
   await page.keyboard.insertText("本文の字");
   expect(await page.inputValue("#manuscript")).toBe("本文の字");
   expect(await view.inputValue("#preface")).toBe("前からの字");
   expect(await view.evaluate(() => (window as unknown as { POSTED: { type: string }[] }).POSTED.some((m) => m.type === "notes"))).toBe(false);
 
+  await view.evaluate(() => { (window as unknown as { FRONT: boolean }).FRONT = true; });
   await page.evaluate(() => {
     document.getElementById("notes")!.style.visibility = "visible";
     (document.activeElement as HTMLElement).blur();

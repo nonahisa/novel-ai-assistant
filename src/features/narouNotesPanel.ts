@@ -5,6 +5,7 @@ import { POSTING_NOTE_MAX_CHARS } from "../core/postingEnvelope";
 import { createNonce } from "../core/webviewNonce";
 import type { PostingEpisodeTarget } from "../models/posting";
 import { buildNarouNotesPanelHtml } from "../views/narouNotesPanelHtml";
+import { answerFront, isInFront } from "../views/frontFocus";
 import { listenForFocusWithoutPointer } from "../views/pickerFocus";
 import { wideViewColumn } from "./editorColumn";
 import { writeNarouNotes, type NarouNotes } from "./postingPublishMemory";
@@ -90,12 +91,11 @@ export function editNarouNotes(input: {
   panel.webview.html = buildNarouNotesPanelHtml(createNonce(), panel.webview.cspSource, POSTING_NOTE_MAX_CHARS);
   listenForFocusWithoutPointer(panel.webview, "前書き・後書きの画面");
   // 前に出ているかを画面へ知らせる（裏にいる間は、前書きの欄へ焦点を入れない）
-  const postFront = (): void => post({ type: "front", on: panel.active });
-  panel.onDidChangeViewState(postFront);
+  panel.onDidChangeViewState(() => post({ type: "front", on: isInFront(panel) }));
   panel.webview.onDidReceiveMessage((raw: unknown) => {
     const message = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
     if (message.type === "ready") post({ type: "fill", ...latest });
-    if (message.type === "askFront") postFront();
+    if (message.type === "askFront") answerFront(panel, message, post, "前書き・後書きの画面");
     if (message.type === "close") panel.dispose();
     if (message.type === "notes" && typeof message.preface === "string" && typeof message.postscript === "string") {
       latest = { preface: message.preface, postscript: message.postscript };
