@@ -336,6 +336,15 @@ export {
 */
 export { manuscriptLedgerKey };
 
+/** その画面が、いま打っている列の前のタブか（並べた列で隣に打っている間は false）。読めなければ前にいるとみなす */
+function isInFront(panel: Pick<vscode.WebviewPanel, "active">): boolean {
+  try {
+    return panel.active !== false;
+  } catch {
+    return false; // 閉じた画面
+  }
+}
+
 /**
  * いま開いている原稿エディタ（原稿の場所 → その画面）。
  *
@@ -2429,6 +2438,8 @@ type Incoming =
    * 窓へ焦点を戻す（`views/pickerFocus.ts`。2026-11-13）
    */
   | { type: "focusWithoutPointer" }
+  /** 読み込みの終わりに、まだ前にいるかを訊く（別のタブへ移っていたら、本文へ焦点を入れない） */
+  | { type: "askFront" }
   /** 画面が焦点を受けた・失った。いま書いている画面を前に出し直さないため（`bringManuscriptForward`） */
   | { type: "paneFocus"; on: boolean }
   /** 脚本の面（入口「原稿（脚本）」）だけが送る用件（設計書6.70.3。features/scriptSurfaceHost.ts） */
@@ -3327,6 +3338,8 @@ export class ManuscriptEditorProvider
       await panel.webview.postMessage({
         type: "update",
         text,
+        // 送る瞬間に前にいるか（裏にいれば、画面は本文へ焦点を入れない）
+        front: isInFront(panel),
         // この本文が、画面の便を何番まで含んでいるか（上の handledSeq）
         handledSeq: pageSeq.toPage(textHandledSeq),
         // note風の組版と、切り替えボタンの出し入れ（設計書6.69）
@@ -3534,6 +3547,10 @@ export class ManuscriptEditorProvider
     let paneFocused = false;
     const applyAppearanceNow = (next: ManuscriptAppearance): void => {
       void panel.webview.postMessage({ type: "applyAppearance", appearance: next });
+    };
+    /** この画面が前にいるかを、画面へ知らせる（裏の画面が焦点を取ると、前で打った字がこの話に入る） */
+    const postFront = (): void => {
+      void panel.webview.postMessage({ type: "front", on: isInFront(panel) });
     };
     /** 打つのを止めた返事を待っている頼み（番号 → 受け口） */
     const renameHeldWaiters = new Map<number, (held: { anchor: unknown } | undefined) => void>();
@@ -4033,6 +4050,7 @@ export class ManuscriptEditorProvider
     // 画面が取りこぼしていても、見えた瞬間に文書の中身へ揃う
     subscriptions.push(
       panel.onDidChangeViewState((event) => {
+        postFront();
         // 裏にいる間に扉絵が置き換わっていても、見えた瞬間に新しい絵で出す
         if (event.webviewPanel.visible) noteCover.forget();
         if (event.webviewPanel.visible) {
@@ -5162,6 +5180,10 @@ export class ManuscriptEditorProvider
 
         case "focusWithoutPointer":
           reclaimPickerFocus("原稿エディター");
+          break;
+
+        case "askFront":
+          postFront();
           break;
 
         case "paneFocus":

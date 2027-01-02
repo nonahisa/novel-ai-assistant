@@ -5451,6 +5451,61 @@ ${SAVE_STATE_SOURCE}
       return false;
     }
   };
+  /*
+    **裏に回っている間は、書く欄へ焦点を入れない。** 裏の画面も焦点を取れてしまい、作者が前の画面で打った字が
+    この話に入る（2027-01-02）。別のタブ・別の列へ移ったことは画面の中からは分からないので、拡張機能から
+    もらう（front）。欄の focus を1か所で包む——入れる所は多く、どれか1つの見張り忘れで字が別の話に入る
+  */
+  let behind = false;
+  let focusWanted = false;
+  const holdFocusWhileBehind = function (surface) {
+    const native = surface.focus;
+    surface.focus = function (options) {
+      if (behind && !document.hasFocus()) {
+        focusWanted = true;
+        return;
+      }
+      focusWanted = false;
+      native.call(surface, options);
+    };
+  };
+  holdFocusWhileBehind(write);
+  holdFocusWhileBehind(compose);
+  holdFocusWhileBehind(document.getElementById("rline"));
+  /** 控えていた焦点を、いま出している面へ入れる。作者がほかの欄にいれば触らない */
+  const giveWantedFocus = function () {
+    if (!focusWanted) return;
+    focusWanted = false;
+    const surface = rlOn ? rline : composeOn ? compose : write;
+    const now = document.activeElement;
+    if (now && now !== document.body && now !== surface) return;
+    if (rlOn) rlFocus();
+    else surface.focus();
+  };
+  const takeFront = function (on) {
+    behind = !on;
+    if (on) giveWantedFocus();
+  };
+  /**
+   * 読み込みの終わりに、面へ焦点を入れる。この画面にも外枠にも焦点が無ければ、**まだ前にいるかを訊いてから**入れる
+   * ——読み込んでいる間に作者が別のタブへ移っていることがある。前にいれば入れる（焦点がどこにも無い形。控えると
+   * 打った字が消える。2027-01-01）
+   */
+  const enterSurface = function (surface) {
+    if (document.hasFocus() || outerHoldsFocus(outerFrame)) {
+      if (surface === rline) rlFocus();
+      else surface.focus();
+      return;
+    }
+    focusWanted = true;
+    vscode.postMessage({ type: "askFront" });
+  };
+  window.addEventListener("focus", function (event) {
+    if (event.target !== window) return;
+    // 画面のどこかを押して入ったのなら、押した所のまま
+    if (pointerPressing) focusWanted = false;
+    else giveWantedFocus();
+  });
   const reportPaneFocus = function (on) {
     vscode.postMessage({ type: "paneFocus", on: on });
   };
@@ -6880,7 +6935,12 @@ ${RESUME_WRITING_LABEL ? `
       });
       return;
     }
+    if (message.type === "front") {
+      takeFront(message.on);
+      return;
+    }
     if (message.type === "update") {
+      if (typeof message.front === "boolean") behind = !message.front;
       updateTaken = true;
       incomingHasAllEdits = holdsAllEdits(message.handledSeq, editSeq);
       keepRefusedText(message.text);
@@ -8798,7 +8858,7 @@ ${EDITOR_COMPOSE_RULES_SOURCE}${noteComposeSource}
     composeInvalidate();
     paint();
     remember();
-    compose.focus();
+    enterSurface(compose);
     composeRestoreCaret({ start: at, end: at });
     composeScheduleHighlight();
   }
@@ -11833,7 +11893,7 @@ ${RIGHT_IME_LINE_SOURCE}
     rlOn = true;
     document.body.classList.add("rline");
     rlMount(write.value, Math.max(0, Math.min(write.value.length, at)));
-    rlFocus();
+    enterSurface(rline);
     rlRevealCaret();
     vscode.postMessage({
       type: "log",

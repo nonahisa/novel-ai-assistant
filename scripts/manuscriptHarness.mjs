@@ -72,9 +72,9 @@ export async function open(text, opts = {}) {
   let html = buildManuscriptEditorHtml("N", "'self'", undefined, { ...(opts.note ? { noteSurface: true } : {}), ...(opts.script ? { scriptSurface: true } : {}) });
   const boot = `<script nonce="N">
   ${opts.mac === undefined ? "" : `Object.defineProperty(navigator, "platform", { get: () => "${opts.mac ? "MacIntel" : "Win32"}" });`}
-  window.HARNESS = { doc: ${JSON.stringify(text)}, logs: [], count: 0, windowKeys: [], sent: [], images: {}, editDelay: ${opts.editDelay ?? 0} };
+  window.HARNESS = { doc: ${JSON.stringify(text)}, logs: [], count: 0, front: ${!String(opts.openWhile).startsWith("behind")}, windowKeys: [], sent: [], images: {}, editDelay: ${opts.editDelay ?? 0} };
   function say(m) { return new Promise((done) => setTimeout(() => { window.dispatchEvent(new MessageEvent("message", { data: m, source: ${opts.webviewFrames === true} ? window.parent : null })); done(); }, 5)); }
-  function update(seq) { say({ type: "update", ...(${JSON.stringify(opts.compositionLine ?? "")} ? { compositionLine: ${JSON.stringify(opts.compositionLine ?? "")} } : {}), text: HARNESS.doc, handledSeq: seq, noteLike: ${opts.note === true}, notation: "curly", marks: "", terms: [], hasTerms: false, colors: {}, noteImages: HARNESS.images, noteCover: "", noteTitle: { from: ${opts.titleFrom ?? 0}, hint: "" }, editorMode: false, initialAppearance: HARNESS.count++ === 0 ? { vertical: ${opts.vertical === true}, size: 16, compose: ${opts.compose !== false} } : undefined }); }
+  function update(seq) { say({ type: "update", front: ${opts.openWhile === "behind-late"} || HARNESS.front, ...(${JSON.stringify(opts.compositionLine ?? "")} ? { compositionLine: ${JSON.stringify(opts.compositionLine ?? "")} } : {}), text: HARNESS.doc, handledSeq: seq, noteLike: ${opts.note === true}, notation: "curly", marks: "", terms: [], hasTerms: false, colors: {}, noteImages: HARNESS.images, noteCover: "", noteTitle: { from: ${opts.titleFrom ?? 0}, hint: "" }, editorMode: false, initialAppearance: HARNESS.count++ === 0 ? { vertical: ${opts.vertical === true}, size: 16, compose: ${opts.compose !== false} } : undefined }); }
   window.HARNESS_SAY = say;
   const ledger = ${opts.rebase === true} ? (() => { ${opts.rebase === true ? REBASE : ""}; return REBASE.createScreenEditLedger(); })() : null;
   ledger?.rememberSent(HARNESS.doc);
@@ -104,6 +104,7 @@ export async function open(text, opts = {}) {
     else if (m.type === "edit") setTimeout(() => { take(m); say({ type: "editApplied", seq: m.seq, ok: true }); HARNESS.seq = m.seq; if (!HARNESS.hold) update(m.seq); }, HARNESS.editDelay);
     else if (m.type === "noteFormat" || m.type === "noteTitle") HARNESS_ASK(m).then((rs) => rs.forEach(say));
     else if (m.type === "log") HARNESS.logs.push(m.text);
+    else if (m.type === "askFront") { HARNESS.asked = (HARNESS.asked || 0) + 1; say({ type: "front", on: HARNESS.front }); }
     // 答えを台本の側が決める用件（画像の保存など）。HARNESS_SAY(返事) で返す
     else HARNESS.sent.push(m);
   } });
@@ -118,7 +119,9 @@ export async function open(text, opts = {}) {
     const outer = await (await page.$("#outer")).contentFrame();
     await outer.setContent("<iframe id=inside style='width:880px;height:800px'></iframe>");
     // 読み込み中に作者がパレットを開いた形（openWhile: "outside"）と、外枠に焦点がある形（"outer"）
-    if (opts.openWhile === "outside") await page.focus("#outside");
+    // 別のタブへ移った形（"behind"。"behind-late" は本文の便が出たあとに移った形）：VS Code は裏の画面の入れ物を visibility: hidden にする
+    if (String(opts.openWhile).startsWith("behind")) await page.evaluate(() => { document.getElementById("outer").style.visibility = "hidden"; });
+    if (opts.openWhile === "outside" || String(opts.openWhile).startsWith("behind")) await page.focus("#outside");
     if (opts.openWhile === "outer") await page.evaluate(() => document.getElementById("outer").contentWindow.focus());
     await outer.evaluate((srcdoc) => { document.getElementById("inside").srcdoc = srcdoc; }, html);
     view = await (await outer.$("#inside")).contentFrame();

@@ -45,8 +45,8 @@ test("飛んだあとに作者が開いた窓からは取り返さず、そこ�
   await h.page.close();
 });
 
-const openWhile = async (where: "outer"): Promise<{ h: Harness; outer: Frame; view: Frame }> => {
-  const h = (await open(TEXT, { webviewFrames: true, openWhile: where })) as unknown as Harness;
+const openWhile = async (where: "outer" | "behind" | "behind-late", right = false): Promise<{ h: Harness; outer: Frame; view: Frame }> => {
+  const h = (await open(TEXT, { webviewFrames: true, openWhile: where, compose: !right, vertical: right, compositionLine: right ? "right" : undefined })) as unknown as Harness;
   const view = h.view as Frame;
   return { h, view, outer: view.parentFrame()! };
 };
@@ -68,6 +68,44 @@ test("読み込み中に外枠が焦点を持っていれば、いままでど�
   await backInText(view);
   await h.page.close();
 });
+
+const FACES = [["組んで書く", false], ["右傍線", true]] as const;
+const settle = (h: Harness): Promise<void> => h.page.waitForTimeout(400);
+
+/**
+ * 読み込みの遅い話を開いたまま別のタブへ移ると、あとから読み込み終えた裏の画面が焦点を取り、前の画面で打った字が
+ * 裏の話に入った（ノートPC、2027-01-02）
+ */
+test.each(FACES.flatMap(([name, right]) => [["behind", name, right], ["behind-late", name, right]] as const))(
+  "裏で読み込みが終わった画面は焦点を取らず、前で打った字はそのまま入る（%s、%s）。前に戻れば本文へ打てる",
+  async (where, _name, right) => {
+    const { h, outer, view } = await openWhile(where, right);
+    await settle(h);
+    await h.page.keyboard.insertText("前の字");
+    expect(await h.page.inputValue("#outside")).toBe("前の字");
+    expect(await h.doc()).toBe(TEXT);
+
+    // 裏にいる間に届いた本文・飛ぶ知らせ・見た目でも取らない
+    await tell(outer, { type: "revealLine", line: 2, caret: "head" });
+    await view.evaluate(() => (window as unknown as { HARNESS_UPDATE(t: string, more: unknown): Promise<void> }).HARNESS_UPDATE("一行目\n二行目\n三行目\n四行目\n", { front: false }));
+    await tell(outer, { type: "applyAppearance", appearance: { vertical: right, size: 18, compose: true } });
+    await settle(h);
+    await h.page.keyboard.insertText("続き");
+    expect(await h.page.inputValue("#outside")).toBe("前の字続き");
+    expect(await h.doc()).not.toContain("続き");
+
+    // タブを押して戻る：VS Code は入れ物を見せて、前に出たと知らせる
+    await h.page.evaluate(() => {
+      document.getElementById("outer")!.style.visibility = "visible";
+      (document.activeElement as HTMLElement).blur();
+    });
+    await tell(outer, { type: "front", on: true });
+    await view.waitForFunction((id) => document.hasFocus() && document.activeElement?.id === id, right ? "rline" : "compose", { timeout: 5_000 });
+    await h.page.keyboard.insertText("印");
+    expect(await h.doc()).toContain("印");
+    await h.page.close();
+  }
+);
 
 test("焦点が外枠に残っていたら、本文へ戻す", async () => {
   const { h, outer, view } = await openFrames();
