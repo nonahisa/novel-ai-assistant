@@ -204,7 +204,7 @@ describe.skipIf(!foldsCase).each(PLACE_SHAPES)("大小だけ違う名前の片�
 
       const text = await sync();
       expectOnlyRename(text);
-      expect(text).toContain("GitHub に前からあった名前は消え");
+      expect(text).toContain("選ばなかった文と、前からあった名前は、GitHub の一覧から無くなることがあります");
       expect(text).not.toContain("両方とも残ります");
       expect(text).toContain(upper.slice(3));
       expect(text).toContain(lower.slice(3));
@@ -225,6 +225,26 @@ describe.skipIf(!foldsCase).each(PLACE_SHAPES)("大小だけ違う名前の片�
       expect(recorded(two.here, "origin/main")).toEqual(["本文/番外手元.txt"]);
     });
   }
+
+  test("知らせのとおり、選ばなかった文は一覧から無くなっても、GitHub の変更の履歴には残る", async () => {
+    send({ "本文/番外A.txt": TEXT, "本文/番外a.txt": OTHER_TEXT });
+    await sync();
+    const here = fs.readdirSync(nodePath.join(two.here.work, "本文")).find((name) => name.includes("番外")) as string;
+    two.here.write(`本文/${here}`, MINE);
+    send({ "本文/番外A.txt": undefined });
+    await sync();
+    fs.renameSync(nodePath.join(two.here.work, "本文", here), nodePath.join(two.here.work, "本文", "番外手元.txt"));
+    // 右はもう1台。そちらでは消えている
+    expect(await sync("右")).not.toMatch(FAILED);
+    expect(screen.quickPicks).toHaveLength(1);
+    two.here.git("fetch", "-q");
+    expect(recorded(two.here, "origin/main")).toEqual([]);
+    const kept = two.here.git("rev-list", "--objects", "origin/main");
+    for (const body of [TEXT, OTHER_TEXT, MINE]) {
+      const id = execFileSync("git", ["hash-object", "--stdin"], { cwd: two.here.root, input: body, encoding: "utf8" }).trim();
+      expect(kept).toContain(id);
+    }
+  });
 
   test("2つ並んだ話の片方を直しても、もう片方の文を GitHub で書き換えない", async () => {
     send({ "本文/番外A.txt": TEXT, "本文/番外a.txt": OTHER_TEXT });
@@ -314,7 +334,7 @@ describe.skipIf(!foldsCase).each(PLACE_SHAPES)("大小だけ違う名前の片�
     const text = await sync();
     expectOnlyRename(text);
     expect(text).toContain("両方とも残ります");
-    expect(text).not.toContain("名前は消え");
+    expect(text).not.toContain("無くなることがあります");
     fs.renameSync(nodePath.join(two.here.work, "本文/番外a.txt"), nodePath.join(two.here.work, "本文/番外手元.txt"));
     expect(await sync()).not.toMatch(FAILED);
     expect(screen.quickPicks).toEqual([]);
@@ -422,6 +442,65 @@ describe.skipIf(!foldsCase).each(PLACE_SHAPES)("大小だけ違う名前の片�
     });
   }
 
+  for (const edited of [false, true]) {
+    test(`手元で足したよく似た話と、もう1台の名前の変更が重なっても、訊かずに全部残る（${edited ? "文も直した" : "名前だけ"}）`, async () => {
+      const body = LONG("並んだ話");
+      const wanted: Array<[string, string]> = [
+        ["本文/番外a.txt", body],
+        ["本文/新しい話.txt", `${body}手元で足した行。\n`],
+        ["本文/別名.txt", edited ? `もう1台で足した行。\n${body}` : body],
+      ];
+      send({ "本文/番外A.txt": body, "本文/番外a.txt": body });
+      await sync();
+      two.here.write(...wanted[1]);
+      two.here.git("add", "--", two.inRepo("本文/新しい話.txt"));
+      two.here.git("commit", "-qm", "新しい話");
+      send({ "本文/番外A.txt": undefined, "本文/別名.txt": wanted[2][1] });
+
+      expect(await sync("左")).not.toMatch(FAILED);
+      expect(screen.quickPicks).toEqual([]);
+      two.here.git("fetch", "-q");
+      for (const [name, text] of wanted) {
+        expect(two.here.read(name)).toBe(text);
+        expect(textAt("origin/main", name)).toBe(text);
+      }
+      expect(two.here.git("status", "--porcelain").trim()).toBe("");
+    });
+  }
+
+  const ledger = (...posts: Array<[string, string]>): string =>
+    `${JSON.stringify(
+      {
+        schemaVersion: "1",
+        sites: [],
+        siteProfiles: [],
+        posts: posts.map(([episodePath, siteEpisodeId]) => ({ episodePath, site: "narou", postedAt: "2026-12-01T09:00:00.000Z", siteEpisodeId })),
+        rankings: [],
+        readerStats: [],
+      },
+      null,
+      2
+    )}\n`;
+  for (const renamed of [false, true]) {
+    test(`2台で分かれ、投稿の記録も届いた回は、印が残った話に付いたまま（${renamed ? "名前の変更" : "削除"}）`, async () => {
+      const body = LONG("並んだ話");
+      const [A, a] = ["本文/番外A.txt", "本文/番外a.txt"];
+      send({ [A]: body, [a]: body, [POSTING]: ledger([A, "11"], [a, "22"]) });
+      await sync();
+      two.here.write(OTHER_EPISODE, "手元で直した別の話。\n");
+      commitHere();
+      const after = renamed ? ledger(["本文/別名.txt", "11"], [a, "22"]) : ledger([a, "22"]);
+      send({ [A]: undefined, [POSTING]: after, ...(renamed ? { "本文/別名.txt": body } : {}) });
+
+      expect(await sync("左")).not.toMatch(FAILED);
+      expect(screen.quickPicks).toEqual([]);
+      two.here.git("fetch", "-q");
+      expect(two.here.read(POSTING)).toBe(after);
+      expect(textAt("origin/main", POSTING)).toBe(after);
+      expect(two.here.read(a)).toBe(body);
+    });
+  }
+
   test("手元で2つとも同じに直し、もう1台が片方の名前を変えた回も、訊かずに両方へ直しが入る", async () => {
     const body = LONG("並んだ話");
     const edited = `${body}足した行。\n`;
@@ -455,19 +534,42 @@ describe.skipIf(!foldsCase).each(PLACE_SHAPES)("大小だけ違う名前の片�
     two.here.write(OTHER_EPISODE, "手元で直した別の話。\n");
     commitHere();
 
+    let first = 0;
     const cut: typeof runGit = async (args, ...rest) =>
-      args.includes("merge") && args.includes("--no-commit") ? { code: -1, stdout: "", stderr: "timeout" } : runGit(args, ...rest);
-    expect(await syncWith(cut)).toMatch(FAILED);
-    expect(two.here.git("log", "-1", "--format=%s").trim()).toBe("手元の記録");
-    expect(two.here.git("status", "--porcelain").trim()).toBe("");
-
-    expect(await sync("左")).not.toMatch(FAILED);
+      args.includes("merge") && first++ === 0 ? { code: -1, stdout: "", stderr: "timeout" } : runGit(args, ...rest);
+    await syncWith(cut, "左");
+    await sync("左");
     expect(screen.quickPicks).toEqual([]);
     two.here.git("fetch", "-q");
     for (const name of ["本文/番外a.txt", "本文/別名.txt"]) {
       expect(two.here.read(name)).toBe(body);
       expect(textAt("origin/main", name)).toBe(body);
     }
+  });
+
+  test("ほかの話の食い違いが一緒にある回は、何にも触らずに止まり、案内のとおりに名前を変えると進む", async () => {
+    const body = LONG("並んだ話");
+    send({ "本文/番外A.txt": body, "本文/番外a.txt": body });
+    await sync();
+    two.here.write(EPISODE, episode("手元の直し"));
+    two.here.git("add", "--", two.inRepo(EPISODE));
+    two.here.git("commit", "-qm", "手元の直し");
+    send({ "本文/番外A.txt": undefined, "本文/別名.txt": body, [EPISODE]: episode("もう1台の直し") });
+    const head = two.here.git("rev-parse", "HEAD");
+    for (let press = 1; press <= 2; press += 1) {
+      expectOnlyRename(await sync("左", "左"));
+      expect(screen.quickPicks).toEqual([]);
+      expect(two.here.git("rev-parse", "HEAD")).toBe(head);
+      expect(two.here.git("status", "--porcelain").trim()).toBe("");
+      expect(two.here.git("branch", "--list", "backup/*").trim()).toBe("");
+      expect(two.here.read("本文/番外a.txt")).toBe(body);
+    }
+    fs.renameSync(nodePath.join(two.here.work, "本文/番外a.txt"), nodePath.join(two.here.work, "本文/番外手元.txt"));
+    expect(await sync("左", "左", "左")).not.toMatch(FAILED);
+    two.here.git("fetch", "-q");
+    expect(two.here.read("本文/番外手元.txt")).toBe(body);
+    expect(textAt("origin/main", "本文/番外手元.txt")).toBe(body);
+    expect(two.here.read(EPISODE)).toBe(episode("手元の直し"));
   });
 
   test("自動で合わせる道が食い違いで止まるたびに、控えのブランチを残さない", async () => {
@@ -583,28 +685,4 @@ describe.skipIf(!foldsCase).each(PLACE_SHAPES)("大小だけ違う名前の片�
     }
   }
 
-  test("片方が別の名前に変わって届き、ほかの話を選ぶ窓を一度閉じても、次に「消した」とは訊かない", async () => {
-    const body = LONG("並んだ話");
-    send({ "本文/番外A.txt": body, "本文/番外a.txt": body });
-    await sync();
-    send({ "本文/番外A.txt": undefined, "本文/別名.txt": `${body}足した行。\n`, [EPISODE]: episode("もう1台の直し") });
-    two.here.write(EPISODE, episode("手元の直し"));
-    two.here.git("add", "--", two.inRepo(EPISODE));
-    two.here.git("commit", "-qm", "手元の記録");
-    const before = two.here.git("rev-parse", "HEAD");
-
-    await sync();
-    expect(screen.quickPicks).toHaveLength(1);
-    // 合わせる前と、記録も索引もそっくり同じ
-    expect(two.here.git("rev-parse", "HEAD")).toBe(before);
-    expect(two.here.git("status", "--porcelain").trim()).toBe("");
-    expect(two.here.read("本文/番外a.txt")).toBe(body);
-
-    expect(await sync("左", "左", "左")).not.toMatch(FAILED);
-    expect(screen.quickPicks).toHaveLength(1);
-    two.here.git("fetch", "-q");
-    expect(textAt("origin/main", "本文/別名.txt")).toBe(`${body}足した行。\n`);
-    expect(textAt("origin/main", "本文/番外a.txt")).toBe(body);
-    expect(textAt("origin/main", EPISODE)).toBe(episode("手元の直し"));
-  });
 });

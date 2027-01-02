@@ -9,7 +9,7 @@ import { GIT_END_PATTERN, GIT_START_PATTERN } from "./conflictMarkers";
 import { isSameLocation } from "./locationCompare";
 // 一巡の使い回し（`SyncStatusBatch`）の鍵。見張り側（`rootKey`）と同じ正規化で
 // そろえ、区切りや大小文字の違いで同じ置き場を割らない
-import { describeNameClash, dropFromIndex, putBack, readTwinPlan, TWINS_NOT_SETTLED } from "./caseTwins";
+import { describeNameClash, dropFromIndex, markDropped, putBack, readTwinPlan, TWINS_NOT_SETTLED, unmarkDropped } from "./caseTwins";
 import { folderKeyForComparison } from "./pathText";
 import { isPushRejected, pickGitFailureReason } from "./gitFailureReason";
 import { IGNORED_CHECK_FAILED, readIgnoredCollisions } from "./ignoredCollisions";
@@ -1087,11 +1087,31 @@ async function mergeFastForward(
   // 大文字と小文字だけが違う名前の片方が消えて届くと、git は残るほうの話のファイルまで消す（受付 T0113）
   const plan = await readTwinPlan(cwd, target, "forward", run);
   if (plan?.clash) return { code: 1, stdout: "", stderr: describeNameClash(plan.clash) };
-  if (!plan || !(await dropFromIndex(plan.root, plan.drop, run))) return { code: 1, stdout: "", stderr: TWINS_NOT_SETTLED };
+  if (!plan) return { code: 1, stdout: "", stderr: TWINS_NOT_SETTLED };
+  if (plan.drop.length === 0) return runFastForward(cwd, target, guard, run);
+  // 2台で分かれていれば git が断る。断られると分かっている回に、索引を触らない
+  const straight = await run(["merge-base", "--is-ancestor", "HEAD", target], cwd, LOCAL_TIMEOUT_MS);
+  if (straight.code !== 0) return { code: 1, stdout: "", stderr: "2台で分かれています" };
+  if (!(await markDropped(plan.root, run)) || !(await dropFromIndex(plan.root, plan.drop, run))) {
+    return { code: 1, stdout: "", stderr: TWINS_NOT_SETTLED };
+  }
   const merged = await runFastForward(cwd, target, guard, run);
-  // 途中で切れた（code が負）ときは、中の git がまだ動いていることがあるので、索引に触らない
+  // 途中で切れた（code が負）ときは、中の git がまだ動いていることがあるので、索引に触らない（印を残し、次に戻す）
+  if (merged.code < 0) return merged;
   if (merged.code > 0) await putBack(plan.root, plan.drop, run);
+  await unmarkDropped(plan.root, run);
   return merged;
+}
+
+/** 合流の記録を先に作ってあるとき、そこへ早送りする（`resolveDivergence.ts`） */
+export async function fastForwardToMerge(
+  root: string,
+  merge: string,
+  run: GitCommandRunner
+): Promise<GitCommandResult> {
+  const checked = await checkIgnoredFiles(root, merge, run);
+  if (!checked.ok) return { code: 1, stdout: "", stderr: "同期から外してあるファイルが上書きされます" };
+  return mergeFastForward(root, merge, checked, run);
 }
 
 function runFastForward(

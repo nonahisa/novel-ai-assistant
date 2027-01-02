@@ -5,6 +5,7 @@ import type { WorkRegistry } from "../core/workRegistry";
 import {
   fetchRemote,
   isAutoWrittenLine,
+  fastForwardToMerge,
   keepSideOfConflict,
   LEDGER_MAX_OUTPUT,
   parseStatusPorcelainPaths,
@@ -18,7 +19,7 @@ import {
   type DivergenceConflicts,
   type GitCommandRunner,
 } from "../core/git";
-import { describeNameClash, dropFromIndex, putBack, readBlockingTwins, readTwinPlan, renameInFolder, settleAsPlanned, TWINS_NOT_SETTLED } from "../core/caseTwins";
+import { describeNameClash, readBlockingTwins, readTwinPlan, renameInFolder, TWINS_NOT_SETTLED, type TwinPlan } from "../core/caseTwins";
 import { IGNORED_CHECK_FAILED, readIgnoredCollisions } from "../core/ignoredCollisions";
 import { atomicWriteFile } from "../core/atomicWrite";
 import { mergeProposalJsonl } from "../core/editingRepo";
@@ -607,38 +608,10 @@ export async function foldDivergence(
   options: FoldOptions = {}
 ): Promise<FoldOutcome> {
   const overwritten = new Map<string, Uint8Array>();
-  const dropped: DroppedNames = { names: [], from: "", at: "" };
-  const run = deps.run ?? runGit;
-  const outcome = await foldChecked(deps, target, options, overwritten, dropped);
-  if (outcome.ok) return outcome;
+  const outcome = await foldChecked(deps, target, options, overwritten);
   // 合流の途中で戻しきれなかった所へは書かない
-  if (!outcome.notRestored) await putBackIgnored(target.root, overwritten);
-  // こちらはファイルに触らないので、合流が途中で切れた回も戻す（合流の最中なら戻さない）
-  await takeBackDrop(target.root, dropped, run);
-  // 外した記録を戻してからでないと、使わなかった控えと見分けられない
-  if (dropped.unusedBackup) await dropUnusedBackup(target.root, dropped.unusedBackup, run);
+  if (!outcome.ok && !outcome.notRestored) await putBackIgnored(target.root, overwritten);
   return outcome;
-}
-
-/** 合わせる前に、片方の名前だけを外した記録（受付 T0113） */
-interface DroppedNames {
-  names: string[];
-  /** 外す前と、外したあとの記録の番号 */
-  from: string;
-  at: string;
-  /** 合わせるのをやめて、要らなくなった控えのブランチ */
-  unusedBackup?: string;
-}
-
-/**
- * 合わせるのをやめたとき、名前を外した記録も無かったことにする。残すと、次に合わせるときに git が「こちらが消した」と
- * 読み、もう1台で名前の変わった話を消すかと訊く。ファイルには触らない
- */
-async function takeBackDrop(root: string, dropped: DroppedNames, run: GitCommandRunner): Promise<void> {
-  if (dropped.names.length === 0 || (await isMerging(root, run))) return;
-  // そのあとに記録が増えていれば断られる（作者の記録を外さない）
-  const moved = await run(["update-ref", "HEAD", dropped.from, dropped.at], root, 15_000);
-  if (moved.code === 0) await putBack(root, dropped.names, run);
 }
 
 /**
@@ -666,9 +639,7 @@ async function foldChecked(
   target: FoldTarget,
   options: FoldOptions,
   /** 上書きされてよいと通したファイルの、合わせる前の中身（控える先） */
-  overwritten: Map<string, Uint8Array>,
-  /** 合わせる前に外した名前（控える先） */
-  dropped: DroppedNames
+  overwritten: Map<string, Uint8Array>
 ): Promise<FoldOutcome> {
   const run = deps.run ?? runGit;
   const { root, label, upstream } = target;
@@ -783,33 +754,17 @@ async function foldChecked(
     if (bytes) overwritten.set(file, bytes);
   }
 
-  // 大文字と小文字だけが違う名前の片方が消えて届くと、git は残るほうの話のファイルまで消す（受付 T0113）。
-  // 合流は、索引が記録と違うと断られるので、外したことを記録してから合わせる
+  // 大文字と小文字だけが違う名前の片方が消えて届くと、git は残るほうの話のファイルまで消す（受付 T0113）
   const plan = await readTwinPlan(root, incomingCommit, "merge", run);
   if (plan?.clash) {
     await dropUnusedBackup(root, backup, run);
     return { ok: false, reason: describeNameClash(plan.clash), nothingToChoose: true };
   }
-  const twins = plan?.drop;
-  const settledTwins = twins !== undefined && (await dropFromIndex(root, twins, run, { onlyThese: true }));
-  if (settledTwins && twins.length > 0) {
-    dropped.from = (await run(["rev-parse", "HEAD"], root, 15_000)).stdout.trim();
-    const noted = await run(["commit", "-q", "-m", "大文字と小文字だけが違う名前の片方を外す"], root, 60_000);
-    if (noted.code !== 0) {
-      await putBack(root, twins, run);
-      await dropUnusedBackup(root, backup, run);
-      logFailure("合わせる前に、片方の名前を外した記録ができなかった", { 置き場: label, 詳細: (noted.stderr || noted.stdout).trim() });
-      return { ok: false, reason: indexLockedText(noted.stderr) ?? describeNotStarted("このパソコンの記録を準備できなかった") };
-    }
-    dropped.names = twins;
-    dropped.at = (await run(["rev-parse", "HEAD"], root, 15_000)).stdout.trim();
-  }
-  if (!settledTwins) {
+  if (!plan) {
     await dropUnusedBackup(root, backup, run);
     return { ok: false, reason: `${TWINS_NOT_SETTLED}。`, nothingToChoose: true };
   }
-  // 外した名前は、合わせたあとの一覧に出ない。「変わった」と数えさせない（残るほうの名前は、今までどおり見る）
-  for (const name of twins) before.delete(name);
+  if (plan.drop.length > 0) return await mergeAsPlanned(deps, { root, label, upstream, incoming: incomingCommit, backup }, plan, options);
 
   report("そろえています…");
   // **確定させずに畳む。** 検査に落ちたときに戻せるようにするため
@@ -835,10 +790,7 @@ async function foldChecked(
     logFailure("合わせる git が途中で切れた", { 置き場: label, 詳細: (merged.stderr || merged.stdout).trim() });
     return {
       ok: false,
-      reason:
-        "もう1台の直しを合わせる途中で止まりました。GitHub へは送っていません。" +
-        "このパソコンの文は、合わせる前に記録してあります。\n" +
-        `少し待ってから、もう一度「${saveAndSyncLabel()}」を押してください。`,
+      reason: describeMergeCut(),
       notRestored: true,
     };
   }
@@ -875,7 +827,7 @@ async function foldChecked(
   if (!postings) return await abort(root, run, "投稿の記録と話の並びを調べられませんでした。もう一度お試しください");
   const later = new Set(postings.map((job) => job.file));
 
-  let unresolved = await unmergedFiles(root, run);
+  const unresolved = await unmergedFiles(root, run);
   if (unresolved.length === 0 && merged.code !== 0) {
     // git の英語の文は画面に出さず、ログへ（実装ルール5）。原因は当てず、次にできることを1つ言う
     logFailure("合わせられなかった", { 置き場: label, 詳細: (merged.stderr || merged.stdout).trim() });
@@ -892,14 +844,6 @@ async function foldChecked(
         "もう1台の直しを取り込めませんでした（詳しくはログにあります）。" +
           "ほかのアプリで原稿を開いていれば閉じてから、もう一度お試しください"
     );
-  }
-
-  // 外したのは名前だけ。合わせた結果が、外す前の形で合わせたときと違えば合わせる
-  if (plan?.after && plan.dropped) {
-    const settled = await settleAsPlanned(root, plan.after, run);
-    if (!settled) return { ...(await abort(root, run, describeNameClash(plan.dropped))), nothingToChoose: true };
-    resolved.push(...settled);
-    unresolved = await unmergedFiles(root, run);
   }
 
   if (unresolved.length > 0) {
@@ -925,7 +869,7 @@ async function foldChecked(
       // やめて戻し、何が残ったかだけを返す（知らせと口は呼び出し側が出す）
       const undone = await undoMerge(root, run);
       if (!undone.restored) return describeNotUndone(undone, forAuthor);
-      dropped.unusedBackup = backup;
+      await dropUnusedBackup(root, backup, run);
       return {
         ok: false,
         reason: describeAuthoredStop(forAuthor) + describeEditedWhileChoosing(undone.kept),
@@ -1104,6 +1048,78 @@ async function foldChecked(
     manuscriptConflicts,
     sideFiles,
   };
+}
+
+/**
+ * 大小だけ違う名前の片方が、合流で消える回（受付 T0113）。**git に合流させず、先に計算した結果へ早送りする。**
+ *
+ * 合流は索引が記録と違うと断られるので、消える名前だけを外して任せることができない。外したことを記録してから合わせると、
+ * git は「こちらが消した」と読み、よく似た話や名前の変わった話を食い違いに数え、やめたときに残る話を消す。
+ *
+ * 食い違いが一緒にある・投稿の記録を話の並びに合わせる・古い git で計算できない回は、何にも触らずに止めて案内する
+ */
+async function mergeAsPlanned(
+  deps: ResolveDivergenceDeps,
+  target: { root: string; label: string; upstream: string; incoming: string; backup: string },
+  plan: TwinPlan,
+  options: FoldOptions
+): Promise<FoldOutcome> {
+  const run = deps.run ?? runGit;
+  const { root, label, upstream, incoming, backup } = target;
+  const stop = async (reason: string, more: { nothingToChoose?: boolean } = {}): Promise<FoldOutcome> => {
+    await dropUnusedBackup(root, backup, run);
+    return { ok: false, reason, ...more };
+  };
+  const postings = await planPostings(root, incoming, run);
+  if (!postings) return await stop("投稿の記録と話の並びを調べられませんでした。もう一度お試しください。");
+  if (plan.dropped && (!plan.after?.id || plan.after.asked.size > 0 || postings.length > 0)) {
+    return await stop(describeNameClash(plan.dropped), { nothingToChoose: true });
+  }
+
+  const made = await run(
+    ["commit-tree", plan.after?.id ?? "", "-p", "HEAD", "-p", incoming, "-m", `Merge remote-tracking branch '${upstream}'`],
+    root,
+    60_000
+  );
+  const merge = made.stdout.trim();
+  const changed = await run(["diff-tree", "-r", "-z", "--name-only", "--no-renames", "HEAD", merge], root, 30_000);
+  if (made.code !== 0 || changed.code !== 0) {
+    logFailure("先に計算した合流を記録にできなかった", { 置き場: label, 詳細: (made.stderr || changed.stderr).trim() });
+    return await stop(describeNotStarted("合わせた記録を作れなかった"));
+  }
+  if (options.automatic) {
+    // 自動の道では、印つきの本文を作者の見ていない所で原稿へ入れない
+    const marked = await run(["diff-tree", "-r", "--name-only", "-G", "^<<<<<<<", "HEAD", merge], root, 30_000);
+    if (marked.code !== 0 || marked.stdout.trim() !== "") return await stop(describeNotStarted("競合の印が残った話が届いている"));
+  }
+
+  const moved = await fastForwardToMerge(root, merge, run);
+  if (moved.code !== 0) {
+    logFailure("先に計算した合流へ進められなかった", { 置き場: label, 詳細: (moved.stderr || moved.stdout).trim() });
+    if (moved.code < 0) return { ok: false, reason: describeMergeCut(), notRestored: true };
+    return await stop(
+      indexLockedText(moved.stderr) ??
+        "もう1台の直しを取り込めませんでした（詳しくはログにあります）。" +
+          "ほかのアプリで原稿を開いていれば閉じてから、もう一度お試しください。"
+    );
+  }
+  await deps.monitor?.refreshAll({ fetch: false });
+  return {
+    ok: true,
+    backup,
+    incoming: changed.stdout.split("\u0000").filter((name) => name !== "").length,
+    settingsAutoResolved: [],
+    settingsBulkResolved: 0,
+    manuscriptConflicts: [],
+  };
+}
+
+function describeMergeCut(): string {
+  return (
+    "もう1台の直しを合わせる途中で止まりました。GitHub へは送っていません。" +
+    "このパソコンの文は、合わせる前に記録してあります。\n" +
+    `少し待ってから、もう一度「${saveAndSyncLabel()}」を押してください。`
+  );
 }
 
 /** 合わせるのを始めずに止めたときの文。**届いていないことを先に**、次にすることを1つ */

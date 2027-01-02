@@ -1,5 +1,6 @@
 import type { GitCommandRunner } from "./git";
 import { isSameFile, isUnsupported, nameOnDisk } from "./ignoredCollisions";
+import { keysForHost } from "./keyLabels";
 import { readRepoTop } from "./repoTop";
 
 /**
@@ -42,7 +43,7 @@ export interface TwinPlan {
   drop: string[];
   /** 取り込むと、このパソコンの文が別の名前の文で置き換わる。**取り込まずに止める** */
   clash?: NameClash;
-  /** 外す前の形で合流した結果。外す名前があるときだけ。**合わせた結果は、これと同じでなければならない** */
+  /** 合流した結果。外す名前があるときだけ */
   after?: MergeShape;
   /** 外す名前と、残る話の名前（最初の1組） */
   dropped?: NameClash;
@@ -70,6 +71,8 @@ async function readRenames(root: string, from: string, to: string, run: GitComma
 
 export interface MergeShape {
   tree: Tree;
+  /** git が作った結果の番号。古い git で作れなければ無い */
+  id?: string;
   /** 食い違って、作者に訊く名前 */
   asked: Set<string>;
 }
@@ -92,7 +95,7 @@ async function readMergeShape(
   const fields = fieldsOf(merged.stdout);
   if ((merged.code === 0 || merged.code === 1) && /^[0-9a-f]{40,64}$/.test((fields[0] ?? "").trim())) {
     const tree = await readTree(root, fields[0].trim(), run);
-    return tree && { tree, asked: new Set(fields.slice(1).map((row) => row.slice(row.indexOf("\t") + 1))) };
+    return tree && { tree, id: fields[0].trim(), asked: new Set(fields.slice(1).map((row) => row.slice(row.indexOf("\t") + 1))) };
   }
   if (!isUnsupported(merged)) return undefined;
   const shape: MergeShape = { tree: new Map(), asked: new Set() };
@@ -195,48 +198,6 @@ export async function readTwinPlan(
 }
 
 /**
- * 合わせた結果を、**外す前の形で合流した結果と同じにする**。外した記録があると、git は「こちらが消した」と読み、もう1台で
- * 名前の変わった話や、手元で足したよく似た話まで食い違いに数える。本当は食い違っていないので、訊かずに計算のとおりの文にする。
- * 直した名前を返す。同じにできなければ undefined（合わせるのをやめること）
- */
-export async function settleAsPlanned(root: string, after: MergeShape, run: GitCommandRunner): Promise<string[] | undefined> {
-  const listed = await run(["ls-files", "-s", "-z", "--full-name"], root, TIMEOUT_MS, { maxOutput: MAX_OUTPUT });
-  if (listed.code !== 0) return undefined;
-  const recorded = new Map<string, string>();
-  const conflicts = new Map<string, Map<string, string>>();
-  for (const row of fieldsOf(listed.stdout)) {
-    const name = row.slice(row.indexOf("\t") + 1);
-    const [mode, oid, stage] = row.slice(0, row.indexOf("\t")).split(" ");
-    if (stage === "0") recorded.set(name, `${mode} ${oid}`);
-    else conflicts.set(name, (conflicts.get(name) ?? new Map<string, string>()).set(stage, `${mode} ${oid}`));
-  }
-  const wantedOf = (name: string): string | undefined => {
-    const entry = after.tree.get(name)?.split(" ");
-    return entry && `${entry[0]} ${entry[2]}`;
-  };
-  for (const name of new Set([...after.tree.keys(), ...recorded.keys()])) {
-    if (!after.asked.has(name) && !conflicts.has(name) && recorded.get(name) !== wantedOf(name)) return undefined;
-  }
-  const rows: string[] = [];
-  const rewrite: string[] = [];
-  const settled: string[] = [];
-  for (const [name, at] of conflicts) {
-    if (after.asked.has(name)) continue;
-    const wanted = wantedOf(name);
-    if (wanted === undefined) return undefined;
-    rows.push(`0 ${"0".repeat(wanted.length - wanted.indexOf(" ") - 1)}\t${name}`, `${wanted}\t${name}`);
-    settled.push(name);
-    // 片方にだけある話は、その文のままディスクにある。同じ文を置き直して、作者のファイルの改行を変えない
-    const [ours, theirs] = [at.get("2"), at.get("3")];
-    if ((ours && theirs) || (ours ?? theirs) !== wanted) rewrite.push(name);
-  }
-  if (rows.length > 0 && !(await writeIndex(root, rows, run))) return undefined;
-  if (rewrite.length === 0) return settled;
-  const placed = await run(["checkout-index", "-f", "-z", "--stdin"], root, TIMEOUT_MS, { input: rewrite.map((name) => name + NUL).join("") });
-  return placed.code === 0 ? settled : undefined;
-}
-
-/**
  * 記録に2つ並んでいて、**ディスクの上では1つのファイルになる名前の組**のうち、いま同期を止めているもの。
  *
  * 片方の名前の文は、このパソコンには置けない。git は「変わった」と数え続けるので、取り込みが毎回止まる。
@@ -262,7 +223,7 @@ export async function readBlockingTwins(root: string, run: GitCommandRunner): Pr
 
 /** 話のファイルの名前を変える場所と、変え方。作品一覧には、話の名前を変える項目が無い */
 export const renameInFolder = (what: string): string =>
-  `作品一覧で作品を右クリックして「作品フォルダを開く」を選び、${what}を、まったく別の名前（うしろに「手元」と付けるなど）に変えてから、もう一度お試しください`;
+  `${keysForHost("作品一覧で作品を右クリックして「作品フォルダを開く」を選び")}、${what}を、まったく別の名前（うしろに「手元」と付けるなど）に変えてから、もう一度お試しください`;
 
 /** 取り込めないわけと、抜け方。**消える物があるときは、先に写すことを言う** */
 export function describeNameClash({ here, other, arriving }: NameClash): string {
@@ -287,7 +248,7 @@ export function describeNameClash({ here, other, arriving }: NameClash): string 
     `まだ取り込んでいません。${why}\n` +
     `先に、GitHub の画面で${looksSame ? "2つとも" : `「${a}」と「${b}」を`}開き、必要な文をコピーしてください（もう無いものは、GitHub の変更の履歴で開けます）。` +
     `次に、${renameInFolder(`このパソコンの「${a}」`)}。どちらの文を残すか選ぶ画面が出たら、2つの文を見比べて選んでください。` +
-    "送信すると、GitHub に前からあった名前は消え、新しい名前の話になります。消えた名前の文も、GitHub の変更の履歴には残ります。"
+    "選ばなかった文と、前からあった名前は、GitHub の一覧から無くなることがあります（変更の履歴には残ります）。"
   );
 }
 
@@ -302,12 +263,9 @@ const writeIndex = async (root: string, rows: readonly string[], run: GitCommand
 export async function dropFromIndex(
   root: string,
   names: readonly string[],
-  run: GitCommandRunner,
-  options: { onlyThese?: boolean } = {}
+  run: GitCommandRunner
 ): Promise<boolean> {
   if (names.length === 0) return true;
-  // 合流の前はこのあとすぐ記録するので、ほかに載せかけの物が混ざらないことを先に見る
-  if (options.onlyThese && (await run(["diff-index", "--cached", "--quiet", "HEAD"], root, TIMEOUT_MS)).code !== 0) return false;
   const head = await run(["rev-parse", "HEAD"], root, TIMEOUT_MS);
   if (head.code !== 0) return false;
   const none = "0".repeat(head.stdout.trim().length);
@@ -321,4 +279,41 @@ export async function putBack(root: string, names: readonly string[], run: GitCo
   const wanted = new Set(names);
   const rows = fieldsOf(listed.stdout).filter((row) => wanted.has(row.slice(row.indexOf("\t") + 1)));
   if (rows.length > 0) await writeIndex(root, rows, run);
+}
+
+/**
+ * 早送りの間だけ置く印（外したときの記録の番号）。送信はブランチだけなので、ほかの機械へは届かない。
+ *
+ * 早送りが途中で切れると、中の git がまだ動いていることがあり、その場では名前を索引へ戻せない。残したまま記録すると
+ * 「消した」になるので、次に記録する前に戻す（`putBackInterrupted`）
+ */
+const DROPPED_MARK = "refs/novelai/dropped-names";
+
+export async function markDropped(root: string, run: GitCommandRunner): Promise<boolean> {
+  return (await run(["update-ref", DROPPED_MARK, "HEAD"], root, TIMEOUT_MS)).code === 0;
+}
+
+export async function unmarkDropped(root: string, run: GitCommandRunner): Promise<void> {
+  await run(["update-ref", "-d", DROPPED_MARK], root, TIMEOUT_MS);
+}
+
+/** 前の早送りが途中で切れていたら、外したままの名前を索引へ戻す。**ファイルには触らない** */
+export async function putBackInterrupted(root: string, run: GitCommandRunner): Promise<void> {
+  const marked = await run(["rev-parse", "-q", "--verify", DROPPED_MARK], root, TIMEOUT_MS);
+  if (marked.code !== 0 || marked.stdout.trim() === "") return;
+  const head = await run(["rev-parse", "HEAD"], root, TIMEOUT_MS);
+  // 先頭が動いていれば、中の git が最後まで済ませている
+  if (head.stdout.trim() === marked.stdout.trim()) {
+    const gone = await run(["diff-index", "--cached", "--name-only", "--no-renames", "--diff-filter=D", "-z", "HEAD"], root, TIMEOUT_MS);
+    const listed = await run(["ls-files", "-z", "--full-name"], root, TIMEOUT_MS, { maxOutput: MAX_OUTPUT });
+    if (gone.code !== 0 || listed.code !== 0) return;
+    const left = new Map(fieldsOf(listed.stdout).map((name) => [keyOf(name), name]));
+    const dropped: string[] = [];
+    for (const name of fieldsOf(gone.stdout)) {
+      const other = left.get(keyOf(name));
+      if (other !== undefined && (await isSameFile(`${root}/${name}`, `${root}/${other}`))) dropped.push(name);
+    }
+    await putBack(root, dropped, run);
+  }
+  await unmarkDropped(root, run);
 }
