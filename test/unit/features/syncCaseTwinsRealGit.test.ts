@@ -4,6 +4,7 @@ import * as os from "node:os";
 import * as nodePath from "node:path";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { runGit } from "../../../src/core/git";
+import { commitAll } from "../../../src/core/gitSetup";
 import { planRestore, restoreToCommit } from "../../../src/core/gitHistory";
 import type { WorkRegistry } from "../../../src/core/workRegistry";
 import { ConflictContentProvider, useConflictProvider } from "../../../src/features/resolveConflicts";
@@ -546,6 +547,41 @@ describe.skipIf(!foldsCase).each(PLACE_SHAPES)("大小だけ違う名前の片�
       expect(textAt("origin/main", name)).toBe(body);
     }
   });
+
+  for (const line of ["まっすぐ", "分かれた"]) {
+    for (const [how, record] of [
+      ["ほかの話だけの記録", () => two.here.git("commit", "-qm", "作者の記録", "--", two.inRepo(OTHER_EPISODE))],
+      ["復元の前の自動保存", () => commitAll(two.here.work, "復元の前に自動保存", runGit, { acceptDeleted: "all", acceptMarkers: true })],
+    ] as const) {
+      test(`合わせる git が途中で切れ、次の同期の前に${how}が入っても、「消した」と訊かない（${line}）`, async () => {
+        const body = LONG("並んだ話");
+        send({ "本文/番外A.txt": body, "本文/番外a.txt": body });
+        await sync();
+        send({ "本文/番外A.txt": undefined, "本文/別名.txt": `${body}もう1台の直し。\n` });
+        if (line === "分かれた") {
+          two.here.write(EPISODE, episode("手元の直し"));
+          two.here.git("add", "--", two.inRepo(EPISODE));
+          two.here.git("commit", "-qm", "手元の記録");
+        }
+        let first = 0;
+        const cut: typeof runGit = async (args, ...rest) =>
+          args.includes("merge") && first++ === 0 ? { code: -1, stdout: "", stderr: "timeout" } : runGit(args, ...rest);
+        await syncWith(cut, "左");
+        expect(first).toBeGreaterThan(0);
+        two.here.write(OTHER_EPISODE, "切れたあとに直した別の話。\n");
+        await record();
+
+        await sync("左");
+        expect(screen.quickPicks).toEqual([]);
+        two.here.git("fetch", "-q");
+        expect(textAt("origin/main", "本文/番外a.txt")).toBe(body);
+        expect(textAt("origin/main", "本文/別名.txt")).toBe(`${body}もう1台の直し。\n`);
+        expect(two.here.read("本文/番外a.txt")).toBe(body);
+        expect(two.here.git("status", "--porcelain").trim()).toBe("");
+        expect(two.here.git("for-each-ref", "refs/novelai").trim()).toBe("");
+      });
+    }
+  }
 
   test("ほかの話の食い違いが一緒にある回は、何にも触らずに止まり、案内のとおりに名前を変えると進む", async () => {
     const body = LONG("並んだ話");

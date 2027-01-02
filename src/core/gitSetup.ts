@@ -12,6 +12,7 @@ import { isBaselineOnlyStatsChange } from "./writingStatsFiles";
 import { githubComRepoRef } from "./githubRepoRef";
 import { isRecord } from "./isRecord";
 import { findMassDeletion, findNewMarkers, findUnreadableFolders, findUnreadablePaths, type EntryStateOf } from "./recordGuard";
+import { putBackInterrupted } from "./caseTwins";
 import { readRepoTop } from "./repoTop";
 import { massDeletionUnasked, unreadableStopped, MASS_DELETION_UNKNOWN } from "./massDeleteText";
 import { hasUnseenDeletion, massDeletionPaths, type MassDeletion } from "./massDelete";
@@ -250,6 +251,11 @@ export async function commitAll(
   if (unreadable.value.length > 0) {
     return { ok: false, stopped: true, detail: unreadableStopped(unreadable.value, await readRepoTop(cwd, run)) };
   }
+
+  // 取り込みが途中で切れて外したままの名前を、「消した」と記録しない（受付 T0113）。復元の前の自動保存など、
+  // `commitAllAsking` を通らない道もあるので、ここでも見る
+  const root = await readRepoTop(cwd, run);
+  if (root) await putBackInterrupted(root, run);
 
   const before = await rememberIndex(cwd, run);
   /** 索引へ載せたあとに止める。載せた分を下ろせなかったら、止めた知らせにそのことを足す */

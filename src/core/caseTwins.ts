@@ -301,19 +301,17 @@ export async function unmarkDropped(root: string, run: GitCommandRunner): Promis
 export async function putBackInterrupted(root: string, run: GitCommandRunner): Promise<void> {
   const marked = await run(["rev-parse", "-q", "--verify", DROPPED_MARK], root, TIMEOUT_MS);
   if (marked.code !== 0 || marked.stdout.trim() === "") return;
-  const head = await run(["rev-parse", "HEAD"], root, TIMEOUT_MS);
-  // 先頭が動いていれば、中の git が最後まで済ませている
-  if (head.stdout.trim() === marked.stdout.trim()) {
-    const gone = await run(["diff-index", "--cached", "--name-only", "--no-renames", "--diff-filter=D", "-z", "HEAD"], root, TIMEOUT_MS);
-    const listed = await run(["ls-files", "-z", "--full-name"], root, TIMEOUT_MS, { maxOutput: MAX_OUTPUT });
-    if (gone.code !== 0 || listed.code !== 0) return;
-    const left = new Map(fieldsOf(listed.stdout).map((name) => [keyOf(name), name]));
-    const dropped: string[] = [];
-    for (const name of fieldsOf(gone.stdout)) {
-      const other = left.get(keyOf(name));
-      if (other !== undefined && (await isSameFile(`${root}/${name}`, `${root}/${other}`))) dropped.push(name);
-    }
-    await putBack(root, dropped, run);
+  // 中の git が最後まで済ませていれば、先頭の記録にもう名前が無いので、何も当たらない。先頭が動いたかでは
+  // 見分けない（作者がほかの話だけを記録しても動く）
+  const gone = await run(["diff-index", "--cached", "--name-only", "--no-renames", "--diff-filter=D", "-z", "HEAD"], root, TIMEOUT_MS);
+  const listed = await run(["ls-files", "-z", "--full-name"], root, TIMEOUT_MS, { maxOutput: MAX_OUTPUT });
+  if (gone.code !== 0 || listed.code !== 0) return;
+  const left = new Map(fieldsOf(listed.stdout).map((name) => [keyOf(name), name]));
+  const dropped: string[] = [];
+  for (const name of fieldsOf(gone.stdout)) {
+    const other = left.get(keyOf(name));
+    if (other !== undefined && (await isSameFile(`${root}/${name}`, `${root}/${other}`))) dropped.push(name);
   }
+  await putBack(root, dropped, run);
   await unmarkDropped(root, run);
 }
