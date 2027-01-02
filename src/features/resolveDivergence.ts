@@ -19,7 +19,7 @@ import {
   type DivergenceConflicts,
   type GitCommandRunner,
 } from "../core/git";
-import { describeNameClash, readBlockingTwins, readTwinPlan, renameInFolder, TWINS_NOT_SETTLED, type TwinPlan } from "../core/caseTwins";
+import { describeNameClash, readBlockingTwins, readTwinPlan, renameInFolder, shareText, TWINS_NOT_SETTLED, type TwinPlan } from "../core/caseTwins";
 import { IGNORED_CHECK_FAILED, readIgnoredCollisions } from "../core/ignoredCollisions";
 import { atomicWriteFile } from "../core/atomicWrite";
 import { mergeProposalJsonl } from "../core/editingRepo";
@@ -806,6 +806,8 @@ async function foldChecked(
       manuscriptConflicts: [],
     };
   }
+
+  await shareText(plan, run);
 
   // 規則で戻したファイル。**触ってよい側に数える**——
   // gitが書き戻すときに改行の自動変換が入るため、中身が同じでも

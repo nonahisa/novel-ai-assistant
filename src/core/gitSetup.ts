@@ -12,7 +12,7 @@ import { isBaselineOnlyStatsChange } from "./writingStatsFiles";
 import { githubComRepoRef } from "./githubRepoRef";
 import { isRecord } from "./isRecord";
 import { findMassDeletion, findNewMarkers, findUnreadableFolders, findUnreadablePaths, type EntryStateOf } from "./recordGuard";
-import { putBackInterrupted } from "./caseTwins";
+import { addExcept, putBackInterrupted, settleSameText } from "./caseTwins";
 import { readRepoTop } from "./repoTop";
 import { massDeletionUnasked, unreadableStopped, MASS_DELETION_UNKNOWN } from "./massDeleteText";
 import { hasUnseenDeletion, massDeletionPaths, type MassDeletion } from "./massDelete";
@@ -263,7 +263,12 @@ export async function commitAll(
     (await unstage(cwd, run, stoppedBy, before)) ? result : { ...result, detail: withIndexLeft(result.detail), indexLeft: true };
   // 画像や音声の大きいファイルをまとめて足すと、15秒では終わらない。途中で切ると `index.lock` が残り、
   // 以後ずっと記録できなくなる（2026-12-24 に再現）。通信をしない命令なので、長めに待つ
-  const added = await run(["add", "-A"], cwd, WORKTREE_WRITE_TIMEOUT_MS);
+  let added = await run(["add", "-A"], cwd, WORKTREE_WRITE_TIMEOUT_MS);
+  if (added.code > 0 && root && !indexLockedText(added.stderr)) {
+    // 同じ文で2つ並んだ話の両方が「直した」になると、断られてほかの話も記録できない（受付 T0113）
+    const settled = await settleSameText(root, run);
+    if (settled.length > 0) added = await addExcept(root, settled, WORKTREE_WRITE_TIMEOUT_MS, run);
+  }
   if (added.code !== 0) {
     // 別の git が使っている途中なら、わけはそちら（案内は呼び手が出す）
     const tooLong = indexLockedText(added.stderr) ? [] : await findTooLongPaths(cwd, run);

@@ -483,17 +483,136 @@ describe.skipIf(!foldsCase).each(PLACE_SHAPES)("大小だけ違う名前の片�
     }
   });
 
-  test("2つ並んだ話の片方だけが直って届いた回は、もう片方の文を書き換えずに止まる", async () => {
-    send({ "本文/番外A.txt": TEXT, "本文/番外a.txt": TEXT });
+  /*
+    **同じ文で2つ並んだ話が、もう1台で直って届く回**（受付 T0113）。ディスクの上では1つの話なので、話1つとして比べる。
+    Mac の git は、濁点を2字で書いた名前の話を1回同期するだけで、この並びを作る（受付 T0119）。止めると、もう1台で
+    話を直すたびに止まり続ける
+  */
+  const ALIKE: Array<[string, string, string, Record<string, string>]> = [
+    ["英字の大小", "本文/番外A.txt", "本文/番外a.txt", {}],
+    ["フォルダー", "本文/番外B/話.txt", "本文/番外b/話.txt", {}],
+    ["全角の大小", "本文/番外Ａ.txt", "本文/番外ａ.txt", { "core.fscache": "false" }],
+    ...(foldsMarks ? ([["濁点", "本文/番外が.txt".normalize("NFC"), "本文/番外が.txt".normalize("NFD"), {}]] as Array<[string, string, string, Record<string, string>]>) : []),
+  ];
+  const [WAS, NEW, OTHER_NEW] = [LONG("並んだ話"), `${LONG("並んだ話")}もう1台で足した行。\n`, `${LONG("並んだ話")}もう片方に足した行。\n`];
+  const LOCALS = ["元のまま", "別の話を直した", "2台で分かれた"];
+  for (const [label, one, other, config] of ALIKE) {
+    const ready = async (local: string, arrived: Record<string, string | undefined>): Promise<void> => {
+      for (const [name, value] of Object.entries(config)) two.here.git("config", name, value);
+      send({ [one]: WAS, [other]: WAS });
+      await sync();
+      if (Object.keys(arrived).length > 0) send(arrived);
+      if (local !== "元のまま") two.here.write(OTHER_EPISODE, "手元で直した別の話。\n");
+      if (local === "2台で分かれた") {
+        two.here.git("add", "--", two.inRepo(OTHER_EPISODE));
+        two.here.git("commit", "-qm", "手元の記録");
+      }
+    };
+    const expectBoth = (wanted: string): void => {
+      two.here.git("fetch", "-q");
+      for (const name of [one, other]) {
+        expect(two.here.read(name)).toBe(wanted);
+        expect(textAt("origin/main", name)).toBe(wanted);
+      }
+      expect(two.here.read(OTHER_EPISODE)).toBe(textAt("origin/main", OTHER_EPISODE));
+      expect(two.here.git("rev-parse", "HEAD")).toBe(two.here.git("rev-parse", "origin/main"));
+    };
+    for (const local of LOCALS) {
+      test.each([
+        ["1つ目だけが", { [one]: NEW }],
+        ["2つ目だけが", { [other]: NEW }],
+        ["両方が同じ文に", { [one]: NEW, [other]: NEW }],
+      ])(`同じ文で2つ並んだ話の、%s直って届いたら、止めずに取り込む（${label}・手元は${local}）`, async (_what, arrived) => {
+        await ready(local, arrived);
+        expect(await sync()).not.toMatch(FAILED);
+        expect(two.here.read(one)).toBe(NEW);
+        expect(await sync()).not.toMatch(FAILED);
+        expect(screen.quickPicks).toEqual([]);
+        expectBoth(NEW);
+      });
+
+      test(`同じ文で2つ並んだ話の、両方が違う文に直って届いたら、どちらも捨てずに止まる（${label}・手元は${local}）`, async () => {
+        await ready(local, { [one]: NEW, [other]: OTHER_NEW });
+        for (let press = 1; press <= 2; press += 1) {
+          expectOnlyRename(await sync());
+          expect(two.here.read(one)).toBe(WAS);
+          two.here.git("fetch", "-q");
+          expect(textAt("origin/main", one)).toBe(NEW);
+          expect(textAt("origin/main", other)).toBe(OTHER_NEW);
+        }
+      });
+
+      test(`同じ文で2つ並んだ話の、片方が消え、残るほうが直って届いたら、直った話が残る（${label}・手元は${local}）`, async () => {
+        await ready(local, { [one]: undefined, [other]: NEW });
+        expect(await sync()).not.toMatch(FAILED);
+        expect(await sync()).not.toMatch(FAILED);
+        two.here.git("fetch", "-q");
+        expect(two.here.read(other)).toBe(NEW);
+        const names = recorded(two.here, "origin/main");
+        expect(names.length).toBeGreaterThan(0);
+        for (const name of names) expect(textAt("origin/main", name)).toBe(NEW);
+      });
+    }
+
+    test.each(["1つ目", "2つ目"])(`手元でもその話を直しているときに、%sだけが直って届いたら、どちらの文も捨てない（${label}）`, async (which) => {
+      const name = which === "1つ目" ? one : other;
+      await ready("元のまま", { [name]: NEW });
+      two.here.write(one, MINE);
+      for (let press = 1; press <= 2; press += 1) {
+        // 窓を閉じた（選ばなかった）回も含む
+        await sync();
+        expect(two.here.read(one)).toBe(MINE);
+        two.here.git("fetch", "-q");
+        expect(textAt("origin/main", name)).toBe(NEW);
+      }
+    });
+
+    test(`2台で分かれ、ほかの話の食い違いが一緒にある回は、選ぶ窓を閉じると元へ戻り、選べば両方に届く（${label}）`, async () => {
+      await ready("元のまま", { [one]: NEW, [EPISODE]: episode("もう1台の直し") });
+      two.here.write(EPISODE, episode("手元の直し"));
+      await sync();
+      expect(two.here.read(one)).toBe(WAS);
+      expect(two.here.read(EPISODE)).toBe(episode("手元の直し"));
+      expect(two.here.git("status", "--porcelain")).toBe("");
+      expect(await sync("左", "左")).not.toMatch(FAILED);
+      expect(await sync()).not.toMatch(FAILED);
+      expectBoth(NEW);
+    });
+
+    test(`同じ文で2つ並んだ話を手元で直しても、止まらず、ほかの話と一緒に届く（${label}）`, async () => {
+      await ready("元のまま", {});
+      two.here.write(one, MINE);
+      two.here.write(OTHER_EPISODE, "手元で直した別の話。\n");
+      for (let press = 1; press <= 2; press += 1) expect(await sync()).not.toMatch(FAILED);
+      two.here.git("fetch", "-q");
+      expect(two.here.read(one)).toBe(MINE);
+      expect([one, other].map((name) => textAt("origin/main", name))).toContain(MINE);
+      expect(textAt("origin/main", OTHER_EPISODE)).toBe("手元で直した別の話。\n");
+    });
+
+    test(`取り込んだあと、もう片方へ写す記録の前に、同じ側がまた直って届いても、止まらない（${label}）`, async () => {
+      await ready("元のまま", { [one]: NEW });
+      await sync();
+      const again = `${NEW}さらに足した行。\n`;
+      send({ [one]: again });
+      expect(await sync()).not.toMatch(FAILED);
+      expect(await sync()).not.toMatch(FAILED);
+      expect(screen.quickPicks).toEqual([]);
+      expectBoth(again);
+    });
+  }
+
+  test("違う文で2つ並んだ話の片方だけが直って届いた回は、もう片方の文を書き換えずに止まる", async () => {
+    send({ "本文/番外A.txt": TEXT, "本文/番外a.txt": OTHER_TEXT });
     await sync();
     const shown = two.here.read("本文/番外a.txt");
-    send({ "本文/番外A.txt": OTHER_TEXT });
+    send({ "本文/番外A.txt": NEW });
     for (let press = 1; press <= 2; press += 1) {
       expect(await sync()).toContain("まったく別の名前");
       expect(two.here.read("本文/番外a.txt")).toBe(shown);
       two.here.git("fetch", "-q");
-      expect(textAt("origin/main", "本文/番外a.txt")).toBe(TEXT);
-      expect(textAt("origin/main", "本文/番外A.txt")).toBe(OTHER_TEXT);
+      expect(textAt("origin/main", "本文/番外a.txt")).toBe(OTHER_TEXT);
+      expect(textAt("origin/main", "本文/番外A.txt")).toBe(NEW);
     }
   });
 

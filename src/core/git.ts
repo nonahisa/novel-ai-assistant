@@ -9,7 +9,7 @@ import { GIT_END_PATTERN, GIT_START_PATTERN } from "./conflictMarkers";
 import { isSameLocation } from "./locationCompare";
 // 一巡の使い回し（`SyncStatusBatch`）の鍵。見張り側（`rootKey`）と同じ正規化で
 // そろえ、区切りや大小文字の違いで同じ置き場を割らない
-import { describeNameClash, dropFromIndex, forwardWithoutNames, gitSeesTwins, markDropped, putBack, readTwinPlan, TWINS_NOT_SETTLED, unmarkDropped } from "./caseTwins";
+import { describeNameClash, dropFromIndex, forwardWithoutNames, gitSeesTwins, markDropped, putBack, readTwinPlan, shareText, TWINS_NOT_SETTLED, unmarkDropped } from "./caseTwins";
 import { folderKeyForComparison } from "./pathText";
 import { isPushRejected, pickGitFailureReason } from "./gitFailureReason";
 import { IGNORED_CHECK_FAILED, readIgnoredCollisions } from "./ignoredCollisions";
@@ -1088,7 +1088,11 @@ async function mergeFastForward(
   const plan = await readTwinPlan(cwd, target, "forward", run);
   if (plan?.clash) return { code: 1, stdout: "", stderr: describeNameClash(plan.clash) };
   if (!plan) return { code: 1, stdout: "", stderr: TWINS_NOT_SETTLED };
-  if (plan.drop.length === 0) return runFastForward(cwd, target, guard, run);
+  if (plan.drop.length === 0) {
+    const straightOn = await runFastForward(cwd, target, guard, run);
+    if (straightOn.code === 0) await shareText(plan, run);
+    return straightOn;
+  }
   // 2台で分かれていれば git が断る。断られると分かっている回に、索引を触らない
   const straight = await run(["merge-base", "--is-ancestor", "HEAD", target], cwd, LOCAL_TIMEOUT_MS);
   if (straight.code !== 0) return { code: 1, stdout: "", stderr: "2台で分かれています" };
@@ -1102,6 +1106,7 @@ async function mergeFastForward(
   if (merged.code < 0) return merged;
   if (merged.code > 0) await putBack(plan.root, plan.drop, run);
   await unmarkDropped(plan.root, run);
+  if (merged.code === 0) await shareText(plan, run);
   return merged;
 }
 

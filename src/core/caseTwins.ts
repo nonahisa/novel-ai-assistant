@@ -41,6 +41,8 @@ export interface TwinPlan {
   root: string;
   /** 取り込む前に索引から外す名前。消えて届くが、同じファイルを指すほかの名前が残る */
   drop: string[];
+  /** 取り込んだあと、同じ文をもう片方の名前にも割り当てる行（`shareText`） */
+  share: string[];
   /** 取り込むと、このパソコンの文が別の名前の文で置き換わる。**取り込まずに止める** */
   clash?: NameClash;
   /** 合流した結果。外す名前があるときだけ */
@@ -115,7 +117,8 @@ async function readMergeShape(
  * 取り込んだ結果に残る名前で決める。
  * - ほかの名前が残り、消える名前がある → 消える名前を索引から外せば、git は残る話のファイルを消さない
  * - 2つ以上残り、そのどれかの文を取り込みが書く・作者に訊く → 書いた文が、手元にある別の名前の話を上書きする。合流を
- *   やめると、git は「足された名前」を消すつもりで手元の話を消す。どちらも防げないので止める
+ *   やめると、git は「足された名前」を消すつもりで手元の話を消す。どちらも防げないので止める。ただし、手元だけにある
+ *   文が無く、届いた新しい文が1種類なら、話1つの直しが届いただけなので止めない（`takesOneText`）
  *
  * 手元の記録にどの名前も無ければ、失う文が無いので止めない
  */
@@ -134,7 +137,7 @@ export async function readTwinPlan(
     groups.set(key, (groups.get(key) ?? new Set()).add(name));
   }
   const alike = [...groups.values()].filter((names) => names.size > 1);
-  const plan: TwinPlan = { root: cwd, drop: [] };
+  const plan: TwinPlan = { root: cwd, drop: [], share: [] };
   // ふつうの作品はここで終わる
   if (alike.length === 0) return plan;
 
@@ -168,6 +171,23 @@ export async function readTwinPlan(
   const arrives = (here: string, other: string): boolean =>
     theirs.has(other) && !base.has(other) && theirs.get(here) === base.get(here);
 
+  /**
+   * 並んだ名前を話1つとみて、**手元だけにある文が無く、届いた新しい文が1種類**なら、その文（そうでなければ undefined）。
+   * ディスクには話が1つしか無いので、取り込めばその文になる。手元の文が前の記録のどれかと同じなら、失うものは無い
+   * （前の同期が、もう片方へ写しただけの形も含む）。手元のファイルを直していれば、git が取り込みを断る
+   */
+  const takesOneText = (left: readonly string[]): string | undefined => {
+    const local = new Set(left.map((name) => mine.get(name)));
+    const before = left.map((name) => base.get(name));
+    const arrived = new Set(left.filter((name) => after.tree.get(name) !== mine.get(name)).map((name) => after.tree.get(name)));
+    const settled =
+      local.size === 1 &&
+      left.every((name) => mine.has(name) && base.has(name) && !after.asked.has(name)) &&
+      before.includes(mine.get(left[0])) &&
+      arrived.size === 1;
+    return settled ? [...arrived][0] : undefined;
+  };
+
   for (const names of alike) {
     const held = [...names].filter((name) => mine.has(name));
     if (held.length === 0) continue;
@@ -183,6 +203,11 @@ export async function readTwinPlan(
       // 届く名前があれば、そちらを言う（手元に3つ以上並ぶとき）
       const other = left.find((name) => !mine.has(name)) ?? (left.find((name) => name !== here) as string);
       if (left.length === 2 && (await isOneStory(here, other))) continue;
+      const text = left.length === one.length ? takesOneText(left) : undefined;
+      if (text !== undefined) {
+        plan.share.push(...left.filter((name) => after.tree.get(name) !== text).map((name) => `${text}\t${name}`));
+        continue;
+      }
       plan.clash ??= { here, other, arriving: arrives(here, other) };
       continue;
     }
@@ -270,6 +295,58 @@ export async function dropFromIndex(
   if (head.code !== 0) return false;
   const none = "0".repeat(head.stdout.trim().length);
   return writeIndex(root, names.map((name) => `0 ${none}\t${name}`), run);
+}
+
+/**
+ * 片方だけが直って届いた話の文を、もう片方の名前にも割り当てる。**ファイルには触らない**（もうその文になっている）。
+ *
+ * ディスクのファイルは1つなので、割り当てないと、もう片方は「直した」と数えられ続ける。英字の大小の組では
+ * `git add` が名前を取り違え、記録しても消えない。できなくても、文は残っている
+ */
+export async function shareText(plan: TwinPlan, run: GitCommandRunner): Promise<void> {
+  if (plan.share.length === 0 || !(await writeIndex(plan.root, plan.share, run))) return;
+  // 割り当てただけの名前は時刻の控えが空で、取り込みを戻すときに git が「変わっている」と見て断る
+  await run(["update-index", "-q", "--refresh"], plan.root, TIMEOUT_MS);
+}
+
+/**
+ * `git add -A` が断ったときに、**同じ文で並んでいて、ディスクでは1つのファイルの名前**へ、いまの文を割り当てる。
+ * 割り当てた名前を返す（呼び手は、それを除いて足し直す。`addExcept`）。無ければ空。
+ *
+ * フォルダーの大小だけが違う組（`番外B/話.txt` と `番外b/話.txt`）の両方が「直した」になると、git は
+ * 1回の `add` で2つを足せずに断り、ほかの話も記録できなくなる。文が違う組は、どちらの話を直したのか決められないので触らない
+ */
+export async function settleSameText(root: string, run: GitCommandRunner): Promise<string[]> {
+  const listed = await run(["ls-files", "-s", "-z"], root, TIMEOUT_MS, { maxOutput: MAX_OUTPUT });
+  if (listed.code !== 0) return [];
+  const groups = new Map<string, Array<{ name: string; entry: string }>>();
+  for (const row of fieldsOf(listed.stdout)) {
+    const [entry, name] = [row.slice(0, row.indexOf("\t")), row.slice(row.indexOf("\t") + 1)];
+    groups.set(keyOf(name), [...(groups.get(keyOf(name)) ?? []), { name, entry }]);
+  }
+  const rows: string[] = [];
+  const names: string[] = [];
+  for (const group of groups.values()) {
+    const [first] = group;
+    // 印の最後の字は、食い違いの途中（0 でない）かどうか
+    if (group.length < 2 || !first.entry.endsWith(" 0") || group.some(({ entry }) => entry !== first.entry)) continue;
+    const same = await Promise.all(group.map(({ name }) => isSameFile(`${root}/${first.name}`, `${root}/${name}`)));
+    if (same.includes(false)) continue;
+    const text = await run(["hash-object", "-w", "--", first.name], root, TIMEOUT_MS);
+    if (text.code !== 0) return [];
+    const mode = first.entry.slice(0, first.entry.indexOf(" "));
+    for (const { name } of group) {
+      rows.push(`${mode} ${text.stdout.trim()}\t${name}`);
+      names.push(name);
+    }
+  }
+  return rows.length > 0 && (await writeIndex(root, rows, run)) ? names : [];
+}
+
+/** 渡した名前を除いて、全部を索引へ足す */
+export function addExcept(root: string, names: readonly string[], timeoutMs: number, run: GitCommandRunner): Promise<GitCommandResult> {
+  const input = [":/", ...names.map((name) => `:(exclude,top,literal)${name}`)].join(NUL);
+  return run(["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"], root, timeoutMs, { input });
 }
 
 /** 取り込みが断られたときに、外した名前を索引へ戻す。**ファイルには触らない** */
