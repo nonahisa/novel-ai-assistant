@@ -9,25 +9,19 @@
  * - 通してよい知らせ（`ALLOWED`）以外の「高い」以上が1件でもあれば落とす
  * - 期限を過ぎた許しは無効にする（直しが出たら上げて、許しを消す。黙って許し続けない）
  *
- * 2026-11-18：picomatch の GHSA-fc5q-39xc-vjpf（ReDoS。範囲 <=4.0.7、最新が 4.0.7 で直した版が無い）。
- * vitest・vite・@vscode/test-web・@vscode/vsce が使う開発用の道具で、配布物（VSIX）には入らない。
- * npm の勧める `--force` は vitest を 3.1.4 へ下げる案で、取らない。
- * 作者の決定（2026-11-18「期限つきでこの1件だけ通す」）。**picomatch の直した版が出たら、期限の前でも
- * 上げて、この許しを消す**（設計書のリリースゲートの節）。
+ * いまは1件も無い。2026-11-18 から通していた picomatch の GHSA-fc5q-39xc-vjpf は、2027-01-02 に
+ * `npm audit` の一覧から無くなっていたので外した（設計書のリリースゲートの節）。
+ * npm の勧める `--force`（vitest などを大きく下げる案）は取らない。
  */
 import { execSync } from "node:child_process";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 
-/** 通してよい知らせ。理由と期限を必ず書く */
-export const ALLOWED = [
-  {
-    id: "GHSA-fc5q-39xc-vjpf",
-    packageName: "picomatch",
-    reason: "開発用の道具（vitest・vite・test-web・vsce）だけが使う。直した版がまだ無い（4.0.7 が最新）",
-    until: "2026-12-18",
-  },
-];
+/**
+ * 通してよい知らせ。理由と期限を必ず書く
+ * @type {Array<{ id: string; packageName: string; reason: string; until: string }>}
+ */
+export const ALLOWED = [];
 
 const BLOCKING = new Set(["high", "critical"]);
 

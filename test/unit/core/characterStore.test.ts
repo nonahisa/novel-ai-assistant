@@ -132,6 +132,27 @@ describe("人物ファイル保存", () => {
     };
   });
 
+  /**
+   * 大きい組を1人ずつまとめると、残す人物は人数分だけ書き直される。人物の控えは間引かないので、まとめる前の
+   * 中身が残る（モバイル版は5世代で間引いていて消えた。2027-01-02 に統合でも起きないかを見た）
+   */
+  test("何度も書き直してから名前を変えても、最初の中身の控えが残る", async () => {
+    const first = { ...fixedCharacter("char_001", "灯"), summary: "まとめる前" };
+    const original = bytesFor(first);
+    disk.set(diskPath(path.join(characterDir, characterFileName(first))), original);
+    const store = new CharacterStore(work);
+    await store.loadAll();
+    for (let step = 1; step <= 7; step++) {
+      await store.saveOrUpdate({ ...first, summary: `${step}人目をまとめた` });
+    }
+    await store.saveOrUpdate({ ...first, name: "灯子", summary: "名前を変えた" });
+    const kept = [...disk]
+      .filter(([file]) => file.endsWith(".bak"))
+      .map(([, bytes]) => new TextDecoder().decode(bytes));
+    expect(kept.some((text) => text.includes("まとめる前"))).toBe(true);
+    expect(kept).toHaveLength(8);
+  });
+
   test("読み込み後に作者が編集した人物を上書きしない", async () => {
     const original = fixedCharacter("char_001", "灯");
     const characterPath = diskPath(path.join(characterDir, characterFileName(original)));
