@@ -16,6 +16,8 @@ interface Box {
 
 /** 名札の角。`right`・`bottom` は、名札のどちら側か */
 export interface LaneCorner {
+  /** 角の番号（別の道を探すとき、通らない角を指す） */
+  id: number;
   card: Box;
   right: boolean;
   bottom: boolean;
@@ -35,6 +37,8 @@ export interface LaneRules {
   ends(edge: LaneEdge, middle: readonly TilePoint[]): TilePoint[];
   /** その道が、2人のほかの名札と枠の名前に掛からないか */
   isClear(edge: LaneEdge, points: readonly TilePoint[]): boolean;
+  /** 渡した角を通らない、いちばん短い道。無ければ空 */
+  around(edge: LaneEdge, avoid: ReadonlySet<number>): LaneCorner[];
   /** その人の名札 */
   boxOf(id: string): Box | undefined;
 }
@@ -43,11 +47,20 @@ export interface LaneRules {
 const TOUCHING = 2.6;
 /**
  * 名札の縁から線までの離れ。先にあるものほど選びたい。縁のすぐ脇を通ると名札の枠と見分けにくいので、
- * 空いていれば 12 離す。狭い所では縁へ寄り、並べきれなければ外へ 3.5 ずつ広げる
+ * 空いていれば 12 離す。狭い所では縁へ寄り、並べきれなければ外へ 4 ずつ広げる
  */
-const DISTANCES = [12, 8.5, 15.5, 5, 3, 19, 22.5, 26, 29.5, 33];
+const DISTANCES = [12, 8, 16, 4, 20, 24, 28, 32];
+/** 遠回りの長さを、重なりの長さの何倍に数えるか。色をたどれるほうを、近道より選ぶ */
+const DETOUR_COST = 0.4;
 /** 重なりの残った線を置き直す回数 */
 const RETRIES = 3;
+/**
+ * 別の道を探すのは、端の人の相手がこの人数までの線だけ。1回の道探しは重く（200人の図で全部の線を探すと19秒）、
+ * 相手がもっと多い人では、探しても線を通す所が残っていない
+ */
+const LOOK_AROUND_PARTNERS = 16;
+/** 1枚の図で、別の道を探す線の数の上限 */
+const MOST_LOOK_AROUND = 40;
 /** これより短い重なりは、線が集まる所の見た目として残す */
 const ALLOWED = 8;
 /** 同じ人の名札のそばでは、線が1点から広がるので重なってよい */
@@ -77,39 +90,45 @@ export function spreadLanes(edges: readonly LaneEdge[], rules: LaneRules): TileP
     }
     return total;
   };
-  const choose = (edge: LaneEdge): TilePoint[] => {
+  const choose = (edge: LaneEdge, lookAround: boolean): TilePoint[] => {
     const through = (corners: readonly LaneCorner[], distance: number): TilePoint[] =>
       rules.ends(edge, corners.map((corner) => pointAt(corner, distance)));
     if (edge.corners.length === 0) return through([], 0);
     let best = through(edge.corners, rules.clearance);
     const plainLength = lengthOf(best);
     let least = Infinity;
-    const sides = [
+    const tryRoutes = (routes: readonly (readonly LaneCorner[])[]): void => {
+      for (const distance of DISTANCES) {
+        for (const route of routes) {
+          const points = through(route, distance);
+          const detour = Math.max(0, lengthOf(points) - plainLength - distance * 2) * DETOUR_COST;
+          if (detour >= least || !rules.isClear(edge, points)) continue;
+          const cost = detour + overlapOf(edge, points, least - detour);
+          if (cost < least) {
+            best = points;
+            least = cost;
+          }
+        }
+        if (least <= ALLOWED) return;
+      }
+    };
+    tryRoutes([
       edge.corners,
       // 名札の反対側を回る道。間が狭くて並べきれないときに使う
       edge.corners.map((corner) => ({ ...corner, bottom: !corner.bottom })),
       edge.corners.map((corner) => ({ ...corner, right: !corner.right })),
-    ];
-    for (const distance of DISTANCES) {
-      for (const side of sides) {
-        const points = through(side, distance);
-        // 遠回りになる分は、重なりと同じに数える（離した分は数えない）
-        const detour = Math.max(0, lengthOf(points) - plainLength - distance * 2);
-        if (detour >= least || !rules.isClear(edge, points)) continue;
-        const cost = detour + overlapOf(edge, points, least - detour);
-        if (cost < least) {
-          best = points;
-          least = cost;
-        }
-      }
-      if (least <= ALLOWED) break;
+    ]);
+    if (least > ALLOWED && lookAround) {
+      const ids = edge.corners.map((corner) => corner.id);
+      const routes = [ids, ...ids.map((id) => [id])].map((avoid) => rules.around(edge, new Set(avoid)));
+      tryRoutes(routes.filter((route) => route.length > 0));
     }
     return best;
   };
   // まっすぐな線はずらせないので先に置く。あとは渡された順（同じ材料なら、いつも同じ図になる）
   const order = edges.map((_, index) => index).sort((i, j) => Number(edges[i].corners.length > 0) - Number(edges[j].corners.length > 0) || i - j);
-  const put = (index: number): void => {
-    const points = choose(edges[index]);
+  const put = (index: number, lookAround: boolean): void => {
+    const points = choose(edges[index], lookAround);
     result[index] = points;
     for (const id of [edges[index].a, edges[index].b]) placed.set(id, [...(placed.get(id) ?? []), points]);
   };
@@ -118,8 +137,9 @@ export function spreadLanes(edges: readonly LaneEdge[], rules: LaneRules): TileP
       placed.set(id, (placed.get(id) ?? []).filter((points) => points !== result[index]));
     }
   };
-  for (const index of order) put(index);
+  for (const index of order) put(index, false);
   // 先に置いた線が、あとの線の通れる所を塞いでいることがある。全部を見たうえで置き直す
+  let searches = 0;
   for (let retry = 0; retry < RETRIES; retry++) {
     let moved = false;
     for (const index of order) {
@@ -130,7 +150,10 @@ export function spreadLanes(edges: readonly LaneEdge[], rules: LaneRules): TileP
         for (const id of [edges[index].a, edges[index].b]) placed.set(id, [...(placed.get(id) ?? []), before]);
         continue;
       }
-      put(index);
+      const crowded = [edges[index].a, edges[index].b].some((id) => (placed.get(id)?.length ?? 0) > LOOK_AROUND_PARTNERS);
+      const lookAround = !crowded && searches < MOST_LOOK_AROUND;
+      if (lookAround) searches++;
+      put(index, lookAround);
       if (lengthOf(result[index]) !== lengthOf(before)) moved = true;
     }
     if (!moved) break;
@@ -146,6 +169,20 @@ function lengthOf(points: readonly TilePoint[]): number {
   let total = 0;
   for (let i = 1; i < points.length; i++) total += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
   return total;
+}
+
+/** 道から四角までの、いちばん近い所の離れ（中を通れば0）。試験で、線が名札の枠に触れて見えないかを測る */
+export function gapTo(points: readonly TilePoint[], box: Box): number {
+  let least = Infinity;
+  for (let i = 1; i < points.length; i++) {
+    const steps = Math.max(1, Math.ceil(Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y)));
+    for (let step = 0; step <= steps; step++) {
+      const x = points[i - 1].x + ((points[i].x - points[i - 1].x) * step) / steps;
+      const y = points[i - 1].y + ((points[i].y - points[i - 1].y) * step) / steps;
+      least = Math.min(least, Math.hypot(Math.max(box.left - x, 0, x - box.right), Math.max(box.top - y, 0, y - box.bottom)));
+    }
+  }
+  return least;
 }
 
 /** 2本の道が1本に見える長さ。`except` の中は数えない */

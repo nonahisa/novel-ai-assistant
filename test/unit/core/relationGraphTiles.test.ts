@@ -8,7 +8,7 @@ import {
   TILE_FONT,
   type TileLayout,
 } from "../../../src/core/relationGraphTiles";
-import { sharedLength } from "../../../src/core/relationGraphLanes";
+import { gapTo, sharedLength } from "../../../src/core/relationGraphLanes";
 import { estimateTextWidth } from "../../../src/core/textWidth";
 
 /** 相関図の並べ方：所属ごとの枠を、欄いっぱいに敷き詰める（D0153。設計書6.38.2） */
@@ -116,13 +116,19 @@ describe("所属ごとの枠を敷き詰める", () => {
     10人・所属3つ。1人から、ほかの全員へ線がある。直す前は 300画素ほど重なった。角を伝わないまっすぐな線は動かせず、
     細い角度で分かれる2本は、分かれるまでの 40画素ほどが残る
   */
-  it.each([[3200, 1400], [1600, 900], [1240, 720], [900, 700]])("幅 %i：同じ人から出る線どうしが、同じ所を通らない", (width, height) => {
+  it.each([[3200, 1400], [1600, 900], [1240, 720], [900, 700]])("幅 %i：同じ人から出る線どうしが、同じ所を通らず、ほかの名札の枠にも触れて見えない", (width, height) => {
     const nodes = [5, 3, 2].flatMap((size, group) => Array.from({ length: size }, (_, i) => person(group * 10 + i, `所属${group + 1}`)));
     for (const from of nodes) {
       const graph: RelationGraph = { nodes, edges: nodes.filter((node) => node !== from).map((node) => edge(from, node)), unresolved: [] };
       const layout = layoutTiles(graph, { width, height });
       const own = cardOf(layout, from.id);
       const near = { left: own.x - 16, top: own.y - 16, right: own.x + own.width + 16, bottom: own.y + own.height + 16 };
+      for (const line of layout.edges) {
+        for (const card of layout.cards.filter(({ id }) => id !== line.a && id !== line.b)) {
+          const box = { left: card.x, top: card.y, right: card.x + card.width, bottom: card.y + card.height };
+          expect(gapTo(line.points, box), `${line.a}→${line.b} と ${card.id} の枠`).toBeGreaterThanOrEqual(3.9);
+        }
+      }
       for (const [one, other] of pairs(layout.edges)) {
         expect(sharedLength(one.points, other.points, near), `${from.id} から ${one.b} と ${other.b}`).toBeLessThan(45);
       }

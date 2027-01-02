@@ -204,7 +204,8 @@ function metricsOf(font: number, longest: number, lines: number): Metrics {
     // 下の1行には「師匠・兄 ほか2」ほどの関係が入る。名前が短い作品でも、その幅を残す
     cardWidth: Math.ceil(Math.max(longest * font, note * 7) + font * 1.1),
     cardHeight: Math.ceil(lines * font * 1.3 + note * 1.5 + font * 0.6),
-    gap: Math.max(12, Math.round(font * 0.9)),
+    // 名札の間を、線が3本通れる幅（縁から4・8・12）
+    gap: Math.max(16, Math.round(font * 0.9)),
     framePad: Math.max(10, Math.round(font * 0.7)),
     titleHeight: Math.ceil(font * 1.7),
     frameGap: Math.max(10, Math.round(font * 0.7)),
@@ -389,8 +390,8 @@ function routeEdges(graph: RelationGraph, frames: readonly TileFrame[], cards: r
     routed.push({ a: edge.a, b: edge.b, corners: middle.map((at) => cornerAt(cards, at)) });
   }
 
-  // ずらした線は名札に近づいてよい（並べる間が狭いため）が、触れはしない
-  const near = sightOver([...cards.map((card) => rectAround(card, 2)), ...names]);
+  // ずらした線も、名札の枠に触れて見えない所までしか寄せない
+  const near = sightOver([...cards.map((card) => rectAround(card, CLEARANCE - 1)), ...names]);
   const paths = spreadLanes(routed, {
     clearance: CLEARANCE,
     ends: (edge, middle) => {
@@ -406,6 +407,14 @@ function routeEdges(graph: RelationGraph, frames: readonly TileFrame[], cards: r
       const skipB = indexOf.get(edge.b) ?? -1;
       return points.every((point, i) => i === 0 || near(points[i - 1], point, skipA, skipB));
     },
+    around: (edge, avoid) => {
+      const skipA = indexOf.get(edge.a) ?? -1;
+      const skipB = indexOf.get(edge.b) ?? -1;
+      const sees = (from: TilePoint, to: TilePoint): boolean => isClear(from, to, skipA, skipB);
+      const start = centerOf(cards[skipA]);
+      const goal = centerOf(cards[skipB]);
+      return pathAround(start, goal, corners, cornersSee, sees, avoid).map((at) => cornerAt(cards, at));
+    },
     boxOf: (id) => {
       const card = cardOf.get(id);
       return card && rectAround(card, 0);
@@ -416,7 +425,7 @@ function routeEdges(graph: RelationGraph, frames: readonly TileFrame[], cards: r
 
 /** 角の番号（名札ごとに 左上・右上・左下・右下）から、どの名札のどの角かを引く */
 function cornerAt(cards: readonly TileCard[], at: number): LaneCorner {
-  return { card: rectAround(cards[Math.floor(at / 4)], 0), right: at % 2 === 1, bottom: at % 4 >= 2 };
+  return { id: at, card: rectAround(cards[Math.floor(at / 4)], 0), right: at % 2 === 1, bottom: at % 4 >= 2 };
 }
 
 function rectAround(card: TileCard, margin: number): Rect {
@@ -498,13 +507,14 @@ function pathAround(
   goal: TilePoint,
   corners: readonly TilePoint[],
   cornersSee: (i: number, j: number) => boolean,
-  sees: (from: TilePoint, to: TilePoint) => boolean
+  sees: (from: TilePoint, to: TilePoint) => boolean,
+  avoid?: ReadonlySet<number>
 ): number[] {
   const cost = new Array<number>(corners.length).fill(Infinity);
   const from = new Array<number>(corners.length).fill(-1);
   const done = new Array<boolean>(corners.length).fill(false);
   corners.forEach((corner, i) => {
-    if (sees(start, corner)) cost[i] = distance(start, corner);
+    if (!avoid?.has(i) && sees(start, corner)) cost[i] = distance(start, corner);
   });
   for (;;) {
     let at = -1;
@@ -525,7 +535,7 @@ function pathAround(
     }
     done[at] = true;
     for (let i = 0; i < corners.length; i++) {
-      if (done[i]) continue;
+      if (done[i] || avoid?.has(i)) continue;
       const next = cost[at] + distance(corners[at], corners[i]) + BEND_COST;
       if (next < cost[i] && cornersSee(at, i)) {
         cost[i] = next;

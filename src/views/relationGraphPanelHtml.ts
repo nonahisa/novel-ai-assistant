@@ -707,7 +707,8 @@ function renderFilters() {
   // 話数の記録が1つも無い作品では絞れない。消さずに押せなくして理由を出す
   const top = String(Math.max(1, data.lastChapter));
   for (const slider of [el.fromChapter, el.upToChapter]) {
-    slider.disabled = data.lastChapter <= 0;
+    // 1話だけの作品でも、絞りようがない
+    slider.disabled = data.lastChapter <= 1;
     slider.max = top;
   }
   if (document.activeElement !== el.fromChapter) {

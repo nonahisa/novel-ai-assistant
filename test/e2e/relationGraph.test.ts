@@ -13,6 +13,7 @@ import path from "node:path";
 import type { Frame } from "playwright-core";
 import { expect, test } from "vitest";
 import { emptyCharacter, type Character } from "../../src/models/character";
+import { gapTo, sharedLength } from "../../src/core/relationGraphLanes";
 import { resizeWindows, withVsCode, type E2ESession } from "./support/vscodeApp";
 import { holdsFor, waitUntil } from "./support/wait";
 
@@ -139,6 +140,58 @@ async function clickPerson(frame: Frame, name: string): Promise<void> {
   await frame.locator(".g-card").nth(index).click();
 }
 
+/**
+ * いまの欄の大きさに合わせた並びが届くまで待つ。画面は欄の大きさを少し遅れて拡張機能へ送るので、
+ * 脇を開いた直後に札が止まって見えても、そのあと並べ直しが来る（2027-01-02、ノートPCと小さい窓の Mac）
+ */
+async function waitLaidOut(frame: Frame): Promise<void> {
+  await waitUntil(
+    async () =>
+      (await frame.evaluate(
+        "(() => { const now = measureCanvas(); return data !== null && sentSize === Math.round(now.w) + 'x' + Math.round(now.h) && Math.abs(data.scene.width - Math.max(160, now.w)) < 1; })()"
+      )) === true,
+    "いまの欄の大きさに合わせた並びが届く",
+    15_000
+  );
+}
+
+/** いま出ている線が、ほかの線と重なる所・ほかの札の枠に触れて見える所を並べる（札の座標で測る） */
+async function lineProblems(frame: Frame, hub: string): Promise<string[]> {
+  const drawn = await frame.evaluate(() => ({
+    lines: Array.from(document.querySelectorAll(".g-edge")).map((line) =>
+      (line.getAttribute("points") ?? "").split(" ").map((point) => {
+        const [x, y] = point.split(",").map(Number);
+        return { x, y };
+      })
+    ),
+    cards: Array.from(document.querySelectorAll(".g-card")).map((card) => {
+      const at = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(card.getAttribute("transform") ?? "");
+      const box = card.querySelector(".g-card-box");
+      const [x, y] = [Number(at?.[1]), Number(at?.[2])];
+      const [width, height] = [Number(box?.getAttribute("width")), Number(box?.getAttribute("height"))];
+      return {
+        name: card.querySelector(".g-card-name")?.textContent ?? "",
+        left: x - width / 2, right: x + width / 2, top: y - height / 2, bottom: y + height / 2,
+      };
+    }),
+  }));
+  const own = drawn.cards.find((card) => card.name === hub);
+  if (!own) throw new Error(`「${hub}」の札がありません`);
+  // 出どころの札のそばでは、線が1点から広がる
+  const near = { left: own.left - 16, right: own.right + 16, top: own.top - 16, bottom: own.bottom + 16 };
+  const problems: string[] = [];
+  drawn.lines.forEach((line, index) => {
+    for (const other of drawn.lines.slice(index + 1)) {
+      const length = sharedLength(line, other, near);
+      if (length > 45) problems.push(`線どうしが ${Math.round(length)} 重なる`);
+    }
+    const touched = drawn.cards.filter((card) => gapTo(line, card) < 3.5).map((card) => card.name);
+    // 両端の2人のほかに触れていれば、あいだの札の枠と見分けにくい
+    if (touched.length > 2) problems.push(`線が札に触れる：${touched.join("・")}`);
+  });
+  return problems;
+}
+
 /** 札が動き終わるまで待つ */
 async function waitStill(frame: Frame): Promise<void> {
   let last = "";
@@ -161,6 +214,12 @@ test("全体の図は線を出さず、人にマウスを載せるとその人�
 
       await frame.locator(".g-card", { hasText: PARTNERS[0] }).first().hover();
       await waitUntil(async () => (await frame.locator(".g-edge").count()) === 1, "載せた人の線が1本出る", 10_000);
+
+      await waitLaidOut(frame);
+      await waitStill(frame);
+      await frame.locator(".g-card", { hasText: HUB }).first().hover();
+      await waitUntil(async () => (await frame.locator(".g-edge").count()) === PARTNERS.length, "相手の数だけ線が出る", 10_000);
+      expect(await lineProblems(frame, HUB), "1本ずつ色をたどれない線があります").toEqual([]);
 
       await clickPerson(frame, HUB);
       await waitUntil(async () => (await centerName(frame)) === HUB, `「${HUB}」が中心になる`, 15_000);
@@ -244,6 +303,7 @@ test("全体の図で、人にマウスを載せて案内と凡例が替わっ�
       await writeCast(session, crowdCast());
       const frame = await openGraph(session);
       await openSides(frame);
+      await waitLaidOut(frame);
       await waitStill(frame);
       const placed = async () => JSON.stringify([await rectsOf(frame, "#canvas"), await rectsOf(frame, ".g-card")].map((boxes) =>
         boxes.map(({ left, right, top, bottom }) => [left, right, top, bottom].map(Math.round))
