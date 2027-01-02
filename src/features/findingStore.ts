@@ -77,6 +77,11 @@ export class FindingStore {
     return path.join(workPaths(this.work).aiwriter, FINDINGS_FILE);
   }
 
+  /** この置き場のファイルか（書かれた知らせ `onWorkRecordWritten` の見分け） */
+  isStoredAt(filePath: string): boolean {
+    return path.pathKeyForComparison(filePath) === path.pathKeyForComparison(this.filePath);
+  }
+
   /**
    * 指摘を足す。
    *

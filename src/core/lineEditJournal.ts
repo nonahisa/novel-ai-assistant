@@ -1,3 +1,4 @@
+import { lfLinesOf } from "./comparedLines";
 import { applyFindingToText, carriedAimOf, walkOverEdit, type CarriedAim, type LineEdit, type LineWalk } from "./findingApply";
 import { isSettledRepetition, locateFindings, type FindingLocationStatus } from "./findingLocation";
 // 鍵は百分率符号を解いてから比べる（ブラウザ版の日本語の名前で、書く側と引く側が食い違わないように）
@@ -410,7 +411,7 @@ export function storedAimIsSure(
   journal: LineEditJournal,
   journalFile: string | undefined
 ): boolean {
-  const current = text?.split("\n")[line - 1];
+  const current = text === undefined ? undefined : lfLinesOf(text)[line - 1];
   // 検知が、製品の書き換えの前の本文を読んでいたおそれがある
   if (finding.suspectLine !== undefined && finding.suspectLine === current) return false;
   if (finding.carriedLine !== undefined && text !== undefined && current !== undefined) {
@@ -452,7 +453,7 @@ export function carriedAimStands(
   line: number
 ): boolean {
   const { carriedLine, original, target } = finding;
-  const current = text?.split("\n")[line - 1];
+  const current = text === undefined ? undefined : lfLinesOf(text)[line - 1];
   if (carriedLine === undefined || comparesWholeLine(finding) || finding.targetOffset !== undefined) return true;
   if (text === undefined || current === undefined || current === carriedLine) return true;
   // 追うのは直す語だけ。文ごと追うと、文の終わりに文を足しただけで決まらない（`locateAppliedSuggestion`）

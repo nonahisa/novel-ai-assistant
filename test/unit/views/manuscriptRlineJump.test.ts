@@ -234,6 +234,7 @@ function screen(options: { blurEndsComposition?: boolean; text?: string } = {}):
     const refuseWhileReviewLocked = () => reviewLocked, viewNoteCompositionStart = noop, attachVerticalWheel = noop, wheelStep = () => 30;
     const isOwnEcho = () => false, forgetSent = noop, setEditBase = noop, logRebuildFromIncoming = noop, fillTip = noop, placeTip = noop;
     function notifyCaret() { notified++; }
+    function plChanged() {}
     function send() { if (write.value === current) return; current = write.value; sent.push(current); }
     \${shared}
     \${menuBlock}

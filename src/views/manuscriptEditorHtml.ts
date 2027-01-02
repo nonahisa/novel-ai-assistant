@@ -68,6 +68,7 @@ import { LAST_LINE_NEWLINE_SOURCE } from "./lastLineNewlineScript";
 import { KEEP_PRESS_FOCUS_SOURCE } from "./pressFocusScript";
 import { KEY_LABEL_SCRIPT } from "../core/keyLabels";
 import { RIGHT_IME_LINE_SOURCE } from "../core/rightImeLineScript";
+import { FINDING_LINE_LAYER_SCRIPT, findingLineLayerCss } from "./findingLineLayerScript";
 import {
   EDITOR_COMPOSE_RULES_SOURCE,
   EDITOR_EMPHASIS_RULES_SOURCE,
@@ -524,6 +525,7 @@ body.dictating #dictate { display: none; }
   /* 打つ面より上へ。DOMの並びでは textarea が後ろにいるので、明示する */
   z-index: 2;
 }
+${findingLineLayerCss()}
 /* 打っている間は隠す。**位置のずれた目印を出さない**——
    本文が変わってから新しい目印が届くまでの間、古い位置のまま残るため */
 #marks.stale { visibility: hidden; }
@@ -1410,6 +1412,8 @@ ruby > rt {
   <button id="font" title="本文の書体を選びます">書体</button>
   <button id="smaller" title="文字を小さく">ー</button>
   <button id="bigger" title="文字を大きく">＋</button>
+  <div class="sep"></div>
+  <button id="findingLines" class="on" aria-pressed="true" title="校正の指摘がある所に、種類ごとの色の波線を引きます（原稿には残りません）">校正の波線</button>
   <div class="sep note-only"></div>
   <button id="noteStyle" class="note-only">note風</button>
   <button id="notePv" class="note-only">貼り付け後</button>
@@ -1488,6 +1492,7 @@ ruby > rt {
   <div id="compose" spellcheck="false"></div>
   <div id="rline" spellcheck="false" lang="ja" aria-label="原稿の本文"></div>
   <div id="notepv"></div>
+  <svg id="prooflines" aria-hidden="true"></svg>
 </div>
 
 <div id="notices">
@@ -1525,6 +1530,7 @@ novelaiApplyKeyLabels(document);
    * 枠合わせと転がしは #marks と一緒に行う（下の alignMarksBox）。
    */
   const aloudMarks = document.getElementById("aloudmarks");
+${FINDING_LINE_LAYER_SCRIPT}
   /** 用語の位置。右クリックで「どの用語の上か」を引くのに使う */
   let termSpans = [];
   /**
@@ -2177,6 +2183,15 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
     sizeSet(size - 1);
   });
   /* sizeButtons:end */
+  /* 校正の波線の入り切り（設計書6.25.15）。覚えるのは拡張機能の側で、開いている原稿が全部そろう */
+  const findingLinesButton = document.getElementById("findingLines");
+  function showFindingLinesState(shown) {
+    findingLinesButton.classList.toggle("on", shown);
+    findingLinesButton.setAttribute("aria-pressed", shown ? "true" : "false");
+  }
+  findingLinesButton.addEventListener("click", function () {
+    vscode.postMessage({ type: "findingLines", shown: !findingLinesButton.classList.contains("on") });
+  });
 
   document.getElementById("ruby").addEventListener("click", function () {
     askRuby();
@@ -4445,6 +4460,7 @@ ${SAVE_STATE_SOURCE}
     if (alignTimer !== null) return;
     alignTimer = requestAnimationFrame(function () {
       alignTimer = null;
+      plSchedule();
       alignMarksBox();
       syncMarksScroll();
     });
@@ -4479,6 +4495,7 @@ ${SAVE_STATE_SOURCE}
     marks.innerHTML = latestMarks.html;
     syncMarksScroll();
     marks.classList.remove("stale");
+    plChanged();
   }
 
   // 窓の大きさが変わるとスクロールバーの有無も変わりうる。合わせ直す
@@ -6956,6 +6973,10 @@ ${RESUME_WRITING_LABEL ? `
         // **当てられなかったときにも測り直す**（次に出すときのため）
         scheduleAlignMarks();
       }
+      if (message.findingLines) {
+        showFindingLinesState(message.findingLines.shown);
+        plTake(message.text, message.findingLines.lines);
+      }
       if (Array.isArray(message.terms)) {
         termSpans = message.terms;
         /*
@@ -7201,6 +7222,10 @@ ${RESUME_WRITING_LABEL ? `
         if (back === rline) rlFocus();
         else back.focus();
       }
+    } else if (message.type === "findingLines") {
+      // 指摘が変わった・入り切りした（本文は替えない。数えた本文は、線をずらす元にだけ使う）
+      showFindingLinesState(message.shown);
+      plTake(message.text, message.lines);
     } else if (message.type === "revealLine") {
       revealLine(message.line, message.caret);
     } else if (message.type === "select" && !notationSelectFits(message)) {
@@ -10384,6 +10409,7 @@ ${LAST_LINE_NEWLINE_SOURCE}
   let composeHighlightTimer = null;
   function composeScheduleHighlight() {
     if (!composeOn) return;
+    plChanged();
     if (composeHighlightTimer !== null) return;
     composeHighlightTimer = requestAnimationFrame(function () {
       composeHighlightTimer = null;
@@ -11324,6 +11350,7 @@ ${RIGHT_IME_LINE_SOURCE}
     rlReportBounds();
     // 描き直すと字の span が作り直され、色のクラスも消える。次のフレーム（描く前）で付け直す
     rlScheduleHighlight();
+    plChanged();
   }
 
   /* ── 印（探す・飛んだ行。設計書6.25.2） ──

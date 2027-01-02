@@ -168,6 +168,7 @@ function harness(options: { editContext: boolean; composeOn: boolean }): Harness
     function aloudFinish() {}
     // 飛ぶ・探すの塊は、この台には無い（欄での動きは manuscriptRlineJump.test.ts が見る）
     function notifyCaret() {}
+    function plChanged() {}
     function revealFlashClear() {}
     function findOnEdit() {}
     // 上の［保存］の字（この台では見ない。manuscriptEditorSave.test.ts が見る）

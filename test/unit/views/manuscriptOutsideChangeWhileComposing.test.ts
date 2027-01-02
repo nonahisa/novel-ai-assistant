@@ -177,7 +177,7 @@ function openScreen(face: Face, post: (message: { type: string } & SentEdit) => 
     const composeLeave = noop, composeEnter = noop, composeSelectionNow = () => ({ start: composeAt, end: composeAt }), composeTcyRuns = () => [], composeNotation = "curly", composeParts = (line) => [{ kind: "text", src: line, base: line, reading: "" }];
     // ── 右の入力欄が読むもの ──
     let vertical = true, aloudOn = false, findIsOpen = false, reviewLocked = false, termSpans = [], termsForText = null, revealFlashRline = false;
-    const aloudFinish = noop, attachVerticalWheel = noop, wheelStep = () => 30, fillTip = noop, placeTip = noop, notifyCaret = noop;
+    const aloudFinish = noop, attachVerticalWheel = noop, wheelStep = () => 30, fillTip = noop, placeTip = noop, notifyCaret = noop, plChanged = noop;
     const revealFlashClear = noop, findOnEdit = noop, revealFlashRlineOn = noop, revealScrollTo = () => false, refuseWhileReviewLocked = () => false;
     const COMPOSE_HIGHLIGHTS = [], MEMO_MARKERS = { prefixes: ["//"], comment: true }, memoClassesOf = (lines) => lines.map(() => "");
     function requestAnimationFrame(fn) { return setTimeout(fn, 16); }

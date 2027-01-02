@@ -845,6 +845,8 @@ const MARKDOWN_DECLINED_KEY = "novelai.manuscript.markdownDeclined";
  * 書くと、同期した先で存在しない声を指すことになる（MD化の断りと同じ理由）。
  */
 const READ_ALOUD_VOICE_KEY = "novelai.readAloud.voice";
+/** 校正の波線を出すか（原稿エディターの［表示］。設計書6.25.15） */
+const FINDING_LINES_SHOWN_KEY = "novelai.manuscript.findingLines";
 
 /**
  * 人物の声（AivisSpeech／VOICEVOX）で読むかの記憶先（設計書6.42.3）。
@@ -3109,6 +3111,10 @@ export async function activate(
     // 読み上げの声（設計書6.42）。**端末ごと**に覚える
     kindAppearance,
     readAloudVoice: () => context.globalState.get<string>(READ_ALOUD_VOICE_KEY),
+    findingLinesShown: () => context.globalState.get<boolean>(FINDING_LINES_SHOWN_KEY) !== false,
+    saveFindingLinesShown: async (shown) => {
+      await verifiedState(context.globalState).update(FINDING_LINES_SHOWN_KEY, shown);
+    },
     saveReadAloudVoice: async (name) => {
       await verifiedState(context.globalState).update(READ_ALOUD_VOICE_KEY, name);
     },

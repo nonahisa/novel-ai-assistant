@@ -156,6 +156,7 @@ import { createPageSeq, type PageSeq } from "../core/pageSeq";
 import { RenameLateEdits } from "../core/renameLateEdits";
 import { noteManuscriptMoved, whereToOpen } from "./movedManuscripts";
 import { stopOldNameWatch } from "./oldNameWatch";
+import { ManuscriptFindingLines } from "./manuscriptFindingLines";
 import {
   createScreenEditLedger,
   rebaseScreenEdit,
@@ -412,6 +413,8 @@ interface OpenManuscript extends DirectionFace {
    * 本文を送る便（`send`）が用語も一緒に組むので、その便をもう一度出す。
    */
   resendTerms(): void;
+  /** 校正の波線だけを送り直す（入り切りしたとき。設計書6.25.15） */
+  resendFindingLines(): void;
   /**
    * 読み上げの列を出す（設計書6.42）。
    *
@@ -1006,6 +1009,11 @@ export function refreshAllManuscriptCounts(): void {
  */
 export function refreshAllManuscriptTerms(): void {
   for (const open of openManuscripts.values()) open.resendTerms();
+}
+
+/** 開いている原稿**すべて**へ、校正の波線を送り直す（［表示］の入り切りは、全部の原稿にそろって効く） */
+function resendAllFindingLines(): void {
+  for (const open of openManuscripts.values()) open.resendFindingLines();
 }
 
 /**
@@ -2230,6 +2238,8 @@ type Incoming =
    * 読み替えると、選べるものが消える）
    */
   | { type: "pickFont"; installed?: string[] }
+  /** ［表示］の［校正の波線］の入り切り（設計書6.25.15） */
+  | { type: "findingLines"; shown: boolean }
   /**
    * 見た目が変わった（設計書6.25.5）。
    *
@@ -2728,6 +2738,9 @@ export interface ManuscriptEditorDeps {
   readAloudVoice?: () => string | undefined;
   /** 原稿の画面の見た目の、作品の種類ごとの覚え（設計書6.25.5） */
   kindAppearance?: KindAppearanceStore;
+  /** 校正の波線を出すか（［表示］の入り切り。端末に覚える。無ければ出す。設計書6.25.15） */
+  findingLinesShown?: () => boolean;
+  saveFindingLinesShown?: (shown: boolean) => Promise<void>;
   /** 選ばれた声を覚える */
   saveReadAloudVoice?: (name: string) => Promise<void>;
   /** ［声］の選択（OSの声・AivisSpeech・VOICEVOX。端末に覚える。設計書6.42.3） */
@@ -3366,6 +3379,8 @@ export class ManuscriptEditorProvider
         // 右クリックで「どの用語の上か」を知るために使う。
         // textarea の中に要素は無いので、当たり判定を要素で取れない
         terms: collectTermSpans(text, index),
+        // 校正の波線（設計書6.25.15）。控えから位置を決めるだけで、ここでは待たない
+        findingLines: { shown: findingLinesShown(), lines: findingLines.linesFor(text) },
         hasTerms: (index?.size ?? 0) > 0,
         // **色分けの凡例は送らない**（作者の指示、2026-08-28
         // 「文字の色分け説明は不要です」）。色の意味は設定資料パネルの
@@ -3418,6 +3433,29 @@ export class ManuscriptEditorProvider
      * `whenReady` と同じ事情）。
      */
     let webviewReady = false;
+    const findingLinesShown = (): boolean => this.deps.findingLinesShown?.() ?? true;
+    /** 指摘だけが変わったときは、本文の便を増やさずに線だけを送る */
+    const sendFindingLines = (): void => {
+      // 動き出す前の画面には送らない（最初の本文の便に乗る）
+      if (!webviewReady) return;
+      const text = toLf(document.getText());
+      void Promise.resolve(
+        panel.webview.postMessage({
+          type: "findingLines",
+          text,
+          shown: findingLinesShown(),
+          lines: findingLines.linesFor(text),
+        })
+      ).catch(() => undefined);
+    };
+    const findingLines = new ManuscriptFindingLines({
+      work: () => this.deps.workOf(fromUri(document.uri)),
+      filePath: () => fromUri(document.uri),
+      shown: findingLinesShown,
+      changed: sendFindingLines,
+    });
+    panel.onDidDispose(() => findingLines.dispose());
+    void findingLines.reload();
     let pendingReveal: { line: number; caret: RevealCaret } | undefined;
     /** 読み上げの列を頼まれたが、画面がまだ動き出していない（設計書6.42） */
     let pendingReading = false;
@@ -3598,6 +3636,7 @@ export class ManuscriptEditorProvider
         if (!webviewReady) return;
         void send().catch(() => undefined);
       },
+      resendFindingLines: sendFindingLines,
       document,
       appearance: (): ManuscriptAppearance | undefined => appearanceNow,
       ownDirection: false,
@@ -3998,6 +4037,8 @@ export class ManuscriptEditorProvider
         if (event.webviewPanel.visible) noteCover.forget();
         if (event.webviewPanel.visible) {
           void send();
+          // 裏にいる間に、もう1台や MCP が指摘を足した・片づけたかもしれない
+          void findingLines.reload();
           docState.resend();
           syncTargetState.resend();
           /*
@@ -5112,6 +5153,11 @@ export class ManuscriptEditorProvider
 
         case "readingVoice":
           await this.deps.saveReadAloudVoice?.(message.name);
+          break;
+
+        case "findingLines":
+          await this.deps.saveFindingLinesShown?.(message.shown === true);
+          resendAllFindingLines();
           break;
 
         case "focusWithoutPointer":

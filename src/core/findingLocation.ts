@@ -1,3 +1,4 @@
+import { comparedLinesOf, filledLinesOf } from "./comparedLines";
 import { relocateQuote } from "./relocateQuote";
 import { normalizeForComparison } from "./groundedEvidence";
 import { isRepetitionGone } from "./repetitionFinding";
@@ -52,7 +53,7 @@ export function locateFinding(
 ): FindingLocation {
   const place = placeFinding(finding, text);
   return place.status !== "lost" &&
-    isRepetitionGone(text.split(/\r\n|\r|\n/u), place.line, finding.original, finding.message)
+    isRepetitionGone(comparedLinesOf(text), place.line, finding.original, finding.message)
     ? { status: "lost" }
     : place;
 }
@@ -66,7 +67,7 @@ function placeFinding(finding: PlacedFinding, text: string): FindingLocation {
   if (finding.gone) return { status: "lost" };
   // 行を持つ指摘は、行ごと探す（短い窓で探すと、上に足された別の行の同じ語へ移る）
   const whole = comparesWholeLine(finding);
-  const lines = text.split(/\r\n|\r|\n/u);
+  const lines = comparedLinesOf(text);
   // 製品の書き換えを写した指摘も、写した後の行がそのまま在れば、その行を指す
   const { carriedLine } = finding;
   const held = carriedLine !== undefined && lines.includes(carriedLine) ? carriedLine : undefined;
@@ -125,10 +126,7 @@ export function isElsewhere(
   const before = normalizeForComparison(finding.before);
   const after = normalizeForComparison(finding.after);
   if (before === "" && after === "") return false;
-  const filled = lines.flatMap((content, index) => {
-    const normalized = normalizeForComparison(content);
-    return normalized === "" ? [] : [{ line: index + 1, content: normalized }];
-  });
+  const filled = filledLinesOf(lines);
   const at = filled.findIndex((one) => one.line === line);
   if (at === -1) return false;
   const fits = (content: string, index: number): boolean => content !== "" && filled[index]?.content === content;
@@ -163,7 +161,7 @@ function changedLineOf(
   const { target } = finding;
   // `-1`（どの語か決められない）は原文が行ぜんたいではない。原文が消えたら、作者が直したと読む
   if (!comparesWholeLine(finding) || !target) return undefined;
-  const lines = text.split(/\r\n|\r|\n/u);
+  const lines = comparedLinesOf(text);
   const holds = (line: number): boolean => wordRemains(lines[line - 1] ?? "", target);
   if (holds(finding.hintLine)) return finding.hintLine;
   if (finding.before === "" || finding.after === "") return undefined;

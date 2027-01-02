@@ -132,6 +132,7 @@ describe("2段目の中身", () => {
       "font",
       "smaller",
       "bigger",
+      "findingLines",
       "noteStyle",
       "notePv",
       "noteFace",

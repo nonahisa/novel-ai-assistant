@@ -1,3 +1,4 @@
+import { comparedLinesOf, normalizedLinesOf } from "./comparedLines";
 import { normalizeForComparison } from "./groundedEvidence";
 
 /**
@@ -54,10 +55,10 @@ export function relocateQuote(
   const needle = firstMeaningfulLine(quote);
   if (!needle) return undefined;
 
-  const lines = text.split(/\r\n|\r|\n/u);
+  const lines = normalizedLinesOf(comparedLinesOf(text));
   const hits: number[] = [];
   for (let index = 0; index < lines.length; index += 1) {
-    if (normalizeForComparison(lines[index]).includes(needle)) {
+    if (lines[index].includes(needle)) {
       hits.push(index + 1);
     }
   }
@@ -146,7 +147,7 @@ function nearestLine(candidates: readonly number[], hintLine: number): number {
  * どの候補でも合ってしまう。
  */
 function narrowByContext(
-  lines: string[],
+  lines: readonly string[],
   hits: number[],
   context: QuoteContext | undefined
 ): number[] {
@@ -183,13 +184,13 @@ function narrowByContext(
 const CONTEXT_MIN_CHARS = 4;
 
 function matchesNeighbor(
-  lines: string[],
+  lines: readonly string[],
   index: number,
   step: number,
   needle: string
 ): boolean {
   for (let at = index + step; at >= 0 && at < lines.length; at += step) {
-    const normalized = normalizeForComparison(lines[at]);
+    const normalized = lines[at];
     if (normalized.length === 0) continue;
     if (normalized === needle) return true;
     if (needle.length >= CONTEXT_MIN_CHARS && normalized.includes(needle)) {
