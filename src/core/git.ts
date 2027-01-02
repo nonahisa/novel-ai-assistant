@@ -9,7 +9,7 @@ import { GIT_END_PATTERN, GIT_START_PATTERN } from "./conflictMarkers";
 import { isSameLocation } from "./locationCompare";
 // 一巡の使い回し（`SyncStatusBatch`）の鍵。見張り側（`rootKey`）と同じ正規化で
 // そろえ、区切りや大小文字の違いで同じ置き場を割らない
-import { describeNameClash, dropFromIndex, markDropped, putBack, readTwinPlan, TWINS_NOT_SETTLED, unmarkDropped } from "./caseTwins";
+import { describeNameClash, dropFromIndex, forwardWithoutNames, gitSeesTwins, markDropped, putBack, readTwinPlan, TWINS_NOT_SETTLED, unmarkDropped } from "./caseTwins";
 import { folderKeyForComparison } from "./pathText";
 import { isPushRejected, pickGitFailureReason } from "./gitFailureReason";
 import { IGNORED_CHECK_FAILED, readIgnoredCollisions } from "./ignoredCollisions";
@@ -1095,7 +1095,9 @@ async function mergeFastForward(
   if (!(await markDropped(plan.root, run)) || !(await dropFromIndex(plan.root, plan.drop, run))) {
     return { code: 1, stdout: "", stderr: TWINS_NOT_SETTLED };
   }
-  const merged = await runFastForward(cwd, target, guard, run);
+  const merged = (await gitSeesTwins(plan.root, plan.drop, run))
+    ? await runFastForward(cwd, target, guard, run)
+    : await forwardWithoutNames(plan.root, plan.drop, target, run, WORKTREE_WRITE_TIMEOUT_MS);
   // 途中で切れた（code が負）ときは、中の git がまだ動いていることがあるので、索引に触らない（印を残し、次に戻す）
   if (merged.code < 0) return merged;
   if (merged.code > 0) await putBack(plan.root, plan.drop, run);

@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as nodePath from "node:path";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { dropFromIndex, forwardWithoutNames } from "../../../src/core/caseTwins";
 import { runGit } from "../../../src/core/git";
 import { commitAll } from "../../../src/core/gitSetup";
 import { listCommits, planRestore, restoreToCommit } from "../../../src/core/gitHistory";
@@ -149,6 +150,129 @@ describe.skipIf(!foldsCase).each(PLACE_SHAPES)("大小だけ違う名前の片�
     }
   }
 
+  /*
+    **git が同じ名前と分からない組。** git がまとめて見るのは英字の大小だけで、濁点の書き方（Mac）・全角の大小・大小を
+    分ける設定の置き場では、外した名前のファイルを「知らないファイルが消える」と見て早送りを断る（2027-01-02、Mac の画面の
+    試験で見つかった）。濁点は Mac でしか流れないので、同じ断られ方をここで作る。fscache は Windows の git だけの
+    物で、Mac では効かない（切らないと、手前の別の所で止まる）
+  */
+  const UNSEEN: Array<[string, string, string, Record<string, string>]> = [
+    ["大小を分ける設定", "本文/番外A.txt", "本文/番外a.txt", { "core.ignorecase": "false" }],
+    ["大小を分ける設定・フォルダー", "本文/番外B/話.txt", "本文/番外b/話.txt", { "core.ignorecase": "false" }],
+    ["全角の大小", "本文/番外Ａ.txt", "本文/番外ａ.txt", {}],
+    ["全角の大小・逆", "本文/番外ａ.txt", "本文/番外Ａ.txt", {}],
+  ];
+  for (const [label, gone, left, config] of UNSEEN) {
+    for (const local of ["何も直していない", "別の話を直した", "2台で分かれた"]) {
+      test(`git が同じ名前と分からない組でも、片方が消えて届けば取り込み、残る話を消さない（${label}・手元は${local}）`, async () => {
+        for (const [name, value] of Object.entries({ "core.fscache": "false", ...config })) two.here.git("config", name, value);
+        send({ [gone]: TEXT, [left]: TEXT });
+        await sync();
+        send({ [gone]: undefined, [EPISODE]: episode("もう1台の直し") });
+        if (local !== "何も直していない") two.here.write(OTHER_EPISODE, "手元で直した別の話。\n");
+        if (local === "2台で分かれた") {
+          two.here.git("add", "--", two.inRepo(OTHER_EPISODE));
+          two.here.git("commit", "-qm", "手元の記録");
+        }
+        for (let round = 0; round < 2; round += 1) {
+          expect(await sync()).not.toMatch(FAILED);
+          expect(two.here.read(left)).toBe(TEXT);
+          expect(two.here.read(EPISODE)).toBe(episode("もう1台の直し"));
+          two.here.git("fetch", "-q");
+          // 名前はディスクにある書き方に替わることがある。話は1つのまま、文も変わらない
+          const names = recorded(two.here, "origin/main");
+          expect(names).toHaveLength(1);
+          expect(textAt("origin/main", names[0])).toBe(TEXT);
+          expect(two.here.read(OTHER_EPISODE)).toBe(textAt("origin/main", OTHER_EPISODE));
+          expect(two.here.git("for-each-ref", "refs/novelai").trim()).toBe("");
+        }
+        expect(two.here.git("rev-parse", "HEAD")).toBe(two.here.git("rev-parse", "origin/main"));
+      });
+    }
+  }
+
+  describe("git が断る組の早送りは、手元の文に当たるなら何も書き換えない", () => {
+    const [gone, left] = ["本文/番外A.txt", "本文/番外a.txt"];
+    /** 2つ並び、片方が消えて届き、もう1台の直しと新しい話も届いた所。消える名前は索引から外してある */
+    const ready = async (): Promise<{ target: string; names: string[] }> => {
+      two.here.git("config", "core.ignorecase", "false");
+      send({ [gone]: TEXT, [left]: TEXT });
+      await sync();
+      send({ [gone]: undefined, [EPISODE]: episode("もう1台の直し"), "本文/番外の新しい話.txt": OTHER_TEXT });
+      two.here.git("fetch", "-q");
+      const names = [two.inRepo(gone)];
+      expect(await dropFromIndex(two.here.root, names, runGit)).toBe(true);
+      return { target: two.here.git("rev-parse", "origin/main").trim(), names };
+    };
+    const go = (target: string, names: string[], run = runGit) => forwardWithoutNames(two.here.root, names, target, run, 60_000);
+
+    test.each([
+      ["同じ話を直している", EPISODE],
+      ["同じ名前の、記録していない話がある", "本文/番外の新しい話.txt"],
+    ])("%s", async (_label, name) => {
+      const { target, names } = await ready();
+      two.here.write(name, MINE);
+      const head = two.here.git("rev-parse", "HEAD");
+      const before = two.here.git("status", "--porcelain");
+      expect((await go(target, names)).code).toBeGreaterThan(0);
+      expect(two.here.read(name)).toBe(MINE);
+      expect(two.here.read(left)).toBe(TEXT);
+      expect(two.here.git("rev-parse", "HEAD")).toBe(head);
+      expect(two.here.git("status", "--porcelain")).toBe(before);
+    });
+
+    test("別の話を直していれば、その文を残して進む（記録の準備をしてあっても）", async () => {
+      const { target, names } = await ready();
+      two.here.write(OTHER_EPISODE, MINE);
+      two.here.git("add", "--", two.inRepo(OTHER_EPISODE));
+      expect((await go(target, names)).code).toBe(0);
+      expect(two.here.read(OTHER_EPISODE)).toBe(MINE);
+      expect(two.here.read(EPISODE)).toBe(episode("もう1台の直し"));
+      expect(two.here.git("rev-parse", "HEAD").trim()).toBe(target);
+      expect(two.here.git("diff", "--cached", "--name-only", "-z").split("\0").filter(Boolean)).toEqual([two.inRepo(OTHER_EPISODE)]);
+    });
+
+    test("先頭の記録を進められなければ、ファイルも元へ戻す", async () => {
+      const { target, names } = await ready();
+      const head = two.here.git("rev-parse", "HEAD");
+      const before = two.here.git("status", "--porcelain");
+      const mute: typeof runGit = async (args, ...rest) =>
+        args[0] === "update-ref" ? { code: 1, stdout: "", stderr: "断られた" } : runGit(args, ...rest);
+      expect((await go(target, names, mute)).code).toBe(1);
+      expect(two.here.git("rev-parse", "HEAD")).toBe(head);
+      expect(two.here.git("status", "--porcelain")).toBe(before);
+      expect(two.here.exists("本文/番外の新しい話.txt")).toBe(false);
+      expect(two.here.read(left)).toBe(TEXT);
+    });
+
+    test.each(["動く前", "動いたあと"])("途中で切れても（%s）、次の同期で「消した」と訊かず、話も残る", async (when) => {
+      two.here.git("config", "core.ignorecase", "false");
+      two.here.git("config", "core.fscache", "false");
+      send({ [gone]: TEXT, [left]: TEXT });
+      await sync();
+      send({ [gone]: undefined, [EPISODE]: episode("もう1台の直し") });
+      let first = 0;
+      const cut: typeof runGit = async (args, ...rest) => {
+        if (args[0] !== "read-tree" || first++ > 0) return await runGit(args, ...rest);
+        if (when === "動いたあと") await runGit(args, ...rest);
+        return { code: -1, stdout: "", stderr: "timeout" };
+      };
+      await syncWith(cut, "左");
+      expect(first).toBe(1);
+      two.here.write(OTHER_EPISODE, "切れたあとに直した別の話。\n");
+      await sync("左");
+      await sync("左");
+      expect(screen.quickPicks).toEqual([]);
+      two.here.git("fetch", "-q");
+      expect(two.here.read(left)).toBe(TEXT);
+      const names = recorded(two.here, "origin/main");
+      expect(names.length).toBeGreaterThan(0);
+      for (const name of names) expect(textAt("origin/main", name)).toBe(TEXT);
+      expect(textAt("origin/main", EPISODE)).toBe(episode("もう1台の直し"));
+      expect(textAt("origin/main", OTHER_EPISODE)).toBe("切れたあとに直した別の話。\n");
+    });
+  });
+
   test("編集用フォルダーを GitHub の最新へ合わせ直す回も、残るほうの話を消さない", async () => {
     const [gone, left] = PAIRS[0];
     send({ [gone]: TEXT, [left]: TEXT });
@@ -188,7 +312,9 @@ describe.skipIf(!foldsCase).each(PLACE_SHAPES)("大小だけ違う名前の片�
 
   const OTHER_TEXT = episode("もう片方の話");
   const MINE = episode("手元で直した話");
-  const textAt = (ref: string, name: string): string => two.here.git("show", `${ref}:${two.inRepo(name)}`);
+  // Mac の git は、引数の濁点の書き方を1字の形にそろえる。そのままだと、もう片方の名前の文が返る
+  const textAt = (ref: string, name: string): string =>
+    two.here.git("-c", "core.precomposeunicode=false", "show", `${ref}:${two.inRepo(name)}`);
   const STUCK: Array<[string, string, string, boolean]> = [
     ["2つの文が違う", "本文/番外A.txt", "本文/番外a.txt", false],
     ["2つの文が違い、その話を直している", "本文/番外A.txt", "本文/番外a.txt", true],
