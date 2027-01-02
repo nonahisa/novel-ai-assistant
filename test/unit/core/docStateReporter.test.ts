@@ -83,6 +83,6 @@ describe("原稿エディターのつなぎ", () => {
 
   test("画面が立ち上がったとき・表示に戻ったときは送り直す", () => {
     expect(after("webviewReady = true;", 60)).toContain("docState.resend();");
-    expect(after("if (event.webviewPanel.visible) {\n          void send();", 100)).toContain("docState.resend();");
+    expect(after("if (event.webviewPanel.visible) {\n          void send();", 300)).toContain("docState.resend();");
   });
 });

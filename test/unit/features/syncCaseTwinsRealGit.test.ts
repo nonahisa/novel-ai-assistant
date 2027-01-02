@@ -660,13 +660,30 @@ describe.skipIf(!foldsCase).each(PLACE_SHAPES)("大小だけ違う名前の片�
     two.here.write(".aiwriter/ime/a.jsonl", "{}\n");
     const added: string[] = [];
     const done = await commitAll(two.here.root, "記録", async (args, ...rest) => {
-      if (args[0] === "add") added.push(args.join(" "));
-      return runGit(args, ...rest);
+      if (args[0] !== "add") return runGit(args, ...rest);
+      added.push(args.join(" "));
+      // 本物の git は、断る回と、片方だけを足して通る回がある（同じ手順で揺れる。2027-01-02）。断る回を必ず通す
+      return added.length === 1
+        ? { code: 128, stdout: "", stderr: "fatal: will not add file alias '話.txt' ('話.txt' already exists in index)" }
+        : runGit(args, ...rest);
     });
     expect(done.ok).toBe(true);
     // 1回目が断られ、足し直している
     expect(added).toHaveLength(2);
     expect(two.here.git("ls-tree", "-r", "--name-only", "HEAD")).not.toContain(".aiwriter/ime");
+  });
+
+  test("フォルダーの大小だけが違う2つの話を手元で直しても、git が断る回も片方だけ足す回も、止まらずに文が届く", async () => {
+    const [one, other] = ["本文/番外B/話.txt", "本文/番外b/話.txt"];
+    send({ [one]: TEXT, [other]: TEXT });
+    await sync();
+    two.here.write(one, MINE);
+    two.here.write(".aiwriter/ime/a.jsonl", "{}\n");
+    for (let press = 1; press <= 2; press += 1) expect(await sync()).not.toMatch(FAILED);
+    two.here.git("fetch", "-q");
+    expect(two.here.read(one)).toBe(MINE);
+    expect([one, other].map((name) => textAt("origin/main", name))).toContain(MINE);
+    expect(two.here.git("ls-tree", "-r", "--name-only", "origin/main")).not.toContain(".aiwriter/ime");
   });
 
   test("違う文で2つ並んだ話の片方だけが直って届いた回は、もう片方の文を書き換えずに止まる", async () => {
