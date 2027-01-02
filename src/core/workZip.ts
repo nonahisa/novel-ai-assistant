@@ -24,6 +24,7 @@ import { isPreviousVersionsPath } from "./previousVersions";
 import { decodeBytes, type Encoding } from "./textDecode";
 import { isWorkInfoFile } from "./workInfoFile";
 import { parseWorkInfo, type WorkInfo } from "./workInfoParse";
+import { workFolderRootOf } from "./workFolderZip";
 import type { PostingSiteId } from "../models/posting";
 import type { Eol } from "../models/types";
 
@@ -442,6 +443,18 @@ export function inspectWorkZip(
         "",
         `そのような名前：${summarizeNames(unsafe)}`,
       ].join("\n")
+    );
+  }
+
+  /*
+    **作品をまるごと固めた ZIP は、ここでは読まない**（T0137）。この先は .txt と .md だけを拾うので、
+    設定資料・記録・絵が知らせなしに落ち、設定の .md が話に数えられる。作品に戻せるのは
+    ［バックアップ取込］だけで、ほかの入口から来たときは理由を言って止める
+  */
+  if (workFolderRootOf(names) !== null) {
+    throw new WorkZipError(
+      "このZIPは、作品をまるごと書き出したものです。",
+      "投稿サイトのバックアップではないため、ここでは読み込めません。メニューの［バックアップ取込］で選ぶと、新しい作品として追加できます。"
     );
   }
 

@@ -284,7 +284,7 @@
       },
       {
         "view": "novelai.works",
-        "contents": "まだ作品が登録されていません。\n投稿サイト（カクヨム・なろう・アルファポリス）のバックアップは、そのまま作品にできる。\n[バックアップ取込](command:novelai.importWorkFromZip)\n[フォルダー登録](command:novelai.addWork)\n[新規作品を作成](command:novelai.createWork)\n[GitHubから追加](command:novelai.addWorkFromGithub)",
+        "contents": "まだ作品が登録されていません。\n投稿サイト（カクヨム・なろう・アルファポリス）のバックアップと、モバイル版で書き出した ZIP は、そのまま作品にできる。\n[バックアップ取込](command:novelai.importWorkFromZip)\n[フォルダー登録](command:novelai.addWork)\n[新規作品を作成](command:novelai.createWork)\n[GitHubから追加](command:novelai.addWorkFromGithub)",
         "when": "!novelai.worksLoading"
       }
     ],

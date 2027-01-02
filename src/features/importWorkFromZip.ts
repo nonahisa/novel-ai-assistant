@@ -39,6 +39,7 @@ import {
   WorkZipError,
   type WorkZipInspection,
 } from "../core/workZip";
+import type { WorkFolderZip } from "../core/workFolderZip";
 import { describeBackupEncoding } from "../core/backupEncoding";
 import { showBackupOpenDialog } from "./backupPickFolder";
 import { placeImportedChapters } from "./importChaptersFromBackup";
@@ -60,6 +61,7 @@ import {
   saveGeneratedMarkdown,
 } from "../views/openDocument";
 import { withProgress } from "../views/progress";
+import { importWorkFolderZip, readPickedWorkFolder } from "./importWorkFolderZip";
 import { resolveNewWorkHome } from "./newWorkHome";
 
 /**
@@ -176,6 +178,10 @@ export async function importWorkFromZip(
   useLogFile(undefined);
   const source = picked ?? (await pickAndInspect());
   if (!source) return undefined;
+  // モバイル版の［書き出す（ZIP）］など、作品をまるごと固めた ZIP（D0404）
+  if ("workFolder" in source) {
+    return importWorkFolderZip(works, register, source.fileName, source.workFolder);
+  }
   const { inspection } = source;
   const zipPath = source.fileName;
 
@@ -329,14 +335,19 @@ function workTitleProblem(value: string): string | null {
   return null;
 }
 
+/** 選んだものが、作品をまるごと固めた ZIP だったとき */
+interface PickedWorkFolder {
+  readonly fileName: string;
+  readonly workFolder: WorkFolderZip;
+}
+
 /** ファイルを選ばせて、読んで確かめる（メニューから始めたときの道） */
-async function pickAndInspect(): Promise<PickedBackup | undefined> {
+async function pickAndInspect(): Promise<PickedBackup | PickedWorkFolder | undefined> {
   const zipPath = await pickZipFile();
   if (!zipPath) return undefined;
-  const inspection = await inspectPickedZip(zipPath);
-  if (!inspection) return undefined;
+  const read = await inspectPickedZip(zipPath);
   // 以降は名前しか使わない（確認の画面と記録は `basename` を出す）
-  return { fileName: zipPath, inspection };
+  return read && { fileName: zipPath, ...read };
 }
 
 /**
@@ -369,12 +380,13 @@ async function pickZipFile(): Promise<string | undefined> {
 /** 読んで確かめる。**この時点では1文字も書かない** */
 async function inspectPickedZip(
   zipPath: string
-): Promise<WorkZipInspection | undefined> {
+): Promise<Pick<PickedBackup, "inspection"> | Pick<PickedWorkFolder, "workFolder"> | undefined> {
   try {
     const bytes = await withProgress("ZIPの中を見ています…", async () =>
       vscode.workspace.fs.readFile(path.toUri(zipPath))
     );
-    return inspectWorkBackup(bytes, path.basename(zipPath));
+    const workFolder = readPickedWorkFolder(bytes);
+    return workFolder ? { workFolder } : { inspection: inspectWorkBackup(bytes, path.basename(zipPath)) };
   } catch (error) {
     if (error instanceof WorkZipError) {
       await vscode.window.showWarningMessage(error.message, {

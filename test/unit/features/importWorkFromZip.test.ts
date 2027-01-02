@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import nodePath from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { zipSync } from "fflate";
 import iconv from "iconv-lite";
@@ -1199,5 +1201,100 @@ describe("完了のお知らせは短く、詳しい話は記録へ", () => {
     expect(done.message).not.toContain("気をつけたいこと");
     // **記録はいつでも書く。** 何を取り込んだかは、問題が無くても残す
     expect(record(fs, WORK_FOLDER)).toContain("星を継ぐ者たち");
+  });
+});
+
+/** モバイル版の［書き出す（ZIP）］（T0137・D0404）。中身はモバイル版の本物の `zipWork` で作った、作り物の作品 */
+describe("作品をまるごと固めた ZIP を、［バックアップ取込］から取り込む", () => {
+  const MOBILE = new Uint8Array(readFileSync(nodePath.join(__dirname, "../../fixtures/mobile-work.zip")));
+  const MOBILE_PATH = fsPathOf("Downloads", "港の灯：第一部_20261230-142005.zip");
+  const TITLE = "港の灯：第一部";
+  const FOLDER = paths.join(LIBRARY, TITLE);
+  const originalInput = window.showInputBox;
+
+  afterEach(() => {
+    window.showOpenDialog = original.showOpenDialog;
+    window.showInformationMessage = original.showInformationMessage;
+    window.showInputBox = originalInput;
+    confirmBridge?.restore();
+    confirmBridge = undefined;
+    window.showWarningMessage = original.showWarningMessage;
+    workspace.fs = original.fs;
+  });
+
+  const run = async (bytes: Uint8Array, seed: Record<string, Uint8Array> = {}, works: Parameters<typeof importWorkFromZip>[0] = WORKS) => {
+    const fs = new MemoryFs({ [MOBILE_PATH]: bytes, ...seed });
+    fs.install();
+    stubWindow(MOBILE_PATH);
+    window.showInputBox = (async (options?: { value?: string }) => options?.value) as typeof window.showInputBox;
+    const registered: unknown[] = [];
+    await importWorkFromZip(works, async (folderPath, title, options) => {
+      registered.push({ folderPath, title, options });
+      return workEntry(folderPath, title);
+    });
+    return { fs, registered };
+  };
+  const inWork = (fs: MemoryFs): string[] =>
+    fs.placed().filter((name) => name.startsWith(FOLDER) && !name.includes("logs"));
+
+  it("本文・設定資料・記録・絵を、元の場所のまま置いて登録する", async () => {
+    const { fs, registered } = await run(MOBILE);
+    expect(registered).toEqual([{ folderPath: FOLDER, title: TITLE, options: { knownSingleWork: true } }]);
+    expect(inWork(fs)).toEqual(
+      [
+        [".aiwriter", "chapters.json"],
+        [".aiwriter", "config.json"],
+        [".gitignore"],
+        ["本文", "001.txt"],
+        ["本文", "002_がけの道.txt"],
+        ["設定", "characters", "char_001_ソラ.json"],
+        ["設定", "icons", "char_001.png"],
+        ["設定", "synopsis.md"],
+      ]
+        .map((parts) => paths.join(FOLDER, ...parts))
+        .sort()
+    );
+    expect(fs.text(paths.join(FOLDER, "本文", "001.txt"))).toBe("　灯台の明かりがともった。\r\n");
+    // 設定ファイルは ZIP の中の物（作り直さない）
+    expect(fs.text(paths.join(FOLDER, ".aiwriter", "config.json"))).toContain("2026-12-30T05:20:05.000Z");
+    const confirm = notices.find((notice) => notice.message.includes("作品を作りますか"));
+    expect(confirm?.detail).toContain("本文のファイル：2件");
+    expect(confirm?.detail).toContain("設定資料のファイル：3件");
+    expect(confirm?.detail).not.toContain("2つ並びます");
+  });
+
+  it("同じ名前の作品が登録されていれば、2つ並ぶことを先に言う", async () => {
+    await run(MOBILE, {}, [{ folderPath: paths.join(LIBRARY, "別の場所"), title: TITLE }]);
+    expect(notices.some((notice) => notice.detail.includes("2つ並びます"))).toBe(true);
+  });
+
+  it("同じ名前のフォルダーがあれば、1件も書かずに止まる", async () => {
+    const mine = paths.join(FOLDER, "本文", "001.txt");
+    const fs = new MemoryFs({ [MOBILE_PATH]: MOBILE, [mine]: utf8("作者の原稿") });
+    fs.directories.add(FOLDER);
+    fs.install();
+    stubWindow(MOBILE_PATH);
+    window.showInputBox = (async (options?: { value?: string }) => options?.value) as typeof window.showInputBox;
+    let registered = 0;
+    await importWorkFromZip(WORKS, async () => {
+      registered++;
+      return undefined;
+    });
+    expect(registered).toBe(0);
+    expect(inWork(fs)).toEqual([mine]);
+    expect(fs.text(mine)).toBe("作者の原稿");
+    expect(warnings.join()).toContain("すでにあります");
+  });
+
+  it.each([
+    ["JSON として読めない", "{ 壊れた"],
+    ["本文の置き場が作品の外", '{"schemaVersion":"0.1","workTitle":"灯","manuscriptDir":"../外"}'],
+  ])("作品の設定が壊れていれば（%s）、直さずに、1件も書かずに止まる", async (_label, config) => {
+    const { fs, registered } = await run(
+      zipSync({ "灯/.aiwriter/config.json": utf8(config), "灯/本文/001.txt": utf8("本文") })
+    );
+    expect(registered).toEqual([]);
+    expect(fs.placed().filter((name) => name.startsWith(LIBRARY))).toEqual([]);
+    expect(warnings.join()).toContain("設定ファイルを読み込めませんでした");
   });
 });
