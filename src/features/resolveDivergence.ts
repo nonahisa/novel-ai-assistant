@@ -20,7 +20,7 @@ import {
   type DivergenceConflicts,
   type GitCommandRunner,
 } from "../core/git";
-import { describeNameClash, readBlockingTwins, readTwinPlan, renameInFolder, TWINS_NOT_SETTLED, type TwinPlan } from "../core/caseTwins";
+import { describeNameClash, readBlockingTwins, readTwinPlan, renameInFolder, shareText, TWINS_NOT_SETTLED, type TwinPlan } from "../core/caseTwins";
 import { IGNORED_CHECK_FAILED, readIgnoredCollisions } from "../core/ignoredCollisions";
 import { atomicWriteFile } from "../core/atomicWrite";
 import { mergeProposalJsonl } from "../core/editingRepo";
@@ -766,7 +766,7 @@ async function foldChecked(
     await dropUnusedBackup(root, backup, run);
     return { ok: false, reason: `${TWINS_NOT_SETTLED}。`, nothingToChoose: true };
   }
-  if (plan.drop.length > 0) return await mergeAsPlanned(deps, { root, label, upstream, incoming: incomingCommit, backup }, plan, options);
+  if (plan.drop.length > 0 || plan.arrive.length > 0) return await mergeAsPlanned(deps, { root, label, upstream, incoming: incomingCommit, backup }, plan, options);
 
   report("同期しています…");
   // 学習した文字変換の記録が手元で変わっていると、git が合流ごと断る。元に戻しておく
@@ -810,6 +810,8 @@ async function foldChecked(
       manuscriptConflicts: [],
     };
   }
+
+  await shareText(plan, run);
 
   // 規則で戻したファイル。**触ってよい側に数える**——
   // gitが書き戻すときに改行の自動変換が入るため、中身が同じでも
@@ -1099,7 +1101,7 @@ async function mergeAsPlanned(
 
   // 学習した文字変換の記録が手元で変わっていると、git が早送りごと断る。元に戻しておく（`foldChecked` と同じ）
   await settleLearningFiles(root, run);
-  const moved = await fastForwardToMerge(root, merge, run);
+  const moved = await fastForwardToMerge(root, merge, run, plan);
   if (moved.code !== 0) {
     logFailure("先に計算した合流へ進められなかった", { 置き場: label, 詳細: (moved.stderr || moved.stdout).trim() });
     if (moved.code < 0) return { ok: false, reason: describeMergeCut(), notRestored: true };
