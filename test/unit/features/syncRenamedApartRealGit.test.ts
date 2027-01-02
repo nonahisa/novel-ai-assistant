@@ -345,6 +345,24 @@ describe.each(PLACE_SHAPES)("同じ話を2台で別々の名前に変えたと�
       }
     });
 
+    test("選ばずに閉じても、手元の話が消えず、次の同期でも消えない", async () => {
+      screen.answers.push("1件ずつ選ぶ");
+      const body = two.here.read(from);
+      two.sendFromThere({ [from]: undefined, [theirs]: body });
+      two.here.remove(from);
+      two.here.write(mine, body);
+      for (let press = 1; press <= 2; press += 1) {
+        screen.picks.push(undefined);
+        await sync();
+        if (!fs.existsSync(two.here.root.toUpperCase())) return;
+        expect(screen.quickPicks.length).toBeGreaterThanOrEqual(1);
+        expect(two.here.exists(mine)).toBe(true);
+        expect(two.here.read(mine)).toBe(body);
+        expect(two.here.git("status", "--porcelain").trim()).toBe("");
+        expect(two.remoteText(theirs)).toBe(body);
+      }
+    });
+
     test("同じ行も直していれば、選んだ側の文で残る", async () => {
       if (from !== EPISODE) return;
       for (const [pick, name, text] of [["左", mine, HERE], ["右", theirs, THERE]] as const) {

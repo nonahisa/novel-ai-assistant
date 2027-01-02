@@ -539,6 +539,9 @@ describe("取り込みの安全確認", () => {
     expect(executed).toEqual([
       "fetch --no-tags --quiet",
       "status --porcelain -z --untracked-files=all",
+      // 大文字と小文字だけが違う名前が2つにならないか（2027-01-02、T0113）
+      "ls-tree -r -z --full-tree HEAD",
+      `ls-tree -r -z --full-tree ${FAKE_UPSTREAM}`,
       `-c merge.autoStash=false merge --ff-only --no-overwrite-ignore ${FAKE_UPSTREAM}`,
     ]);
     expect(executed.join("\n")).not.toContain("--rebase");

@@ -7,8 +7,10 @@ import { execFile } from "node:child_process";
 import { mentionsAutoWrittenPath } from "./autoWrittenPaths";
 import { GIT_END_PATTERN, GIT_START_PATTERN } from "./conflictMarkers";
 import { isSameLocation } from "./locationCompare";
+import { withoutMarkTwins } from "./markTwins";
 // 一巡の使い回し（`SyncStatusBatch`）の鍵。見張り側（`rootKey`）と同じ正規化で
 // そろえ、区切りや大小文字の違いで同じ置き場を割らない
+import { describeNameClash, dropFromIndex, forwardWithoutArrivals, forwardWithoutNames, gitSeesTwins, markDropped, putBack, putBackInterrupted, readTwinPlan, shareText, TWINS_NOT_SETTLED, unmarkDropped, type TwinPlan } from "./caseTwins";
 import { folderKeyForComparison } from "./pathText";
 import { isPushRejected, pickGitFailureReason } from "./gitFailureReason";
 import { IGNORED_CHECK_FAILED, readIgnoredCollisions } from "./ignoredCollisions";
@@ -264,8 +266,10 @@ export function withIndexLockRetry(
  * 状態を読み直す）や、製品の別の道である。製品の外が握るので、製品の中の
  * 順番待ち（`runSerialized`）では防げない（2026-11-07、Mac の e2e で
  * 校閲の範囲を知らせる記録が断られた）。
+ *
+ * `status` の答えからは、もう記録にある話の、濁点の書き方だけが違う名前を除く（`withoutMarkTwins`）。
  */
-export const runGit: GitCommandRunner = withIndexLockRetry(runGitOnce);
+export const runGit: GitCommandRunner = withoutMarkTwins(withIndexLockRetry(runGitOnce));
 
 /**
  * 1回の命令に並べてよいパスの字数の目安。
@@ -1077,7 +1081,65 @@ async function fetchTarget(
 }
 
 /** 名指しした記録へ早送りする */
-function mergeFastForward(
+async function mergeFastForward(
+  cwd: string,
+  target: string,
+  guard: { keepIgnored: boolean },
+  run: GitCommandRunner,
+  planned?: TwinPlan
+): Promise<GitCommandResult> {
+  // 大文字と小文字だけが違う名前の片方が消えて届くと、git は残るほうの話のファイルまで消す（受付 T0113）
+  const plan = planned ?? (await readTwinPlan(cwd, target, "forward", run));
+  if (plan?.clash) return { code: 1, stdout: "", stderr: describeNameClash(plan.clash) };
+  if (!plan) return { code: 1, stdout: "", stderr: TWINS_NOT_SETTLED };
+  if (plan.drop.length === 0 && plan.arrive.length === 0) {
+    const straightOn = await runFastForward(cwd, target, guard, run);
+    if (straightOn.code === 0) await shareText(plan, run);
+    return straightOn;
+  }
+  // 2台で分かれていれば git が断る。断られると分かっている回に、索引を触らない
+  const straight = await run(["merge-base", "--is-ancestor", "HEAD", target], cwd, LOCAL_TIMEOUT_MS);
+  if (straight.code !== 0) return { code: 1, stdout: "", stderr: "2台で分かれています" };
+  // 消える名前と新しく届く名前が一緒にある回は、どちらの早送りでも足りない
+  if (plan.drop.length > 0 && plan.arrive.length > 0) return { code: 1, stdout: "", stderr: TWINS_NOT_SETTLED };
+  if (plan.arrive.length > 0) {
+    // 割り当てる前に切れると「消した」に見えるので、外した回と同じ印を置く
+    if (!(await markDropped(plan.root, run))) return { code: 1, stdout: "", stderr: TWINS_NOT_SETTLED };
+    const arrived = await forwardWithoutArrivals(plan.root, plan.arrive, target, run, WORKTREE_WRITE_TIMEOUT_MS);
+    if (arrived.code < 0) return arrived;
+    if (arrived.code === 0) await shareText(plan, run);
+    // 割り当てられなくても、残した印から、届いた文が次の記録の前に戻る
+    await putBackInterrupted(plan.root, run);
+    return arrived;
+  }
+  if (!(await markDropped(plan.root, run)) || !(await dropFromIndex(plan.root, plan.drop, run))) {
+    return { code: 1, stdout: "", stderr: TWINS_NOT_SETTLED };
+  }
+  const merged = (await gitSeesTwins(plan.root, plan.drop, run))
+    ? await runFastForward(cwd, target, guard, run)
+    : await forwardWithoutNames(plan.root, plan.drop, target, run, WORKTREE_WRITE_TIMEOUT_MS);
+  // 途中で切れた（code が負）ときは、中の git がまだ動いていることがあるので、索引に触らない（印を残し、次に戻す）
+  if (merged.code < 0) return merged;
+  if (merged.code > 0) await putBack(plan.root, plan.drop, run);
+  await unmarkDropped(plan.root, run);
+  if (merged.code === 0) await shareText(plan, run);
+  return merged;
+}
+
+/** 合流の記録を先に作ってあるとき、そこへ早送りする（`resolveDivergence.ts`） */
+export async function fastForwardToMerge(
+  root: string,
+  merge: string,
+  run: GitCommandRunner,
+  /** 合流の形で決めた分け方。早送りの形で決め直すと、手元で直した文を「前の文」と読む */
+  plan: TwinPlan
+): Promise<GitCommandResult> {
+  const checked = await checkIgnoredFiles(root, merge, run);
+  if (!checked.ok) return { code: 1, stdout: "", stderr: "同期から外してあるファイルが上書きされます" };
+  return mergeFastForward(root, merge, checked, run, plan);
+}
+
+function runFastForward(
   cwd: string,
   target: string,
   guard: { keepIgnored: boolean },

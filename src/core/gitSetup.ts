@@ -11,7 +11,9 @@ import {
 import { isBaselineOnlyStatsChange } from "./writingStatsFiles";
 import { githubComRepoRef } from "./githubRepoRef";
 import { isRecord } from "./isRecord";
-import { findMassDeletion, findNewMarkers, findUnreadableFolders, findUnreadablePaths, readRepoTop, type EntryStateOf } from "./recordGuard";
+import { findMassDeletion, findNewMarkers, findUnreadableFolders, findUnreadablePaths, type EntryStateOf } from "./recordGuard";
+import { addExcept, dropFromIndex, putBackInterrupted, settleSameText } from "./caseTwins";
+import { readRepoTop } from "./repoTop";
 import { massDeletionUnasked, unreadableStopped, MASS_DELETION_UNKNOWN } from "./massDeleteText";
 import { hasUnseenDeletion, massDeletionPaths, type MassDeletion } from "./massDelete";
 import { describeNewMarkerLines, describeUndecidedText } from "./conflictFile";
@@ -250,13 +252,23 @@ export async function commitAll(
     return { ok: false, stopped: true, detail: unreadableStopped(unreadable.value, await readRepoTop(cwd, run)) };
   }
 
+  // 取り込みが途中で切れて外したままの名前を、「消した」と記録しない（受付 T0113）。復元の前の自動保存など、
+  // `commitAllAsking` を通らない道もあるので、ここでも見る
+  const root = await readRepoTop(cwd, run);
+  if (root) await putBackInterrupted(root, run);
+
   const before = await rememberIndex(cwd, run);
   /** 索引へ載せたあとに止める。載せた分を下ろせなかったら、止めた知らせにそのことを足す */
   const stop = async (result: GitSetupResult, stoppedBy: readonly string[] = []): Promise<GitSetupResult> =>
     (await unstage(cwd, run, stoppedBy, before)) ? result : { ...result, detail: withIndexLeft(result.detail), indexLeft: true };
   // 画像や音声の大きいファイルをまとめて足すと、15秒では終わらない。途中で切ると `index.lock` が残り、
   // 以後ずっと記録できなくなる（2026-12-24 に再現）。通信をしない命令なので、長めに待つ
-  const added = await run(["add", "-A"], cwd, WORKTREE_WRITE_TIMEOUT_MS);
+  let added = await run(["add", "-A"], cwd, WORKTREE_WRITE_TIMEOUT_MS);
+  if (added.code > 0 && root && !indexLockedText(added.stderr)) {
+    // 同じ文で2つ並んだ話の両方が「直した」になると、断られてほかの話も記録できない（受付 T0113）
+    const settled = await settleSameText(root, run);
+    if (settled.length > 0) added = await addExcept(root, settled, WORKTREE_WRITE_TIMEOUT_MS, run);
+  }
   if (added.code !== 0) {
     // 別の git が使っている途中なら、わけはそちら（案内は呼び手が出す）
     const tooLong = indexLockedText(added.stderr) ? [] : await findTooLongPaths(cwd, run);
@@ -352,6 +364,7 @@ function describeTooLongPaths(files: readonly string[]): string {
  *
  * Windows・Mac では2つの名前が同じ1つのファイルを指す。git は、半角の大小の違いは見抜くが全角は見抜かず、古い名前も
  * 「まだ在る」と読んで両方を記録に残す。残すと「未記録の変更」がずっと消えず、取り込みが止まる。
+ * Mac の git が、濁点を2字で書いた名前の話を1字の名前でも足す形も、ここで外す（こちらは前から記録にある名前を残す）。
  * **ファイルには触らない。** ディスクの本当の名前がどちらかを確かめられた組だけを外す
  *
  * @returns 外せなかったら false。そのまま記録すると2つの名前が両方入り、次からは見分けられずに残る
@@ -361,7 +374,7 @@ async function dropOldCaseNames(cwd: string, run: GitCommandRunner): Promise<boo
   if (listed.code !== 0) return true;
   const groups = new Map<string, string[]>();
   for (const name of new Set(listed.stdout.split("\0").filter((one) => one !== ""))) {
-    const key = name.toLowerCase();
+    const key = composed(name).toLowerCase();
     const group = groups.get(key);
     if (group) group.push(name);
     else groups.set(key, [name]);
@@ -379,18 +392,36 @@ async function dropOldCaseNames(cwd: string, run: GitCommandRunner): Promise<boo
   const root = await readRepoTop(cwd, run);
   const old: string[] = [];
   for (const group of doubled) {
-    if (group.filter((name) => before.has(name)).length > 1) continue;
-    const real = await nameOnDisk(root, group[0]);
-    if (real === undefined || !group.includes(real)) continue;
+    const recordedHere = group.filter((name) => before.has(name));
+    if (recordedHere.length > 1) continue;
+    /*
+      濁点の書き方だけが違うなら、作者が変えた名前ではない。Mac の git は、2字で書いた名前（NFD）を1字に直して読み、
+      「まだ記録していない話」として足す。前から記録にある名前を残す（受付 T0113）。大小の改名は、ディスクの名前を残す
+    */
+    const marksOnly = group.every((name) => composed(name) === composed(group[0]));
+    const keep = marksOnly ? recordedHere[0] : await realNameIn(root, group);
+    if (keep === undefined) continue;
     for (const name of group) {
-      if (name !== real && (await isSameFile(`${root}/${name}`, `${root}/${real}`))) old.push(name);
+      if (name !== keep && (await isSameFile(`${root}/${name}`, `${root}/${keep}`))) old.push(name);
     }
   }
   if (old.length === 0) return true;
-  const dropped = await runGitForPaths(run, ["rm", "--cached", "--force", "--quiet"], old.map((name) => `:(top,literal)${name}`), cwd, LOCAL_TIMEOUT_MS);
-  if (dropped.code === 0) return true;
-  logFailure("記録：大小だけを変えた話の、古い名前を外せなかった", { 置き場: cwd, 詳細: (dropped.stderr || dropped.stdout).trim() });
+  // 引数で渡すと、Mac の git が濁点の書き方をそろえ、残すほうの名前に当たる
+  if (await dropFromIndex(root, old, run)) return true;
+  logFailure("記録：同じ話の、残さない名前を外せなかった", { 置き場: cwd, 名前: old.join("、") });
   return false;
+}
+
+/** 濁点を1字にそろえた名前 */
+const composed = (name: string): string => name.normalize("NFC");
+
+/** 組のうち、ディスクにある名前。濁点の書き方だけが違っていても、その名前とみなす */
+async function realNameIn(root: string, group: readonly string[]): Promise<string | undefined> {
+  for (const name of group) {
+    const real = await nameOnDisk(root, name);
+    if (real !== undefined) return group.find((one) => one === real) ?? group.find((one) => composed(one) === composed(real));
+  }
+  return undefined;
 }
 
 const CASE_NAMES_NOT_SETTLED =

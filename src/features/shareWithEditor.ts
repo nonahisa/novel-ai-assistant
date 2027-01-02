@@ -11,6 +11,7 @@ import {
   parseStatusPorcelainPaths,
   type GitCommandRunner,
 } from "../core/git";
+import { dropFromIndex, putBack, readTwinPlan, TWINS_NOT_SETTLED } from "../core/caseTwins";
 import { findDifferentFrom, findUnrecordedOverwrites, IGNORED_CHECK_FAILED, readIgnoredCollisions } from "../core/ignoredCollisions";
 import { describeIgnoredCollision, describeUnrecordedCollision } from "../core/syncEntryNames";
 import { atomicWriteFile } from "../core/atomicWrite";
@@ -839,8 +840,12 @@ export async function reconcileDiverged(
     if (!saved.ok) return saved;
     kept = saved.kept;
   }
+  // 大文字と小文字だけが違う名前の片方が消えていると、git は残るほうの話のファイルまで消す（受付 T0113）
+  const plan = await readTwinPlan(folder, latest, "replace", run);
+  if (!plan || !(await dropFromIndex(plan.root, plan.drop, run))) return { ok: false, detail: TWINS_NOT_SETTLED };
   const reset = await run(["reset", "--hard", latest], folder, 30_000);
   if (reset.code !== 0) {
+    if (reset.code > 0) await putBack(plan.root, plan.drop, run);
     return {
       ok: false,
       detail: `相手の最新に合わせられませんでした: ${
