@@ -107,6 +107,41 @@ test.each(FACES.flatMap(([name, right]) => [["behind", name, right], ["behind-la
   }
 );
 
+/** 変換中の字を出す（確定しない） */
+const composeAs = async (h: Harness, text: string): Promise<void> => {
+  await h.cdp.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
+};
+
+test.each(FACES)("前の画面で変換している間に裏の話が読み終わっても、変換は切れない（%s）", async (_name, right) => {
+  const { h, outer } = await openWhile("behind-late", right);
+  await settle(h);
+  await h.page.evaluate(() => {
+    const log = ((window as unknown as { ends: string[] }).ends = []) as string[];
+    document.getElementById("outside")!.addEventListener("compositionend", (event) => log.push((event as CompositionEvent).data));
+  });
+  await composeAs(h, "へんかん");
+  await tell(outer, { type: "update", front: false, text: TEXT, handledSeq: 0, noteLike: false, notation: "curly", marks: "", terms: [], hasTerms: false, colors: {}, noteImages: {}, editorMode: false });
+  await tell(outer, { type: "front", on: false });
+  await settle(h);
+  expect(await h.page.evaluate(() => (window as unknown as { ends: string[] }).ends)).toEqual([]);
+  await h.page.keyboard.insertText("変換");
+  expect(await h.page.inputValue("#outside")).toBe("変換");
+  expect(await h.doc()).toBe(TEXT);
+  await h.page.close();
+});
+
+test.each(FACES)("この話で変換している間に「前に出た」と届いても、変換は切れない（%s）", async (_name, right) => {
+  const h = (await open(TEXT, { webviewFrames: true, compose: !right, vertical: right, compositionLine: right ? "right" : undefined })) as unknown as Harness;
+  const view = h.view as Frame;
+  await view.waitForFunction((id) => document.hasFocus() && document.activeElement?.id === id, right ? "rline" : "compose", { timeout: 5_000 });
+  await composeAs(h, "へんかん");
+  for (const on of [true, false, true]) await tell(view.parentFrame()!, { type: "front", on });
+  await settle(h);
+  await h.page.keyboard.insertText("変換");
+  expect(await h.doc()).toBe(`変換${TEXT}`);
+  await h.page.close();
+});
+
 test("焦点が外枠に残っていたら、本文へ戻す", async () => {
   const { h, outer, view } = await openFrames();
   await jump(outer, view);
