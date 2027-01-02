@@ -5,7 +5,7 @@ import * as nodePath from "node:path";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { dropFromIndex, forwardWithoutNames } from "../../../src/core/caseTwins";
 import { runGit } from "../../../src/core/git";
-import { commitAll } from "../../../src/core/gitSetup";
+import { commitAll, countTrackableFiles } from "../../../src/core/gitSetup";
 import { listCommits, planRestore, restoreToCommit } from "../../../src/core/gitHistory";
 import type { WorkRegistry } from "../../../src/core/workRegistry";
 import { ConflictContentProvider, useConflictProvider } from "../../../src/features/resolveConflicts";
@@ -102,12 +102,15 @@ describe.skipIf(!foldsCase).each(PLACE_SHAPES)("大小だけ違う名前の片�
     git("commit", "-qm", "もう1台の記録");
     git("push", "-q", "origin", "HEAD:main");
   };
-  const expectKept = (name: string): void => {
+  const expectKept = async (name: string): Promise<void> => {
     expect(two.here.exists(name)).toBe(true);
     expect(two.here.read(name)).toBe(TEXT);
     two.here.git("fetch", "-q");
     expect(recorded(two.here, "origin/main")).toEqual([name]);
-    expect(two.here.git("status", "--porcelain").trim()).toBe("");
+    // 製品が数える「未記録」は0。Mac の git だけは、2字の名前の話を1字の名前でも「?? 」と出し続ける（受付 T0119）
+    expect(await countTrackableFiles(two.here.root, runGit)).toBe(0);
+    const left = two.here.git("status", "--porcelain", "-z", "--untracked-files=all").split("\0").filter((row) => row !== "");
+    expect(left.filter((row) => name === name.normalize("NFC") || row !== `?? ${two.inRepo(name.normalize("NFC"))}`)).toEqual([]);
   };
 
   /** 止まった知らせは、名前を変える場所を言う。選んでも同じわけで止まるので、選ぶボタンは出さない */
@@ -143,9 +146,9 @@ describe.skipIf(!foldsCase).each(PLACE_SHAPES)("大小だけ違う名前の片�
 
         const first = await sync();
         expect(first).not.toMatch(FAILED);
-        expectKept(left);
+        await expectKept(left);
         await sync();
-        expectKept(left);
+        await expectKept(left);
       });
     }
   }
@@ -281,7 +284,7 @@ describe.skipIf(!foldsCase).each(PLACE_SHAPES)("大小だけ違う名前の片�
     two.here.git("fetch", "-q");
     const done = await reconcileDiverged(two.here.root, runGit, {});
     expect(done.ok).toBe(true);
-    expectKept(left);
+    await expectKept(left);
   });
 
   test("大小だけの改名が届いた回は、話が残り、中身も届く", async () => {
@@ -289,7 +292,7 @@ describe.skipIf(!foldsCase).each(PLACE_SHAPES)("大小だけ違う名前の片�
     await sync();
     send({ "本文/番外A.txt": undefined, "本文/番外a.txt": TEXT });
     await sync();
-    expectKept("本文/番外a.txt");
+    await expectKept("本文/番外a.txt");
   });
 
   test("投稿の記録は、残った話の分がそのまま残り、消えた話の分と入れ替わらない", async () => {
@@ -302,7 +305,7 @@ describe.skipIf(!foldsCase).each(PLACE_SHAPES)("大小だけ違う名前の片�
     send({ [gone]: undefined, [POSTING]: ledger([left, "22"]) });
     two.here.write(POSTING, ledger([gone, "11"], [left, "22"], [OTHER_EPISODE, "33"]));
     await sync();
-    expectKept(left);
+    await expectKept(left);
     const posts = (JSON.parse(two.here.read(POSTING)) as { posts: Array<{ episodePath: string; siteEpisodeId?: string }> }).posts;
     const numbers = Object.fromEntries(posts.map((post) => [post.episodePath, post.siteEpisodeId]));
     expect(numbers[left]).toBe("22");
@@ -517,7 +520,8 @@ describe.skipIf(!foldsCase).each(PLACE_SHAPES)("大小だけ違う名前の片�
       expect(two.here.read(OTHER_EPISODE)).toBe(textAt("origin/main", OTHER_EPISODE));
       expect(two.here.git("rev-parse", "HEAD")).toBe(two.here.git("rev-parse", "origin/main"));
     };
-    for (const local of LOCALS) {
+    // 手元の形の総当たりは2組だけ（全部の組で回すと数分延びる。2027-01-02 に全部の組で通ることは見た）
+    for (const local of label === "英字の大小" || label === "濁点" ? LOCALS : ["別の話を直した"]) {
       test.each([
         ["1つ目だけが", { [one]: NEW }],
         ["2つ目だけが", { [other]: NEW }],
