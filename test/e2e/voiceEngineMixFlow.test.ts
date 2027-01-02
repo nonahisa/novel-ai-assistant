@@ -359,7 +359,7 @@ test("AivisSpeech だけが動いているとき、［声の割り当て］の�
         await waitForQuickPick(page, `声の割り当て（この作品の声。選ぶと ${VOICE_ENGINE_LABEL.aivisspeech} の声から選べます）`, 20_000);
         const expected = `${VOICE_ENGINE_LABEL.voicevox} に接続できないため、${VOICE_ENGINE_LABEL.voicevox} の声は並んでいません（${VOICE_ENGINE_LABEL.voicevox} を起動してから開き直すと並びます）。`;
         let placeholder: string | undefined;
-        await waitUntil(async () => (placeholder = await quickPickPlaceholder(page)) === expected, "入力欄の薄い字に「VOICEVOX に繋がらないので…」が出る", 10_000).catch(
+        await waitUntil(async () => (placeholder = await quickPickPlaceholder(page)) === expected, "入力欄の薄い字に「VOICEVOX に接続できないため…」が出る", 10_000).catch(
           async (error: unknown) => {
             throw new Error(`${String(error)}（いまの薄い字：${JSON.stringify(placeholder)}）${await quickInputWaitContext(page)}`);
           }
