@@ -50,7 +50,7 @@ function runner(
     // 全角の大小だけの改名の確かめ（見張りは syncGuideRealGit.test.ts。ここの並びには数えない）
     if (args.join(" ") === "ls-files -z --full-name :/") return { code: 0, stdout: "", stderr: "" };
     // 途中で切れた取り込みの戻し（見張りは syncCaseTwinsRealGit.test.ts。ここの並びには数えない）
-    if (args.join(" ") === "rev-parse --show-toplevel") return { code: 128, stdout: "", stderr: "" };
+    if (["rev-parse --show-toplevel", "rev-parse -q --verify refs/novelai/dropped-names"].includes(args.join(" "))) return { code: 128, stdout: "", stderr: "" };
     calls.push(args);
     const next = responses.shift() ?? {};
     return { code: next.code ?? 0, stdout: next.stdout ?? "", stderr: next.stderr ?? "" };
