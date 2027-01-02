@@ -1089,7 +1089,7 @@ async function mergeAsPlanned(
   }
   if (options.automatic) {
     // 自動の道では、印つきの本文を作者の見ていない所で原稿へ入れない
-    const marked = await run(["diff-tree", "-r", "--name-only", "-G", "^<<<<<<<", "HEAD", merge], root, 30_000);
+    const marked = await run(["diff-tree", "-r", "--name-only", "--no-textconv", `-G${GIT_START_PATTERN}`, "HEAD", merge], root, 30_000);
     if (marked.code !== 0 || marked.stdout.trim() !== "") return await stop(describeNotStarted("競合の印が残った話が届いている"));
   }
 
