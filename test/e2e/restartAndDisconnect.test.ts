@@ -711,7 +711,7 @@ test("つながりが切れたまま打つと、4秒で赤字「入力した文�
       // 秒が数え上がる
       await waitUntil(
         async () => {
-          const now = /送り直しています（(\d+)秒）/.exec(await unsentText(frame));
+          const now = /送信し直しています（(\d+)秒）/.exec(await unsentText(frame));
           return now !== null && Number(now[1]) >= Number(firstSeconds?.[1] ?? 0) + 2;
         },
         "1段目の秒が数え上がる",

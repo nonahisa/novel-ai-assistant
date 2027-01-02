@@ -1040,7 +1040,7 @@ describe("読み取り専用の原稿では、秒を数えずに読み取り専�
     expect(text).toContain("読み取り専用");
     expect(text).toContain("保存されません");
     expect(text).toContain("［本文をコピー］");
-    expect(text).not.toMatch(/送り直しています|\d+秒/);
+    expect(text).not.toMatch(/送信し直しています|\d+秒/);
     // 開き直しても入らないので［開き直す］は出さない
     expect(h.button("unsentReopen").hidden).toBe(true);
     expect(h.logs().some((line) => /知らせを出しました/.test(line) && /読み取り専用/.test(line))).toBe(true);

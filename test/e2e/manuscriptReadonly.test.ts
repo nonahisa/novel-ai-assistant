@@ -247,12 +247,12 @@ test(
         // 画面の下に、［本文をコピー］つきの「入っていない」赤字が出る
         expect(result.unsentAfterType, "打った字が入っていない赤字（控え）が出ませんでした").toBe(true);
         /*
-          赤字は読み取り専用の文（作者の裁定、2026-10-15 23時）。秒を数える「送り直しています」や、
+          赤字は読み取り専用の文（作者の裁定、2026-10-15 23時）。秒を数える「送信し直しています」や、
           開き直しても入らない［開き直す］へ誘う文にしない
         */
         expect(result.unsentTextAfterType).toContain("読み取り専用");
         expect(result.unsentTextAfterType).toContain("本文をコピー");
-        expect(result.unsentTextAfterType).not.toMatch(/送り直しています|開き直す/);
+        expect(result.unsentTextAfterType).not.toMatch(/送信し直しています|開き直す/);
         // 保存したと偽らない（上の［保存］の字にも操作ログにも）
         expect(result.labelAfterSave).not.toBe("保存済み");
         expect(result.logAfterSave).not.toMatch(/［保存］で保存しました/);
