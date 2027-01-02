@@ -30,6 +30,14 @@ import { waitUntil } from "./support/wait";
 import { clearNotifications, dialogText, notificationTexts, pressDialogButton } from "./support/workbenchDom";
 
 const EPISODE = "001_はじまり.txt";
+/**
+ * ほかの話を4話置く。話が少ない作品では、1話消えただけで「まとめて無くなった」の確かめの窓が出て止まり、
+ * 訊かれずに GitHub から消える形を見張れない（2027-01-02 の確かめ：2話の作品では窓が出て、4話では出ずに消えた）
+ */
+const EPISODES = [
+  { name: EPISODE, text: "　一話の本文。\n" },
+  ...["二", "三", "四"].map((count, at) => ({ name: `00${at + 2}_つづき.txt`, text: `　${count}話の本文。\n` })),
+];
 const TEXT = "　番外の本文。\n";
 const OTHER_TEXT = "　もう片方の番外の本文。\n";
 
@@ -145,7 +153,7 @@ for (const [label, gone, left] of PAIRS) {
     async () => {
       await withVsCode(
         `名前の${label}だけが違う話の同期`,
-        [{ name: EPISODE, text: "　一話の本文。\n" }],
+        EPISODES,
         async (session) => {
           const { page, manuscriptFolder } = session;
           const root = rootOf(session);
@@ -179,7 +187,7 @@ test.skipIf(!sameOnDisk("番外A.txt", "番外a.txt"))(
   async () => {
     await withVsCode(
       "文の違う2つの話の同期",
-      [{ name: EPISODE, text: "　一話の本文。\n" }],
+      EPISODES,
       async (session) => {
         const { manuscriptFolder } = session;
         const root = rootOf(session);
@@ -206,7 +214,7 @@ for (const [label, mine, arriving] of PAIRS) {
     async () => {
       await withVsCode(
         `${label}だけが違う名前が届く同期`,
-        [{ name: EPISODE, text: "　一話の本文。\n" }],
+        EPISODES,
         async (session) => {
           const { manuscriptFolder } = session;
           const root = rootOf(session);
