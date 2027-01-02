@@ -1,4 +1,4 @@
-import type { GitCommandRunner } from "./git";
+import type { GitCommandResult, GitCommandRunner } from "./git";
 import { isSameFile, isUnsupported, nameOnDisk } from "./ignoredCollisions";
 import { keysForHost } from "./keyLabels";
 import { readRepoTop } from "./repoTop";
@@ -279,6 +279,70 @@ export async function putBack(root: string, names: readonly string[], run: GitCo
   const wanted = new Set(names);
   const rows = fieldsOf(listed.stdout).filter((row) => wanted.has(row.slice(row.indexOf("\t") + 1)));
   if (rows.length > 0) await writeIndex(root, rows, run);
+}
+
+const foldAscii = (name: string): string => name.replace(/[A-Z]/g, (one) => one.toLowerCase());
+
+/**
+ * 外した名前を、git も残る名前と同じと分かるか。**git がまとめて見るのは、英字の大小だけ**（`core.ignorecase` が true のとき）。
+ * 濁点の書き方・全角の大小は別の名前に見えるので、外した名前のファイルを「知らないファイルが消える」と言って早送りを断る
+ */
+export async function gitSeesTwins(root: string, names: readonly string[], run: GitCommandRunner): Promise<boolean> {
+  const folds = await run(["config", "--type=bool", "--get", "core.ignorecase"], root, TIMEOUT_MS);
+  if (folds.stdout.trim() !== "true") return false;
+  const listed = await run(["ls-files", "-z", "--full-name"], root, TIMEOUT_MS, { maxOutput: MAX_OUTPUT });
+  const left = new Set(fieldsOf(listed.stdout).map(foldAscii));
+  return listed.code === 0 && names.every((name) => left.has(foldAscii(name)));
+}
+
+/** 一覧（tree）から名前を除いた一覧を作る。作れなければ undefined。**索引にもファイルにも触らない** */
+async function treeWithout(root: string, tree: string, names: readonly string[], run: GitCommandRunner): Promise<string | undefined> {
+  const listed = await run(["ls-tree", "-z", "--full-tree", tree], root, TIMEOUT_MS, { maxOutput: MAX_OUTPUT });
+  if (listed.code !== 0) return undefined;
+  const rows: string[] = [];
+  for (const row of fieldsOf(listed.stdout)) {
+    const name = row.slice(row.indexOf("\t") + 1);
+    if (names.includes(name)) continue;
+    const inside = names.filter((one) => one.startsWith(`${name}/`)).map((one) => one.slice(name.length + 1));
+    if (inside.length === 0) {
+      rows.push(row);
+      continue;
+    }
+    const [mode, type, id] = row.slice(0, row.indexOf("\t")).split(" ");
+    const made = await treeWithout(root, id, inside, run);
+    if (made === undefined) return undefined;
+    // 空になったフォルダーは、記録に残さない
+    if (made !== "") rows.push(`${mode} ${type} ${made}\t${name}`);
+  }
+  if (rows.length === 0) return "";
+  const made = await run(["mktree", "-z"], root, TIMEOUT_MS, { input: rows.map((row) => row + NUL).join("") });
+  return made.code === 0 ? made.stdout.trim() : undefined;
+}
+
+/**
+ * git が断る組のときの早送り。**「前の記録」を、外した名前の無い形にして渡す**——git から見て、消える物が無くなる。
+ * 手元の直し・記録していない新しいファイルと重なれば、`git merge --ff-only` と同じく、何も書き換えずに断る。
+ * 同期から外してあるファイルは見ないので、呼ぶ前に確かめておくこと（`checkIgnoredFiles`）
+ */
+export async function forwardWithoutNames(
+  root: string,
+  names: readonly string[],
+  target: string,
+  run: GitCommandRunner,
+  timeoutMs: number
+): Promise<GitCommandResult> {
+  const head = await run(["rev-parse", "HEAD"], root, TIMEOUT_MS);
+  const before = head.code === 0 ? await treeWithout(root, head.stdout.trim(), names, run) : undefined;
+  if (!before) return { code: 1, stdout: "", stderr: TWINS_NOT_SETTLED };
+  // 中身は同じで時刻だけ違うファイルを、「直している」と読ませない（`git merge` は中で同じことをする）
+  await run(["update-index", "-q", "--refresh"], root, timeoutMs);
+  const moved = await run(["read-tree", "-m", "-u", before, target], root, timeoutMs);
+  if (moved.code !== 0) return moved;
+  const settled = await run(["update-ref", "-m", "merge: Fast-forward", "HEAD", target, head.stdout.trim()], root, TIMEOUT_MS);
+  if (settled.code <= 0) return settled;
+  // ファイルだけが進み、先頭の記録が進まなかった。元へ戻す。戻せなければ、途中で切れたのと同じに扱う
+  const back = await run(["read-tree", "-m", "-u", target, before], root, timeoutMs);
+  return back.code === 0 ? settled : { ...settled, code: -1 };
 }
 
 /**
