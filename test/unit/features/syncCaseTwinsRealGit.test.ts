@@ -5,7 +5,7 @@ import * as nodePath from "node:path";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { runGit } from "../../../src/core/git";
 import { commitAll } from "../../../src/core/gitSetup";
-import { planRestore, restoreToCommit } from "../../../src/core/gitHistory";
+import { listCommits, planRestore, restoreToCommit } from "../../../src/core/gitHistory";
 import type { WorkRegistry } from "../../../src/core/workRegistry";
 import { ConflictContentProvider, useConflictProvider } from "../../../src/features/resolveConflicts";
 import { foldDivergence } from "../../../src/features/resolveDivergence";
@@ -579,6 +579,54 @@ describe.skipIf(!foldsCase).each(PLACE_SHAPES)("大小だけ違う名前の片�
         expect(two.here.read("本文/番外a.txt")).toBe(body);
         expect(two.here.git("status", "--porcelain").trim()).toBe("");
         expect(two.here.git("for-each-ref", "refs/novelai").trim()).toBe("");
+      });
+    }
+  }
+
+  /*
+    **残した形**（受付 T0113）。切れたあと、次の同期より前に作者が git で全部を記録すると、外した名前は「消した」と
+    記録に入る。索引を戻しても、ふつうの改名を片づける所がもう一度外すので、戻せない。**黙って消えないこと**
+    （訊く・右なら両方残る・左でも履歴から［復元］で戻る）だけを見張る
+  */
+  for (const line of ["まっすぐ", "分かれた"]) {
+    for (const pick of ["左", "右"]) {
+      test(`合わせる git が途中で切れ、次の同期の前に全部の記録が入った回は、黙って消さずに訊く（${line}・${pick}を選ぶ）`, async () => {
+        const body = LONG("並んだ話");
+        const edited = `${body}もう1台の直し。\n`;
+        send({ "本文/番外A.txt": body, "本文/番外a.txt": body });
+        await sync();
+        send({ "本文/番外A.txt": undefined, "本文/別名.txt": edited });
+        if (line === "分かれた") {
+          two.here.write(EPISODE, episode("手元の直し"));
+          two.here.git("add", "--", two.inRepo(EPISODE));
+          two.here.git("commit", "-qm", "手元の記録");
+        }
+        let first = 0;
+        const cut: typeof runGit = async (args, ...rest) =>
+          args.includes("merge") && first++ === 0 ? { code: -1, stdout: "", stderr: "timeout" } : runGit(args, ...rest);
+        await syncWith(cut, "左");
+        expect(first).toBeGreaterThan(0);
+        two.here.write(OTHER_EPISODE, "切れたあとに直した別の話。\n");
+        two.here.git("add", "-A");
+        two.here.git("commit", "-qm", "作者の記録");
+
+        await sync(pick);
+        expect(screen.quickPicks.some((one) => JSON.stringify(one).includes("別名"))).toBe(true);
+        two.here.git("fetch", "-q");
+        expect(two.here.read("本文/番外a.txt")).toBe(body);
+        expect(textAt("origin/main", "本文/番外a.txt")).toBe(body);
+        expect(two.here.exists("本文/別名.txt")).toBe(pick === "右");
+        if (pick === "右") {
+          expect(textAt("origin/main", "本文/別名.txt")).toBe(edited);
+          return;
+        }
+        // 左を選んだあとも、［復元］の一覧にある前の記録から戻せる
+        const before = (await listCommits(two.here.work, undefined, runGit)).find((one) => one.subject === "もう1台の記録");
+        expect(before).toBeDefined();
+        const plan = await planRestore(two.here.work, before!.id, runGit);
+        expect((await restoreToCommit(two.here.work, before!.id, plan, runGit)).ok).toBe(true);
+        expect(two.here.read("本文/別名.txt")).toBe(edited);
+        expect(two.here.read("本文/番外a.txt")).toBe(body);
       });
     }
   }
