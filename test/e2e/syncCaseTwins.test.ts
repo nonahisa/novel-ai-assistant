@@ -131,7 +131,8 @@ async function saveAndSync(session: E2ESession): Promise<string> {
   await waitUntil(
     async () => {
       // 終わらなかったときは、右下でなく真ん中の窓に出る
-      said = [...(await notificationTexts(page)), (await dialogText(page)) ?? ""].join("\n");
+      const buttons = await page.locator(".monaco-dialog-box .monaco-button").allInnerTexts();
+      said = [...(await notificationTexts(page)), (await dialogText(page)) ?? "", ...buttons].join("\n");
       return /済ませました|完了しました|最後まで通りませんでした|完了しませんでした/.test(said);
     },
     "同期の終わりの知らせが出る",
@@ -221,7 +222,12 @@ for (const [label, mine, arriving] of PAIRS) {
           await settle(session);
           await sendFromOther(root, { [arriving]: OTHER_TEXT });
           for (let press = 1; press <= 2; press += 1) {
-            expect(await saveAndSync(session)).toContain("まったく別の名前");
+            // 2回目は、2台の記録が分かれた形にする。選んでも進まないので、選ぶボタンは出ない
+            if (press === 2) await appendFile(path.join(manuscriptFolder, EPISODES[1].name), "　手元で足した行。\n", "utf8");
+            const said = await saveAndSync(session);
+            expect(said).toContain("まったく別の名前");
+            expect(said).toContain("作品フォルダを開く");
+            expect(said).not.toContain("どちらを残すか選ぶ");
             expect(await readFile(path.join(manuscriptFolder, mine), "utf8")).toBe(TEXT);
             expect(await git(remoteIn(root), ["cat-file", "blob", (await blobAt(root, mine)) ?? ""])).toBe(TEXT);
           }

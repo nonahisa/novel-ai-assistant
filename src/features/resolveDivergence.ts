@@ -18,7 +18,7 @@ import {
   type DivergenceConflicts,
   type GitCommandRunner,
 } from "../core/git";
-import { describeNameClash, dropFromIndex, putBack, readBlockingTwins, readTwinPlan, settleRenamedTwins, TWINS_NOT_SETTLED } from "../core/caseTwins";
+import { describeNameClash, dropFromIndex, putBack, readBlockingTwins, readTwinPlan, renameInFolder, settleAsPlanned, TWINS_NOT_SETTLED } from "../core/caseTwins";
 import { IGNORED_CHECK_FAILED, readIgnoredCollisions } from "../core/ignoredCollisions";
 import { atomicWriteFile } from "../core/atomicWrite";
 import { mergeProposalJsonl } from "../core/editingRepo";
@@ -237,6 +237,8 @@ export type FoldOutcome =
       tooLarge?: { root: string; files: LargeFile[] };
       /** 手元で同期から外してあるファイルが上書きされるので止めた（`reason` に名前と直し方がある） */
       ignoredFiles?: string[];
+      /** 大小・濁点だけ違う名前で止めた。どちらの文を残すか選んでも同じわけで止まるので、選ぶ画面へ案内しない */
+      nothingToChoose?: boolean;
     };
 
 /**
@@ -606,12 +608,15 @@ export async function foldDivergence(
 ): Promise<FoldOutcome> {
   const overwritten = new Map<string, Uint8Array>();
   const dropped: DroppedNames = { names: [], from: "", at: "" };
+  const run = deps.run ?? runGit;
   const outcome = await foldChecked(deps, target, options, overwritten, dropped);
+  if (outcome.ok) return outcome;
   // 合流の途中で戻しきれなかった所へは書かない
-  if (!outcome.ok && !outcome.notRestored) {
-    await putBackIgnored(target.root, overwritten);
-    await takeBackDrop(target.root, dropped, deps.run ?? runGit);
-  }
+  if (!outcome.notRestored) await putBackIgnored(target.root, overwritten);
+  // こちらはファイルに触らないので、合流が途中で切れた回も戻す（合流の最中なら戻さない）
+  await takeBackDrop(target.root, dropped, run);
+  // 外した記録を戻してからでないと、使わなかった控えと見分けられない
+  if (dropped.unusedBackup) await dropUnusedBackup(target.root, dropped.unusedBackup, run);
   return outcome;
 }
 
@@ -621,6 +626,8 @@ interface DroppedNames {
   /** 外す前と、外したあとの記録の番号 */
   from: string;
   at: string;
+  /** 合わせるのをやめて、要らなくなった控えのブランチ */
+  unusedBackup?: string;
 }
 
 /**
@@ -781,7 +788,7 @@ async function foldChecked(
   const plan = await readTwinPlan(root, incomingCommit, "merge", run);
   if (plan?.clash) {
     await dropUnusedBackup(root, backup, run);
-    return { ok: false, reason: describeNameClash(plan.clash) };
+    return { ok: false, reason: describeNameClash(plan.clash), nothingToChoose: true };
   }
   const twins = plan?.drop;
   const settledTwins = twins !== undefined && (await dropFromIndex(root, twins, run, { onlyThese: true }));
@@ -799,7 +806,7 @@ async function foldChecked(
   }
   if (!settledTwins) {
     await dropUnusedBackup(root, backup, run);
-    return { ok: false, reason: `${TWINS_NOT_SETTLED}。` };
+    return { ok: false, reason: `${TWINS_NOT_SETTLED}。`, nothingToChoose: true };
   }
   // 外した名前は、合わせたあとの一覧に出ない。「変わった」と数えさせない（残るほうの名前は、今までどおり見る）
   for (const name of twins) before.delete(name);
@@ -868,27 +875,31 @@ async function foldChecked(
   if (!postings) return await abort(root, run, "投稿の記録と話の並びを調べられませんでした。もう一度お試しください");
   const later = new Set(postings.map((job) => job.file));
 
-  // 外したのは名前だけ。もう1台が別の名前に変えていたら、「消した」と食い違わせずに残す
-  const renamedTwins = await settleRenamedTwins(root, twins, backup, run);
-  if (!renamedTwins) return await abort(root, run, "名前の変わった話を確認できませんでした。もう一度お試しください");
-  resolved.push(...renamedTwins);
-
-  const unresolved = await unmergedFiles(root, run);
-  if (unresolved.length === 0 && merged.code !== 0 && renamedTwins.length === 0) {
+  let unresolved = await unmergedFiles(root, run);
+  if (unresolved.length === 0 && merged.code !== 0) {
     // git の英語の文は画面に出さず、ログへ（実装ルール5）。原因は当てず、次にできることを1つ言う
     logFailure("合わせられなかった", { 置き場: label, 詳細: (merged.stderr || merged.stdout).trim() });
     const twins = await findNamesOnOneFile(root, incomingCommit, run);
     const same = await readBlockingTwins(root, run);
     const blocking = same && describeNameClash(same);
+    const locked = indexLockedText(merged.stderr);
+    const named = (twins && describeNamesOnOneFile(twins)) ?? blocking;
+    if (!locked && named) return { ...(await abort(root, run, named)), nothingToChoose: true };
     return await abort(
       root,
       run,
-      indexLockedText(merged.stderr) ??
-        (twins && describeNamesOnOneFile(twins)) ??
-        blocking ??
+      locked ??
         "もう1台の直しを取り込めませんでした（詳しくはログにあります）。" +
           "ほかのアプリで原稿を開いていれば閉じてから、もう一度お試しください"
     );
+  }
+
+  // 外したのは名前だけ。合わせた結果が、外す前の形で合わせたときと違えば合わせる
+  if (plan?.after && plan.dropped) {
+    const settled = await settleAsPlanned(root, plan.after, run);
+    if (!settled) return { ...(await abort(root, run, describeNameClash(plan.dropped))), nothingToChoose: true };
+    resolved.push(...settled);
+    unresolved = await unmergedFiles(root, run);
   }
 
   if (unresolved.length > 0) {
@@ -914,7 +925,7 @@ async function foldChecked(
       // やめて戻し、何が残ったかだけを返す（知らせと口は呼び出し側が出す）
       const undone = await undoMerge(root, run);
       if (!undone.restored) return describeNotUndone(undone, forAuthor);
-      await dropUnusedBackup(root, backup, run);
+      dropped.unusedBackup = backup;
       return {
         ok: false,
         reason: describeAuthoredStop(forAuthor) + describeEditedWhileChoosing(undone.kept),
@@ -993,12 +1004,11 @@ async function foldChecked(
     if (left.length > 0) {
       logFailure("合わせたあとも、決まっていないファイルが残った", { 置き場: label, ファイル: left.join("、") });
       const twins = await findCaseTwins(root, left, incomingCommit, run);
+      if (twins) return { ...(await abort(root, run, describeNamesOnOneFile(twins), kept)), nothingToChoose: true };
       return await abort(
         root,
         run,
-        twins
-          ? describeNamesOnOneFile(twins)
-          : `まだ解決できていないファイルが残っています：${left.slice(0, 3).join("、")}。もう一度お試しください`,
+        `まだ解決できていないファイルが残っています：${left.slice(0, 3).join("、")}。もう一度お試しください`,
         kept
       );
     }
@@ -1353,7 +1363,7 @@ function describeNamesOnOneFile({ here, there }: { here: string; there: string }
   return (
     `大文字と小文字だけが違う${inFolder ? "フォルダーの" : ""}名前（このパソコンは「${mine}」、もう1台は「${theirs}」）があり、両方は置けないので、もう1台の直しを取り込めませんでした。` +
     // 「もう1台と同じ名前に」とは言わない。大小だけを変えても git は前の名前が残っていると見て、1度では進まない
-    "このパソコンのほうを、まったく別の名前（うしろに「手元」と付けるなど）に変えてから、もう一度お試しください"
+    renameInFolder("このパソコンのほう")
   );
 }
 
@@ -1668,7 +1678,7 @@ async function abort(
 ): Promise<Extract<FoldOutcome, { ok: false }>> {
   const undone = await undoMerge(root, run, keepEdited);
   if (!undone.restored) return describeNotUndone(undone, undefined, kept);
-  return { ok: false, reason: `${reason}。元に戻しました。${describeEditedWhileChoosing([...kept, ...undone.kept])}` };
+  return { ok: false, reason: `${reason.replace(/。$/, "")}。元に戻しました。${describeEditedWhileChoosing([...kept, ...undone.kept])}` };
 }
 
 interface UndoneMerge {

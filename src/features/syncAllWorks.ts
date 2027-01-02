@@ -963,7 +963,8 @@ async function runPlan(
         const folded = await foldHere(deps, plan, progress, start);
         if (!folded.ok) {
           outcome.error = folded.reason;
-          outcome.diverged = true;
+          // 印は［どちらを残すか選ぶ］を出すため。名前を変えるまで進まない止まり方では、選ばせない
+          outcome.diverged = !folded.nothingToChoose;
           logFailure("すべて同期：分かれた分を合わせられなかった", {
             置き場: name,
             詳細: outcome.error,
@@ -1094,7 +1095,7 @@ async function foldHere(
   progress?: { report(value: { message?: string }): void },
   start?: ConflictWalkStart
 ): Promise<
-  { ok: true; summary: FoldSummary } | { ok: false; reason: string }
+  { ok: true; summary: FoldSummary } | { ok: false; reason: string; nothingToChoose?: boolean }
 > {
   const status = await readSyncStatus(plan.target.folderPath, deps.run);
   if (status.kind !== "tracked") {
@@ -1111,7 +1112,7 @@ async function foldHere(
     // 確認の窓で選んだ始め方を渡す。**入口の窓をもう一度出さない**（案2）
     { progress, start }
   );
-  if (!result.ok) return { ok: false, reason: result.reason };
+  if (!result.ok) return { ok: false, reason: result.reason, nothingToChoose: result.nothingToChoose };
 
   return {
     ok: true,

@@ -42,6 +42,10 @@ export interface TwinPlan {
   drop: string[];
   /** 取り込むと、このパソコンの文が別の名前の文で置き換わる。**取り込まずに止める** */
   clash?: NameClash;
+  /** 外す前の形で合流した結果。外す名前があるときだけ。**合わせた結果は、これと同じでなければならない** */
+  after?: MergeShape;
+  /** 外す名前と、残る話の名前（最初の1組） */
+  dropped?: NameClash;
 }
 
 /** 名前 → 「モード 種類 番号」 */
@@ -64,7 +68,7 @@ async function readRenames(root: string, from: string, to: string, run: GitComma
   return renames;
 }
 
-interface MergeShape {
+export interface MergeShape {
   tree: Tree;
   /** 食い違って、作者に訊く名前 */
   asked: Set<string>;
@@ -176,42 +180,56 @@ export async function readTwinPlan(
       continue;
     }
     // 残るのが届いて初めて増える名前だけ（大小だけの改名）なら、git が自分で合わせる
-    if (left.some((name) => mine.has(name))) plan.drop.push(...one.filter((name) => mine.has(name) && !after.tree.has(name)));
+    const stays = left.find((name) => mine.has(name));
+    const gone = one.filter((name) => mine.has(name) && !after.tree.has(name));
+    if (stays === undefined || gone.length === 0) continue;
+    plan.drop.push(...gone);
+    plan.after = after;
+    plan.dropped ??= { here: stays, other: gone[0], arriving: false };
   }
   return plan;
 }
 
 /**
- * 外した名前が、もう1台では別の名前に変わっていた回。git は「こちらが消し、向こうが名前を変えた」と食い違いに数える。
- * 消したのは名前だけなので、訊かずに向こうの話を残す。残した道を返す。書けなければ undefined
+ * 合わせた結果を、**外す前の形で合流した結果と同じにする**。外した記録があると、git は「こちらが消した」と読み、もう1台で
+ * 名前の変わった話や、手元で足したよく似た話まで食い違いに数える。本当は食い違っていないので、訊かずに計算のとおりの文にする。
+ * 直した名前を返す。同じにできなければ undefined（合わせるのをやめること）
  */
-export async function settleRenamedTwins(
-  root: string,
-  dropped: readonly string[],
-  before: string,
-  run: GitCommandRunner
-): Promise<string[] | undefined> {
-  if (dropped.length === 0) return [];
-  const tree = await readTree(root, before, run);
-  const listed = await run(["ls-files", "-u", "-z", "--full-name"], root, TIMEOUT_MS);
-  if (!tree || listed.code !== 0) return undefined;
-  const oidOf = (entry: string): string => entry.split(" ")[2] ?? "";
-  const oids = new Set(dropped.map((name) => oidOf(tree.get(name) ?? "")));
-  const stages = new Map<string, Map<string, { mode: string; oid: string }>>();
+export async function settleAsPlanned(root: string, after: MergeShape, run: GitCommandRunner): Promise<string[] | undefined> {
+  const listed = await run(["ls-files", "-s", "-z", "--full-name"], root, TIMEOUT_MS, { maxOutput: MAX_OUTPUT });
+  if (listed.code !== 0) return undefined;
+  const recorded = new Map<string, string>();
+  const conflicts = new Map<string, Map<string, string>>();
   for (const row of fieldsOf(listed.stdout)) {
     const name = row.slice(row.indexOf("\t") + 1);
     const [mode, oid, stage] = row.slice(0, row.indexOf("\t")).split(" ");
-    stages.set(name, (stages.get(name) ?? new Map<string, { mode: string; oid: string }>()).set(stage, { mode, oid }));
+    if (stage === "0") recorded.set(name, `${mode} ${oid}`);
+    else conflicts.set(name, (conflicts.get(name) ?? new Map<string, string>()).set(stage, `${mode} ${oid}`));
+  }
+  const wantedOf = (name: string): string | undefined => {
+    const entry = after.tree.get(name)?.split(" ");
+    return entry && `${entry[0]} ${entry[2]}`;
+  };
+  for (const name of new Set([...after.tree.keys(), ...recorded.keys()])) {
+    if (!after.asked.has(name) && !conflicts.has(name) && recorded.get(name) !== wantedOf(name)) return undefined;
   }
   const rows: string[] = [];
+  const rewrite: string[] = [];
   const settled: string[] = [];
-  for (const [name, at] of stages) {
-    const [from, ours, theirs] = [at.get("1"), at.get("2"), at.get("3")];
-    if (!from || ours || !theirs || tree.has(name) || !oids.has(from.oid)) continue;
-    rows.push(`0 ${"0".repeat(theirs.oid.length)}\t${name}`, `${theirs.mode} ${theirs.oid}\t${name}`);
+  for (const [name, at] of conflicts) {
+    if (after.asked.has(name)) continue;
+    const wanted = wantedOf(name);
+    if (wanted === undefined) return undefined;
+    rows.push(`0 ${"0".repeat(wanted.length - wanted.indexOf(" ") - 1)}\t${name}`, `${wanted}\t${name}`);
     settled.push(name);
+    // 片方にだけある話は、その文のままディスクにある。同じ文を置き直して、作者のファイルの改行を変えない
+    const [ours, theirs] = [at.get("2"), at.get("3")];
+    if ((ours && theirs) || (ours ?? theirs) !== wanted) rewrite.push(name);
   }
-  return rows.length === 0 || (await writeIndex(root, rows, run)) ? settled : undefined;
+  if (rows.length > 0 && !(await writeIndex(root, rows, run))) return undefined;
+  if (rewrite.length === 0) return settled;
+  const placed = await run(["checkout-index", "-f", "-z", "--stdin"], root, TIMEOUT_MS, { input: rewrite.map((name) => name + NUL).join("") });
+  return placed.code === 0 ? settled : undefined;
 }
 
 /**
@@ -238,7 +256,9 @@ export async function readBlockingTwins(root: string, run: GitCommandRunner): Pr
   return undefined;
 }
 
-const DIFFERENT_NAME = "まったく別の名前（うしろに「手元」と付けるなど）";
+/** 話のファイルの名前を変える場所と、変え方。作品一覧には、話の名前を変える項目が無い */
+export const renameInFolder = (what: string): string =>
+  `作品一覧で作品を右クリックして「作品フォルダを開く」を選び、${what}を、まったく別の名前（うしろに「手元」と付けるなど）に変えてから、もう一度お試しください`;
 
 /** 取り込めないわけと、抜け方。**消える物があるときは、先に写すことを言う** */
 export function describeNameClash({ here, other, arriving }: NameClash): string {
@@ -256,13 +276,13 @@ export function describeNameClash({ here, other, arriving }: NameClash): string 
   if (arriving) {
     return (
       `まだ取り込んでいません。${why}\n` +
-      `このパソコンの「${a}」を${DIFFERENT_NAME}に変えてから、もう一度お試しください。両方とも残ります。`
+      `${renameInFolder(`このパソコンの「${a}」`)}。両方とも残ります。`
     );
   }
   return (
     `まだ取り込んでいません。${why}\n` +
     `先に、GitHub の画面で${looksSame ? "2つとも" : `「${a}」と「${b}」`}を開き、必要な文をコピーしてください（もう無いものは、GitHub の変更の履歴で開けます）。` +
-    `次に、このパソコンの「${a}」を${DIFFERENT_NAME}に変えてから、もう一度お試しください。どちらの文を残すか選ぶ画面が出たら、2つの文を見比べて選んでください。` +
+    `次に、${renameInFolder(`このパソコンの「${a}」`)}。どちらの文を残すか選ぶ画面が出たら、2つの文を見比べて選んでください。` +
     "送信すると、GitHub では前の2つの名前が消え、新しい名前になります。"
   );
 }
