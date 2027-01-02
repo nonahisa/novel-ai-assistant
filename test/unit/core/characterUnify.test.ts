@@ -64,6 +64,26 @@ describe("同一人物をまとめる", () => {
     expect(unified.appearance).toBe("銀髪");
   });
 
+  test("取り下げる側にしか無い文字の欄は、1つも落とさない（受付 T0123）", () => {
+    // 欄を足した人がまとめ方を書き忘れても、ここで落ちる
+    const keep = character("char_001", "リン");
+    const texts = Object.entries(keep).flatMap(([key, value]) => (value === null && key !== "physical" ? [key] : []));
+    expect(texts).toContain("gender");
+    const absorb = character("char_002", "リンセップ", Object.fromEntries(texts.map((key) => [key, `${key}の値`])));
+    const { unified } = unifyCharacters(keep, absorb);
+    expect(Object.fromEntries(Object.entries(unified).filter(([key]) => texts.includes(key)))).toEqual(
+      Object.fromEntries(texts.map((key) => [key, `${key}の値`]))
+    );
+  });
+
+  test("作者が足した項目は両方から引き継ぎ、値が違えば両方を残す（受付 T0123）", () => {
+    const { unified } = unifyCharacters(
+      character("char_001", "リン", { customFields: { 出身: "北の町", 武器: "剣", 空: " " } }),
+      character("char_002", "リンセップ", { customFields: { 出身: "王都", 武器: "剣", 空: "値", 好物: "林檎" } })
+    );
+    expect(unified.customFields).toEqual({ 出身: "北の町／王都", 武器: "剣", 空: "値", 好物: "林檎" });
+  });
+
   test("残す側の項目を取り下げ側で上書きしない", () => {
     const { unified } = unifyCharacters(
       character("char_001", "リン", { role: "王女" }),

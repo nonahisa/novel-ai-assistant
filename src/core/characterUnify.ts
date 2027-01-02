@@ -96,6 +96,7 @@ export function unifyCharacters(
       // その別名では二度と照合されなくなる
       distinctFrom: unifyDistinctFrom(keep, absorb),
       summary: keep.summary ?? absorb.summary,
+      gender: keep.gender ?? absorb.gender,
       affiliation: keep.affiliation ?? absorb.affiliation,
       reading: keep.reading ?? absorb.reading,
       romaji: keep.romaji ?? absorb.romaji,
@@ -187,6 +188,7 @@ export function unifyCharacters(
       // 作者が確定させた変化。片方にしか無いものも必ず残す
       changes: mergeChangeLists(keep.changes, absorb.changes),
       aiNotes: [...keep.aiNotes, ...absorb.aiNotes],
+      customFields: unifyCustomFields(keep.customFields, absorb.customFields),
     },
     retiredId: absorb.id,
   };
@@ -265,6 +267,17 @@ function narrowerSpoiler(
   return SPOILER_ORDER.indexOf(left) >= SPOILER_ORDER.indexOf(right)
     ? left
     : right;
+}
+
+/** 作者が足した項目。作者が書いた値なので、両方にあって違うときは並べて残す */
+function unifyCustomFields(keep: Record<string, string>, absorb: Record<string, string>): Record<string, string> {
+  const out = { ...keep };
+  for (const [key, value] of Object.entries(absorb)) {
+    const mine = out[key]?.trim() ?? "";
+    if (mine === "") out[key] = value;
+    else if (value.trim() !== "" && !mine.split("／").includes(value.trim())) out[key] = `${mine}／${value.trim()}`;
+  }
+  return out;
 }
 
 /** 両方に文章があれば区切って併記する。片方を捨てない */
