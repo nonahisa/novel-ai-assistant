@@ -14,7 +14,6 @@ import { folderKeyForComparison } from "./pathText";
 import { isPushRejected, pickGitFailureReason } from "./gitFailureReason";
 import { IGNORED_CHECK_FAILED, readIgnoredCollisions } from "./ignoredCollisions";
 import { learnRealPlaces } from "./realPlace";
-import { readRepoTop } from "./repoTop";
 
 /**
  * gitコマンドの薄い層。
@@ -1086,14 +1085,12 @@ async function mergeFastForward(
   run: GitCommandRunner
 ): Promise<GitCommandResult> {
   // 大文字と小文字だけが違う名前の片方が消えて届くと、git は残るほうの話のファイルまで消す（受付 T0113）
-  const root = await readRepoTop(cwd, run);
-  const plan = await readTwinPlan(root, target, "forward", run);
+  const plan = await readTwinPlan(cwd, target, "forward", run);
   if (plan?.clash) return { code: 1, stdout: "", stderr: describeNameClash(plan.clash) };
-  const twins = plan?.drop ?? [];
-  if (!plan || !(await dropFromIndex(root, twins, run))) return { code: 1, stdout: "", stderr: TWINS_NOT_SETTLED };
+  if (!plan || !(await dropFromIndex(plan.root, plan.drop, run))) return { code: 1, stdout: "", stderr: TWINS_NOT_SETTLED };
   const merged = await runFastForward(cwd, target, guard, run);
   // 途中で切れた（code が負）ときは、中の git がまだ動いていることがあるので、索引に触らない
-  if (merged.code > 0) await putBack(root, twins, run);
+  if (merged.code > 0) await putBack(plan.root, plan.drop, run);
   return merged;
 }
 

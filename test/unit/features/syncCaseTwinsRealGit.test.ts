@@ -335,4 +335,87 @@ describe.skipIf(!foldsCase).each(PLACE_SHAPES)("大小だけ違う名前の片�
       expect(two.here.git("status", "--porcelain").trim()).toBe("");
     });
   }
+
+  const commitHere = (): void => {
+    two.here.git("add", "--", two.inRepo(OTHER_EPISODE));
+    two.here.git("commit", "-qm", "手元の記録");
+  };
+
+  for (const gone of ["本文/番外AB.txt", "本文/番外ab.txt"]) {
+    for (const apart of [false, true]) {
+      test(`3つ並んだ名前の1つだけが消えて届いても、話は残る（${gone}・${apart ? "2台で分かれた" : "早送り"}）`, async () => {
+        const all = ["本文/番外AB.txt", "本文/番外Ab.txt", "本文/番外ab.txt"];
+        send(Object.fromEntries(all.map((name) => [name, TEXT])));
+        await sync();
+        send({ [gone]: undefined });
+        if (apart) {
+          two.here.write(OTHER_EPISODE, "手元で直した別の話。\n");
+          commitHere();
+        }
+        expect(await sync()).not.toMatch(FAILED);
+        await sync();
+        expect(two.here.read(gone)).toBe(TEXT);
+        two.here.git("fetch", "-q");
+        expect(recorded(two.here, "origin/main").sort()).toEqual(all.filter((name) => name !== gone).sort());
+        expect(two.here.git("status", "--porcelain").trim()).toBe("");
+      });
+    }
+  }
+
+  const RENAMES: Array<[string, string]> = [
+    ["本文/番外a.txt", "本文/番外A.txt"],
+    ["本文/番外A.txt", "本文/番外a.txt"],
+    ["本文/番外b/話.txt", "本文/番外B/話.txt"],
+  ];
+  for (const [from, to] of RENAMES) {
+    for (const who of ["もう1台が改名し、手元が直した", "手元が改名し、もう1台が直した"]) {
+      test(`大小だけのふつうの改名と直しが重なっても、止めずに1つの話にまとめる（${from} → ${to}・${who}）`, async () => {
+        const body = LONG("ふつうの話");
+        const edited = `${body}足した行。\n`;
+        send({ [from]: body });
+        await sync();
+        if (who.startsWith("もう1台が改名")) {
+          send({ [from]: undefined, [to]: body });
+          two.here.write(from, edited);
+        } else {
+          send({ [from]: edited });
+          two.here.git("-c", "core.ignorecase=false", "mv", two.inRepo(from.includes("/話") ? nodePath.posix.dirname(from) : from), two.inRepo("本文/移す途中"));
+          two.here.git("-c", "core.ignorecase=false", "mv", two.inRepo("本文/移す途中"), two.inRepo(to.includes("/話") ? nodePath.posix.dirname(to) : to));
+          two.here.git("commit", "-qm", "手元の改名");
+        }
+        await sync();
+        await sync();
+        expect(screen.text()).not.toContain("まったく別の名前");
+        expect(two.here.read(to)).toBe(edited);
+        two.here.git("fetch", "-q");
+        expect(recorded(two.here, "origin/main")).toEqual([to]);
+        expect(textAt("origin/main", to)).toBe(edited);
+      });
+    }
+  }
+
+  test("片方が別の名前に変わって届き、ほかの話を選ぶ窓を一度閉じても、次に「消した」とは訊かない", async () => {
+    const body = LONG("並んだ話");
+    send({ "本文/番外A.txt": body, "本文/番外a.txt": body });
+    await sync();
+    send({ "本文/番外A.txt": undefined, "本文/別名.txt": `${body}足した行。\n`, [EPISODE]: episode("もう1台の直し") });
+    two.here.write(EPISODE, episode("手元の直し"));
+    two.here.git("add", "--", two.inRepo(EPISODE));
+    two.here.git("commit", "-qm", "手元の記録");
+    const before = two.here.git("rev-parse", "HEAD");
+
+    await sync();
+    expect(screen.quickPicks).toHaveLength(1);
+    // 合わせる前と、記録も索引もそっくり同じ
+    expect(two.here.git("rev-parse", "HEAD")).toBe(before);
+    expect(two.here.git("status", "--porcelain").trim()).toBe("");
+    expect(two.here.read("本文/番外a.txt")).toBe(body);
+
+    expect(await sync("左", "左", "左")).not.toMatch(FAILED);
+    expect(screen.quickPicks).toHaveLength(1);
+    two.here.git("fetch", "-q");
+    expect(textAt("origin/main", "本文/別名.txt")).toBe(`${body}足した行。\n`);
+    expect(textAt("origin/main", "本文/番外a.txt")).toBe(body);
+    expect(textAt("origin/main", EPISODE)).toBe(episode("手元の直し"));
+  });
 });

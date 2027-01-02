@@ -1,5 +1,6 @@
 import type { GitCommandRunner } from "./git";
-import { isSameFile, nameOnDisk } from "./ignoredCollisions";
+import { isSameFile, isUnsupported, nameOnDisk } from "./ignoredCollisions";
+import { readRepoTop } from "./repoTop";
 
 /**
  * 大文字と小文字（Mac では濁点の書き方も）だけが違う名前が2つとも記録に入っている話（`番外A.txt` と `番外a.txt`）や、片方だけある所へもう片方が
@@ -14,7 +15,10 @@ import { isSameFile, nameOnDisk } from "./ignoredCollisions";
 /** 取り込み方。`forward`＝早送り／`merge`＝合流（分かれた所から先だけを見る）／`replace`＝`reset --hard` */
 export type TwinMode = "forward" | "merge" | "replace";
 
-const TIMEOUT_MS = 10_000;
+const TIMEOUT_MS = 30_000;
+const MERGE_TREE_TIMEOUT_MS = 60_000;
+/** 話の多い書庫で一覧が途中で切れると、毎回止まる */
+const MAX_OUTPUT = 64 * 1024 * 1024;
 const NUL = String.fromCharCode(0);
 const fieldsOf = (stdout: string): string[] => stdout.split(NUL).filter((one) => one !== "");
 const keyOf = (name: string): string => name.normalize("NFC").toLowerCase();
@@ -32,57 +36,127 @@ export interface NameClash {
 }
 
 export interface TwinPlan {
+  /** 置き場の根 */
+  root: string;
   /** 取り込む前に索引から外す名前。消えて届くが、同じファイルを指すほかの名前が残る */
   drop: string[];
   /** 取り込むと、このパソコンの文が別の名前の文で置き換わる。**取り込まずに止める** */
   clash?: NameClash;
 }
 
+/** 名前 → 「モード 種類 番号」 */
 type Tree = Map<string, string>;
 
 async function readTree(root: string, ref: string, run: GitCommandRunner): Promise<Tree | undefined> {
-  const listed = await run(["ls-tree", "-r", "-z", "--full-tree", ref], root, TIMEOUT_MS);
+  const listed = await run(["ls-tree", "-r", "-z", "--full-tree", ref], root, TIMEOUT_MS, { maxOutput: MAX_OUTPUT });
   if (listed.code !== 0) return undefined;
   return new Map(fieldsOf(listed.stdout).map((row) => [row.slice(row.indexOf("\t") + 1), row.slice(0, row.indexOf("\t"))]));
+}
+
+/** 新しい名前 → 前の名前。git が名前の変更と読んだもの。調べられなければ空（組と言えないので、止める側になる） */
+async function readRenames(root: string, from: string, to: string, run: GitCommandRunner): Promise<Map<string, string>> {
+  const result = await run(["diff-tree", "-r", "-M", "-z", "--name-status", "--diff-filter=R", from, to], root, TIMEOUT_MS, {
+    maxOutput: MAX_OUTPUT,
+  });
+  const fields = result.code === 0 ? fieldsOf(result.stdout) : [];
+  const renames = new Map<string, string>();
+  for (let at = 0; at + 2 < fields.length; at += 3) renames.set(fields[at + 2], fields[at + 1]);
+  return renames;
+}
+
+interface MergeShape {
+  tree: Tree;
+  /** 食い違って、作者に訊く名前 */
+  asked: Set<string>;
+}
+
+/**
+ * 合流の結果の形。**推し量らず、git に作らせる**（作業の木には触らない）。名前の変更と直しが重なった話も、git と同じに
+ * まとまる。2.38 より前の git は作れないので、3つの記録を名前ごとに比べて代える（重なった話は「2つ残る」とみて止める側になる）
+ */
+async function readMergeShape(
+  root: string,
+  base: Tree,
+  mine: Tree,
+  theirs: Tree,
+  target: string,
+  run: GitCommandRunner
+): Promise<MergeShape | undefined> {
+  const merged = await run(["merge-tree", "--write-tree", "--no-messages", "-z", "HEAD", target], root, MERGE_TREE_TIMEOUT_MS, {
+    maxOutput: MAX_OUTPUT,
+  });
+  const fields = fieldsOf(merged.stdout);
+  if ((merged.code === 0 || merged.code === 1) && /^[0-9a-f]{40,64}$/.test((fields[0] ?? "").trim())) {
+    const tree = await readTree(root, fields[0].trim(), run);
+    return tree && { tree, asked: new Set(fields.slice(1).map((row) => row.slice(row.indexOf("\t") + 1))) };
+  }
+  if (!isUnsupported(merged)) return undefined;
+  const shape: MergeShape = { tree: new Map(), asked: new Set() };
+  for (const name of new Set([...mine.keys(), ...theirs.keys()])) {
+    const [was, now, next] = [base.get(name), mine.get(name), theirs.get(name)];
+    const settled = next === was || next === now ? now : now === was ? next : (now ?? next);
+    if (settled === undefined) continue;
+    shape.tree.set(name, settled);
+    if (now !== was && next !== was && now !== next) shape.asked.add(name);
+  }
+  return shape;
 }
 
 /**
  * `target` を取り込むと、**同じ1つのファイルを指す名前**がどうなるか。調べられなければ undefined（取り込まないこと）。
  *
  * 取り込んだ結果に残る名前で決める。
- * - 1つだけ残り、ほかが消える → 消える名前を索引から外せば、git は残る話のファイルを消さない
- * - 2つ以上残り、そのどれかの文を取り込みが書く → 書いた文が、手元にある別の名前の話を上書きする。合流をやめると、
- *   git は「足された名前」を消すつもりで手元の話を消す。どちらも防げないので止める
+ * - ほかの名前が残り、消える名前がある → 消える名前を索引から外せば、git は残る話のファイルを消さない
+ * - 2つ以上残り、そのどれかの文を取り込みが書く・作者に訊く → 書いた文が、手元にある別の名前の話を上書きする。合流を
+ *   やめると、git は「足された名前」を消すつもりで手元の話を消す。どちらも防げないので止める
  *
  * 手元の記録にどの名前も無ければ、失う文が無いので止めない
  */
 export async function readTwinPlan(
-  root: string,
+  cwd: string,
   target: string,
   mode: TwinMode,
   run: GitCommandRunner
 ): Promise<TwinPlan | undefined> {
-  const mine = await readTree(root, "HEAD", run);
-  const theirs = await readTree(root, target, run);
+  const mine = await readTree(cwd, "HEAD", run);
+  const theirs = await readTree(cwd, target, run);
   if (!mine || !theirs) return undefined;
   const groups = new Map<string, Set<string>>();
   for (const name of [...mine.keys(), ...theirs.keys()]) {
     const key = keyOf(name);
     groups.set(key, (groups.get(key) ?? new Set()).add(name));
   }
-  const plan: TwinPlan = { drop: [] };
   const alike = [...groups.values()].filter((names) => names.size > 1);
+  const plan: TwinPlan = { root: cwd, drop: [] };
+  // ふつうの作品はここで終わる
   if (alike.length === 0) return plan;
 
+  const root = await readRepoTop(cwd, run);
+  plan.root = root;
+  let after: MergeShape | undefined = { tree: theirs, asked: new Set() };
   let base = mine;
+  let baseRef = "";
   if (mode === "merge") {
     const from = await run(["merge-base", "HEAD", target], root, TIMEOUT_MS);
     // 始まりが別々の置き場は、呼び手の側で断る
     if (from.code === 1) return plan;
-    const tree = from.code === 0 ? await readTree(root, from.stdout.trim(), run) : undefined;
+    baseRef = from.stdout.trim();
+    const tree = from.code === 0 ? await readTree(root, baseRef, run) : undefined;
     if (!tree) return undefined;
     base = tree;
+    after = await readMergeShape(root, base, mine, theirs, target, run);
   }
+  if (!after) return undefined;
+
+  let renames: { mine: Map<string, string>; theirs: Map<string, string> } | undefined;
+  /** 同じ話の名前を、2台が大小だけ違う名前に変えた組か。git が1組の食い違いにし、どちらを残すか訊ける（`renamedApart.ts`） */
+  const isOneStory = async (here: string, other: string): Promise<boolean> => {
+    if (baseRef === "" || base.has(here) || base.has(other) || theirs.has(here) || mine.has(other)) return false;
+    renames ??= { mine: await readRenames(root, baseRef, "HEAD", run), theirs: await readRenames(root, baseRef, target, run) };
+    const before = renames.mine.get(here);
+    return before !== undefined && before === renames.theirs.get(other);
+  };
+
   for (const names of alike) {
     const held = [...names].filter((name) => mine.has(name));
     if (held.length === 0) continue;
@@ -92,33 +166,18 @@ export async function readTwinPlan(
     for (const name of names) {
       if (name === here || (await isSameFile(`${root}/${name}`, `${root}/${here}`))) one.push(name);
     }
-    const left: string[] = [];
-    let written = false;
-    const gone: string[] = [];
-    for (const name of one) {
-      const [was, now, next] = [base.get(name), mine.get(name), theirs.get(name)];
-      // 片方だけが変えたなら、変えたほう。両方が違うふうに変えたなら、作者に訊くので残るとみる
-      const settled = next === was || next === now ? now : now === was ? next : (now ?? next);
-      if (settled === undefined) {
-        if (now !== undefined) gone.push(name);
-        continue;
-      }
-      left.push(name);
-      if (settled !== now || (next !== was && next !== now)) written = true;
-    }
-    if (left.length > 1 && written) {
-      const other = left.find((name) => name !== here) as string;
+    const left = one.filter((name) => after.tree.has(name));
+    const written = left.some((name) => after.asked.has(name) || after.tree.get(name) !== mine.get(name));
+    if (left.length > 1 && written && mode !== "replace") {
+      // 届く名前があれば、そちらを言う（手元に3つ以上並ぶとき）
+      const other = left.find((name) => !mine.has(name)) ?? (left.find((name) => name !== here) as string);
+      if (left.length === 2 && (await isOneStory(here, other))) continue;
       plan.clash ??= { here, other, arriving: !mine.has(other) };
-      // 届く名前のほうを言う（手元に3つ以上並ぶとき）
-      const arriving = left.find((name) => !mine.has(name));
-      if (arriving !== undefined && mode !== "replace") plan.clash = { here, other: arriving, arriving: true };
-    } else if (left.length === 1 && mine.has(left[0])) {
-      // 残るのが届いて初めて増える名前（大小だけの改名）なら、git が自分で合わせる
-      plan.drop.push(...gone);
+      continue;
     }
+    // 残るのが届いて初めて増える名前だけ（大小だけの改名）なら、git が自分で合わせる
+    if (left.some((name) => mine.has(name))) plan.drop.push(...one.filter((name) => mine.has(name) && !after.tree.has(name)));
   }
-  // 編集用フォルダーの合わせ直し（`reset --hard`）は、作り直せる写し。手元の直しは先に控えへ写してあるので止めない
-  if (mode === "replace") delete plan.clash;
   return plan;
 }
 
@@ -163,7 +222,7 @@ export async function settleRenamedTwins(
  */
 export async function readBlockingTwins(root: string, run: GitCommandRunner): Promise<NameClash | undefined> {
   const status = await run(["status", "--porcelain", "-z", "--no-renames", "--untracked-files=no"], root, TIMEOUT_MS);
-  const listed = await run(["ls-tree", "-r", "-z", "--name-only", "--full-tree", "HEAD"], root, TIMEOUT_MS);
+  const listed = await run(["ls-tree", "-r", "-z", "--name-only", "--full-tree", "HEAD"], root, TIMEOUT_MS, { maxOutput: MAX_OUTPUT });
   if (status.code !== 0 || listed.code !== 0) return undefined;
   const changed = new Set(fieldsOf(status.stdout).map((row) => keyOf(row.slice(3))));
   const first = new Map<string, string>();
@@ -203,7 +262,7 @@ export function describeNameClash({ here, other, arriving }: NameClash): string 
   return (
     `まだ取り込んでいません。${why}\n` +
     `先に、GitHub の画面で${looksSame ? "2つとも" : `「${a}」と「${b}」`}を開き、必要な文をコピーしてください（もう無いものは、GitHub の変更の履歴で開けます）。` +
-    `次に、このパソコンの「${a}」を${DIFFERENT_NAME}に変えてから、もう一度お試しください。どちらの文を残すか選ぶ画面が出たら、このパソコンの文を選びます。` +
+    `次に、このパソコンの「${a}」を${DIFFERENT_NAME}に変えてから、もう一度お試しください。どちらの文を残すか選ぶ画面が出たら、2つの文を見比べて選んでください。` +
     "送信すると、GitHub では前の2つの名前が消え、新しい名前になります。"
   );
 }
@@ -234,7 +293,7 @@ export async function dropFromIndex(
 /** 取り込みが断られたときに、外した名前を索引へ戻す。**ファイルには触らない** */
 export async function putBack(root: string, names: readonly string[], run: GitCommandRunner): Promise<void> {
   if (names.length === 0) return;
-  const listed = await run(["ls-tree", "-r", "-z", "--full-tree", "HEAD"], root, TIMEOUT_MS);
+  const listed = await run(["ls-tree", "-r", "-z", "--full-tree", "HEAD"], root, TIMEOUT_MS, { maxOutput: MAX_OUTPUT });
   const wanted = new Set(names);
   const rows = fieldsOf(listed.stdout).filter((row) => wanted.has(row.slice(row.indexOf("\t") + 1)));
   if (rows.length > 0) await writeIndex(root, rows, run);

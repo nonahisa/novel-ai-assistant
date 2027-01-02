@@ -605,10 +605,33 @@ export async function foldDivergence(
   options: FoldOptions = {}
 ): Promise<FoldOutcome> {
   const overwritten = new Map<string, Uint8Array>();
-  const outcome = await foldChecked(deps, target, options, overwritten);
+  const dropped: DroppedNames = { names: [], from: "", at: "" };
+  const outcome = await foldChecked(deps, target, options, overwritten, dropped);
   // 合流の途中で戻しきれなかった所へは書かない
-  if (!outcome.ok && !outcome.notRestored) await putBackIgnored(target.root, overwritten);
+  if (!outcome.ok && !outcome.notRestored) {
+    await putBackIgnored(target.root, overwritten);
+    await takeBackDrop(target.root, dropped, deps.run ?? runGit);
+  }
   return outcome;
+}
+
+/** 合わせる前に、片方の名前だけを外した記録（受付 T0113） */
+interface DroppedNames {
+  names: string[];
+  /** 外す前と、外したあとの記録の番号 */
+  from: string;
+  at: string;
+}
+
+/**
+ * 合わせるのをやめたとき、名前を外した記録も無かったことにする。残すと、次に合わせるときに git が「こちらが消した」と
+ * 読み、もう1台で名前の変わった話を消すかと訊く。ファイルには触らない
+ */
+async function takeBackDrop(root: string, dropped: DroppedNames, run: GitCommandRunner): Promise<void> {
+  if (dropped.names.length === 0 || (await isMerging(root, run))) return;
+  // そのあとに記録が増えていれば断られる（作者の記録を外さない）
+  const moved = await run(["update-ref", "HEAD", dropped.from, dropped.at], root, 15_000);
+  if (moved.code === 0) await putBack(root, dropped.names, run);
 }
 
 /**
@@ -636,7 +659,9 @@ async function foldChecked(
   target: FoldTarget,
   options: FoldOptions,
   /** 上書きされてよいと通したファイルの、合わせる前の中身（控える先） */
-  overwritten: Map<string, Uint8Array>
+  overwritten: Map<string, Uint8Array>,
+  /** 合わせる前に外した名前（控える先） */
+  dropped: DroppedNames
 ): Promise<FoldOutcome> {
   const run = deps.run ?? runGit;
   const { root, label, upstream } = target;
@@ -761,6 +786,7 @@ async function foldChecked(
   const twins = plan?.drop;
   const settledTwins = twins !== undefined && (await dropFromIndex(root, twins, run, { onlyThese: true }));
   if (settledTwins && twins.length > 0) {
+    dropped.from = (await run(["rev-parse", "HEAD"], root, 15_000)).stdout.trim();
     const noted = await run(["commit", "-q", "-m", "大文字と小文字だけが違う名前の片方を外す"], root, 60_000);
     if (noted.code !== 0) {
       await putBack(root, twins, run);
@@ -768,6 +794,8 @@ async function foldChecked(
       logFailure("合わせる前に、片方の名前を外した記録ができなかった", { 置き場: label, 詳細: (noted.stderr || noted.stdout).trim() });
       return { ok: false, reason: indexLockedText(noted.stderr) ?? describeNotStarted("このパソコンの記録を準備できなかった") };
     }
+    dropped.names = twins;
+    dropped.at = (await run(["rev-parse", "HEAD"], root, 15_000)).stdout.trim();
   }
   if (!settledTwins) {
     await dropUnusedBackup(root, backup, run);
