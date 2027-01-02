@@ -73,6 +73,18 @@ const fields = ['preface', 'postscript'].map(function (id) {
   return { id: id, area: document.getElementById(id), count: document.getElementById(id + 'Count') };
 });
 let filled = false;
+// 読み込みの終わりに前書きへ焦点を入れる。この画面に焦点が無ければ、前にいるかを訊いてから入れる——読み込む間に
+// 作者が原稿へ戻っていると、裏の欄が焦点を取り、本文の字がここへ入る（manuscriptEditorHtml.ts の enterSurface と同じ）
+let focusWanted = false;
+function giveWantedFocus() {
+  if (!focusWanted) return;
+  focusWanted = false;
+  const now = document.activeElement;
+  if (!now || now === document.body) fields[0].area.focus();
+}
+window.addEventListener('focus', function (event) {
+  if (event.target === window) giveWantedFocus();
+});
 
 function showCount(field) {
   const length = Array.from(field.area.value).length;
@@ -102,8 +114,11 @@ window.addEventListener('message', function (event) {
       field.area.disabled = false;
       showCount(field);
     });
-    fields[0].area.focus();
+    focusWanted = true;
+    if (document.hasFocus()) giveWantedFocus();
+    else vscode.postMessage({ type: 'askFront' });
   }
+  if (message.type === 'front' && message.on) giveWantedFocus();
   if (message.type === 'saved') document.getElementById('trouble').hidden = message.ok;
 });
 vscode.postMessage({ type: 'ready' });

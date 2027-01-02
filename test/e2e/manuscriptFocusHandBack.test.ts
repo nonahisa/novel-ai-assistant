@@ -107,6 +107,31 @@ test.each(FACES.flatMap(([name, right]) => [["behind", name, right], ["behind-la
   }
 );
 
+/** 右の列の提案パネルなどから、裏・隣の列の話へ飛ぶ。飛ぶ知らせと「前に出た」は、どちらが先に届いても打てる */
+test.each(FACES.flatMap(([name, right]) => [["外枠へ移ってから", name, right], ["外枠へ移る前に", name, right]] as const))(
+  "飛ぶ知らせが「前に出た」より先に届いても、飛んだ先へ打てる（%s、%s）",
+  async (when, _name, right) => {
+    const { h, outer, view } = await openWhile("behind", right);
+    await settle(h);
+    const toOuter = (): Promise<void> =>
+      h.page.evaluate(() => {
+        document.getElementById("outer")!.style.visibility = "visible";
+        (document.getElementById("outer") as HTMLIFrameElement).contentWindow!.focus();
+      });
+    if (when === "外枠へ移ってから") await toOuter();
+    await tell(outer, { type: "revealLine", line: 2, caret: "head" });
+    await h.page.waitForTimeout(50);
+    if (when === "外枠へ移る前に") {
+      await toOuter();
+      await tell(outer, { type: "front", on: true });
+    }
+    await view.waitForFunction((id) => document.hasFocus() && document.activeElement?.id === id, right ? "rline" : "compose", { timeout: 5_000 });
+    await h.page.keyboard.insertText("印");
+    expect(await h.doc()).toBe("一行目\n印二行目\n三行目\n");
+    await h.page.close();
+  }
+);
+
 /** 変換中の字を出す（確定しない） */
 const composeAs = async (h: Harness, text: string): Promise<void> => {
   await h.cdp.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });

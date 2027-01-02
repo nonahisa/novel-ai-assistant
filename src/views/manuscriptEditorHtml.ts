@@ -5461,7 +5461,8 @@ ${SAVE_STATE_SOURCE}
   const holdFocusWhileBehind = function (surface) {
     const native = surface.focus;
     surface.focus = function (options) {
-      if (behind && !document.hasFocus()) {
+      // 外枠に焦点があれば、VS Code がもうこの画面へ移している（飛ぶ知らせは「前に出た」より先に届くことがある）
+      if (behind && !document.hasFocus() && !outerHoldsFocus(outerFrame)) {
         focusWanted = true;
         return;
       }
@@ -6940,7 +6941,7 @@ ${RESUME_WRITING_LABEL ? `
       return;
     }
     if (message.type === "update") {
-      if (typeof message.front === "boolean") behind = !message.front;
+      if (typeof message.front === "boolean") takeFront(message.front);
       updateTaken = true;
       incomingHasAllEdits = holdsAllEdits(message.handledSeq, editSeq);
       keepRefusedText(message.text);
