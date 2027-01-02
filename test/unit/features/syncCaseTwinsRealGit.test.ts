@@ -34,6 +34,19 @@ const foldsCase = ((): boolean => {
   return folds;
 })();
 
+/**
+ * **CI では代表だけを流す**（2027-01-02。全部だと CI の機械でこの1本に46分かかり、75分の上限で取り消された）。
+ * 守る決まり——話が消えない・片方の文に置き換わらない・決められなければ止まる・途中で切れても「消した」と
+ * 訊かない——は、必ず1件ずつ残す（英字・フォルダー・全角の大小も、少なくとも1か所ずつ）。減らすのは、名前の組と
+ * 手元の形の掛け合わせだけ。**手元の全件（`npm run check`・配布の検査）では全部流れる。** CI で全部を見るときは
+ * `SYNC_TWINS_ALL=1`
+ */
+const ALL = process.env["CI"] !== "true" || process.env["SYNC_TWINS_ALL"] === "1";
+/** 掛け合わせの並び。CI では `keep` の番目だけ */
+const few = <T>(all: readonly T[], ...keep: number[]): readonly T[] => (ALL ? all : all.filter((_, at) => keep.includes(at)));
+/** 「作品が置き場」の形を、CI でも流す分。ほかは作者の形（書庫）だけで見る */
+const BOTH_SHAPES = "が消え、手元は";
+
 const screen = useRealFilesAndScreen();
 const FAILED = /完了しませんでした|最後まで通りませんでした/;
 const POSTING = "設定/投稿状態.json";
@@ -51,7 +64,8 @@ const foldsMarks = ((): boolean => {
 describe.skipIf(!foldsCase).each(PLACE_SHAPES)("大小だけ違う名前の片方が消えて届く（%s・本物の git）", { timeout: 300_000 }, (shape) => {
   const template = twoMachinesTemplate(shape);
   let two: TwoMachines;
-  beforeEach(() => {
+  beforeEach((context) => {
+    if (!ALL && shape !== "書庫" && !context.task.name.includes(BOTH_SHAPES)) context.skip();
     screen.reset();
     useConflictProvider(new ConflictContentProvider());
     two = template.copy();
@@ -132,9 +146,9 @@ describe.skipIf(!foldsCase).each(PLACE_SHAPES)("大小だけ違う名前の片�
         ]
       : []),
   ];
-  for (const [gone, left] of PAIRS) {
-    for (const local of ["何も直していない", "別の話を直した", "2台で分かれた"]) {
-      test(`${gone} が消え、手元は${local}`, async () => {
+  for (const [gone, left] of few(PAIRS, 0, 2)) {
+    for (const local of few(["何も直していない", "別の話を直した", "2台で分かれた"], 2)) {
+      test(`${gone} ${BOTH_SHAPES}${local}`, async () => {
         send({ [gone]: TEXT, [left]: TEXT });
         await sync();
         send({ [gone]: undefined });
@@ -165,8 +179,8 @@ describe.skipIf(!foldsCase).each(PLACE_SHAPES)("大小だけ違う名前の片�
     ["全角の大小", "本文/番外Ａ.txt", "本文/番外ａ.txt", {}],
     ["全角の大小・逆", "本文/番外ａ.txt", "本文/番外Ａ.txt", {}],
   ];
-  for (const [label, gone, left, config] of UNSEEN) {
-    for (const local of ["何も直していない", "別の話を直した", "2台で分かれた"]) {
+  for (const [label, gone, left, config] of few(UNSEEN, 1, 2)) {
+    for (const local of few(["何も直していない", "別の話を直した", "2台で分かれた"], 2)) {
       test(`git が同じ名前と分からない組でも、片方が消えて届けば取り込み、残る話を消さない（${label}・手元は${local}）`, async () => {
         for (const [name, value] of Object.entries({ "core.fscache": "false", ...config })) two.here.git("config", name, value);
         send({ [gone]: TEXT, [left]: TEXT });
@@ -323,7 +337,7 @@ describe.skipIf(!foldsCase).each(PLACE_SHAPES)("大小だけ違う名前の片�
     ["2つの文が違い、その話を直している", "本文/番外A.txt", "本文/番外a.txt", true],
     ["全角の大小で2つ並ぶ", "本文/番外Ａ.txt", "本文/番外ａ.txt", false],
   ];
-  for (const [label, upper, lower, edited] of STUCK) {
+  for (const [label, upper, lower, edited] of few(STUCK, 1)) {
     test(`どちらを残すか決められない形は、文を消さずに止まり、わけと抜け方を言う（${label}）`, async () => {
       send({ [upper]: TEXT, [lower]: OTHER_TEXT });
       await sync();
@@ -415,8 +429,8 @@ describe.skipIf(!foldsCase).each(PLACE_SHAPES)("大小だけ違う名前の片�
     ["本文/番外ａ.txt", "本文/番外Ａ.txt"],
     ...(foldsMarks ? ([["本文/番外が.txt".normalize("NFC"), "本文/番外が.txt".normalize("NFD")]] as Array<[string, string]>) : []),
   ];
-  for (const [mine, arriving] of ARRIVALS) {
-    for (const local of ["何も直していない", "その話を直した", "2台で分かれ、選ぶ窓を閉じた"]) {
+  for (const [mine, arriving] of few(ARRIVALS, 0, 2)) {
+    for (const local of few(["何も直していない", "その話を直した", "2台で分かれ、選ぶ窓を閉じた"], 2)) {
       test(`${mine} がある所へ ${arriving} が届いても、手元の文を消さずに止まり、名前を変えると両方残る（${local}）`, async () => {
         send({ [mine]: LONG("手元の話") });
         await sync();
@@ -499,7 +513,7 @@ describe.skipIf(!foldsCase).each(PLACE_SHAPES)("大小だけ違う名前の片�
   ];
   const [WAS, NEW, OTHER_NEW] = [LONG("並んだ話"), `${LONG("並んだ話")}もう1台で足した行。\n`, `${LONG("並んだ話")}もう片方に足した行。\n`];
   const LOCALS = ["元のまま", "別の話を直した", "2台で分かれた"];
-  for (const [label, one, other, config] of ALIKE) {
+  for (const [label, one, other, config] of few(ALIKE, 0)) {
     const ready = async (local: string, arrived: Record<string, string | undefined>): Promise<void> => {
       for (const [name, value] of Object.entries(config)) two.here.git("config", name, value);
       send({ [one]: WAS, [other]: WAS });
@@ -521,7 +535,7 @@ describe.skipIf(!foldsCase).each(PLACE_SHAPES)("大小だけ違う名前の片�
       expect(two.here.git("rev-parse", "HEAD")).toBe(two.here.git("rev-parse", "origin/main"));
     };
     // 手元の形の総当たりは2組だけ（全部の組で回すと数分延びる。2027-01-02 に全部の組で通ることは見た）
-    for (const local of label === "英字の大小" || label === "濁点" ? LOCALS : ["別の話を直した"]) {
+    for (const local of label === "英字の大小" || label === "濁点" ? few(LOCALS, 2) : ["別の話を直した"]) {
       test.each([
         ["1つ目だけが", { [one]: NEW }],
         ["2つ目だけが", { [other]: NEW }],
@@ -562,7 +576,7 @@ describe.skipIf(!foldsCase).each(PLACE_SHAPES)("大小だけ違う名前の片�
       前のバージョンの Mac は、濁点を2字で書いた名前の話を、1字の名前でも足して送る（受付 T0119）。こちらには
       「もう片方の名前が、同じ文で新しく届く」形になる
     */
-    for (const local of ["元のまま", "その話を直した", "2台で分かれた"]) {
+    for (const local of few(["元のまま", "その話を直した", "2台で分かれた"], 1)) {
       test.each([
         ["同じ文で", { [other]: WAS }, WAS],
         ["両方が同じ新しい文で", { [one]: NEW, [other]: NEW }, NEW],
@@ -728,7 +742,7 @@ describe.skipIf(!foldsCase).each(PLACE_SHAPES)("大小だけ違う名前の片�
     two.here.git("commit", "-qm", "手元の記録");
   };
 
-  for (const gone of ["本文/番外AB.txt", "本文/番外ab.txt"]) {
+  for (const gone of few(["本文/番外AB.txt", "本文/番外ab.txt"], 0)) {
     for (const apart of [false, true]) {
       test(`3つ並んだ名前の1つだけが消えて届いても、話は残る（${gone}・${apart ? "2台で分かれた" : "早送り"}）`, async () => {
         const all = ["本文/番外AB.txt", "本文/番外Ab.txt", "本文/番外ab.txt"];
@@ -877,7 +891,7 @@ describe.skipIf(!foldsCase).each(PLACE_SHAPES)("大小だけ違う名前の片�
     }
   });
 
-  for (const line of ["まっすぐ", "分かれた"]) {
+  for (const line of few(["まっすぐ", "分かれた"], 1)) {
     for (const [how, record] of [
       ["ほかの話だけの記録", () => two.here.git("commit", "-qm", "作者の記録", "--", two.inRepo(OTHER_EPISODE))],
       ["復元の前の自動保存", () => commitAll(two.here.work, "復元の前に自動保存", runGit, { acceptDeleted: "all", acceptMarkers: true })],
@@ -917,7 +931,7 @@ describe.skipIf(!foldsCase).each(PLACE_SHAPES)("大小だけ違う名前の片�
     記録に入る。索引を戻しても、ふつうの改名を片づける所がもう一度外すので、戻せない。**黙って消えないこと**
     （訊く・右なら両方残る・左でも履歴から［復元］で戻る）だけを見張る
   */
-  for (const line of ["まっすぐ", "分かれた"]) {
+  for (const line of few(["まっすぐ", "分かれた"], 1)) {
     for (const pick of ["左", "右"]) {
       test(`合わせる git が途中で切れ、次の同期の前に全部の記録が入った回は、黙って消さずに訊く（${line}・${pick}を選ぶ）`, async () => {
         const body = LONG("並んだ話");
@@ -1071,7 +1085,7 @@ describe.skipIf(!foldsCase).each(PLACE_SHAPES)("大小だけ違う名前の片�
     ["本文/番外A.txt", "本文/番外a.txt"],
     ["本文/番外b/話.txt", "本文/番外B/話.txt"],
   ];
-  for (const [from, to] of RENAMES) {
+  for (const [from, to] of few(RENAMES, 2)) {
     for (const who of ["もう1台が改名し、手元が直した", "手元が改名し、もう1台が直した"]) {
       test(`大小だけのふつうの改名と直しが重なっても、止めずに1つの話にまとめる（${from} → ${to}・${who}）`, async () => {
         const body = LONG("ふつうの話");
