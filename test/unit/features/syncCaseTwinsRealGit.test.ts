@@ -204,6 +204,8 @@ describe.skipIf(!foldsCase).each(PLACE_SHAPES)("大小だけ違う名前の片�
 
       const text = await sync();
       expectOnlyRename(text);
+      expect(text).toContain("GitHub に前からあった名前は消え");
+      expect(text).not.toContain("両方とも残ります");
       expect(text).toContain(upper.slice(3));
       expect(text).toContain(lower.slice(3));
       expect(two.here.read(`本文/${here}`)).toBe(before);
@@ -219,6 +221,8 @@ describe.skipIf(!foldsCase).each(PLACE_SHAPES)("大小だけ違う名前の片�
       expect(two.here.read("本文/番外手元.txt")).toBe(before);
       two.here.git("fetch", "-q");
       expect(textAt("origin/main", "本文/番外手元.txt")).toBe(before);
+      // 知らせのとおり、前からあった名前は GitHub に残らない
+      expect(recorded(two.here, "origin/main")).toEqual(["本文/番外手元.txt"]);
     });
   }
 
@@ -274,6 +278,7 @@ describe.skipIf(!foldsCase).each(PLACE_SHAPES)("大小だけ違う名前の片�
         for (let press = 1; press <= 2; press += 1) {
           const text = await sync();
           expectOnlyRename(text);
+          expect(text).toContain("両方とも残ります");
           expect(two.here.exists(mine)).toBe(true);
           expect(two.here.read(mine)).toBe(kept);
           two.here.git("fetch", "-q");
@@ -296,6 +301,29 @@ describe.skipIf(!foldsCase).each(PLACE_SHAPES)("大小だけ違う名前の片�
       });
     }
   }
+
+  test("手元の記録にも2つの名前が並んでしまった所へ届いた回は、「両方とも残ります」と言い、そのとおりになる", async () => {
+    // Mac の git は、濁点を分けて書いた名前の話を記録するとき、1字で書いた名前でも足す
+    send({ "本文/番外a.txt": LONG("手元の話") });
+    await sync();
+    const id = two.here.git("rev-parse", `HEAD:${two.inRepo("本文/番外a.txt")}`).trim();
+    execFileSync("git", ["update-index", "-z", "--index-info"], { cwd: two.here.root, input: `100644 ${id}\t${two.inRepo("本文/番外A.txt")}\0` });
+    two.here.git("commit", "-qm", "手元の記録");
+    send({ "本文/番外A.txt": LONG("届いた話") });
+
+    const text = await sync();
+    expectOnlyRename(text);
+    expect(text).toContain("両方とも残ります");
+    expect(text).not.toContain("名前は消え");
+    fs.renameSync(nodePath.join(two.here.work, "本文/番外a.txt"), nodePath.join(two.here.work, "本文/番外手元.txt"));
+    expect(await sync()).not.toMatch(FAILED);
+    expect(screen.quickPicks).toEqual([]);
+    two.here.git("fetch", "-q");
+    for (const [name, wanted] of [["本文/番外手元.txt", LONG("手元の話")], ["本文/番外A.txt", LONG("届いた話")]]) {
+      expect(two.here.read(name)).toBe(wanted);
+      expect(textAt("origin/main", name)).toBe(wanted);
+    }
+  });
 
   test("まだ記録していない新しい話と、大小だけ違う名前が届いても、手元の文を消さない", async () => {
     two.here.write("本文/番外a.txt", LONG("手元の話"));

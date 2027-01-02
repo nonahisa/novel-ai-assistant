@@ -227,6 +227,7 @@ for (const [label, mine, arriving] of PAIRS) {
             const said = await saveAndSync(session);
             expect(said).toContain("まったく別の名前");
             expect(said).toContain("作品フォルダを開く");
+            expect(said).toContain("両方とも残ります");
             expect(said).not.toContain("どちらを残すか選ぶ");
             expect(await readFile(path.join(manuscriptFolder, mine), "utf8")).toBe(TEXT);
             expect(await git(remoteIn(root), ["cat-file", "blob", (await blobAt(root, mine)) ?? ""])).toBe(TEXT);

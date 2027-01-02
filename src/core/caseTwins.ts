@@ -31,7 +31,7 @@ export const TWINS_NOT_SETTLED =
 export interface NameClash {
   here: string;
   other: string;
-  /** `other` が、これから届く名前か（手元の記録にはまだ無い） */
+  /** `other` が、分かれたあとに足された名前か。このパソコンの話の名前を変えれば、両方とも残る */
   arriving: boolean;
 }
 
@@ -161,6 +161,10 @@ export async function readTwinPlan(
     return before !== undefined && before === renames.theirs.get(other);
   };
 
+  // 手元の記録にあるかでは決めない。Mac の git は、濁点を分けて書いた名前の話を記録するとき、1字の名前でも足す
+  const arrives = (here: string, other: string): boolean =>
+    theirs.has(other) && !base.has(other) && theirs.get(here) === base.get(here);
+
   for (const names of alike) {
     const held = [...names].filter((name) => mine.has(name));
     if (held.length === 0) continue;
@@ -176,7 +180,7 @@ export async function readTwinPlan(
       // 届く名前があれば、そちらを言う（手元に3つ以上並ぶとき）
       const other = left.find((name) => !mine.has(name)) ?? (left.find((name) => name !== here) as string);
       if (left.length === 2 && (await isOneStory(here, other))) continue;
-      plan.clash ??= { here, other, arriving: !mine.has(other) };
+      plan.clash ??= { here, other, arriving: arrives(here, other) };
       continue;
     }
     // 残るのが届いて初めて増える名前だけ（大小だけの改名）なら、git が自分で合わせる
@@ -281,9 +285,9 @@ export function describeNameClash({ here, other, arriving }: NameClash): string 
   }
   return (
     `まだ取り込んでいません。${why}\n` +
-    `先に、GitHub の画面で${looksSame ? "2つとも" : `「${a}」と「${b}」`}を開き、必要な文をコピーしてください（もう無いものは、GitHub の変更の履歴で開けます）。` +
+    `先に、GitHub の画面で${looksSame ? "2つとも" : `「${a}」と「${b}」を`}開き、必要な文をコピーしてください（もう無いものは、GitHub の変更の履歴で開けます）。` +
     `次に、${renameInFolder(`このパソコンの「${a}」`)}。どちらの文を残すか選ぶ画面が出たら、2つの文を見比べて選んでください。` +
-    "送信すると、GitHub では前の2つの名前が消え、新しい名前になります。"
+    "送信すると、GitHub に前からあった名前は消え、新しい名前の話になります。消えた名前の文も、GitHub の変更の履歴には残ります。"
   );
 }
 
