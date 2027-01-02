@@ -13,6 +13,7 @@
  * 時期と系統を作るのは選択画面の流れ（`features/chronicleEdit.ts`）で、
  * ここにあるのは、そちらを呼び出すボタンだけである。
  */
+import { CHAPTER_RANGE_SLIDER_CSS, CHAPTER_RANGE_SLIDER_SCRIPT, chapterRangeSliderHtml } from "./chapterRangeSlider";
 import { reportFocusWithoutPointerScript } from "./focusReportScript";
 
 export function buildChroniclePanelHtml(
@@ -80,7 +81,8 @@ select {
 .kinds { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .range { display: inline-flex; gap: 6px; align-items: center; }
 .range[hidden] { display: none; }
-.range input[type="range"] { width: 110px; }
+.range .range2 { width: 180px; }
+${CHAPTER_RANGE_SLIDER_CSS}
 .kinds label { display: inline-flex; align-items: center; gap: 3px; }
 #notice {
   padding: 6px 16px;
@@ -153,8 +155,7 @@ details p { margin: 4px 0 0; white-space: pre-wrap; }
   <button id="byTimeline">時系列順</button>
   <span class="range" id="range" hidden>
     <span class="group-label">話数</span>
-    <input type="range" id="fromChapter" min="1" max="1" value="1" aria-label="何話から">
-    <input type="range" id="toChapter" min="1" max="1" value="1" aria-label="何話まで">
+    ${chapterRangeSliderHtml("fromChapter", "toChapter")}
     <span id="rangeValue"></span>
   </span>
   <span class="group-label">人物で絞る</span>
@@ -250,7 +251,10 @@ function chapterRangeText(a, b) {
   const to = Math.max(a, b);
   return from === to ? "第" + from + "話" : "第" + from + "話〜第" + to + "話";
 }
+${CHAPTER_RANGE_SLIDER_SCRIPT}
+watchRange(el.fromChapter, el.toChapter);
 function showRangeText() {
+  paintRange(el.fromChapter, el.toChapter);
   el.rangeValue.textContent = chapterRangeText(
     Number(el.fromChapter.value),
     Number(el.toChapter.value)
@@ -275,6 +279,7 @@ function renderRange() {
     el.toChapter.value = String(data.toChapter);
   }
   el.rangeValue.textContent = chapterRangeText(data.fromChapter, data.toChapter);
+  paintRange(el.fromChapter, el.toChapter);
 }
 
 /**

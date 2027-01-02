@@ -1,4 +1,5 @@
 import { TERM_COLORS } from "../core/termColors";
+import { CHAPTER_RANGE_SLIDER_CSS, CHAPTER_RANGE_SLIDER_SCRIPT, chapterRangeSliderHtml } from "./chapterRangeSlider";
 import { reportFocusWithoutPointerScript } from "./focusReportScript";
 import { ZOOM_LIMITS } from "../core/relationGraphViewport";
 import { KEY_LABEL_SCRIPT } from "../core/keyLabels";
@@ -126,7 +127,7 @@ button.on {
   margin-bottom: 4px;
 }
 .filter label { display: block; font-size: 12px; margin: 2px 0; cursor: pointer; }
-.filter input[type="range"] { width: 100%; }
+${CHAPTER_RANGE_SLIDER_CSS}
 .filter input[type="search"] {
   width: 100%;
   background: var(--vscode-input-background);
@@ -301,6 +302,12 @@ svg.dragging { cursor: grabbing; }
 .wheel-row .who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .wheel-row .wheel-word { flex: none; max-width: 45%; }
 #wheelDetail { min-height: 5em; font-size: 13px; }
+/* 両脇で挟むと図が残らない幅では、絞り込みと詳細を左の1列に積む（受付 T0136） */
+body.tight #layout { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+body.tight #filters, body.tight #side { grid-column: 1; width: 230px; min-width: 0; border-left: none; border-right: 1px solid var(--vscode-panel-border); }
+body.tight #filters { grid-row: 1; max-height: 55vh; border-bottom: 1px solid var(--vscode-panel-border); }
+body.tight #side { grid-row: 2; }
+body.tight #center { grid-column: 2; grid-row: 1 / span 2; min-height: 0; }
 body.narrow #canvas, body.narrow #bar, body.narrow #side, body.narrow #toAll, body.narrow #export, body.narrow #print { display: none; }
 body.narrow #layout { flex-direction: column; overflow-y: auto; }
 body.narrow #filters { width: auto; border-right: none; border-bottom: 1px solid var(--vscode-panel-border); overflow: visible; flex: none; }
@@ -328,8 +335,7 @@ body.still .wheel-row { transition: none; }
   <aside id="filters">
     <div class="filter">
       <span class="filter-title">話数</span>
-      <input type="range" id="fromChapter" min="1" max="1" value="1" aria-label="何話から">
-      <input type="range" id="upToChapter" min="1" max="1" value="1" aria-label="何話まで">
+      ${chapterRangeSliderHtml("fromChapter", "upToChapter")}
       <div class="sub" id="upToChapterValue"></div>
     </div>
     <div class="filter">
@@ -399,6 +405,10 @@ let renderedAffiliations = "";
  * 開き直しても保つよう、WebViewの state に控える。
  */
 let sidesHidden = false;
+/** 広い幅での畳み方。狭くすると自動で畳み、広げるとこれに戻す（作者の答え 2027-01-02、D0402） */
+let wideHidden = false;
+/** 欄の幅。0＝一覧になる狭さ、1＝両脇を1列に積む狭さ、2＝広い */
+let room = 2;
 /** 欄がスマホの幅か。図の代わりに、相手を上下に回す一覧を出す */
 let narrow = false;
 /** 畳んでいるあいだに線を押したので、右の詳細だけを仮に出している */
@@ -519,7 +529,11 @@ el.wide.addEventListener("click", function () {
   sidesHidden = !sidesHidden;
   // 手で開き直したときは、仮出しの記憶を持ち越さない
   sideTemporary = false;
-  vscode.setState({ sidesHidden: sidesHidden });
+  // 狭いあいだの開け閉めは、広げたときの形を変えない
+  if (room === 2) {
+    wideHidden = sidesHidden;
+    vscode.setState({ sidesHidden: wideHidden });
+  }
   applySides();
 });
 
@@ -577,7 +591,10 @@ el.exportSvg.addEventListener("click", function () { exportSvg(); });
 // つまみを動かすたびに図を作り直させると、拡張機能との往復が溢れる
 // 2本のつまみは互いを追い越してよい（M＞N は拡張機能が入れ替える）。
 // 数字は小さいほうから読む
+${CHAPTER_RANGE_SLIDER_SCRIPT}
+watchRange(el.fromChapter, el.upToChapter);
 function showRangeText() {
+  paintRange(el.fromChapter, el.upToChapter);
   el.upToChapterValue.textContent = chapterRangeText(
     Number(el.fromChapter.value),
     Number(el.upToChapter.value)
@@ -703,6 +720,7 @@ function renderFilters() {
     data.lastChapter <= 0
       ? "登場話数の記録が無いため、話数では絞れません"
       : chapterRangeText(filter.fromChapter, filter.upToChapter);
+  paintRange(el.fromChapter, el.upToChapter);
   el.kindRelation.checked = filter.kinds.indexOf("relation") !== -1;
   el.kindAddress.checked = filter.kinds.indexOf("address") !== -1;
   el.showIsolated.checked = Boolean(filter.showIsolated);
@@ -779,8 +797,17 @@ function isStill() {
 
 /** 絞り込みと詳細が重なるほど狭ければ、図の代わりに一覧を出す */
 function applyWidth() {
-  narrow = document.body.clientWidth < 560;
+  const width = document.body.clientWidth;
+  // 裏に回っていて幅が無いときに、狭くなったと読まない
+  if (!(width > 0)) return;
+  // 両脇（210＋280）を開いても、図に360画素は残る幅から「広い」とする
+  const next = width < 560 ? 0 : width < 850 ? 1 : 2;
+  if (next === 2) sidesHidden = wideHidden;
+  else if (next < room) sidesHidden = true;
+  room = next;
+  narrow = room === 0;
   document.body.classList.toggle("narrow", narrow);
+  document.body.classList.toggle("tight", room === 1);
   document.body.classList.toggle("still", isStill());
   applySides();
 }
@@ -1994,9 +2021,9 @@ window.addEventListener("message", function (event) {
 
 // 前回の畳み方を戻す。図の中身は拡張機能から届くが、脇の畳み方は画面側の好み
 const savedState = vscode.getState();
-if (savedState && typeof savedState.sidesHidden === "boolean") sidesHidden = savedState.sidesHidden;
+if (savedState && typeof savedState.sidesHidden === "boolean") wideHidden = savedState.sidesHidden;
 // 決めたことが無ければ、狭い欄では畳んで始める（両脇だけで490画素を取る）
-else sidesHidden = document.body.clientWidth < 1000;
+else wideHidden = document.body.clientWidth < 1000;
 applyWidth();
 window.addEventListener("resize", applyWidth);
 renderLegend();

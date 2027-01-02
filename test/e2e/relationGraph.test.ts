@@ -434,9 +434,12 @@ test("パネルの幅を狭くすると図の代わりに相手を回す一覧�
       const wheel = frame.locator("#wheel");
       expect(await canvas.isVisible()).toBe(true);
       expect(await wheel.isVisible()).toBe(false);
+      await openSides(frame);
 
       await resizeWindows(session.app, { width: 520, height: 800 });
       await waitUntil(async () => (await wheel.isVisible()) && !(await canvas.isVisible()), "狭くすると一覧に替わる", 15_000);
+      // 開いていた絞り込みは自動で閉じる（D0402）。開けたままだと、一覧が1人目の途中で切れた
+      expect(await frame.locator("#filters").isVisible(), "狭くしても絞り込みが開いたままです").toBe(false);
       const listed = (await wheel.innerText()) ?? "";
       expect([HUB, ...PARTNERS].some((name) => listed.includes(name)), `一覧に人の名前がありません：${listed}`).toBe(true);
 

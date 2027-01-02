@@ -1,4 +1,5 @@
 import { NO_AFFILIATION_KEY, type RelationGraph, type RelationNode } from "./relationGraph";
+import { spreadLanes, type LaneCorner, type LaneEdge } from "./relationGraphLanes";
 import { estimateTextWidth } from "./textWidth";
 
 /**
@@ -373,7 +374,7 @@ function routeEdges(graph: RelationGraph, frames: readonly TileFrame[], cards: r
   };
   const indexOf = new Map(cards.map((card, index) => [card.id, index]));
 
-  const edges: TileEdge[] = [];
+  const routed: LaneEdge[] = [];
   for (const edge of graph.edges) {
     const a = cardOf.get(edge.a);
     const b = cardOf.get(edge.b);
@@ -385,12 +386,37 @@ function routeEdges(graph: RelationGraph, frames: readonly TileFrame[], cards: r
     const skipB = indexOf.get(edge.b) ?? -1;
     const sees = (from: TilePoint, to: TilePoint): boolean => isClear(from, to, skipA, skipB);
     const middle = sees(start, goal) ? [] : pathAround(start, goal, corners, cornersSee, sees);
-    const points = [start, ...middle, goal];
-    points[0] = borderPoint(a, points[1]);
-    points[points.length - 1] = borderPoint(b, points[points.length - 2]);
-    edges.push({ a: edge.a, b: edge.b, points });
+    routed.push({ a: edge.a, b: edge.b, corners: middle.map((at) => cornerAt(cards, at)) });
   }
-  return edges;
+
+  // ずらした線は名札に近づいてよい（並べる間が狭いため）が、触れはしない
+  const near = sightOver([...cards.map((card) => rectAround(card, 2)), ...names]);
+  const paths = spreadLanes(routed, {
+    clearance: CLEARANCE,
+    ends: (edge, middle) => {
+      const a = cardOf.get(edge.a) as TileCard;
+      const b = cardOf.get(edge.b) as TileCard;
+      const points = [centerOf(a), ...middle, centerOf(b)];
+      points[0] = borderPoint(a, points[1]);
+      points[points.length - 1] = borderPoint(b, points[points.length - 2]);
+      return points;
+    },
+    isClear: (edge, points) => {
+      const skipA = indexOf.get(edge.a) ?? -1;
+      const skipB = indexOf.get(edge.b) ?? -1;
+      return points.every((point, i) => i === 0 || near(points[i - 1], point, skipA, skipB));
+    },
+    boxOf: (id) => {
+      const card = cardOf.get(id);
+      return card && rectAround(card, 0);
+    },
+  });
+  return routed.map(({ a, b }, index) => ({ a, b, points: paths[index] }));
+}
+
+/** 角の番号（名札ごとに 左上・右上・左下・右下）から、どの名札のどの角かを引く */
+function cornerAt(cards: readonly TileCard[], at: number): LaneCorner {
+  return { card: rectAround(cards[Math.floor(at / 4)], 0), right: at % 2 === 1, bottom: at % 4 >= 2 };
 }
 
 function rectAround(card: TileCard, margin: number): Rect {
@@ -466,13 +492,14 @@ export function crosses(from: TilePoint, to: TilePoint, rect: Rect): boolean {
 /** 曲がるたびに足す長さ。ほんの少し短いだけの、角の多い道を選ばない */
 const BEND_COST = 24;
 
+/** 伝う角の番号を順に返す。まっすぐしか無ければ空 */
 function pathAround(
   start: TilePoint,
   goal: TilePoint,
   corners: readonly TilePoint[],
   cornersSee: (i: number, j: number) => boolean,
   sees: (from: TilePoint, to: TilePoint) => boolean
-): TilePoint[] {
+): number[] {
   const cost = new Array<number>(corners.length).fill(Infinity);
   const from = new Array<number>(corners.length).fill(-1);
   const done = new Array<boolean>(corners.length).fill(false);
@@ -492,8 +519,8 @@ function pathAround(
     }
     if (at < 0) return [];
     if (sees(corners[at], goal)) {
-      const path: TilePoint[] = [];
-      for (let i = at; i >= 0; i = from[i]) path.unshift(corners[i]);
+      const path: number[] = [];
+      for (let i = at; i >= 0; i = from[i]) path.unshift(i);
       return path;
     }
     done[at] = true;

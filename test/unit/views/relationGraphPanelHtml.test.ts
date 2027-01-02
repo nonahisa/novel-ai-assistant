@@ -299,9 +299,30 @@ describe("脇を畳んで、図を広くする", () => {
     expect(script).toContain("el.side.hidden = sidesHidden && !sideTemporary;");
   });
 
+  /** 狭くしたら自動で畳み、広げたら元に戻す（D0402）。両脇で図を挟まない（受付 T0136） */
+  it("幅を変えると、狭いあいだだけ畳み、広げると広いときの形に戻る", () => {
+    const source = /function applyWidth\(\) \{[\s\S]*?\n\}/.exec(script)?.[0] ?? "";
+    expect(source).not.toBe("");
+    const at = new Function(
+      "widths",
+      "wideHidden",
+      `let sidesHidden = false, room = 2, narrow = false; const on = new Set();
+       const document = { body: { clientWidth: 0, classList: { toggle: (name, value) => value ? on.add(name) : on.delete(name) } } };
+       const isStill = () => false, applySides = () => {};
+       ${source}
+       return widths.map((width) => { if (width === "押す") sidesHidden = !sidesHidden; else { document.body.clientWidth = width; applyWidth(); } return sidesHidden; });`
+    ) as (widths: Array<number | "押す">, wideHidden: boolean) => boolean[];
+    expect(at([1200, 700, 500, 1200], false)).toEqual([false, true, true, false]);
+    expect(at([1200, 700, 1200], true)).toEqual([true, true, true]);
+    // 狭いまま開けたあと、幅が少し変わっても閉じない。もっと狭くすれば閉じる
+    expect(at([700, "押す", 690, 640, 500], false)).toEqual([true, false, false, false, true]);
+    // 裏に回って幅が0になっても、狭くなったと読まない
+    expect(at([1200, 0], false)).toEqual([false, false]);
+  });
+
   /** 開き直しても保つ（WebViewのstate） */
   it("畳んだことを覚える", () => {
-    expect(script).toContain("vscode.setState({ sidesHidden: sidesHidden });");
+    expect(script).toContain("vscode.setState({ sidesHidden: wideHidden });");
     expect(script).toContain("vscode.getState()");
   });
 
