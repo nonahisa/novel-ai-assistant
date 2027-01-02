@@ -7,6 +7,7 @@ import { execFile } from "node:child_process";
 import { mentionsAutoWrittenPath } from "./autoWrittenPaths";
 import { GIT_END_PATTERN, GIT_START_PATTERN } from "./conflictMarkers";
 import { isSameLocation } from "./locationCompare";
+import { withoutMarkTwins } from "./markTwins";
 // 一巡の使い回し（`SyncStatusBatch`）の鍵。見張り側（`rootKey`）と同じ正規化で
 // そろえ、区切りや大小文字の違いで同じ置き場を割らない
 import { describeNameClash, dropFromIndex, forwardWithoutNames, gitSeesTwins, markDropped, putBack, readTwinPlan, TWINS_NOT_SETTLED, unmarkDropped } from "./caseTwins";
@@ -265,8 +266,10 @@ export function withIndexLockRetry(
  * 状態を読み直す）や、製品の別の道である。製品の外が握るので、製品の中の
  * 順番待ち（`runSerialized`）では防げない（2026-11-07、Mac の e2e で
  * 校閲の範囲を知らせる記録が断られた）。
+ *
+ * `status` の答えからは、もう記録にある話の、濁点の書き方だけが違う名前を除く（`withoutMarkTwins`）。
  */
-export const runGit: GitCommandRunner = withIndexLockRetry(runGitOnce);
+export const runGit: GitCommandRunner = withoutMarkTwins(withIndexLockRetry(runGitOnce));
 
 /**
  * 1回の命令に並べてよいパスの字数の目安。

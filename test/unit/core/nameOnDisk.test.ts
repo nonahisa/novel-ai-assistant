@@ -3,8 +3,8 @@ import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as nodePath from "node:path";
 import * as os from "node:os";
-import { commitAll } from "../../../src/core/gitSetup";
-import { runGit } from "../../../src/core/git";
+import { commitAll, countTrackableFiles } from "../../../src/core/gitSetup";
+import { readSyncStatus, runGit } from "../../../src/core/git";
 import { nameOnDisk } from "../../../src/core/ignoredCollisions";
 import { configureTestRepo, git } from "../support/gitTemplate";
 
@@ -87,6 +87,41 @@ describe("濁点の書き方だけが違う名前が足されたら、前から�
     expect(await commitAll(root, "記録", runGit)).toEqual({ ok: true });
     expect(names(root)).toEqual([mine]);
     expect(git(root, "-c", "core.precomposeunicode=false", "show", `HEAD:${mine}`)).toBe("直した四話\n");
+  });
+
+  test("記録していない話に数えない（どの読み方でも）。新しい話と、直した話は数える", async () => {
+    const root = place("未記録", [two]);
+    share(root, two, one);
+    const forms = [["--porcelain"], ["--porcelain", "-z"], ["--porcelain", "-z", "--untracked-files=all"], ["--porcelain", "--", "."]];
+    const read = async (args: string[], run = runGit): Promise<string> => (await run(["status", ...args], root, 10_000)).stdout;
+    for (const form of forms) expect(await read(form)).toBe("");
+    expect(await countTrackableFiles(root, runGit)).toBe(0);
+    expect(await readSyncStatus(root, runGit)).toMatchObject({ kind: "no_remote", dirty: 0 });
+
+    fs.writeFileSync(nodePath.join(root, "本文/第5話ぎ.txt"), "五話\n");
+    fs.writeFileSync(nodePath.join(root, two), "直した四話\n");
+    for (const form of forms) expect((await read(form)).split(/\n|\0/).filter(Boolean)).toHaveLength(2);
+    expect(await countTrackableFiles(root, runGit)).toBe(2);
+  });
+
+  test("フォルダーの名前が2字でも、記録していない話に数えない。中に新しい話があれば数える", async () => {
+    const [wide, narrow] = ["本文/が/話.txt".normalize("NFD"), "本文/が/話.txt".normalize("NFC")];
+    const root = nodePath.join(home, "フォルダー");
+    fs.mkdirSync(nodePath.dirname(nodePath.join(root, wide)), { recursive: true });
+    git(root, "init", "-q", "-b", "main");
+    configureTestRepo(root);
+    fs.writeFileSync(nodePath.join(root, wide), "話\n");
+    const feed = (input: string, ...args: string[]): string => execFileSync("git", args, { cwd: root, encoding: "utf8", input });
+    feed(`100644 ${feed("話\n", "hash-object", "-w", "--stdin").trim()}\t${wide}\0`, "update-index", "-z", "--index-info");
+    git(root, "commit", "-qm", "話");
+    fs.mkdirSync(nodePath.dirname(nodePath.join(root, narrow)), { recursive: true });
+    share(root, wide, narrow);
+    for (const form of [["--porcelain"], ["--porcelain", "-z", "--untracked-files=all"]]) {
+      expect((await runGit(["status", ...form], root, 10_000)).stdout).toBe("");
+    }
+    fs.writeFileSync(nodePath.join(nodePath.dirname(nodePath.join(root, narrow)), "新しい話.txt"), "新しい話\n");
+    expect((await runGit(["status", "--porcelain"], root, 10_000)).stdout).toContain("??");
+    expect((await runGit(["status", "--porcelain", "-z", "--untracked-files=all"], root, 10_000)).stdout).toBe("?? 本文/が/新しい話.txt\0");
   });
 
   test("前の記録に両方の名前が在れば、別々の2話かもしれないので触らない", async () => {
