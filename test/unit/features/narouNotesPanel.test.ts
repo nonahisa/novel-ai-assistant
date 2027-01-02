@@ -150,7 +150,7 @@ test("欄へ書くのは初めの1回だけ。打つたびに送り、字数は�
   const onWindow: Record<string, Array<(event: unknown) => void>> = {};
   new Function("acquireVsCodeApi", "document", "window", script)(
     () => ({ postMessage: (message: Record<string, unknown>) => void sent.push(message) }),
-    { getElementById: element },
+    { getElementById: element, hasFocus: () => true, activeElement: null },
     { addEventListener: (type: string, listener: (event: unknown) => void) => void (onWindow[type] ??= []).push(listener) }
   );
   const receive = (data: object): void => onWindow.message.forEach((listener) => listener({ data }));
