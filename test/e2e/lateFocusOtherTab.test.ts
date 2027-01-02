@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Frame, Page } from "playwright-core";
 import { expect, test } from "vitest";
-import { frontFrameShowing, manuscriptFrames, openEpisode, placeCaretAfter } from "./support/manuscriptFrame";
+import { manuscriptFrames, openEpisode, placeCaretAfter } from "./support/manuscriptFrame";
 import { answerInput, runCommand, waitForQuickInput } from "./support/quickInput";
 import { collapseSidebarPane, expandTreeRow, showSidebar, SIDEBAR_LAUNCH, treeContextMenu, treeRow, waitTreeSettled } from "./support/sidebar";
 import { E2E_WORK_TITLE, withVsCode, type E2ESession } from "./support/vscodeApp";
@@ -96,7 +96,8 @@ test.each([
 
       // タブを押して戻れば、そのまま打てる
       await activateTab(page, LATE.name);
-      await frontFrameShowing(page, "二話の本文。", "遅い話が前に出る");
+      // 右傍線の面では本文が #rline にあるので、#compose だけを待つ frontFrameShowing は使えない
+      await waitUntil(async () => tabNamesInclude(await activeTabNames(page), LATE.name) && (await paneTexts(page, false)).some((text) => text.includes("二話の本文。")), "遅い話が前に出る", 20_000);
       await page.waitForTimeout(700);
       await page.keyboard.insertText("戻って足した字");
       await waitUntil(() => tabIsDirty(page, LATE.name), "戻って打った字が、その話に入る", 15_000);
