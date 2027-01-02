@@ -1,4 +1,4 @@
-import type { PostingSiteId, PostingSiteProfile } from "../models/posting";
+import { siteProfile, type PostingLedger, type PostingSiteId, type PostingSiteProfile } from "../models/posting";
 import { isOpenableWorkUrl, narouNcode } from "./postingSiteRecords";
 
 /**
@@ -89,4 +89,12 @@ export function workListUrl(
       */
       return undefined;
   }
+}
+
+/** 投稿先に登録したサイトのうち、読者向けの作品ページが分かるもの（台帳の順） */
+export function workListUrlsOf(ledger: PostingLedger): Array<{ site: PostingSiteId; url: string }> {
+  return ledger.sites.flatMap(({ site }) => {
+    const url = workListUrl(site, siteProfile(ledger, site));
+    return url ? [{ site, url }] : [];
+  });
 }

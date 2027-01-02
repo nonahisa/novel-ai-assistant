@@ -39,7 +39,7 @@ import {
   type AnnouncementCopyKind,
   type AnnounceTarget,
 } from "../core/announcement";
-import { workListUrl, X_SHARE_LABEL, xIntentUrl } from "../core/snsShare";
+import { workListUrlsOf, X_SHARE_LABEL, xIntentUrl } from "../core/snsShare";
 import { isOpenableWorkUrl } from "../core/postingSiteRecords";
 import { authorOnlyPageNotice } from "../core/postingSiteUrls";
 import { announceWorkUrlDraft } from "../core/announceConfig";
@@ -47,7 +47,6 @@ import { PostingStore } from "../core/postingStore";
 import {
   POSTING_SITES,
   postingSiteInfo,
-  siteProfile,
   type PostingSiteId,
 } from "../models/posting";
 import { readWorkConfig, updateWorkConfig } from "../core/workRegistry";
@@ -462,11 +461,7 @@ async function workListUrlCandidates(
 ): Promise<WorkListUrlCandidate[]> {
   let candidates: WorkListUrlCandidate[] = [];
   try {
-    const ledger = await new PostingStore(work).load();
-    candidates = ledger.sites.flatMap((entry) => {
-      const url = workListUrl(entry.site, siteProfile(ledger, entry.site));
-      return url ? [{ site: entry.site, url }] : [];
-    });
+    candidates = workListUrlsOf(await new PostingStore(work).load());
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     logFailure("告知に載せるURLの読み取り", { 作品: work.title, 内容: detail });
