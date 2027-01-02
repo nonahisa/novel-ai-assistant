@@ -142,13 +142,14 @@ async function clickPerson(frame: Frame, name: string): Promise<void> {
 
 /**
  * いまの欄の大きさに合わせた並びが届くまで待つ。画面は欄の大きさを少し遅れて拡張機能へ送るので、
- * 脇を開いた直後に札が止まって見えても、そのあと並べ直しが来る（2027-01-02、ノートPCと小さい窓の Mac）
+ * 脇を開いた直後に札が止まって見えても、そのあと並べ直しが来る（2027-01-02、ノートPCと小さい窓の Mac）。
+ * 並びの幅は欄の幅を4画素刻みに切り捨てた値（`paneLength`）なので、4画素未満の差は届いたとみなす
  */
 async function waitLaidOut(frame: Frame): Promise<void> {
   await waitUntil(
     async () =>
       (await frame.evaluate(
-        "(() => { const now = measureCanvas(); return data !== null && sentSize === Math.round(now.w) + 'x' + Math.round(now.h) && Math.abs(data.scene.width - Math.max(160, now.w)) < 1; })()"
+        "(() => { const now = measureCanvas(); return data !== null && sentSize === Math.round(now.w) + 'x' + Math.round(now.h) && Math.abs(data.scene.width - Math.max(160, now.w)) < 4; })()"
       )) === true,
     "いまの欄の大きさに合わせた並びが届く",
     15_000
@@ -312,7 +313,14 @@ test("全体の図で、人にマウスを載せて案内と凡例が替わっ�
       const before = await placed();
       const first = await guide();
       expect(first, "はじめの案内がありません").toContain("人を押すと");
-      for (const name of [CROWD_HUB, "相手17"]) {
+      // 小さい窓では、縦に長い図の下の人は欄の外にある（ホイールで送って見る）。見えている人のうち、いちばん下の人に載せる
+      const [canvas] = await rectsOf(frame, "#canvas");
+      const shown = (await rectsOf(frame, ".g-card"))
+        .filter((card) => card.top >= canvas.top && card.bottom <= canvas.bottom)
+        .sort((one, other) => one.bottom - other.bottom)
+        .flatMap((card) => /相手\d\d/.exec(card.text) ?? []);
+      expect(shown.length, "欄の中に見えている人がいません").toBeGreaterThan(0);
+      for (const name of [CROWD_HUB, shown[shown.length - 1]]) {
         await frame.locator(".g-card", { hasText: name }).first().hover();
         await waitUntil(async () => (await guide()).startsWith(name), `案内が「${name}」に替わる`, 10_000);
         await waitStill(frame);

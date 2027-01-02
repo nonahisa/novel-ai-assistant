@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { recordedFindingLabels } from "../../../src/core/findingSource";
 import { MEMO_TAG_COLORS, memoTagClass } from "../../../src/core/sceneMemo";
@@ -64,8 +66,19 @@ describe("指摘の種類の色", () => {
    */
   it("色は VS Code のテーマの色で受ける", () => {
     for (const value of Object.values(FINDING_TONES)) {
-      expect(value).toMatch(/^var\(--vscode-[a-zA-Z.-]+, #[0-9a-f]{6}\)$/);
+      expect(value).toMatch(/^(rgb\(from )?var\(--vscode-[a-zA-Z.-]+, #[0-9a-f]{6}\)( r g b \/ 1\))?$/);
     }
+  });
+
+  /** 既定のテーマの橙は濃さ 0.33 で、そのまま線や字に使うと見えない（2027-01-02） */
+  it("テーマの橙は、透けを無くしてから使う（直に借りている所が無い）", () => {
+    const root = path.join(__dirname, "../../../src");
+    const borrowed = readdirSync(root, { recursive: true, encoding: "utf8" })
+      .filter((name) => name.endsWith(".ts"))
+      .filter((name) => readFileSync(path.join(root, name), "utf8").includes("(--vscode-charts-orange"))
+      .map((name) => name.replace(/\\/g, "/"));
+    expect(borrowed).toEqual(["core/themeOrange.ts"]);
+    expect(FINDING_TONES.notation).toContain("/ 1)");
   });
 
   /** 用語の色（`termColors.ts` が唯一の定義）の写しを作らない */

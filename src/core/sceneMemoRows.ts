@@ -1,5 +1,6 @@
 // 場所を比べるための正規化だけを使う。`paths` ごと取り込むと `vscode` が
 // 付いてくるので、純粋な側を直に指す（`core/sceneMemo.ts` と同じ理由）
+import { THEME_ORANGE } from "./themeOrange";
 import { describeTargetOrdinal } from "../models/targetOffset";
 import type { FindingLocationStatus } from "./findingLocation";
 import { LINE_CHANGED_NOTE, unsureAimReason } from "./lineEditJournal";
@@ -383,7 +384,7 @@ export function findingLabelOf(finding: {
  */
 export const FINDING_TONES = {
   typo: "var(--vscode-charts-red, #f14c4c)",
-  notation: "var(--vscode-charts-orange, #d18616)",
+  notation: THEME_ORANGE,
   proofread: "var(--vscode-charts-blue, #3794ff)",
   contradiction: "var(--vscode-charts-purple, #b180d7)",
   // 「矛盾」と並行して見比べる種類（設計書6.88.9）なので、矛盾と別の色にする。

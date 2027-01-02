@@ -1,3 +1,4 @@
+import { THEME_ORANGE } from "../core/themeOrange";
 import { reportFocusWithoutPointerScript } from "./focusReportScript";
 
 /**
@@ -36,7 +37,7 @@ h2 { font-size: inherit; margin: 14px 0 4px; }
 .c1 .who { border-color: var(--vscode-charts-blue); }
 .c2 .who { border-color: var(--vscode-charts-purple); }
 .c3 .who { border-color: var(--vscode-charts-green); }
-.c4 .who { border-color: var(--vscode-charts-orange); }
+.c4 .who { border-color: ${THEME_ORANGE}; }
 .c5 .who { border-color: var(--vscode-charts-red); }
 .open .who { border-color: var(--vscode-charts-yellow); }
 .side { display: flex; gap: 4px; justify-content: flex-end; color: var(--vscode-descriptionForeground); }

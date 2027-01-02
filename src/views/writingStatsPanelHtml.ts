@@ -1,3 +1,4 @@
+import { THEME_ORANGE } from "../core/themeOrange";
 import { READER_STATS_VISIBLE_ROWS, type ReaderSiteTab } from "../core/postingSiteRecords";
 import { reportFocusWithoutPointerScript } from "./focusReportScript";
 import { POSTING_SITES } from "../models/posting";
@@ -260,9 +261,9 @@ svg { display: block; }
 .bar { fill: var(--vscode-charts-blue, #3794ff); }
 .bar.negative { fill: var(--vscode-charts-red, #f14c4c); }
 .bar.today { fill: var(--vscode-charts-green, #89d185); }
-.goal-line { stroke: var(--vscode-charts-orange, #d18616); stroke-dasharray: 4 3; stroke-width: 1; }
+.goal-line { stroke: ${THEME_ORANGE}; stroke-dasharray: 4 3; stroke-width: 1; }
 /* 読者の反応のグラフ（2026-09-23）。棒は執筆量と同じ .bar、基準の話だけ色を変える */
-.bar.mark { fill: var(--vscode-charts-orange, #d18616); }
+.bar.mark { fill: ${THEME_ORANGE}; }
 .line { fill: none; stroke: var(--vscode-charts-blue, #3794ff); stroke-width: 1.5; }
 .dot { fill: var(--vscode-charts-blue, #3794ff); }
 /*
@@ -277,7 +278,7 @@ svg { display: block; }
 .rank-line { fill: none; stroke: var(--rank-color); stroke-width: 1.8; }
 .rank-dot { fill: var(--rank-color); }
 .rank-s0 { --rank-color: var(--vscode-charts-blue, #3794ff); }
-.rank-s1 { --rank-color: var(--vscode-charts-orange, #d18616); }
+.rank-s1 { --rank-color: ${THEME_ORANGE}; }
 .rank-s2 { --rank-color: var(--vscode-charts-green, #89d185); }
 .rank-s3 { --rank-color: var(--vscode-charts-purple, #b180d7); }
 .rank-s4 { --rank-color: var(--vscode-charts-red, #f14c4c); }

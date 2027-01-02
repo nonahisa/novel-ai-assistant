@@ -1,3 +1,4 @@
+import { THEME_ORANGE } from "../core/themeOrange";
 import { STEP_ACTOR_LABELS } from "../models/schedule";
 import { reportFocusWithoutPointerScript } from "./focusReportScript";
 
@@ -39,7 +40,7 @@ export function buildSchedulePanelHtml(nonce: string, cspSource: string): string
   --late: var(--vscode-charts-red, #f14c4c);
   --done: var(--vscode-charts-green, #89d185);
   --stock: var(--vscode-charts-blue, #3794ff);
-  --warn: var(--vscode-charts-orange, #d18616);
+  --warn: ${THEME_ORANGE};
   --line: var(--vscode-editorWidget-border, rgba(128,128,128,0.35));
 }
 * { box-sizing: border-box; }

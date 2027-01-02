@@ -31,6 +31,7 @@
  * 並びも置かない（`String.raw` で書いてあるので、`\n` はそのまま JavaScript の改行の書き方）。
  */
 
+import { THEME_ORANGE } from "../core/themeOrange";
 import { SCRIPT_LINE_CLASSES, SCRIPT_ROLE_MAX } from "../core/scriptLines";
 import {
   SCRIPT_ALIGN_MAX,
@@ -56,7 +57,7 @@ const ROLE_COLORS: readonly string[] = [
   "var(--vscode-charts-yellow, #cca700)",
   "var(--vscode-charts-purple, #b180d7)",
   "var(--vscode-charts-green, #89d185)",
-  "var(--vscode-charts-orange, #d18616)",
+  THEME_ORANGE,
   "var(--vscode-charts-red, #f14c4c)",
   "var(--vscode-terminal-ansiCyan, #11a8cd)",
   "var(--vscode-terminal-ansiMagenta, #bc3fbc)",
