@@ -492,7 +492,7 @@
       },
       {
         "command": "novelai.setNoteWork",
-        "title": "原稿を開く画面の案内",
+        "title": "原稿エディターの切り替え方",
         "category": "統合小説執筆環境",
         "icon": "$(browser)"
       },

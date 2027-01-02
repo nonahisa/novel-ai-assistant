@@ -83,7 +83,7 @@ export const COMMAND_COVERAGE: Readonly<Record<string, CommandCoverage>> = {
   "novelai.setPlotBasics": { class: "C4", label: "形式・ジャンル", reason: "作者の判断" },
   "novelai.setWorkKind": { class: "C4", label: "作品の種類（小説・台本など）", reason: "作者の判断" },
   // いまの画面と替え方を言うだけ（1.40.0。画面を選ぶのは「エディターを再度開く」）
-  "novelai.setNoteWork": { class: "C3", label: "原稿を開く画面の案内" },
+  "novelai.setNoteWork": { class: "C3", label: "原稿エディターの切り替え方" },
   "novelai.setMemoMarkers": { class: "C4", label: "メモの印（//・%% など）", reason: "作者の判断" },
   "novelai.generatePlot": { class: "A", label: "プロット逆算" },
   "novelai.plotInterview": { class: "C2", label: "対話式プロット作成" },

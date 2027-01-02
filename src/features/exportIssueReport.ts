@@ -350,7 +350,7 @@ function showDone(filePath: string, report: IssueReport): void {
       showDone(filePath, report);
     } else if (picked === copy) {
       await vscode.env.clipboard.writeText(report.summary);
-      notifyDone("要約をコピーしました。入力窓の欄ごとに貼ってください。");
+      notifyDone("要約をコピーしました。入力欄ごとに貼ってください。");
       showDone(filePath, report);
     } else if (picked === reveal) {
       await revealFolder(filePath);

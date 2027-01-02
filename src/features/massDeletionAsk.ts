@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { putBackInterrupted } from "../core/caseTwins";
 import type { GitCommandRunner } from "../core/git";
 import { commitAll, withIndexLeft, type CommitAllOptions, type GitSetupResult } from "../core/gitSetup";
 import { massDeletionPaths, type MassDeletion } from "../core/massDelete";
@@ -12,7 +13,8 @@ import {
   type SendPlace,
 } from "../core/massDeleteText";
 import { normalizeForComparison } from "../core/paths";
-import { findMassDeletion, readRepoTop } from "../core/recordGuard";
+import { findMassDeletion } from "../core/recordGuard";
+import { readRepoTop } from "../core/repoTop";
 import { POSTINGS_NOT_SETTLED, settlePostingsBeforeRecord } from "./postingPlace";
 import { parkStrandedDraft } from "./strandedDraftNotice";
 
@@ -62,6 +64,8 @@ export async function commitAllAsking(
   const { place, ...commitOptions } = options;
   await parkStrandedDraft(cwd, run);
   const root = await readRepoTop(cwd, run);
+  // 取り込みが途中で切れて外したままの名前を、「消した」と記録しない（受付 T0113）
+  if (root) await putBackInterrupted(root, run);
   if (root && !(await settlePostingsBeforeRecord(root, run))) return { ok: false, stopped: true, detail: POSTINGS_NOT_SETTLED };
   let agreed: string[] = [];
   for (;;) {

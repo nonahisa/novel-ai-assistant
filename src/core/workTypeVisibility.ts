@@ -293,7 +293,7 @@ export const COMMAND_FEATURES: Readonly<Record<string, WorkFeature>> = {
   // 種類（設計書6.109）も、消えると間違えた種類から戻れない。必ず全タイプ
   "novelai.setWorkKind": "allTypes",
   "novelai.setMemoMarkers": "allTypes",
-  // 原稿を開く画面の案内（設計書6.25.5）。メニューには出さず、パレットからだけ呼ぶ
+  // 原稿エディターの切り替え方（設計書6.25.5）。メニューには出さず、パレットからだけ呼ぶ
   "novelai.setNoteWork": "allTypes",
   "novelai.setWorkGoals": "allTypes",
   // 応募先の提案（設計書6.3.6.5）。隠し機能でステップ・右クリックには出さないが、

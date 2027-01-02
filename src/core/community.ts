@@ -56,7 +56,7 @@ export function bugReportSteps(platform: string | undefined): string[] {
     "1. #不具合報告 で /不具合報告 と打つ",
     "2. 「添付」の欄を押す",
     `3. ファイルを選ぶ画面で、${pastePathKeys(platform)}`,
-    "4. Enter で送り、［入力窓を開く］を押す",
+    "4. Enter で送り、［入力欄を開く］を押す",
     "5. 再現手順・期待した動き・実際の動きを書いて送る",
   ];
 }

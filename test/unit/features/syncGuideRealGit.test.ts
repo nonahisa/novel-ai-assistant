@@ -115,6 +115,8 @@ describe.each(PLACE_SHAPES)("同期の案内（%s・本物の git）", { timeout
     await receive();
     expect(two.there.read(before)).toBe(episode("三話の二行目"));
     expect(screen.text()).toContain("まったく別の名前");
+    expect(screen.text()).toContain("「作品フォルダを開く」");
+    expect(screen.buttons).not.toContain("どちらを残すか選ぶ");
     fs.renameSync(nodePath.join(two.there.work, before), nodePath.join(two.there.work, "本文/第3話手元.txt"));
     await receive("左");
     expect(two.there.git("status", "--porcelain").trim()).toBe("");

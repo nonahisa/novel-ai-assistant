@@ -3,7 +3,7 @@ import * as vscode from "vscode";
 import { isEditorMode } from "../core/actorContext";
 import type { GitCommandRunner } from "../core/git";
 import { logFailure, logStep } from "../core/logger";
-import { readRepoTop } from "../core/recordGuard";
+import { readRepoTop } from "../core/repoTop";
 import { listAutostashes, parkStrandedAutostash, storiesLeftInStash } from "../core/strandedAutostash";
 import { whenNoticePicked } from "../views/notify";
 import type { RejectionStore } from "./pushRejectionMemory";

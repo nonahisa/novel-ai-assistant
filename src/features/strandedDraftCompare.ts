@@ -6,7 +6,7 @@ import { logStep, useLogFile } from "../core/logger";
 import * as path from "../core/paths";
 import { keepPreviousVersion } from "../core/previousVersionStore";
 import { PREVIOUS_VERSIONS_DIR } from "../core/previousVersions";
-import { readRepoTop } from "../core/recordGuard";
+import { readRepoTop } from "../core/repoTop";
 import { autostashTime, listAutostashes, storiesLeftInStash } from "../core/strandedAutostash";
 import { bodyWriteRefusal } from "../core/textFile";
 import { decodeBytes } from "../core/textDecode";

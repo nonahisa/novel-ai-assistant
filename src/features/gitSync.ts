@@ -1704,6 +1704,20 @@ export class GitSyncMonitor implements vscode.Disposable {
       return true;
     }
 
+    if (result.failure.kind === "dirty" || result.failure.kind === "failed") {
+      // 大小だけ違う名前の話が2つあると、記録しても「変わった」が残り続ける。わけと抜け方を言う（受付 T0113）
+      const { describeCaseClash } = await import("./resolveDivergence.js");
+      const clash = await describeCaseClash(
+        (await readRepoRoot(work.folderPath, this.options.run)) ?? work.folderPath,
+        result.failure.kind,
+        this.options.run ?? runGit
+      );
+      if (clash) {
+        void vscode.window.showWarningMessage(`「${work.title}」：${clash}`);
+        return false;
+      }
+    }
+
     if (result.failure.kind === "dirty") {
       // 記録したのにまだ未記録が残るなら、押しても同じ結果になる。
       // **同じ問いを二度出さない**——理由を添えて終わる
